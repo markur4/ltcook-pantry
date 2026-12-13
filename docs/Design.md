@@ -18,10 +18,9 @@ everything reusable follows a standard that other harnesses read too.
 
 - **Purpose:** Keep using the best of LTCook while Claude Code is the main harness.
 - **Priorities:** Useful in daily work first, portable second, small always.
-- **Included now:** The Design, Plan and Goal methods as skills, one plugin that
-  packages them, and a seam for the Deliver tool.
-- **Excluded now:** A Deliver engine, an MCP server in the plugin, changes to LTCook
-  or to the dotfiles skills, and publication.
+- **Included now:** The Design, Plan and Goal methods as skills, five Deliver
+  tools, and one plugin that packages them.
+- **Excluded now:** Changes to LTCook or to the dotfiles skills, and publication.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
 
 ## Requirements
@@ -34,13 +33,16 @@ everything reusable follows a standard that other harnesses read too.
 4. LTCook may depend on the pantry. The pantry never depends on LTCook.
 5. Tool names carry no `ltcook_` prefix.
 
-### Acceptance criteria for the first slice
+### Acceptance criteria
 
 - Claude Code's plugin validator accepts the plugin and its marketplace.
-- The portable manifest satisfies the published Agent Plugins 1.0.0 schema.
+- The portable manifests satisfy the published Agent Plugins 1.0.0 schemas.
 - No skill refers to a file outside the plugin or needs LTCook's managed features.
-- Tests show that a Deliver engine cannot mutate without current approval, and
-  that a real MCP client can list and call the resulting tools.
+- Every Deliver change asks its host first. Refusing the first one changes nothing
+  in the checkout, the remote or the pull request. Refusing a later one stops
+  there, and a local merge that was started is undone, unless something else was
+  staged in the meantime.
+- The packaged server works on a repository in WSL when Windows starts it.
 
 ## Architecture
 
@@ -48,11 +50,18 @@ everything reusable follows a standard that other harnesses read too.
 plugin/                      What a harness installs
 ├── plugin.json              Agent Plugins 1.0 manifest
 ├── .claude-plugin/          Claude Code manifest
+├── mcp.json, .mcp.json      Start the server, once per format
+├── server/pantry.mjs        MCP server, built from src/
 └── skills/                  Agent Skills, shared by both
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
-├── deliver/seam.ts          Contract for the Deliver tools
-└── mcp/server.ts            Offers tools over MCP
+├── deliver/
+│   ├── seam.ts              Contract for the Deliver tools
+│   ├── engine.ts            The five actions
+│   ├── checkout.ts          Local Git facts and commits
+│   ├── github.ts            Pull requests through the GitHub CLI
+│   └── run.ts               Runs commands here or inside WSL
+└── mcp/                     Offers tools over MCP, and starts the server
 .claude-plugin/              Lists the plugin as a Claude Code marketplace
 ```
 
@@ -74,8 +83,7 @@ Deliver that LTCook wires together:
   Claude Code it can be something much simpler.
 
 `createDeliverTools({ engine, host })` joins them into one tool per action, such
-as `deliver_status` or `deliver_push`. The action names are deliberately not
-fixed, because choosing them is part of the coming refactor.
+as `deliver_status` or `deliver_push`.
 
 ### What the seam guarantees
 
@@ -94,9 +102,11 @@ These rules hold for every engine and host, so the refactor cannot lose them:
 The engine has three duties that the seam cannot check, so engine tests must:
 
 - Await `beforeMutation` immediately before each change, one change at a time.
+  Only undoing its own unfinished merge, including the switch back, needs no new
+  approval.
 - Return `failure` only after confirming that nothing changed, for example when a
   pre-commit hook rejected the commit.
-- Keep raw command output out of `message`.
+- Remove credentials from command output before putting it in `message`.
 
 ### How LTCook's Deliver maps onto it
 
@@ -104,9 +114,12 @@ The engine has three duties that the seam cannot check, so engine tests must:
 | --- | --- |
 | `authorize(context, action, expected, mutation)` | `host.authorize`, with `scopeId` in place of comparing bindings |
 | `DeliverBinding` (Session, Pass, Task, checkout, branch) | The host's own `Scope` type |
-| `status`, `diff`, `history`, `commit`, `push`, `pr`, `sync`, `verify`, `integrate`, `cleanup`, `recover` | Candidate engine actions |
-| `prepare`, `publish-document`, `publish-index`, `set-lifecycle`, `abandon` | Specific to managed Passes. Keep only if you need them. |
-| `records` and `save` (operation journal), repository lock | Inside the engine |
+| `status`, `commit`, `push`, `pr` | The same actions |
+| `integrate`, `cleanup`, `recover` | `merge`, which cleans up and can be repeated after an interruption |
+| `diff`, `history`, `sync`, `verify` | Left out. Plain Git and the repository's own checks do this. |
+| `prepare`, `publish-document`, `publish-index`, `set-lifecycle`, `abandon` | Left out. They serve managed Passes. |
+| `records` and `save` (operation journal) | Left out. Each action looks at the actual state first, so it can be repeated. |
+| Repository lock | Calls to one server run one after another |
 
 ## Design decisions
 
@@ -123,15 +136,36 @@ The engine has three duties that the seam cannot check, so engine tests must:
   only. LTCook's version verifies each quoted line against the file. Reconsider it
   if the built-in audit proves unreliable or another harness needs one.
 
-### Define the Deliver seam before moving the engine
+### Write a small Deliver engine instead of moving LTCook's
 
-- **Decision:** Ship the contract and its tests, and leave LTCook's 3,500-line
-  engine where it is. No unfinished tool is offered to agents.
-- **Rationale:** The engine is about to be refactored. Moving it first would
-  import Pass concepts that the refactor is meant to question.
-- **Evidence to weigh:** In LTCook's pilot, Deliver and plain Git were equally
-  correct, and Deliver used 4,417 to 6,904 more tokens per task. Its value has to
-  come from safety or recovery, so the refactor should aim at a smaller tool.
+- **Decision:** Five actions in about 1,000 lines. LTCook's engine, with about
+  3,200 lines of operations, stays where it is.
+- **Evidence:** In LTCook's pilot, Deliver and plain Git were equally correct, and
+  Deliver used 4,417 to 6,904 more tokens per task. The tools therefore focus on
+  rules that agents otherwise have to remember.
+
+| Action | The rule it keeps |
+| --- | --- |
+| `status` | Branch, changes, pull request and checks in one answer |
+| `commit` | Only the named paths. Unsigned only when the signer is known to be broken, never after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
+| `push` | Never forces, refuses the target branch, and confirms what arrived |
+| `pr` | One pull request per branch, opened only for a pushed commit |
+| `merge` | Only the commit that was verified, always with a merge commit, then cleanup |
+
+- **Local merges:** A repository without a remote has no pull request, so `merge`
+  merges locally. With a remote it always uses the pull request.
+- **Trade-off:** The tools know nothing about verification or review. The agent
+  must pass the verified commit to `merge`, and its instructions say what
+  "verified" means. Failed checks are shown by `status` but do not block a merge,
+  unless GitHub's branch protection does.
+
+### Run Git where the repository lives
+
+- **Context:** Claude Code can run on Windows while the repositories, the signer
+  and the SSH setup live in WSL.
+- **Decision:** For a `\\wsl.localhost` path, the server runs Git and `gh` inside
+  that distribution. The server itself needs only Node.js on either side.
+- **Consequence:** The GitHub CLI must be installed and logged in inside WSL.
 
 ### Let Claude Code's permission prompts approve deliveries
 
@@ -160,13 +194,13 @@ The engine has three duties that the seam cannot check, so engine tests must:
 ### Keep the plugin in a subdirectory
 
 - **Decision:** The plugin is `plugin/`, and the repository root is its marketplace.
-- **Rationale:** Installing copies only what agents need. It also keeps a future
+- **Rationale:** Installing copies only what agents need. It also keeps the
   plugin MCP configuration from loading as this repository's own project
   configuration.
 
 ## What comes next
 
-1. 🔧 Choose Deliver's actions and refactor its engine behind the seam.
+1. 📏 Compare Deliver with plain Git on real work, and drop actions that do not help.
 2. 🔎 Compare LTCook's Search, Locate and RIED with Claude Code's own search.
    Extract them only if they win.
 3. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
@@ -177,5 +211,5 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.
-- **Must tools run on native Windows?** Claude Code currently runs there while the
-  repositories live in WSL.
+- **Which license texts must ship with the server?** `pantry.mjs` contains the MCP
+  SDK, Zod and their dependencies. Add their notices before publishing.

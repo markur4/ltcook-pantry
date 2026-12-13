@@ -1,0 +1,619 @@
+/** Deliver's actions: from changed files in a checkout to a merge into the target branch. */
+import * as z from 'zod';
+import { Checkout, type Committed, Stop, stop } from './checkout.js';
+import { GitHub, type PullRequest } from './github.js';
+import { excerpt, locate, type Run } from './run.js';
+import {
+  defineDeliverAction,
+  type DeliverEngine,
+  type DeliverOperation,
+  type DeliverResult,
+} from './seam.js';
+
+type BeforeMutation = DeliverOperation<unknown>['beforeMutation'];
+
+const inCheckout = {
+  checkout: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Absolute path of the checkout or worktree. Defaults to the project directory.'),
+};
+const target = z.string().min(1).optional().describe('Branch to merge into. Defaults to main.');
+
+export function createDeliverEngine({
+  run,
+  workspace,
+}: {
+  run: Run;
+  workspace: string;
+}): DeliverEngine<unknown> {
+  const home = locate(workspace);
+  // > Agents call tools in parallel, and two changes in one repository would mix.
+  let previous: Promise<unknown> = Promise.resolve();
+
+  function act(
+    work: (checkout: Checkout, beforeMutation: BeforeMutation) => Promise<DeliverResult>,
+    place: string | undefined,
+    { signal, beforeMutation }: DeliverOperation<unknown>,
+  ): Promise<DeliverResult> {
+    const current = previous.then(async () => {
+      signal.throwIfAborted();
+      try {
+        const directory = place === undefined ? home : locate(place, home);
+        return await work(await Checkout.open(run, directory, signal), beforeMutation);
+      } catch (error) {
+        if (error instanceof Stop) return error.result;
+        throw error;
+      }
+    });
+    previous = current.catch(() => {});
+    return current;
+  }
+
+  return {
+    status: defineDeliverAction({
+      description:
+        'Show the branch, uncommitted files, distance from the target and upstream as of the last fetch, and the pull request with its checks.',
+      effect: 'read',
+      input: z.strictObject({ ...inCheckout, target }),
+      run: (input, operation) =>
+        act((checkout) => status(checkout, input.target), input.checkout, operation),
+    }),
+    commit: defineDeliverAction({
+      description:
+        'Commit the named files or directories and nothing else. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken.',
+      effect: 'local',
+      input: z.strictObject({
+        ...inCheckout,
+        paths: z
+          .array(z.string().min(1))
+          .min(1)
+          .describe('Paths relative to the checkout root, including deleted files.'),
+        message: z.string().trim().min(1),
+      }),
+      run: (input, operation) =>
+        act(
+          (checkout, beforeMutation) =>
+            commit(checkout, input.paths, input.message, beforeMutation),
+          input.checkout,
+          operation,
+        ),
+    }),
+    push: defineDeliverAction({
+      description:
+        'Push the current branch and confirm it arrived. Never forces, and refuses the target branch, which changes through `merge`.',
+      effect: 'remote',
+      input: z.strictObject({ ...inCheckout, target }),
+      run: (input, operation) =>
+        act(
+          (checkout, beforeMutation) => push(checkout, input.target, beforeMutation),
+          input.checkout,
+          operation,
+        ),
+    }),
+    pr: defineDeliverAction({
+      description:
+        "Open a pull request for the pushed branch, or update the open one's title and body.",
+      effect: 'remote',
+      input: z.strictObject({
+        ...inCheckout,
+        target,
+        title: z.string().trim().min(1).max(256).optional().describe('Required to open one.'),
+        body: z.string().optional().describe('Replaces the existing body when given.'),
+        draft: z.boolean().default(false).describe('Applies when opening.'),
+      }),
+      run: (input, operation) =>
+        act(
+          (checkout, beforeMutation) => openPullRequest(checkout, input, beforeMutation),
+          input.checkout,
+          operation,
+        ),
+    }),
+    merge: defineDeliverAction({
+      description:
+        'Merge the current branch with a merge commit, then remove the merged branch. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup.',
+      effect: 'remote',
+      input: z.strictObject({
+        ...inCheckout,
+        target,
+        head: z
+          .string()
+          .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+          .describe('Full ID of the commit you verified. Nothing else is merged.'),
+        message: z.string().trim().min(1).optional().describe('Merge commit message.'),
+      }),
+      run: (input, operation) =>
+        act(
+          (checkout, beforeMutation) => merge(checkout, input, beforeMutation),
+          input.checkout,
+          operation,
+        ),
+    }),
+  };
+}
+
+// ===============================================================
+// == Status
+
+async function status(checkout: Checkout, named: string | undefined): Promise<DeliverResult> {
+  const branch = await checkout.branch();
+  const remote = await checkout.remote(branch);
+  const into = named ?? (await checkout.target(remote));
+  const head = await checkout.commit('HEAD');
+  const changes = await checkout.changes();
+
+  const distance = async (other: string) => {
+    if (!head || !(await checkout.commit(other))) return undefined;
+    const counts = await checkout.read(['rev-list', '--left-right', '--count', `HEAD...${other}`]);
+    const [ahead, behind] = counts.split('\t').map(Number);
+    return { name: other, ahead, behind };
+  };
+  const upstream = branch && (await checkout.find(['rev-parse', '--abbrev-ref', '@{upstream}']));
+
+  return {
+    status: 'success',
+    data: {
+      checkout: checkout.place.directory,
+      branch: branch ?? null,
+      head: head ?? null,
+      target: (await distance(into)) ?? (remote && (await distance(`${remote}/${into}`))) ?? into,
+      upstream: (upstream && (await distance(upstream))) || null,
+      changes: changes.slice(0, 50).map(({ state, path }) => `${state} ${path}`),
+      ...(changes.length > 50 && { moreChanges: changes.length - 50 }),
+      ...(remote &&
+        branch &&
+        branch !== into &&
+        (await pullRequestState(checkout, remote, branch))),
+    },
+  };
+}
+
+/** Local facts stay useful when GitHub cannot be reached. */
+async function pullRequestState(checkout: Checkout, remote: string, branch: string) {
+  try {
+    const github = await GitHub.of(checkout, remote);
+    const pr = await github?.pullRequest(branch);
+    if (!github || !pr) return { pullRequest: null };
+    return { pullRequest: describe(pr), checks: await github.checks(pr.head.sha) };
+  } catch (error) {
+    checkout.signal.throwIfAborted();
+    return { pullRequest: error instanceof Stop ? error.result.code : 'GITHUB_UNAVAILABLE' };
+  }
+}
+
+function describe(pr: PullRequest) {
+  return {
+    number: pr.number,
+    url: pr.html_url,
+    state: pr.merged_at ? 'merged' : pr.state,
+    draft: pr.draft,
+    head: pr.head.sha,
+    target: pr.base.ref,
+  };
+}
+
+// ===============================================================
+// == Commit
+
+async function commit(
+  checkout: Checkout,
+  requested: string[],
+  message: string,
+  beforeMutation: BeforeMutation,
+): Promise<DeliverResult> {
+  const paths = requested.map((path) => {
+    const clean = (process.platform === 'win32' ? path.replaceAll('\\', '/') : path)
+      .replace(/^(?:\.\/)+/, '')
+      .replace(/\/+$/, '');
+    if (!clean || clean === '.' || /^(?:\/|[a-z]:)/i.test(clean) || clean.split('/').includes('..'))
+      stop(
+        'blocked',
+        'INVALID_PATH',
+        `Name files or directories inside the checkout, not ${path}.`,
+      );
+    return clean;
+  });
+  const named = (file: string) =>
+    paths.some((path) => file === path || file.startsWith(`${path}/`));
+  const staged = async () =>
+    (await checkout.changes()).filter(({ state }) => !' ?'.includes(state[0]!));
+
+  await checkout.requireIdle();
+  const before = await staged();
+  const others = before.filter(({ path }) => !named(path));
+  if (others.length)
+    stop(
+      'blocked',
+      'OTHER_CHANGES_STAGED',
+      `Already staged, but not named: ${others.map(({ path }) => path).join(', ')}`,
+    );
+
+  await beforeMutation('stage files');
+  const added = await checkout.git(
+    ['add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'],
+    { input: paths.join('\0'), env: { GIT_LITERAL_PATHSPECS: '1' } },
+  );
+  if (added.code !== 0) {
+    // > Git stages nothing for an unknown path, but may stage the rest when one is ignored.
+    const unchanged = JSON.stringify(await staged()) === JSON.stringify(before);
+    return {
+      status: unchanged ? 'failure' : 'partial',
+      code: 'NOT_STAGED',
+      message: excerpt(added),
+    };
+  }
+  if (!(await staged()).length)
+    return { status: 'failure', code: 'NOTHING_TO_COMMIT', message: 'Those paths are unchanged.' };
+
+  const parent = (await checkout.commit('HEAD')) ?? (await checkout.emptyTree());
+  const recorded = await checkout.record(message, beforeMutation, paths);
+  if ('code' in recorded)
+    return {
+      status: 'partial',
+      code: recorded.code,
+      message: `The files are staged but not committed.\n${recorded.message}`,
+    };
+  const files = await checkout.differences(parent, recorded.commit);
+  return success(
+    recorded,
+    files.filter((file) => !named(file)),
+  );
+}
+
+/** A repository's own hooks may add files to a commit. The agent should hear about them. */
+function success(data: Record<string, unknown>, addedByHooks: string[]): DeliverResult {
+  return { status: 'success', data: { ...data, ...(addedByHooks.length && { addedByHooks }) } };
+}
+
+// ===============================================================
+// == Push
+
+async function remoteHead(checkout: Checkout, remote: string, branch: string) {
+  const ref = `refs/heads/${branch}`;
+  const listed = await checkout.git(['ls-remote', '--refs', '--', remote, ref], {
+    timeoutSeconds: 60,
+  });
+  if (listed.code !== 0)
+    return { failure: { code: 'REMOTE_UNAVAILABLE', message: excerpt(listed) } };
+  const line = listed.stdout.split('\n').find((entry) => entry.endsWith(`\t${ref}`));
+  return { commit: line?.split('\t')[0] };
+}
+
+async function push(
+  checkout: Checkout,
+  named: string | undefined,
+  beforeMutation: BeforeMutation,
+): Promise<DeliverResult> {
+  const branch = await checkout.requireBranch();
+  const remote =
+    (await checkout.remote(branch)) ??
+    stop('blocked', 'NO_REMOTE', 'The repository has no remote to push to.');
+  if (branch === (named ?? (await checkout.target(remote))))
+    stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch. Push a working branch.`);
+  const head = await checkout.read(['rev-parse', 'HEAD']);
+
+  const before = await remoteHead(checkout, remote, branch);
+  if (before.failure) return { status: 'failure', ...before.failure };
+  const data = { branch, remote, head };
+  if (before.commit === head) return { status: 'success', data: { ...data, alreadyPushed: true } };
+  if (before.commit && !(await checkout.isAncestor(before.commit, head)))
+    stop(
+      'blocked',
+      'REMOTE_HAS_OTHER_COMMITS',
+      `${remote}/${branch} is at ${before.commit}, which this branch does not contain. Fetch and merge it first.`,
+    );
+
+  await beforeMutation('push');
+  const ref = `refs/heads/${branch}`;
+  const pushed = await checkout.git(
+    ['push', '--porcelain', '--set-upstream', '--', remote, `${ref}:${ref}`],
+    { timeoutSeconds: 180 },
+  );
+  const after = await remoteHead(checkout, remote, branch);
+  if (after.commit === head) return { status: 'success', data };
+  const unchanged = !after.failure && after.commit === before.commit;
+  return {
+    status: unchanged ? 'failure' : 'unknown',
+    code: unchanged ? 'PUSH_REJECTED' : 'PUSH_UNCONFIRMED',
+    message: excerpt(pushed),
+  };
+}
+
+// ===============================================================
+// == Pull request
+
+async function openPullRequest(
+  checkout: Checkout,
+  input: { target?: string; title?: string; body?: string; draft: boolean },
+  beforeMutation: BeforeMutation,
+): Promise<DeliverResult> {
+  const branch = await checkout.requireBranch();
+  const { remote, github } = await requireGitHub(checkout, branch);
+  const into = input.target ?? (await checkout.target(remote));
+  if (branch === into) stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch.`);
+
+  const head = await checkout.read(['rev-parse', 'HEAD']);
+  const existing = await github.pullRequest(branch);
+  const pushed = await remoteHead(checkout, remote, branch);
+  if (pushed.failure) return { status: 'failure', ...pushed.failure };
+  if (pushed.commit !== head)
+    stop('blocked', 'PUSH_FIRST', `${remote}/${branch} does not have the current commit yet.`);
+
+  if (existing?.state === 'open') {
+    if (input.target && existing.base.ref !== input.target)
+      stop('blocked', 'OTHER_TARGET', `The pull request targets ${existing.base.ref}.`);
+    const { title, body } = input;
+    const same = (title ?? existing.title) === existing.title && body === undefined;
+    if (!same) {
+      await beforeMutation('update the pull request');
+      const updated = await github.update(existing, { title, body });
+      if (updated.code !== 0) return refused(updated, 'PR_NOT_UPDATED');
+    }
+    return { status: 'success', data: describe(await github.reload(existing)) };
+  }
+
+  const title =
+    input.title ?? stop('blocked', 'TITLE_REQUIRED', 'A new pull request needs a title.');
+  await beforeMutation('open a pull request');
+  const created = await github.create({
+    ...{ head: branch, base: into, title },
+    ...{ body: input.body ?? '', draft: input.draft },
+  });
+  // > Look again even after an error, since the request may have arrived.
+  const opened = await github.pullRequest(branch);
+  if (opened?.state === 'open') return { status: 'success', data: describe(opened) };
+  return refused(created, 'PR_NOT_OPENED');
+}
+
+async function requireGitHub(checkout: Checkout, branch: string) {
+  const remote =
+    (await checkout.remote(branch)) ??
+    stop('blocked', 'NO_REMOTE', 'The repository has no remote.');
+  const github =
+    (await GitHub.of(checkout, remote)) ??
+    stop('blocked', 'NOT_ON_GITHUB', `${remote} is not a GitHub repository.`);
+  return { remote, github };
+}
+
+/** GitHub answers a refusal with a 4xx status. Anything else may have taken effect. */
+function refused(result: { stdout: string; stderr: string }, code: string): DeliverResult {
+  const certain = /HTTP 4\d\d/.test(result.stderr);
+  return { status: certain ? 'failure' : 'unknown', code, message: excerpt(result) };
+}
+
+// ===============================================================
+// == Merge
+
+interface MergeInput {
+  target?: string;
+  head: string;
+  message?: string;
+}
+
+async function merge(
+  checkout: Checkout,
+  input: MergeInput,
+  beforeMutation: BeforeMutation,
+): Promise<DeliverResult> {
+  const branch = await checkout.requireBranch();
+  const head = await checkout.read(['rev-parse', 'HEAD']);
+  if (head !== input.head)
+    stop('blocked', 'HEAD_CHANGED', `${branch} is at ${head}, not at the commit you verified.`);
+  const hasRemote = Boolean(await checkout.read(['remote']));
+  return hasRemote
+    ? mergePullRequest(checkout, branch, input, beforeMutation)
+    : mergeLocally(checkout, branch, input, beforeMutation);
+}
+
+async function mergePullRequest(
+  checkout: Checkout,
+  branch: string,
+  { head, message, target: named }: MergeInput,
+  beforeMutation: BeforeMutation,
+): Promise<DeliverResult> {
+  const { remote, github } = await requireGitHub(checkout, branch);
+  let pr =
+    (await github.pullRequest(branch)) ??
+    stop('blocked', 'NO_PULL_REQUEST', `${branch} has no pull request. Open one with \`pr\`.`);
+  if (pr.head.sha !== head)
+    stop('blocked', 'PR_HEAD_CHANGED', `The pull request ends at ${pr.head.sha}, not at ${head}.`);
+  if (named && pr.base.ref !== named)
+    stop('blocked', 'OTHER_TARGET', `The pull request targets ${pr.base.ref}.`);
+
+  if (!pr.merged_at) {
+    if (pr.state === 'closed')
+      stop('blocked', 'PR_CLOSED', `Pull request ${pr.number} was closed without merging.`);
+    const wasDraft = pr.draft;
+    if (wasDraft) {
+      await beforeMutation('mark the pull request ready');
+      const ready = await github.ready(pr);
+      if (ready.code !== 0) return refused(ready, 'PR_NOT_READY');
+    }
+    await beforeMutation('merge the pull request');
+    const merged = await github.merge(pr, head, message);
+    pr = await github.reload(pr);
+    if (!pr.merged_at) {
+      const result = refused(merged, 'PR_NOT_MERGED');
+      return wasDraft && result.status === 'failure' ? { ...result, status: 'partial' } : result;
+    }
+  }
+
+  const into = pr.base.ref;
+  const data = { commit: pr.merge_commit_sha, target: into, pullRequest: describe(pr) };
+  const left = await cleanUp(async (attempt) => {
+    await attempt('delete the remote branch', async () => {
+      const current = await remoteHead(checkout, remote, branch);
+      if (current.failure) return current.failure.message;
+      if (!current.commit) return undefined;
+      if (current.commit !== head) return 'It has newer commits.';
+      await beforeMutation('delete the remote branch');
+      const ref = `refs/heads/${branch}`;
+      // > The lease deletes the branch only while it still ends at the merged commit.
+      const lease = `--force-with-lease=${ref}:${head}`;
+      const deleted = await checkout.git(['push', lease, '--', remote, `:${ref}`], {
+        timeoutSeconds: 180,
+      });
+      return deleted.code === 0 ? undefined : excerpt(deleted);
+    });
+    await attempt(`update local ${into}`, async () => {
+      await beforeMutation('fetch');
+      const tracking = `refs/remotes/${remote}/${into}`;
+      const fetched = await checkout.git(
+        ['fetch', '--no-tags', '--', remote, `+refs/heads/${into}:${tracking}`],
+        { timeoutSeconds: 180 },
+      );
+      if (fetched.code !== 0) return excerpt(fetched);
+      const place = await checkoutFor(checkout, into, tracking, beforeMutation);
+      await beforeMutation(`update local ${into}`);
+      const updated = await place.git(['merge', '--ff-only', '--quiet', tracking]);
+      return updated.code === 0 ? undefined : excerpt(updated);
+    });
+    await attempt('delete the local branch', () =>
+      deleteLocalBranch(checkout, branch, head, into, data, beforeMutation),
+    );
+  });
+  return merged(data, left);
+}
+
+async function mergeLocally(
+  checkout: Checkout,
+  branch: string,
+  { head, message, target: named }: MergeInput,
+  beforeMutation: BeforeMutation,
+): Promise<DeliverResult> {
+  const into = named ?? (await checkout.target(undefined));
+  if (branch === into) stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch.`);
+  const tip =
+    (await checkout.commit(`refs/heads/${into}`)) ??
+    stop('blocked', 'NO_TARGET', `There is no local branch ${into}.`);
+  const finish = async (data: Record<string, unknown>) =>
+    merged(
+      data,
+      await cleanUp((attempt) =>
+        attempt('delete the local branch', () =>
+          deleteLocalBranch(checkout, branch, head, into, data, beforeMutation),
+        ),
+      ),
+    );
+  if (await checkout.isAncestor(head, tip))
+    return finish({ commit: tip, target: into, alreadyMerged: true });
+
+  const preview = await checkout.git(['merge-tree', '--write-tree', '--name-only', tip, head]);
+  if (preview.code !== 0)
+    stop('blocked', 'MERGE_CONFLICT', `Merge ${into} into ${branch} first.\n${excerpt(preview)}`);
+  const tree = preview.stdout.split('\n')[0]!;
+  await checkout.requireClean();
+  await checkout.requireIdle();
+
+  const place = await checkoutFor(checkout, into, undefined, beforeMutation);
+  const isExpected = async (where: Checkout) => (await where.find(['write-tree'])) === tree;
+  /** Return to the state before this call, unless someone else staged work in the meantime. */
+  const undo = async (): Promise<boolean> => {
+    const own = place.detached();
+    if (await own.commit('MERGE_HEAD')) {
+      if (!(await isExpected(own))) return false;
+      await own.read(['merge', '--abort']);
+    }
+    if (place === checkout && (await own.commit('HEAD')) === tip)
+      await own.read(['switch', '--quiet', branch]);
+    return true;
+  };
+
+  let recorded: Committed;
+  try {
+    await beforeMutation(`merge into ${into}`);
+    // > Committing separately keeps one path for hooks, signing and the unsigned fallback.
+    const started = await place.git([
+      ...['merge', '--no-ff', '--no-commit', '--no-overwrite-ignore', '--quiet'],
+      head,
+    ]);
+    recorded =
+      started.code === 0 && (await isExpected(place))
+        ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation)
+        : { code: 'MERGE_NOT_STARTED', message: excerpt(started) };
+  } catch (error) {
+    await undo().catch(() => {}); // < The original error matters more.
+    throw error;
+  }
+  if (!('code' in recorded)) {
+    const addedByHooks = await place.differences(tree, recorded.commit);
+    const { data } = success(recorded, addedByHooks);
+    return finish({ ...data, target: into });
+  }
+  if (await undo()) return { status: 'failure', ...recorded };
+  return {
+    status: 'partial',
+    code: 'MERGE_LEFT_OPEN',
+    message: `${place.place.directory} is on ${into} with an uncommitted merge. Something else was staged there since, by a hook or another process, so it was not undone.\n${recorded.message}`,
+  };
+}
+
+// -- Merge helpers
+
+/** A clean checkout on the target branch: the worktree that has it, else this one. */
+async function checkoutFor(
+  checkout: Checkout,
+  into: string,
+  start: string | undefined,
+  beforeMutation: BeforeMutation,
+): Promise<Checkout> {
+  const other = await checkout.checkoutOf(into);
+  if (other) {
+    await other.requireClean();
+    await other.requireIdle();
+    return other;
+  }
+  await checkout.requireClean();
+  await beforeMutation(`switch to ${into}`);
+  const exists = await checkout.commit(`refs/heads/${into}`);
+  const args = exists || !start ? [into] : ['--create', into, '--track', start];
+  const switched = await checkout.git(['switch', '--quiet', '--no-overwrite-ignore', ...args]);
+  if (switched.code !== 0) stop('failure', 'SWITCH_FAILED', excerpt(switched));
+  return checkout;
+}
+
+async function deleteLocalBranch(
+  checkout: Checkout,
+  branch: string,
+  head: string,
+  into: string,
+  data: Record<string, unknown>,
+  beforeMutation: BeforeMutation,
+): Promise<string | undefined> {
+  const tip = await checkout.commit(`refs/heads/${branch}`);
+  if (!tip) return undefined;
+  if (tip !== head) return 'It has newer commits.';
+  if (!(await checkout.isAncestor(head, `refs/heads/${into}`))) return `${into} does not have it.`;
+  const user = await checkout.checkoutOf(branch);
+  if (user) {
+    data.branchKeptAt = user.place.directory; // < Whoever owns that worktree removes it.
+    return undefined;
+  }
+  await beforeMutation('delete the local branch');
+  const deleted = await checkout.git(['branch', '--delete', '--force', '--', branch]);
+  return deleted.code === 0 ? undefined : excerpt(deleted);
+}
+
+/** Run every cleanup step and collect what is left. The merge stands, so no step may hide it. */
+async function cleanUp(
+  steps: (
+    attempt: (step: string, work: () => Promise<string | undefined>) => Promise<void>,
+  ) => Promise<void>,
+): Promise<string[]> {
+  const left: string[] = [];
+  await steps(async (step, work) => {
+    const problem = await work().catch((error: unknown) => {
+      if (error instanceof Stop) return error.result.message;
+      return excerpt({ stdout: '', stderr: String(error) });
+    });
+    if (problem) left.push(`${step}: ${problem}`);
+  });
+  return left;
+}
+
+function merged(data: Record<string, unknown>, left: string[]): DeliverResult {
+  return left.length
+    ? { status: 'partial', code: 'MERGED_CLEANUP_LEFT', data: { ...data, left } }
+    : { status: 'success', data };
+}

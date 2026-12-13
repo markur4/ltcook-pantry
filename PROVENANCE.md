@@ -13,5 +13,7 @@ Copied from [LTCook](https://github.com/markur4/LTCook) (MIT) at revision
 | `plugin/skills/goal/SKILL.md` | `modules/modes/ltcook-goal/skills/goal.md` | Skill header added. Managed-session directions replaced. |
 | `plugin/skills/goal/references/goal-template.md` | `modules/modes/ltcook-goal/templates/GOAL.md` | Two references to managed records replaced. |
 
-`src/deliver/seam.ts` is new code. Its outcome names and its rule to authorize
-each mutation come from LTCook's `runtime/src/operations/deliver-service.ts`.
+`src/deliver/` is new code that follows rules from LTCook's `deliver-service.ts`,
+`deliver-git.ts` and `deliver-remote.ts` in `runtime/src/operations/`: authorizing
+each mutation, confirming remote results, merging only the verified commit, and
+deleting a remote branch only while it still ends there.

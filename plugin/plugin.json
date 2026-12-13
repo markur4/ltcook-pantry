@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pantry",
   "version": "0.1.0",
-  "description": "Design, plan and goal methods for coding agents.",
+  "description": "Design, plan and goal methods, and tools that commit, push and merge by fixed rules.",
   "author": {
     "name": "markur4"
   },

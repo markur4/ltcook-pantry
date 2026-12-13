@@ -10,7 +10,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "verbatimModuleSyntax": true,
-    "types": ["bun", "node"]
+    "types": ["bun", "node"],
+    "resolveJsonModule": true
   },
   "include": ["src", "tests"]
 }

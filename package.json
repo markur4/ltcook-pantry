@@ -7,7 +7,8 @@
   "packageManager": "bun@1.4.4",
   "scripts": {
     "check": "prettier --check . && tsc --noEmit",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "build": "bun build src/mcp/main.ts --target=node --outfile=plugin/server/pantry.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
