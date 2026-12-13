@@ -4,8 +4,8 @@ Ingredients for any coding agent: planning skills and tool building blocks taken
 from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 
 > [!NOTE]
-> This is an early prototype. The skills are usable. The Deliver tool is a tested
-> contract without an implementation, so agents are not offered it yet.
+> This is an early prototype. The skills are usable. The Deliver tools are a
+> tested contract without an implementation, so agents are not offered them yet.
 
 ## What is inside
 

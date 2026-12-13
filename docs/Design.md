@@ -20,7 +20,7 @@ everything reusable follows a standard that other harnesses read too.
 - **Priorities:** Useful in daily work first, portable second, small always.
 - **Included now:** The Design, Plan and Goal methods as skills, one plugin that
   packages them, and a seam for the Deliver tool.
-- **Excluded now:** Any Deliver behavior, an MCP server in the plugin, changes to LTCook
+- **Excluded now:** A Deliver engine, an MCP server in the plugin, changes to LTCook
   or to the dotfiles skills, and publication.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
 
@@ -40,7 +40,7 @@ everything reusable follows a standard that other harnesses read too.
 - The portable manifest satisfies the published Agent Plugins 1.0.0 schema.
 - No skill refers to a file outside the plugin or needs LTCook's managed features.
 - Tests show that a Deliver engine cannot mutate without current approval, and
-  that a real MCP client can list and call the resulting tool.
+  that a real MCP client can list and call the resulting tools.
 
 ## Architecture
 
@@ -51,7 +51,7 @@ plugin/                      What a harness installs
 └── skills/                  Agent Skills, shared by both
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
-├── deliver/seam.ts          Contract for the Deliver tool
+├── deliver/seam.ts          Contract for the Deliver tools
 └── mcp/server.ts            Offers tools over MCP
 .claude-plugin/              Lists the plugin as a Claude Code marketplace
 ```
@@ -73,9 +73,9 @@ Deliver that LTCook wires together:
 - The **host** knows *who may deliver what*. In LTCook that is a Pass approval. In
   Claude Code it can be something much simpler.
 
-`createDeliverTool({ engine, host })` joins them into one `deliver` tool. The
-action names are deliberately not fixed, because choosing them is part of the
-coming refactor.
+`createDeliverTools({ engine, host })` joins them into one tool per action, such
+as `deliver_status` or `deliver_push`. The action names are deliberately not
+fixed, because choosing them is part of the coming refactor.
 
 ### What the seam guarantees
 
@@ -133,6 +133,30 @@ The engine has three duties that the seam cannot check, so engine tests must:
   correct, and Deliver used 4,417 to 6,904 more tokens per task. Its value has to
   come from safety or recovery, so the refactor should aim at a smaller tool.
 
+### Let Claude Code's permission prompts approve deliveries
+
+- **Decision:** In Claude Code, its own permission system decides whether a
+  Deliver tool may run. The pantry builds no approval system for it.
+- **Consequence: one tool per action.** Claude Code grants permission per MCP
+  tool, and an allow rule cannot name a parameter. With a single `deliver` tool,
+  allowing `status` would also allow `push`.
+  [Documentation](https://code.claude.com/docs/en/permissions#mcp)
+- **Consequence: one visible effect per action.** Claude Code asks before the
+  call and cannot prompt again halfway. Committing, pushing, opening a PR and
+  merging are therefore separate actions.
+- **No prompts of its own.** Deliver never marks a tool to always ask. Whether a
+  merge may proceed is up to the user's agent instructions and permission rules,
+  so an approved plan can be delivered without further questions.
+- **Merging in auto mode.** Auto mode's classifier allows pushes and matching pull
+  requests, but by default it blocks merging a pull request that no human
+  approved. A user who wants merges to proceed adds an allow rule for the merge
+  tool alone. Narrow allow rules
+  [stay in effect](https://code.claude.com/docs/en/permission-modes) in auto mode.
+- **Trade-off:** The Claude Code host cannot tell whether a person or a saved rule
+  approved the call. It adds no approval of its own. The checks before each
+  mutation still stop a cancelled call, and hosts with their own approvals, such
+  as LTCook, still use them fully.
+
 ### Keep the plugin in a subdirectory
 
 - **Decision:** The plugin is `plugin/`, and the repository root is its marketplace.
@@ -142,7 +166,7 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 ## What comes next
 
-1. 🔧 Refactor Deliver behind the seam and choose its actions and host.
+1. 🔧 Choose Deliver's actions and refactor its engine behind the seam.
 2. 🔎 Compare LTCook's Search, Locate and RIED with Claude Code's own search.
    Extract them only if they win.
 3. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
@@ -150,8 +174,6 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 ## Open questions
 
-- **Who approves a delivery in Claude Code?** Options include Claude Code's own
-  permission prompts, an approved plan file, or a branch naming rule.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.
