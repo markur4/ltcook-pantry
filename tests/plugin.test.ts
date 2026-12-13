@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
-import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const plugin = path.join(import.meta.dir, '../plugin');
@@ -13,6 +15,32 @@ test('both plugin manifests describe the same plugin', async () => {
   ]);
   delete portable.$schema;
   expect(portable).toEqual(claude);
+});
+
+test('the session-start hook prints the workflows of the session directory', async () => {
+  const [{ command, args }] = (await json('hooks/hooks.json')).hooks.SessionStart[0].hooks;
+  const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
+  try {
+    writeFileSync(path.join(place, 'package.json'), '{ "scripts": { "simmer": "x" } }');
+    // > Claude Code fills in the plugin's folder and sends the session's directory as JSON.
+    const start = (cwd: string) =>
+      spawnSync(
+        command,
+        args.map((arg: string) => arg.replace('${CLAUDE_PLUGIN_ROOT}', plugin)),
+        { input: JSON.stringify({ hook_event_name: 'SessionStart', cwd }), encoding: 'utf8' },
+      );
+    const shown = start(place);
+    expect(shown.stdout.split('\n')).toEqual([
+      'Dev workflows in this repository. Check here before you write a script.',
+      'package.json, run with: npm run <script>',
+      '    simmer',
+      'Refresh or filter this list with the workflows_list tool.',
+      '',
+    ]);
+    expect(start(path.join(place, 'missing'))).toMatchObject({ status: 0, stdout: '', stderr: '' });
+  } finally {
+    rmSync(place, { recursive: true, force: true });
+  }
 });
 
 test('skills do not depend on LTCook', async () => {

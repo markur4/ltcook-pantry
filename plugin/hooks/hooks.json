@@ -1,0 +1,18 @@
+{
+  "description": "Shows the repository's dev workflows when a session starts, resumes, is cleared or is compacted.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "session-start"],
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -16751,17 +16751,44 @@ var onUnexpectedError = (error) => {
   console.error(excerpt({ stdout: "", stderr: text }));
 };
 var run = createRun();
-var server = createPantryServer({
-  tools: [
-    ...createDeliverTools({
-      engine: createDeliverEngine({ run, workspace }),
-      host: harness,
-      onUnexpectedError
-    }),
-    createWorkflowsTool(run)
-  ],
-  workspace,
-  version: package_default.version,
-  onUnexpectedError
-});
-await server.connect(new StdioServerTransport);
+if (process.argv[2] === "session-start")
+  await printWorkflows();
+else {
+  const server = createPantryServer({
+    tools: [
+      ...createDeliverTools({
+        engine: createDeliverEngine({ run, workspace }),
+        host: harness,
+        onUnexpectedError
+      }),
+      createWorkflowsTool(run)
+    ],
+    workspace,
+    version: package_default.version,
+    onUnexpectedError
+  });
+  await server.connect(new StdioServerTransport);
+}
+async function printWorkflows() {
+  setTimeout(() => process.exit(0), 12000).unref();
+  try {
+    let input = "";
+    if (!process.stdin.isTTY)
+      for await (const text of process.stdin.setEncoding("utf8"))
+        input += text;
+    let directory = workspace;
+    try {
+      const { cwd } = JSON.parse(input);
+      if (typeof cwd === "string" && cwd)
+        directory = cwd;
+    } catch {}
+    const list = await listWorkflows({
+      run,
+      place: locate(directory),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (list)
+      console.log(`${list.text}
+Refresh or filter this list with the workflows_list tool.`);
+  } catch {}
+}
