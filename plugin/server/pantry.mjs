@@ -14139,7 +14139,7 @@ var package_default = {
   }
 };
 
-// src/deliver/run.ts
+// src/place/run.ts
 import { spawn } from "node:child_process";
 var maxOutput = 8 * 1024 * 1024;
 function locate(directory, workspace, platform = process.platform) {

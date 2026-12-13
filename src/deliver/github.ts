@@ -1,7 +1,7 @@
 /** The GitHub calls Deliver needs, made through the GitHub CLI and its login. */
 import * as z from 'zod';
 import { type Checkout, stop } from './checkout.js';
-import { excerpt, type RunResult } from './run.js';
+import { excerpt, type RunResult } from '../place/run.js';
 
 const pullRequest = z.object({
   number: z.number(),

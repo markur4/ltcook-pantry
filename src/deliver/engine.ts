@@ -2,7 +2,7 @@
 import * as z from 'zod';
 import { Checkout, type Committed, Stop, stop } from './checkout.js';
 import { GitHub, type PullRequest } from './github.js';
-import { excerpt, locate, type Run } from './run.js';
+import { excerpt, locate, type Run } from '../place/run.js';
 import {
   defineDeliverAction,
   type DeliverEngine,

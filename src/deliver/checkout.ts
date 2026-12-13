@@ -1,5 +1,5 @@
 /** One Git checkout, and the local facts and commits Deliver needs from it. */
-import { excerpt, type Place, type Run, type RunResult } from './run.js';
+import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
 import type { DeliverResult } from './seam.js';
 
 /** Ends an action with a result the agent should see. */

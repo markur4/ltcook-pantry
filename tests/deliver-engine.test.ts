@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createDeliverEngine } from '../src/deliver/engine.js';
-import { createRun, excerpt, locate } from '../src/deliver/run.js';
+import { createRun, excerpt, locate } from '../src/place/run.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 
 const places: string[] = [];

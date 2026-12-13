@@ -1,4 +1,4 @@
-/** Runs Git and the GitHub CLI where a repository lives, including WSL from Windows. */
+/** Runs programs where a repository lives, including WSL from Windows. */
 import { spawn } from 'node:child_process';
 
 export interface Place {
@@ -24,7 +24,7 @@ export interface RunResult {
 
 export type Run = (
   place: Place,
-  command: 'git' | 'gh',
+  command: string,
   args: readonly string[],
   options: RunOptions,
 ) => Promise<RunResult>;
