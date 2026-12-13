@@ -27,21 +27,51 @@ the `PATH` that Windows gives it.
 
 ## Use it in Claude Code
 
-Try it for one session without installing anything:
+Install it from GitHub:
+
+```shell
+claude plugin marketplace add markur4/ltcook-pantry
+claude plugin install pantry@ltcook-pantry
+```
+
+This installs the plugin for your user. The terminal, the desktop app and the VS
+Code extension read the same settings, so each of them loads it in every new
+session on this computer. Cloud sessions do not.
+
+The desktop app does not put `claude` on the `PATH`, but the program it brings
+along accepts the same commands. In version 2.1.345 on Windows that program lies
+below `%LOCALAPPDATA%\Claude-Data`. This route is tried with that version, in the
+desktop app on Windows with repositories in WSL.
+
+To try a checkout for one session without installing anything:
 
 ```shell
 claude --plugin-dir ./plugin
 ```
 
-Or install it from a checkout:
-
-```shell
-claude plugin marketplace add ./
-claude plugin install pantry@ltcook-pantry
-```
-
 The skills appear as `/pantry:design`, `/pantry:plan` and `/pantry:goal`. If you
 already have personal skills with those names, both versions are listed.
+
+### Check that it loaded
+
+1. Run `claude plugin list`. It names `pantry@ltcook-pantry` with its version and
+   the state `enabled`.
+2. Start a new session in a repository that has a justfile or package scripts. A
+   session that was already open loads the plugin after `/reload-plugins`.
+3. Ask the session which command runs the checks. It can answer from the list of
+   dev workflows that the plugin put into its context, without calling a tool.
+4. Ask which pantry tools it has. It names the five `deliver_*` tools and
+   `workflows_list`.
+
+### Update it
+
+```shell
+claude plugin marketplace update ltcook-pantry
+claude plugin update pantry@ltcook-pantry
+```
+
+The update applies in the next session. Claude Code compares version numbers. While
+the plugin's `version` stays the same, `plugin update` keeps the installed copy.
 
 ### Let deliveries run without prompts
 
