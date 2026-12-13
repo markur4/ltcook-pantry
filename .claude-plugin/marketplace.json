@@ -1,0 +1,12 @@
+{
+  "name": "ltcook-pantry",
+  "description": "Ingredients for any coding agent, taken from LTCook.",
+  "owner": { "name": "markur4" },
+  "plugins": [
+    {
+      "name": "pantry",
+      "source": "./plugin",
+      "description": "Design, plan and goal methods for coding agents."
+    }
+  ]
+}
