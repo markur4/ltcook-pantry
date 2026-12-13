@@ -8,6 +8,7 @@ import {
   type DeliverGrant,
   type DeliverOperation,
   type DeliverRequest,
+  type DeliverResult,
 } from '../src/deliver/seam.js';
 import { createPantryServer } from '../src/mcp/server.js';
 
@@ -136,9 +137,9 @@ test('stops when approval is withdrawn or its scope changes between mutations', 
 
 test('calls a failure unknown once a mutation may have happened, without leaking the error', async () => {
   const early = setup({ failAfter: 'start' });
-  expect(await early.invoke(commit)).toEqual({ status: 'failure', code: 'ENGINE_ERROR' });
+  expect(await early.invoke(commit)).toEqual({ status: 'failure', code: 'UNEXPECTED_ERROR' });
   const late = setup({ failAfter: 'commit' });
-  expect(await late.invoke(commit)).toEqual({ status: 'unknown', code: 'ENGINE_ERROR' });
+  expect(await late.invoke(commit)).toEqual({ status: 'unknown', code: 'UNEXPECTED_ERROR' });
   expect(late.errors).toHaveLength(1);
 });
 
@@ -160,6 +161,80 @@ test('keeps a read action from mutating', async () => {
   expect(effects).toEqual([]);
 });
 
+test('reports a failing host by code at the opening check and before a mutation', async () => {
+  for (const failing of [undefined, 'commit', 'push']) {
+    const { invoke, errors } = setup({
+      grants: ({ mutation }) => {
+        if (mutation === failing) throw new Error('https://user:hunter2@example.com');
+        return granted;
+      },
+    });
+    expect(await invoke(commit)).toEqual({
+      status: failing === 'push' ? 'unknown' : 'failure',
+      code: 'UNEXPECTED_ERROR',
+    });
+    expect(errors).toHaveLength(1);
+  }
+});
+
+/** Run one action whose engine ignores the rules in the way `run` describes. */
+function carelessTool(
+  run: (operation: DeliverOperation<Scope>) => Promise<DeliverResult>,
+  refuse?: string,
+) {
+  const tool = createDeliverTool<Scope>({
+    host: {
+      async authorize({ mutation }) {
+        return refuse && mutation === refuse ? { allowed: false, reason: 'Paused.' } : granted;
+      },
+    },
+    engine: {
+      go: defineDeliverAction({
+        description: 'Go.',
+        effect: 'local',
+        input: z.strictObject({}),
+        run: (_input, operation: DeliverOperation<Scope>) => run(operation),
+      }),
+    },
+  });
+  return () =>
+    tool.invoke({ action: 'go' }, { workspace: '/checkout', signal: new AbortController().signal });
+}
+
+test('an engine cannot hide a withdrawn approval', async () => {
+  const hide = async ({ beforeMutation }: DeliverOperation<Scope>): Promise<DeliverResult> => {
+    await beforeMutation('commit').catch(() => {});
+    await beforeMutation('push').catch(() => {});
+    return { status: 'success' };
+  };
+  expect(await carelessTool(hide, 'commit')()).toMatchObject({
+    status: 'blocked',
+    code: 'AUTHORIZATION_WITHDRAWN',
+  });
+  expect(await carelessTool(hide, 'push')()).toMatchObject({
+    status: 'partial',
+    code: 'AUTHORIZATION_WITHDRAWN',
+  });
+});
+
+test('refuses a mutation after the action returned', async () => {
+  let kept: DeliverOperation<Scope> | undefined;
+  const invoke = carelessTool(async (operation) => {
+    kept = operation;
+    return { status: 'success' };
+  });
+  await invoke();
+  await expect(kept!.beforeMutation('commit')).rejects.toThrow('already returned');
+});
+
+test('keeps a checked failure after an approved mutation', async () => {
+  const invoke = carelessTool(async ({ beforeMutation }) => {
+    await beforeMutation('commit');
+    return { status: 'failure', code: 'HOOK_REJECTED' };
+  });
+  expect(await invoke()).toEqual({ status: 'failure', code: 'HOOK_REJECTED' });
+});
+
 test('works through a real MCP client', async () => {
   const { tool } = setup();
   const server = createPantryServer({ tools: [tool], workspace: '/checkout', version: '0.0.0' });
@@ -173,9 +248,40 @@ test('works through a real MCP client', async () => {
     expect(await client.callTool({ name: 'deliver', arguments: commit })).toMatchObject({
       content: [{ type: 'text', text: '{"status":"success"}' }],
     });
+    expect(JSON.stringify(tools[0]?.inputSchema)).not.toContain('$schema');
     expect(
       await client.callTool({ name: 'deliver', arguments: { action: 'launch' } }),
-    ).toMatchObject({ isError: true });
+    ).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('action') }] });
+    await expect(client.callTool({ name: 'dance' })).rejects.toThrow('Unknown tool');
+  } finally {
+    await client.close();
+  }
+});
+
+test('an MCP client does not see unexpected error text', async () => {
+  const errors: unknown[] = [];
+  const server = createPantryServer({
+    tools: [
+      {
+        name: 'burn',
+        description: 'Fails.',
+        inputSchema: { type: 'object' },
+        readOnly: true,
+        invoke: () => Promise.reject(new Error('https://user:hunter2@example.com')),
+      },
+    ],
+    workspace: '/checkout',
+    version: '0.0.0',
+    onUnexpectedError: (error) => errors.push(error),
+  });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  try {
+    const result = await client.callTool({ name: 'burn' });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).not.toContain('hunter2');
+    expect(errors).toHaveLength(1);
   } finally {
     await client.close();
   }

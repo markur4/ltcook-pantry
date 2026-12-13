@@ -1,5 +1,11 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError,
+} from '@modelcontextprotocol/sdk/types.js';
+import * as z from 'zod';
 import type { Tool } from '../tools/tool.js';
 
 /** Offer pantry tools over MCP. The caller connects the transport. */
@@ -7,10 +13,13 @@ export function createPantryServer({
   tools,
   workspace,
   version,
+  onUnexpectedError,
 }: {
   tools: readonly Tool[];
   workspace: string;
   version: string;
+  /** Receives errors the client only sees as a general message. */
+  onUnexpectedError?: (error: unknown) => void;
 }): Server {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length) throw new Error('Pantry tools must have unique names.');
@@ -26,14 +35,17 @@ export function createPantryServer({
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+    const tool = byName.get(params.name);
+    if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
-      const tool = byName.get(params.name);
-      if (!tool) throw new Error(`Unknown pantry tool: ${params.name}`);
       const result = await tool.invoke(params.arguments ?? {}, { workspace, signal });
       return { content: [{ type: 'text', text: JSON.stringify(result) }] };
     } catch (error) {
-      const text = error instanceof Error ? error.message : 'The tool failed.';
-      return { isError: true, content: [{ type: 'text', text }] };
+      // > Input errors help the agent correct its call. Other errors can contain credentials.
+      if (error instanceof z.ZodError)
+        return { isError: true, content: [{ type: 'text', text: z.prettifyError(error) }] };
+      onUnexpectedError?.(error);
+      return { isError: true, content: [{ type: 'text', text: 'The tool failed unexpectedly.' }] };
     }
   });
   return server;

@@ -112,8 +112,8 @@ If the proposed scope changes materially before presentation, update the tree
 and resolve the changed scope. Explain minor estimate adjustments with the
 Plan. Use line estimates only to communicate expected scope. Judge completed
 work against the agreed outcomes and acceptance criteria. Present the complete
-revision for approval of the included Passes. Present a fresh revision if the contents, scope or binding
-change before approval. Preserve the approved revision, track delivery in the
+revision for approval of the included Passes. Present a fresh revision if the
+contents, scope or binding change before approval. Preserve the approved revision, track delivery in the
 active checklist, and use the accepted scope to advance eligible work.
 
 Use the harness's own plan approval when it has one. Drafting a Plan grants no

@@ -1,11 +1,11 @@
 /** What every pantry tool receives, whichever harness or transport calls it. */
 export interface ToolContext {
-  /** Absolute path of the checkout the call concerns. */
+  /** Absolute path of the checkout the tool was opened for. */
   workspace: string;
   signal: AbortSignal;
 }
 
-/** A harness-neutral tool. Transports such as MCP adapt this shape and add no behavior. */
+/** A harness-neutral tool. Transports such as MCP only translate it. */
 export interface Tool {
   name: string;
   description: string;

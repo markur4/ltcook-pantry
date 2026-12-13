@@ -15,6 +15,16 @@ test('both plugin manifests describe the same plugin', async () => {
   expect(portable).toEqual(claude);
 });
 
+test('skills do not depend on LTCook', async () => {
+  const dependent: string[] = [];
+  for await (const file of new Glob('skills/**/*.md').scan(plugin)) {
+    const text = await Bun.file(path.join(plugin, file)).text();
+    if (/ltcook|paseo|managed (?:session|execution)|authenticated/i.test(text))
+      dependent.push(file);
+  }
+  expect(dependent).toEqual([]);
+});
+
 test('skills link only to files that ship inside the plugin', async () => {
   const missing: string[] = [];
   for await (const file of new Glob('skills/**/*.md').scan(plugin)) {

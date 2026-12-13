@@ -24,10 +24,9 @@ ambiguity and reuse decisions the user has already made.
    Track progress in the harness's task list when it has one, otherwise in `TODO.md`.
    Preserve historical documents as evidence.
 3. Present the exact Plan, Goal revision, and pursuit rules that affect
-   authority. Use the authenticated approval and start operation where
-   supported. At the user's request, attach a compatible already approved Plan
-   and pursue only its authorized scope. Obtain revised approval for a
-   material change to the objective, pursuit rules, Design, Change Scope, or
+   authority, and wait for the user's approval. At the user's request, attach a
+   compatible already approved Plan and pursue only its authorized scope. Obtain
+   revised approval for a material change to the objective, pursuit rules, Design, Change Scope, or
    authorization.
 4. Advance eligible work through the existing authorized workflow. A completed
    model turn can make an agent available. A Task awaiting its report remains
@@ -35,12 +34,12 @@ ambiguity and reuse decisions the user has already made.
    Require acceptance of the Tasks and evidence for the Plan’s required review,
    verification, integration, and cleanup before recording completion.
    Continue independent authorized Tasks while other Tasks wait on blockers.
-5. Honor authenticated Pause, Resume, and Abandon actions. Persist the reason
-   for waiting and preserve recoverable state. Pause stops new dispatch and
-   closes admission to new mutations at the safe boundary. Resume rechecks
-   current authorization and recovers pending operations using their recorded
-   identities. Reconcile uncertain outcomes before a retry. Abandon ends
-   future pursuit and leaves resource retirement to authorized cleanup.
+5. Follow the user when they pause, resume or abandon the Goal.
+   - **Pause:** Start nothing new, finish or stop current work at a safe point,
+     and record the reason and what is needed to continue.
+   - **Resume:** Confirm that the approval still covers the work. Check the
+     actual state of anything uncertain before retrying it.
+   - **Abandon:** End the pursuit. Remove resources only with permission.
 6. Complete the Goal when accepted evidence satisfies the objective and
    required delivery is complete. Stop pursuit when the approved bound is
    exhausted. When a decision or missing prerequisite affects only part of
