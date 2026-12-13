@@ -39,6 +39,10 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
 - **Record copied material** in [PROVENANCE.md](PROVENANCE.md).
 - **Update both manifests together**: `plugin/plugin.json` and
   `plugin/.claude-plugin/plugin.json`, and `plugin/mcp.json` and `plugin/.mcp.json`.
+- **Raise the version when the plugin changes**, in `package.json` and in both
+  plugin manifests. Claude Code keeps an installed copy while the version is the
+  same, so `claude plugin update` does not pick up a change that has no new
+  version.
 
 ## Tools
 
