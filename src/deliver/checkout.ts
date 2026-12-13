@@ -13,8 +13,13 @@ export function stop(status: DeliverResult['status'], code: string, message: str
   throw new Stop({ status, code, message });
 }
 
+/** `signingFailure` says why a commit has no signature although Git should sign. */
 export type Committed =
-  { commit: string; signed: boolean; signingFailed: boolean } | { code: string; message: string };
+  { commit: string; signed: boolean; signingFailure?: string } | { code: string; message: string };
+
+/** Messages of signers that are missing, stopped or locked, rather than refused by a person. */
+const brokenSigner =
+  /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
 
 interface GitOptions {
   input?: string;
@@ -34,11 +39,17 @@ export class Checkout {
       signal,
       timeoutSeconds: 30,
     });
-    if (found.code === 127) stop('blocked', 'GIT_UNAVAILABLE', 'Git is not installed there.');
+    if (found.code === 127)
+      stop('blocked', 'GIT_UNAVAILABLE', `No Git or no directory at ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, '');
     if (found.code !== 0 || !directory)
       stop('blocked', 'NOT_A_CHECKOUT', `No Git checkout was found at ${place.directory}.`);
     return new Checkout(run, { ...place, directory }, signal);
+  }
+
+  /** The same checkout for tidying up, which must finish even after the call was cancelled. */
+  detached(): Checkout {
+    return new Checkout(this.run, this.place, AbortSignal.timeout(60_000));
   }
 
   // -- Git access
@@ -145,31 +156,37 @@ export class Checkout {
   // -- Commits
 
   /**
-   * Commit what is staged, or a prepared merge. When the signer is broken, commit
-   * without a signature. Hook failures, timeouts and refusals never fall back.
+   * Commit the given paths, or a prepared merge. When the signer is known to be
+   * broken, commit without a signature. Nothing else falls back: no hook failure,
+   * timeout, refusal or unknown signing error.
    */
   async record(
     message: string,
     beforeMutation: (mutation: string) => Promise<void>,
+    paths: readonly string[] = [],
   ): Promise<Committed> {
     const before = await this.commit('HEAD');
     const attempt = async (options: string[]) => {
       const result = await this.git(
-        ['commit', '--quiet', '--cleanup=whitespace', '--file=-', ...options],
+        [
+          ...['commit', '--quiet', '--cleanup=whitespace', '--file=-', ...options],
+          // > `--only` keeps out whatever another process stages in the meantime.
+          ...(paths.length ? ['--only', '--', ...paths] : []),
+        ],
         // > The message arrives on standard input, so a signer finds nothing else to read there.
-        { input: message, timeoutSeconds: 60 },
+        { input: message, timeoutSeconds: 60, env: { GIT_LITERAL_PATHSPECS: '1' } },
       );
       const after = await this.commit('HEAD');
       return { result, commit: after === before ? undefined : after }; // < HEAD decides, not the exit code.
     };
-    const describe = async (commit: string, signingFailed: boolean): Promise<Committed> => {
+    const describe = async (commit: string, signingFailure?: string): Promise<Committed> => {
       const headers = (await this.read(['cat-file', 'commit', commit])).split('\n\n', 1)[0]!;
-      return { commit, signed: /^gpgsig/m.test(headers), signingFailed };
+      return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
     };
 
     await beforeMutation('commit');
     const first = await attempt([]);
-    if (first.commit) return describe(first.commit, false);
+    if (first.commit) return describe(first.commit);
     if (first.result.timedOut)
       return {
         code: 'COMMIT_TIMED_OUT',
@@ -181,14 +198,12 @@ export class Checkout {
       first.result.stderr,
     );
     if (!signs || !unsigned) return { code: 'COMMIT_REJECTED', message: excerpt(first.result) };
-    // > A person who refuses to sign has decided. A refused connection is a broken signer.
-    const refusal = first.result.stderr.replaceAll(/connection refused/gi, '');
-    if (/cancel|denied|declin|refus|reject/i.test(refusal))
-      return { code: 'SIGNING_REFUSED', message: excerpt(first.result) };
+    if (!brokenSigner.test(first.result.stderr))
+      return { code: 'SIGNING_FAILED', message: excerpt(first.result) };
 
     await beforeMutation('commit without a signature');
     const second = await attempt(['--no-gpg-sign']);
-    if (second.commit) return describe(second.commit, true);
+    if (second.commit) return describe(second.commit, excerpt(first.result));
     return { code: 'COMMIT_REJECTED', message: excerpt(second.result) };
   }
 }

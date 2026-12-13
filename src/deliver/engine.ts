@@ -1,6 +1,6 @@
 /** Deliver's actions: from changed files in a checkout to a merge into the target branch. */
 import * as z from 'zod';
-import { Checkout, Stop, stop } from './checkout.js';
+import { Checkout, type Committed, Stop, stop } from './checkout.js';
 import { GitHub, type PullRequest } from './github.js';
 import { excerpt, locate, type Run } from './run.js';
 import {
@@ -62,7 +62,7 @@ export function createDeliverEngine({
     }),
     commit: defineDeliverAction({
       description:
-        'Commit the named files or directories and nothing else. Signs when Git is configured to, and commits unsigned only when the signer is broken.',
+        'Commit the named files or directories and nothing else. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken.',
       effect: 'local',
       input: z.strictObject({
         ...inCheckout,
@@ -220,7 +220,8 @@ async function commit(
     (await checkout.changes()).filter(({ state }) => !' ?'.includes(state[0]!));
 
   await checkout.requireIdle();
-  const others = (await staged()).filter(({ path }) => !named(path));
+  const before = await staged();
+  const others = before.filter(({ path }) => !named(path));
   if (others.length)
     stop(
       'blocked',
@@ -233,11 +234,19 @@ async function commit(
     ['add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'],
     { input: paths.join('\0'), env: { GIT_LITERAL_PATHSPECS: '1' } },
   );
-  if (added.code !== 0) return { status: 'partial', code: 'NOT_STAGED', message: excerpt(added) };
+  if (added.code !== 0) {
+    // > Git stages nothing for an unknown path, but may stage the rest when one is ignored.
+    const unchanged = JSON.stringify(await staged()) === JSON.stringify(before);
+    return {
+      status: unchanged ? 'failure' : 'partial',
+      code: 'NOT_STAGED',
+      message: excerpt(added),
+    };
+  }
   if (!(await staged()).length)
     return { status: 'failure', code: 'NOTHING_TO_COMMIT', message: 'Those paths are unchanged.' };
 
-  const recorded = await checkout.record(message, beforeMutation);
+  const recorded = await checkout.record(message, beforeMutation, paths);
   if ('code' in recorded)
     return {
       status: 'partial',
@@ -483,25 +492,47 @@ async function mergeLocally(
   const preview = await checkout.git(['merge-tree', '--write-tree', '--name-only', tip, head]);
   if (preview.code !== 0)
     stop('blocked', 'MERGE_CONFLICT', `Merge ${into} into ${branch} first.\n${excerpt(preview)}`);
+  const tree = preview.stdout.split('\n')[0]!;
   await checkout.requireClean();
   await checkout.requireIdle();
 
   const place = await checkoutFor(checkout, into, undefined, beforeMutation);
-  const switched = place === checkout;
-  await beforeMutation(`merge into ${into}`);
-  // > Committing separately keeps one path for hooks, signing and the unsigned fallback.
-  const started = await place.git(['merge', '--no-ff', '--no-commit', '--quiet', head]);
-  const recorded =
-    started.code === 0 && (await place.commit('MERGE_HEAD')) === head
-      ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation)
-      : { code: 'MERGE_NOT_STARTED', message: excerpt(started) };
-  if ('code' in recorded) {
-    // > The checkout was clean before, so this only undoes the merge started above.
-    if (await place.commit('MERGE_HEAD')) await place.read(['merge', '--abort']);
-    if (switched) await place.read(['switch', '--quiet', branch]);
-    return { status: 'failure', ...recorded };
+  const isExpected = async (where: Checkout) => (await where.find(['write-tree'])) === tree;
+  /** Return to the state before this call, unless someone else staged work in the meantime. */
+  const undo = async (): Promise<boolean> => {
+    const own = place.detached();
+    if (await own.commit('MERGE_HEAD')) {
+      if (!(await isExpected(own))) return false;
+      await own.read(['merge', '--abort']);
+    }
+    if (place === checkout && (await own.commit('HEAD')) === tip)
+      await own.read(['switch', '--quiet', branch]);
+    return true;
+  };
+
+  let recorded: Committed;
+  try {
+    await beforeMutation(`merge into ${into}`);
+    // > Committing separately keeps one path for hooks, signing and the unsigned fallback.
+    const started = await place.git([
+      ...['merge', '--no-ff', '--no-commit', '--no-overwrite-ignore', '--quiet'],
+      head,
+    ]);
+    recorded =
+      started.code === 0 && (await isExpected(place))
+        ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation)
+        : { code: 'MERGE_NOT_STARTED', message: excerpt(started) };
+  } catch (error) {
+    await undo().catch(() => {}); // < The original error matters more.
+    throw error;
   }
-  return finish({ ...recorded, target: into });
+  if (!('code' in recorded)) return finish({ ...recorded, target: into });
+  if (await undo()) return { status: 'failure', ...recorded };
+  return {
+    status: 'partial',
+    code: 'MERGE_LEFT_OPEN',
+    message: `The merge in ${place.place.directory} is not committed, and other work was staged there since.\n${recorded.message}`,
+  };
 }
 
 // -- Merge helpers
@@ -523,7 +554,7 @@ async function checkoutFor(
   await beforeMutation(`switch to ${into}`);
   const exists = await checkout.commit(`refs/heads/${into}`);
   const args = exists || !start ? [into] : ['--create', into, '--track', start];
-  const switched = await checkout.git(['switch', '--quiet', ...args]);
+  const switched = await checkout.git(['switch', '--quiet', '--no-overwrite-ignore', ...args]);
   if (switched.code !== 0) stop('failure', 'SWITCH_FAILED', excerpt(switched));
   return checkout;
 }

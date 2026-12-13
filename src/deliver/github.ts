@@ -36,7 +36,10 @@ export class GitHub {
       ['remote', 'get-url', remote], // < Resolves `insteadOf` shortcuts.
     ]) {
       const url = await checkout.find(lookup);
-      const name = /github\.com[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? '')?.[1];
+      const name =
+        /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:ssh\.|www\.)?github\.com(?::\d+)?[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(
+          url ?? '',
+        )?.[1];
       if (name) return new GitHub(checkout, name);
     }
     return undefined;

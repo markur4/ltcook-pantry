@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,12 +33,13 @@ function kitchen({ remote = false, gh = true } = {}) {
     chmodSync(at(name), 0o755);
     return at(name);
   };
+  if (!gh) for (const tool of ['git', 'sh']) symlinkSync(Bun.which(tool)!, at('bin', tool));
   if (gh) script('bin/gh', `exec node '${path.join(import.meta.dir, 'fake-gh.mjs')}' "$@"`);
   writeFileSync(at('gh.json'), JSON.stringify({ pulls: [], calls: [] }));
   writeFileSync(at('config'), '[user]\nname = Cook\nemail = cook@example.com\n');
   const env = {
     ...process.env,
-    PATH: gh ? `${bin}:${process.env.PATH}` : process.env.PATH,
+    PATH: gh ? `${bin}:${process.env.PATH}` : bin,
     GIT_CONFIG_GLOBAL: at('config'),
     GIT_CONFIG_SYSTEM: '/dev/null',
     FAKE_GH_STATE: at('gh.json'),
@@ -62,24 +64,27 @@ function kitchen({ remote = false, gh = true } = {}) {
     git('push', '--quiet', '-u', 'origin', 'main');
   }
   const mutations: string[] = [];
-  const host = { refuses: false };
+  const host: { refuses: boolean; onMutation?: (mutation: string) => unknown } = {
+    refuses: false,
+  };
   const tools = createDeliverTools({
     engine: createDeliverEngine({ run: createRun(env), workspace: repo }),
     host: {
       authorize: async ({ mutation }) => {
         if (mutation && host.refuses) return { allowed: false, reason: 'Paused.' };
         if (mutation) mutations.push(mutation);
+        if (mutation) host.onMutation?.(mutation);
         return { allowed: true, scopeId: 'test', scope: undefined };
       },
     },
-    onUnexpectedError: (error) => console.error(error),
+    onUnexpectedError: () => {}, // < Some tests cause these on purpose.
   });
-  const deliver = (action: string, input: object = {}) =>
+  const deliver = (action: string, input: object = {}, signal = new AbortController().signal) =>
     tools
       .find(({ name }) => name === `deliver_${action}`)!
       .invoke(input, {
         workspace: repo,
-        signal: new AbortController().signal,
+        signal,
       }) as Promise<DeliverResult>;
   /** A branch with one committed change. Returns its commit. */
   const cook = (branch: string, dish = branch) => {
@@ -107,7 +112,7 @@ test('commits only the named paths, including deleted and oddly named files', as
   });
   expect(result).toMatchObject({
     status: 'success',
-    data: { commit: git('rev-parse', 'HEAD'), signed: false, signingFailed: false },
+    data: { commit: git('rev-parse', 'HEAD'), signed: false },
   });
   expect(git('log', '-1', '--format=%B')).toBe(
     'feat: 🍲 stew\n\n#### IMPLEMENTATION\nkeeps headings',
@@ -154,7 +159,7 @@ test('shows why a hook rejected the commit and does not bypass it', async () => 
   expect(git('rev-parse', 'HEAD')).toBe(before);
 });
 
-test('signs, falls back when the signer is broken, and stops when a person refuses', async () => {
+test('signs, and commits unsigned only for a signer known to be broken', async () => {
   const { deliver, git, write, script, at, mutations } = kitchen();
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', at('key')]);
   git('config', 'commit.gpgsign', 'true');
@@ -162,25 +167,48 @@ test('signs, falls back when the signer is broken, and stops when a person refus
   git('config', 'user.signingkey', at('key.pub'));
   write('a.md', '1');
   expect(await deliver('commit', { paths: ['a.md'], message: 'a' })).toMatchObject({
-    data: { signed: true, signingFailed: false },
+    data: { signed: true },
   });
 
   git('config', 'gpg.ssh.program', script('broken', 'echo "connection refused" >&2; exit 1'));
   write('b.md', '1');
   expect(await deliver('commit', { paths: ['b.md'], message: 'b' })).toMatchObject({
     status: 'success',
-    data: { signed: false, signingFailed: true },
+    data: { signed: false, signingFailure: expect.stringContaining('connection refused') },
   });
   expect(mutations.at(-1)).toBe('commit without a signature');
 
-  git('config', 'gpg.ssh.program', script('refused', 'echo "user canceled" >&2; exit 1'));
-  write('c.md', '1');
   const before = git('rev-parse', 'HEAD');
-  expect(await deliver('commit', { paths: ['c.md'], message: 'c' })).toMatchObject({
-    status: 'partial',
-    code: 'SIGNING_REFUSED',
-  });
+  for (const reason of ['user canceled', 'agent refused operation', 'something new']) {
+    git('config', 'gpg.ssh.program', script('failing', `echo "${reason}" >&2; exit 1`));
+    write('c.md', '1');
+    expect(await deliver('commit', { paths: ['c.md'], message: 'c' })).toMatchObject({
+      status: 'partial',
+      code: 'SIGNING_FAILED',
+      message: expect.stringContaining(reason),
+    });
+  }
   expect(git('rev-parse', 'HEAD')).toBe(before);
+});
+
+test('keeps out a file that another process stages during the commit', async () => {
+  const { deliver, git, write, host } = kitchen();
+  write('mine.md', '1');
+  write('theirs.md', '2');
+  host.onMutation = (mutation) => mutation === 'commit' && git('add', 'theirs.md');
+  expect(await deliver('commit', { paths: ['mine.md'], message: 'x' })).toMatchObject({
+    status: 'success',
+  });
+  expect(git('show', '--format=', '--name-only')).toBe('mine.md');
+  expect(git('status', '--porcelain')).toBe('A  theirs.md');
+});
+
+test('changes nothing for a path that does not exist', async () => {
+  const { deliver, git, write } = kitchen();
+  write('real.md', '1');
+  const result = await deliver('commit', { paths: ['real.md', 'typo.md'], message: 'x' });
+  expect(result).toMatchObject({ status: 'failure', code: 'NOT_STAGED' });
+  expect(git('status', '--porcelain')).toBe('?? real.md');
 });
 
 // == Push
@@ -236,7 +264,6 @@ test('opens a pull request for the pushed commit, then updates only what is give
 
 test('says when the GitHub CLI is missing, and status still shows local facts', async () => {
   const { deliver, cook } = kitchen({ remote: true, gh: false });
-  if (Bun.which('gh')) return; // < Cannot be simulated where `gh` is installed system-wide.
   cook('pie');
   await deliver('push');
   expect(await deliver('pr', { title: 'x' })).toMatchObject({
@@ -360,6 +387,86 @@ test('leaves both branches unchanged when a local merge conflicts or a hook reje
   );
   expect(git('rev-parse', 'main', 'spicy').split('\n')).toEqual([main, spicy]);
   expect(git('status', '--porcelain')).toBe('');
+});
+
+test('notices a merge that succeeded although its answer was lost', async () => {
+  const { deliver, cook, git, at, github } = kitchen({ remote: true });
+  const head = cook('pie');
+  await deliver('push');
+  await deliver('pr', { title: 'Pie' });
+  writeFileSync(at('gh.json'), JSON.stringify({ ...github(), loseReply: true }));
+  expect(await deliver('merge', { head })).toMatchObject({ status: 'success' });
+  expect(git('rev-parse', 'HEAD^2')).toBe(head);
+});
+
+test('reports a pull request GitHub refused to open', async () => {
+  const { deliver, cook, at, github } = kitchen({ remote: true });
+  cook('pie');
+  await deliver('push');
+  writeFileSync(at('gh.json'), JSON.stringify({ ...github(), refusePull: true }));
+  expect(await deliver('pr', { title: 'Pie' })).toMatchObject({
+    status: 'failure',
+    code: 'PR_NOT_OPENED',
+    message: expect.stringContaining('No commits between'),
+  });
+});
+
+test('keeps a remote branch that received newer commits', async () => {
+  const { deliver, cook, git, host } = kitchen({ remote: true });
+  const head = cook('pie');
+  await deliver('push');
+  await deliver('pr', { title: 'Pie' });
+  host.onMutation = (mutation) => {
+    if (mutation !== 'delete the remote branch') return;
+    const newer = git('commit-tree', `${head}^{tree}`, '-p', head, '-m', 'newer');
+    git('push', '--quiet', 'origin', `${newer}:refs/heads/pie`);
+  };
+  expect(await deliver('merge', { head })).toMatchObject({
+    status: 'partial',
+    code: 'MERGED_CLEANUP_LEFT',
+  });
+  expect(git('ls-remote', '--heads', 'origin')).toContain('refs/heads/pie');
+});
+
+test('undoes a local merge that was stopped halfway', async () => {
+  const { deliver, cook, git, host } = kitchen();
+  const head = cook('pie');
+  const before = git('for-each-ref');
+  for (const step of ['merge into main', 'commit']) {
+    host.onMutation = (mutation) => {
+      if (mutation === step) throw new Error('stopped');
+    };
+    expect(await deliver('merge', { head })).toMatchObject({ code: 'UNEXPECTED_ERROR' });
+    expect(git('branch', '--show-current')).toBe('pie');
+    expect(git('for-each-ref')).toBe(before);
+    expect(git('status', '--porcelain')).toBe('');
+  }
+  host.onMutation = undefined;
+  expect(await deliver('merge', { head })).toMatchObject({ status: 'success' });
+});
+
+test('undoes a local merge when the call is cancelled while a hook runs', async () => {
+  const { deliver, cook, git, script, at } = kitchen();
+  const head = cook('pie');
+  script('menu/.git/hooks/pre-commit', `touch '${at('waiting')}'; sleep 20`);
+  const controller = new AbortController();
+  const merging = deliver('merge', { head }, controller.signal);
+  while (!existsSync(at('waiting'))) await Bun.sleep(20);
+  controller.abort();
+  expect(await merging).toMatchObject({ status: 'unknown', code: 'CANCELLED' });
+  expect(git('branch', '--show-current')).toBe('pie');
+  expect(git('status', '--porcelain')).toBe('');
+});
+
+test('does not discard work staged while a merge was waiting', async () => {
+  const { deliver, cook, script, repo } = kitchen();
+  const head = cook('pie');
+  script('menu/.git/hooks/pre-commit', 'echo precious > theirs.md; git add theirs.md; exit 1');
+  expect(await deliver('merge', { head })).toMatchObject({
+    status: 'partial',
+    code: 'MERGE_LEFT_OPEN',
+  });
+  expect(readFileSync(path.join(repo, 'theirs.md'), 'utf8')).toBe('precious\n');
 });
 
 // == Permission

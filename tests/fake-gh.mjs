@@ -39,6 +39,9 @@ if (args[0] === 'pr' && args[1] === 'ready') {
       ],
     };
   } else if (method === 'POST') {
+    if (state.pulls.some(({ head, state }) => head === body.head && state === 'open'))
+      fail(422, 'A pull request already exists');
+    if (state.refusePull) fail(422, 'No commits between main and pie');
     const number = state.pulls.length + 1;
     state.pulls.push({
       ...{ ...body, number, state: 'open', merged_at: null, merge_commit_sha: null },
@@ -49,6 +52,8 @@ if (args[0] === 'pr' && args[1] === 'ready') {
     Object.assign(pr, body);
     reply = view(pr);
   } else if (method === 'PUT') {
+    if (pr.draft) fail(405, 'Pull Request is still a draft');
+    if (body.merge_method !== 'merge') fail(405, 'Merge commits only');
     if (state.refuseMerge) fail(405, 'Required review is missing');
     if (tip(pr.head) !== body.sha) fail(409, 'Head branch was modified');
     const tree = git('merge-tree', '--write-tree', tip(pr.base), body.sha);
@@ -62,7 +67,19 @@ if (args[0] === 'pr' && args[1] === 'ready') {
       sha: body.sha,
     });
     reply = { merged: true };
-  } else reply = pr ? view(pr) : state.pulls.map(view).reverse();
+    if (state.loseReply) {
+      writeFileSync(file, JSON.stringify(state));
+      console.error('connection reset');
+      process.exit(1);
+    }
+  } else if (pr) reply = view(pr);
+  else {
+    const branch = new URL(url, 'https://x').searchParams.get('head');
+    reply = state.pulls
+      .filter(({ head }) => `cook:${head}` === branch)
+      .map(view)
+      .reverse();
+  }
 }
 writeFileSync(file, JSON.stringify(state));
 if (reply) console.log(JSON.stringify(reply));

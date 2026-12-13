@@ -14166,9 +14166,10 @@ function createRun(environment = process.env) {
     for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
       delete inherited[name];
     const child = place.distro ? spawn("wsl.exe", [
-      ...["--distribution", place.distro, "--cd", place.directory, "--exec"],
+      ...["--distribution", place.distro, "--cd", "/", "--exec"],
       ...["timeout", "--kill-after=5s", `${timeoutSeconds}s`],
-      ...["env", ...Object.entries(variables).map(([name, value]) => `${name}=${value}`)],
+      ...["env", `--chdir=${place.directory}`],
+      ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
       command,
       ...args
     ], { env: inherited, windowsHide: true }) : spawn(command, args, {
@@ -14236,7 +14237,7 @@ function createRun(environment = process.env) {
 }
 function excerpt({ stdout, stderr }) {
   return `${stdout}
-${stderr}`.replace(/\/\/[^\s/@]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
+${stderr}`.replace(/\/\/[^\s/]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b(token)\s+\S{20,}/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
 }
 
 // src/deliver/checkout.ts
@@ -14250,6 +14251,7 @@ class Stop extends Error {
 function stop(status, code, message) {
   throw new Stop({ status, code, message });
 }
+var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
 
 class Checkout {
   run;
@@ -14266,11 +14268,14 @@ class Checkout {
       timeoutSeconds: 30
     });
     if (found.code === 127)
-      stop("blocked", "GIT_UNAVAILABLE", "Git is not installed there.");
+      stop("blocked", "GIT_UNAVAILABLE", `No Git or no directory at ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
     if (found.code !== 0 || !directory)
       stop("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}.`);
     return new Checkout(run, { ...place, directory }, signal);
+  }
+  detached() {
+    return new Checkout(this.run, this.place, AbortSignal.timeout(60000));
   }
   git(args, options = {}) {
     const { timeoutSeconds = 30, ...rest } = options;
@@ -14348,23 +14353,26 @@ class Checkout {
     }
     return;
   }
-  async record(message, beforeMutation) {
+  async record(message, beforeMutation, paths = []) {
     const before = await this.commit("HEAD");
     const attempt = async (options) => {
-      const result = await this.git(["commit", "--quiet", "--cleanup=whitespace", "--file=-", ...options], { input: message, timeoutSeconds: 60 });
+      const result = await this.git([
+        ...["commit", "--quiet", "--cleanup=whitespace", "--file=-", ...options],
+        ...paths.length ? ["--only", "--", ...paths] : []
+      ], { input: message, timeoutSeconds: 60, env: { GIT_LITERAL_PATHSPECS: "1" } });
       const after = await this.commit("HEAD");
       return { result, commit: after === before ? undefined : after };
     };
-    const describe = async (commit, signingFailed) => {
+    const describe = async (commit, signingFailure) => {
       const headers = (await this.read(["cat-file", "commit", commit])).split(`
 
 `, 1)[0];
-      return { commit, signed: /^gpgsig/m.test(headers), signingFailed };
+      return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
     };
     await beforeMutation("commit");
     const first = await attempt([]);
     if (first.commit)
-      return describe(first.commit, false);
+      return describe(first.commit);
     if (first.result.timedOut)
       return {
         code: "COMMIT_TIMED_OUT",
@@ -14374,13 +14382,12 @@ class Checkout {
     const unsigned = /failed to write commit object|failed to sign the data/.test(first.result.stderr);
     if (!signs || !unsigned)
       return { code: "COMMIT_REJECTED", message: excerpt(first.result) };
-    const refusal = first.result.stderr.replaceAll(/connection refused/gi, "");
-    if (/cancel|denied|declin|refus|reject/i.test(refusal))
-      return { code: "SIGNING_REFUSED", message: excerpt(first.result) };
+    if (!brokenSigner.test(first.result.stderr))
+      return { code: "SIGNING_FAILED", message: excerpt(first.result) };
     await beforeMutation("commit without a signature");
     const second = await attempt(["--no-gpg-sign"]);
     if (second.commit)
-      return describe(second.commit, true);
+      return describe(second.commit, excerpt(first.result));
     return { code: "COMMIT_REJECTED", message: excerpt(second.result) };
   }
 }
@@ -14415,7 +14422,7 @@ class GitHub {
       ["remote", "get-url", remote]
     ]) {
       const url = await checkout.find(lookup);
-      const name = /github\.com[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? "")?.[1];
+      const name = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:ssh\.|www\.)?github\.com(?::\d+)?[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? "")?.[1];
       if (name)
         return new GitHub(checkout, name);
     }
@@ -14598,7 +14605,7 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout) => status(checkout, input.target), input.checkout, operation)
     }),
     commit: defineDeliverAction({
-      description: "Commit the named files or directories and nothing else. Signs when Git is configured to, and commits unsigned only when the signer is broken.",
+      description: "Commit the named files or directories and nothing else. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken.",
       effect: "local",
       input: strictObject({
         ...inCheckout,
@@ -14698,16 +14705,23 @@ async function commit(checkout, requested, message, beforeMutation) {
   const named = (file) => paths.some((path) => file === path || file.startsWith(`${path}/`));
   const staged = async () => (await checkout.changes()).filter(({ state }) => !" ?".includes(state[0]));
   await checkout.requireIdle();
-  const others = (await staged()).filter(({ path }) => !named(path));
+  const before = await staged();
+  const others = before.filter(({ path }) => !named(path));
   if (others.length)
     stop("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${others.map(({ path }) => path).join(", ")}`);
   await beforeMutation("stage files");
   const added = await checkout.git(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"], { input: paths.join("\x00"), env: { GIT_LITERAL_PATHSPECS: "1" } });
-  if (added.code !== 0)
-    return { status: "partial", code: "NOT_STAGED", message: excerpt(added) };
+  if (added.code !== 0) {
+    const unchanged = JSON.stringify(await staged()) === JSON.stringify(before);
+    return {
+      status: unchanged ? "failure" : "partial",
+      code: "NOT_STAGED",
+      message: excerpt(added)
+    };
+  }
   if (!(await staged()).length)
     return { status: "failure", code: "NOTHING_TO_COMMIT", message: "Those paths are unchanged." };
-  const recorded = await checkout.record(message, beforeMutation);
+  const recorded = await checkout.record(message, beforeMutation, paths);
   if ("code" in recorded)
     return {
       status: "partial",
@@ -14880,21 +14894,45 @@ async function mergeLocally(checkout, branch, { head, message, target: named }, 
   if (preview.code !== 0)
     stop("blocked", "MERGE_CONFLICT", `Merge ${into} into ${branch} first.
 ${excerpt(preview)}`);
+  const tree = preview.stdout.split(`
+`)[0];
   await checkout.requireClean();
   await checkout.requireIdle();
   const place = await checkoutFor(checkout, into, undefined, beforeMutation);
-  const switched = place === checkout;
-  await beforeMutation(`merge into ${into}`);
-  const started = await place.git(["merge", "--no-ff", "--no-commit", "--quiet", head]);
-  const recorded = started.code === 0 && await place.commit("MERGE_HEAD") === head ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation) : { code: "MERGE_NOT_STARTED", message: excerpt(started) };
-  if ("code" in recorded) {
-    if (await place.commit("MERGE_HEAD"))
-      await place.read(["merge", "--abort"]);
-    if (switched)
-      await place.read(["switch", "--quiet", branch]);
-    return { status: "failure", ...recorded };
+  const isExpected = async (where) => await where.find(["write-tree"]) === tree;
+  const undo = async () => {
+    const own = place.detached();
+    if (await own.commit("MERGE_HEAD")) {
+      if (!await isExpected(own))
+        return false;
+      await own.read(["merge", "--abort"]);
+    }
+    if (place === checkout && await own.commit("HEAD") === tip)
+      await own.read(["switch", "--quiet", branch]);
+    return true;
+  };
+  let recorded;
+  try {
+    await beforeMutation(`merge into ${into}`);
+    const started = await place.git([
+      ...["merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--quiet"],
+      head
+    ]);
+    recorded = started.code === 0 && await isExpected(place) ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation) : { code: "MERGE_NOT_STARTED", message: excerpt(started) };
+  } catch (error) {
+    await undo().catch(() => {});
+    throw error;
   }
-  return finish({ ...recorded, target: into });
+  if (!("code" in recorded))
+    return finish({ ...recorded, target: into });
+  if (await undo())
+    return { status: "failure", ...recorded };
+  return {
+    status: "partial",
+    code: "MERGE_LEFT_OPEN",
+    message: `The merge in ${place.place.directory} is not committed, and other work was staged there since.
+${recorded.message}`
+  };
 }
 async function checkoutFor(checkout, into, start, beforeMutation) {
   const other = await checkout.checkoutOf(into);
@@ -14907,7 +14945,7 @@ async function checkoutFor(checkout, into, start, beforeMutation) {
   await beforeMutation(`switch to ${into}`);
   const exists = await checkout.commit(`refs/heads/${into}`);
   const args = exists || !start ? [into] : ["--create", into, "--track", start];
-  const switched = await checkout.git(["switch", "--quiet", ...args]);
+  const switched = await checkout.git(["switch", "--quiet", "--no-overwrite-ignore", ...args]);
   if (switched.code !== 0)
     stop("failure", "SWITCH_FAILED", excerpt(switched));
   return checkout;

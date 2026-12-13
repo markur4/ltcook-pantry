@@ -59,10 +59,12 @@ export function createRun(environment: NodeJS.ProcessEnv = process.env): Run {
       ? spawn(
           'wsl.exe',
           [
-            ...['--distribution', place.distro, '--cd', place.directory, '--exec'],
-            // > Stopping wsl.exe can leave its Linux process running, so Linux keeps the time.
+            ...['--distribution', place.distro, '--cd', '/', '--exec'],
+            // > Linux keeps the time, so a command also ends when Windows loses track of it.
             ...['timeout', '--kill-after=5s', `${timeoutSeconds}s`],
-            ...['env', ...Object.entries(variables).map(([name, value]) => `${name}=${value}`)],
+            // > `wsl --cd` runs in `/` when a directory is missing. `env` refuses instead.
+            ...['env', `--chdir=${place.directory}`],
+            ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
             command,
             ...args,
           ],
@@ -136,9 +138,10 @@ export function createRun(environment: NodeJS.ProcessEnv = process.env): Run {
 /** The end of a command's output with credentials removed, for showing to an agent. */
 export function excerpt({ stdout, stderr }: Pick<RunResult, 'stdout' | 'stderr'>): string {
   return `${stdout}\n${stderr}`
-    .replace(/\/\/[^\s/@]+@/g, '//***@')
+    .replace(/\/\/[^\s/]+@/g, '//***@')
     .replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, '***')
     .replace(/\b(bearer|basic)\s+\S+/gi, '$1 ***')
+    .replace(/\b(token)\s+\S{20,}/gi, '$1 ***')
     .replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, '$1***')
     .trim()
     .slice(-2000);
