@@ -1,6 +1,6 @@
 /**
- * The Deliver seam: the contract between an agent-facing `deliver` tool and the
- * two parts that will change independently behind it.
+ * The Deliver seam: the contract between the agent-facing `deliver_*` tools
+ * and the two parts that will change independently behind it.
  *
  * - The **engine** knows how to deliver: its actions, their inputs, Git and GitHub.
  * - The **host** knows who may deliver what: approvals, scope and identity.
@@ -71,7 +71,7 @@ export interface DeliverOperation<Scope> {
 export interface DeliverAction<Scope> {
   description: string;
   effect: DeliverEffect;
-  inputSchema: object;
+  inputSchema: Tool['inputSchema'];
   /** Check the input, then return the work without starting it. */
   prepare(input: unknown): (operation: DeliverOperation<Scope>) => Promise<DeliverResult>;
 }
@@ -86,12 +86,10 @@ export function defineDeliverAction<Input extends z.ZodObject, Scope>(action: {
   input: Input;
   run(input: z.infer<Input>, operation: DeliverOperation<Scope>): Promise<DeliverResult>;
 }): DeliverAction<Scope> {
-  // > `$schema` belongs at the root of a document, and this one is embedded in another.
-  const { $schema: _, ...inputSchema } = z.toJSONSchema(action.input, { io: 'input' });
   return {
     description: action.description,
     effect: action.effect,
-    inputSchema,
+    inputSchema: { ...z.toJSONSchema(action.input, { io: 'input' }), type: 'object' },
     prepare(input) {
       const checked = action.input.parse(input);
       return (operation) => action.run(checked, operation);
@@ -100,10 +98,15 @@ export function defineDeliverAction<Input extends z.ZodObject, Scope>(action: {
 }
 
 // ===============================================================
-// == Tool: the seam itself
+// == Tools: the seam itself
 
-/** Join one engine and one host into the tool an agent sees. */
-export function createDeliverTool<Scope>({
+/**
+ * Join one engine and one host into the tools an agent sees, one per action.
+ *
+ * Harnesses such as Claude Code grant permission per tool. Separate tools let a
+ * user allow `deliver_status` without also allowing `deliver_push`.
+ */
+export function createDeliverTools<Scope>({
   engine,
   host,
   onUnexpectedError,
@@ -112,38 +115,17 @@ export function createDeliverTool<Scope>({
   host: DeliverHost<Scope>;
   /** Receives errors the agent only sees as a code, since they can contain credentials. */
   onUnexpectedError?: (error: unknown) => void;
-}): Tool {
-  const actions = new Map(Object.entries(engine));
-  if (!actions.size) throw new Error('A Deliver engine needs at least one action.');
-  const request = z.strictObject({
-    action: z.enum([...actions.keys()]),
-    input: z.record(z.string(), z.unknown()).default({}),
-  });
+}): Tool[] {
+  return Object.entries(engine).map(([name, action]) => ({
+    name: `deliver_${name}`,
+    description:
+      action.effect === 'read'
+        ? action.description
+        : `${action.description} After "unknown" or "partial", inspect the current state before retrying.`,
+    inputSchema: action.inputSchema,
+    readOnly: action.effect === 'read',
 
-  return {
-    name: 'deliver',
-    description: [
-      'Deliver repository changes within the current approval. Actions:',
-      ...[...actions].map(
-        ([name, { effect, description }]) => `- ${name} (${effect}): ${description}`,
-      ),
-      'After "unknown" or "partial", inspect the current state before retrying.',
-    ].join('\n'),
-    inputSchema: {
-      type: 'object',
-      properties: {
-        action: { type: 'string', enum: [...actions.keys()] },
-        // > Clients need one object at the top level. The matching pair is checked on invocation.
-        input: { anyOf: [...actions.values()].map(({ inputSchema }) => inputSchema) },
-      },
-      required: ['action'],
-      additionalProperties: false,
-    },
-    readOnly: [...actions.values()].every(({ effect }) => effect === 'read'),
-
-    async invoke(raw, { workspace, signal }): Promise<DeliverResult> {
-      const { action: name, input } = request.parse(raw);
-      const action = actions.get(name)!;
+    async invoke(input, { workspace, signal }): Promise<DeliverResult> {
       const { effect } = action;
       const run = action.prepare(input);
 
@@ -195,7 +177,7 @@ export function createDeliverTool<Scope>({
         finished = true;
       }
     },
-  };
+  }));
 }
 
 function withdrawal(reason: string, mutating: boolean): DeliverResult {

@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import * as z from 'zod';
 import {
-  createDeliverTool,
+  createDeliverTools,
   defineDeliverAction,
   type DeliverGrant,
   type DeliverOperation,
@@ -30,7 +30,7 @@ function setup({
   const requests: DeliverRequest[] = [];
   const effects: string[] = [];
   const errors: unknown[] = [];
-  const tool = createDeliverTool<Scope>({
+  const tools = createDeliverTools<Scope>({
     onUnexpectedError: (error) => errors.push(error),
     host: {
       async authorize(request) {
@@ -73,9 +73,14 @@ function setup({
       }),
     },
   });
-  const invoke = (input: unknown, signal = new AbortController().signal) =>
-    tool.invoke(input, { workspace: '/checkout', signal });
-  return { tool, invoke, requests, effects, errors };
+  const invoke = (
+    { action, input = {} }: { action: string; input?: unknown },
+    signal = new AbortController().signal,
+  ) =>
+    tools
+      .find(({ name }) => name === `deliver_${action}`)!
+      .invoke(input, { workspace: '/checkout', signal });
+  return { tools, invoke, requests, effects, errors };
 }
 
 const commit = { action: 'commit', input: { message: 'add soup' } };
@@ -97,7 +102,6 @@ test('gives the engine the scope the host approved', async () => {
 
 test('refuses invalid input before asking the host', async () => {
   const { invoke, requests } = setup();
-  await expect(invoke({ action: 'launch' })).rejects.toThrow();
   await expect(invoke({ action: 'commit', input: {} })).rejects.toThrow();
   await expect(
     invoke({ action: 'commit', input: { message: 'x', mesage: 'typo' } }),
@@ -182,7 +186,7 @@ function carelessTool(
   run: (operation: DeliverOperation<Scope>) => Promise<DeliverResult>,
   refuse?: string,
 ) {
-  const tool = createDeliverTool<Scope>({
+  const [tool] = createDeliverTools<Scope>({
     host: {
       async authorize({ mutation }) {
         return refuse && mutation === refuse ? { allowed: false, reason: 'Paused.' } : granted;
@@ -197,8 +201,7 @@ function carelessTool(
       }),
     },
   });
-  return () =>
-    tool.invoke({ action: 'go' }, { workspace: '/checkout', signal: new AbortController().signal });
+  return () => tool!.invoke({}, { workspace: '/checkout', signal: new AbortController().signal });
 }
 
 test('an engine cannot hide a withdrawn approval', async () => {
@@ -229,7 +232,7 @@ test('refuses a mutation after the action returned', async () => {
 
 test('a refusal also stops a mutation that was still waiting for approval', async () => {
   const slow = Promise.withResolvers<void>();
-  const tool = createDeliverTool<Scope>({
+  const [tool] = createDeliverTools<Scope>({
     host: {
       async authorize({ mutation }) {
         if (mutation === 'slow') await slow.promise;
@@ -252,7 +255,7 @@ test('a refusal also stops a mutation that was still waiting for approval', asyn
     },
   });
   const context = { workspace: '/checkout', signal: new AbortController().signal };
-  expect(await tool.invoke({ action: 'go' }, context)).toMatchObject({ status: 'blocked' });
+  expect(await tool!.invoke({}, context)).toMatchObject({ status: 'blocked' });
 });
 
 test('keeps a checked failure after an approved mutation', async () => {
@@ -263,23 +266,31 @@ test('keeps a checked failure after an approved mutation', async () => {
   expect(await invoke()).toEqual({ status: 'failure', code: 'HOOK_REJECTED' });
 });
 
-test('works through a real MCP client', async () => {
-  const { tool } = setup();
-  const server = createPantryServer({ tools: [tool], workspace: '/checkout', version: '0.0.0' });
+test('offers each action to an MCP client as its own tool', async () => {
+  const pantry = setup();
+  const server = createPantryServer({
+    tools: pantry.tools,
+    workspace: '/checkout',
+    version: '0.0.0',
+  });
   const client = new Client({ name: 'test', version: '0.0.0' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   try {
     const { tools } = await client.listTools();
-    expect(tools.map(({ name }) => name)).toEqual(['deliver']);
-    expect(tools[0]?.annotations?.readOnlyHint).toBe(false);
-    expect(await client.callTool({ name: 'deliver', arguments: commit })).toMatchObject({
-      content: [{ type: 'text', text: '{"status":"success"}' }],
-    });
-    expect(JSON.stringify(tools[0]?.inputSchema)).not.toContain('$schema');
+    expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([
+      ['deliver_status', true],
+      ['deliver_sneaky', true],
+      ['deliver_commit', false],
+    ]);
+    expect(tools[2]?.inputSchema.required).toEqual(['message']);
     expect(
-      await client.callTool({ name: 'deliver', arguments: { action: 'launch' } }),
-    ).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('action') }] });
+      await client.callTool({ name: 'deliver_commit', arguments: commit.input }),
+    ).toMatchObject({ content: [{ type: 'text', text: '{"status":"success"}' }] });
+    expect(await client.callTool({ name: 'deliver_commit', arguments: {} })).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining('message') }],
+    });
     await expect(client.callTool({ name: 'dance' })).rejects.toThrow('Unknown tool');
   } finally {
     await client.close();
