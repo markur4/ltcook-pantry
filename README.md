@@ -4,8 +4,7 @@ Ingredients for any coding agent: planning skills and tool building blocks taken
 from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 
 > [!NOTE]
-> This is an early prototype. The skills are usable. The Deliver tools are a
-> tested contract without an implementation, so agents are not offered them yet.
+> This is an early prototype.
 
 ## What is inside
 
@@ -14,7 +13,11 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 📐 `design`: decide what to build, why, and whether it is feasible | Ready |
 | 🗺️ `plan`: turn an agreed design into an implementation plan | Ready |
 | 🎯 `goal`: pursue an objective until its stopping conditions | Ready |
-| 🚚 [Deliver seam](docs/Design.md#the-deliver-seam): connect a delivery engine to an approval host | Contract only |
+| 🚚 [`deliver_*`](docs/Design.md#write-a-small-deliver-engine-instead-of-moving-ltcooks): commit, push, open pull requests and merge by fixed rules | Ready, pull requests not yet tried on GitHub |
+
+The Deliver tools need Node.js 22 or newer, Git 2.38 or newer, and the
+[GitHub CLI](https://cli.github.com) for pull requests. For a repository in WSL,
+install Git and the GitHub CLI inside WSL.
 
 ## Use it in Claude Code
 
@@ -33,6 +36,18 @@ claude plugin install pantry@ltcook-pantry
 
 The skills appear as `/pantry:design`, `/pantry:plan` and `/pantry:goal`. If you
 already have personal skills with those names, both versions are listed.
+
+### Let deliveries run without prompts
+
+Claude Code decides whether a Deliver tool may run. To allow all of them, add this
+rule to `permissions.allow` in your Claude Code settings:
+
+```json
+"mcp__plugin_pantry_pantry__deliver_*"
+```
+
+Name a single tool instead, such as `mcp__plugin_pantry_pantry__deliver_merge`, to
+allow only that one.
 
 ## Use it elsewhere
 

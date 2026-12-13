@@ -26,7 +26,7 @@ export interface DeliverResult {
   status: DeliverStatus;
   /** Stable, machine-readable reason. */
   code?: string;
-  /** Shown to the agent. Never pass raw command output, which can contain credentials. */
+  /** Shown to the agent. Remove credentials from command output first. */
   message?: string;
   data?: Readonly<Record<string, unknown>>;
 }

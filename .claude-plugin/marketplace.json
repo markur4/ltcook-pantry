@@ -6,7 +6,7 @@
     {
       "name": "pantry",
       "source": "./plugin",
-      "description": "Design, plan and goal methods for coding agents."
+      "description": "Design, plan and goal methods, and tools that commit, push and merge by fixed rules."
     }
   ]
 }

@@ -1,0 +1,61 @@
+import { afterEach, expect, test } from 'bun:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const root = path.join(import.meta.dir, '..');
+const packaged = path.join(root, 'plugin/server/pantry.mjs');
+let place: string | undefined;
+afterEach(() => {
+  if (place) rmSync(place, { recursive: true, force: true });
+});
+
+test('the packaged server is built from the current source', async () => {
+  const built = await Bun.build({
+    entrypoints: [path.join(root, 'src/mcp/main.ts')],
+    target: 'node',
+  });
+  const same = (await built.outputs[0]!.text()) === (await Bun.file(packaged).text());
+  expect(same, 'Run `bun run build`.').toBe(true);
+});
+
+test('the packaged server merges a branch in the project directory', async () => {
+  place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
+  const identity = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  for (const role of ['AUTHOR', 'COMMITTER'])
+    Object.assign(identity, {
+      [`GIT_${role}_NAME`]: 'Cook',
+      [`GIT_${role}_EMAIL`]: 'c@example.com',
+    });
+  const env = { PATH: process.env.PATH!, ...identity };
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: place, env, encoding: 'utf8' }).trim();
+  git('init', '--quiet', '-b', 'main');
+  git('commit', '--quiet', '--allow-empty', '-m', 'start');
+  git('switch', '--quiet', '-c', 'pie');
+  git('commit', '--quiet', '--allow-empty', '-m', 'pie');
+
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: 'node',
+      args: [packaged],
+      env: { ...env, CLAUDE_PROJECT_DIR: place },
+    }),
+  );
+  try {
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name }) => name)).toEqual(
+      ['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
+    );
+    const head = git('rev-parse', 'HEAD');
+    const reply = await client.callTool({ name: 'deliver_merge', arguments: { head } });
+    expect(JSON.stringify(reply)).toContain('success');
+    expect(git('rev-parse', 'main^2')).toBe(head);
+  } finally {
+    await client.close();
+  }
+});

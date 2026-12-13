@@ -1,0 +1,121 @@
+/** The GitHub calls Deliver needs, made through the GitHub CLI and its login. */
+import * as z from 'zod';
+import { type Checkout, stop } from './checkout.js';
+import { excerpt, type RunResult } from './run.js';
+
+const pullRequest = z.object({
+  number: z.number(),
+  title: z.string(),
+  html_url: z.string(),
+  state: z.enum(['open', 'closed']),
+  draft: z.boolean(),
+  merged_at: z.string().nullable(),
+  merge_commit_sha: z.string().nullable(),
+  head: z.object({ sha: z.string(), ref: z.string() }),
+  base: z.object({ ref: z.string() }),
+});
+export type PullRequest = z.infer<typeof pullRequest>;
+
+const checkRuns = z.object({
+  total_count: z.number(),
+  check_runs: z.array(
+    z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() }),
+  ),
+});
+
+export class GitHub {
+  private constructor(
+    private readonly checkout: Checkout,
+    readonly repository: string,
+  ) {}
+
+  /** The remote's GitHub repository, or undefined when it is hosted elsewhere. */
+  static async of(checkout: Checkout, remote: string): Promise<GitHub | undefined> {
+    for (const lookup of [
+      ['config', `remote.${remote}.url`],
+      ['remote', 'get-url', remote], // < Resolves `insteadOf` shortcuts.
+    ]) {
+      const url = await checkout.find(lookup);
+      const name = /github\.com[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? '')?.[1];
+      if (name) return new GitHub(checkout, name);
+    }
+    return undefined;
+  }
+
+  private async gh(args: readonly string[], input?: string): Promise<RunResult> {
+    const { run, place, signal } = this.checkout;
+    const result = await run(place, 'gh', args, { signal, timeoutSeconds: 60, input });
+    if (result.code === 127)
+      stop(
+        'blocked',
+        'GH_UNAVAILABLE',
+        `The GitHub CLI (gh) is not installed ${place.distro ? `in WSL (${place.distro})` : 'here'}.`,
+      );
+    if (result.code === 4 || /gh auth login/.test(result.stderr))
+      stop('blocked', 'GH_LOGIN_REQUIRED', 'The GitHub CLI needs the user to run `gh auth login`.');
+    return result;
+  }
+
+  private request(endpoint: string, method = 'GET', body?: object): Promise<RunResult> {
+    const url = `repos/${this.repository}/${endpoint}`;
+    const args = ['api', '--hostname', 'github.com', url, '--method', method];
+    return body ? this.gh([...args, '--input', '-'], JSON.stringify(body)) : this.gh(args);
+  }
+
+  private async get(endpoint: string): Promise<unknown> {
+    const result = await this.request(endpoint);
+    if (result.code !== 0) throw new Error(`GitHub request failed: ${excerpt(result)}`);
+    return JSON.parse(result.stdout);
+  }
+
+  /** The open pull request of a branch, else its newest closed one. */
+  async pullRequest(branch: string): Promise<PullRequest | undefined> {
+    const head = encodeURIComponent(`${this.repository.split('/')[0]}:${branch}`);
+    const found = z
+      .array(pullRequest)
+      .parse(await this.get(`pulls?head=${head}&state=all&per_page=100`))
+      .filter((pr) => pr.head.ref === branch);
+    return found.find(({ state }) => state === 'open') ?? found[0];
+  }
+
+  async reload({ number }: PullRequest): Promise<PullRequest> {
+    return pullRequest.parse(await this.get(`pulls/${number}`));
+  }
+
+  async checks(commit: string) {
+    const { total_count, check_runs } = checkRuns.parse(
+      await this.get(`commits/${commit}/check-runs?per_page=100`),
+    );
+    const finished = check_runs.filter(({ status }) => status === 'completed');
+    const failed = finished.filter(
+      ({ conclusion }) => !['success', 'neutral', 'skipped'].includes(conclusion ?? ''),
+    );
+    return {
+      total: total_count,
+      pending: total_count - finished.length,
+      failed: failed.map(({ name }) => name),
+    };
+  }
+
+  create(body: { head: string; base: string; title: string; body: string; draft: boolean }) {
+    return this.request('pulls', 'POST', body);
+  }
+
+  update({ number }: PullRequest, changes: { title?: string; body?: string }) {
+    return this.request(`pulls/${number}`, 'PATCH', changes);
+  }
+
+  ready({ number }: PullRequest) {
+    return this.gh(['pr', 'ready', String(number), '--repo', `github.com/${this.repository}`]);
+  }
+
+  /** GitHub refuses when the pull request no longer ends at `sha`. */
+  merge({ number }: PullRequest, sha: string, message?: string) {
+    const [title, ...rest] = message?.trim().split('\n') ?? [];
+    return this.request(`pulls/${number}/merge`, 'PUT', {
+      sha,
+      merge_method: 'merge',
+      ...(title && { commit_title: title, commit_message: rest.join('\n').trim() }),
+    });
+  }
+}

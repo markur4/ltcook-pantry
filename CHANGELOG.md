@@ -6,7 +6,8 @@
 
 - Design, Plan and Goal skills that work without LTCook.
 - A plugin for Claude Code with a portable Agent Plugins manifest.
-- A contract for Deliver tools, one per action, that checks with its host before each mutation.
+- Deliver tools that commit, push, open pull requests and merge. They also work on
+  WSL repositories when Claude Code runs on Windows.
 
 ### 🛠️ Changed
 
