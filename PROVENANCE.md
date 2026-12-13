@@ -13,6 +13,10 @@ Copied from [LTCook](https://github.com/markur4/LTCook) (MIT) at revision
 | `plugin/skills/goal/SKILL.md` | `modules/modes/ltcook-goal/skills/goal.md` | Skill header added. Managed-session directions replaced. |
 | `plugin/skills/goal/references/goal-template.md` | `modules/modes/ltcook-goal/templates/GOAL.md` | Two references to managed records replaced. |
 
+`src/workflows/` is new code. The idea of showing a repository's dev workflows to
+an agent comes from LTCook's `runtime/src/repository/providers/workflows.ts`. No
+code is copied: LTCook parses the files, and the pantry formats `just --list`.
+
 `src/deliver/` is new code that follows rules from LTCook's `deliver-service.ts`,
 `deliver-git.ts` and `deliver-remote.ts` in `runtime/src/operations/`: authorizing
 each mutation, confirming remote results, merging only the verified commit, and
