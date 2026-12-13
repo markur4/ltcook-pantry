@@ -144,6 +144,14 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Consequence: one visible effect per action.** Approval comes before the call,
   and nothing can ask again halfway. Committing, pushing, opening a PR and
   merging are therefore separate actions.
+- **No prompts of its own.** Deliver never marks a tool to always ask. Whether a
+  merge may proceed is up to the user's agent instructions and permission rules,
+  so an approved plan can be delivered without further questions.
+- **Merging in auto mode.** Auto mode's classifier allows pushes and matching pull
+  requests, but by default it blocks merging a pull request that no human
+  approved. A user who wants merges to proceed adds an allow rule for the merge
+  tool alone. Narrow allow rules
+  [stay in effect](https://code.claude.com/docs/en/permission-modes) in auto mode.
 - **Trade-off:** The Claude Code host cannot tell whether a person or a saved rule
   approved the call. It adds no approval of its own. The checks before each
   mutation still stop a cancelled call, and hosts with their own approvals, such
@@ -166,11 +174,6 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 ## Open questions
 
-- **Must some actions always ask a person?** In auto mode a classifier replaces
-  most prompts. By default it lets Claude push to any branch of the working
-  repository, including `main`, and open pull requests. A tool can be marked so
-  that Claude Code [prompts on every call](https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool)
-  in every mode, without an option to stop asking.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.
