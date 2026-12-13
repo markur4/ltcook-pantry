@@ -52,6 +52,11 @@ test('the packaged server merges a branch and lists workflows in the project dir
       ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
       'workflows_list',
     ]);
+    // > The instructions reach every session. A tool they name must exist.
+    const named = client.getInstructions()?.match(/\b(?:deliver|workflows)_[a-z]+\b/g);
+    expect(named).toEqual(['workflows_list', 'deliver_status']);
+    expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
+
     const head = git('rev-parse', 'HEAD');
     const reply = await client.callTool({ name: 'deliver_merge', arguments: { head } });
     expect(JSON.stringify(reply)).toContain('success');

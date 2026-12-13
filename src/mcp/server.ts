@@ -13,17 +13,23 @@ export function createPantryServer({
   tools,
   workspace,
   version,
+  instructions,
   onUnexpectedError,
 }: {
   tools: readonly Tool[];
   workspace: string;
   version: string;
+  /** Tells the model when to use the tools. The harness shows it in every session. */
+  instructions?: string;
   /** Receives errors the client only sees as a general message. */
   onUnexpectedError?: (error: unknown) => void;
 }): Server {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length) throw new Error('Pantry tools must have unique names.');
-  const server = new Server({ name: 'pantry', version }, { capabilities: { tools: {} } });
+  const server = new Server(
+    { name: 'pantry', version },
+    { capabilities: { tools: {} }, instructions },
+  );
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: tools.map(({ name, description, inputSchema, readOnly }) => ({

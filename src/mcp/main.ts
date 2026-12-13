@@ -10,6 +10,7 @@ import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { createRun, excerpt, locate } from '../place/run.js';
 import { listWorkflows } from '../workflows/list.js';
 import { createWorkflowsTool } from '../workflows/tool.js';
+import { instructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 
 // > The harness decides before it calls a tool, so a call that arrives is already permitted.
@@ -37,6 +38,7 @@ else {
     ],
     workspace,
     version: manifest.version,
+    instructions,
     onUnexpectedError,
   });
   await server.connect(new StdioServerTransport());

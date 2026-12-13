@@ -14669,13 +14669,13 @@ function createDeliverEngine({
   }
   return {
     status: defineDeliverAction({
-      description: "Show the branch, uncommitted files, distance from the target and upstream as of the last fetch, and the pull request with its checks.",
+      description: "Show the branch, uncommitted files, distance from the target and upstream as of the last fetch, and the pull request with its checks. One call answers what `git status`, `git rev-list` and `gh pr view` answer together. Read history and diffs with plain git.",
       effect: "read",
       input: strictObject({ ...inCheckout, target }),
       run: (input, operation) => act((checkout) => status(checkout, input.target), input.checkout, operation)
     }),
     commit: defineDeliverAction({
-      description: "Commit the named files or directories and nothing else. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken.",
+      description: "Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken.",
       effect: "local",
       input: strictObject({
         ...inCheckout,
@@ -14685,13 +14685,13 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout, beforeMutation) => commit(checkout, input.paths, input.message, beforeMutation), input.checkout, operation)
     }),
     push: defineDeliverAction({
-      description: "Push the current branch and confirm it arrived. Never forces, and refuses the target branch, which changes through `merge`.",
+      description: "Push the current branch and confirm it arrived. Use it in place of `git push`: it reads the remote back, so success means that the remote has your commit. Never forces, and refuses the target branch, which changes through `merge`.",
       effect: "remote",
       input: strictObject({ ...inCheckout, target }),
       run: (input, operation) => act((checkout, beforeMutation) => push(checkout, input.target, beforeMutation), input.checkout, operation)
     }),
     pr: defineDeliverAction({
-      description: "Open a pull request for the pushed branch, or update the open one's title and body.",
+      description: "Open a pull request for the pushed branch, or update the open one's title and body. Use it in place of `gh pr create` and `gh pr edit`: it finds the branch's open pull request itself and opens no second one.",
       effect: "remote",
       input: strictObject({
         ...inCheckout,
@@ -14703,7 +14703,7 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout, beforeMutation) => openPullRequest(checkout, input, beforeMutation), input.checkout, operation)
     }),
     merge: defineDeliverAction({
-      description: "Merge the current branch with a merge commit, then remove the merged branch. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup.",
+      description: "Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup.",
       effect: "remote",
       input: strictObject({
         ...inCheckout,
@@ -15284,6 +15284,15 @@ function createWorkflowsTool(run) {
     }
   };
 }
+
+// src/mcp/instructions.ts
+var instructions = [
+  "Pantry tools for the repository of this session.",
+  "- Before you write a script or a long shell command, read the dev workflows shown at session start, or call workflows_list. Run an existing workflow when one fits.",
+  "- To commit, push, open a pull request or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
+  "- deliver_status answers branch, changes, pull request and checks in one call."
+].join(`
+`);
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
   const schema = s;
@@ -16709,12 +16718,13 @@ function createPantryServer({
   tools,
   workspace,
   version,
+  instructions,
   onUnexpectedError
 }) {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length)
     throw new Error("Pantry tools must have unique names.");
-  const server = new Server({ name: "pantry", version }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "pantry", version }, { capabilities: { tools: {} }, instructions });
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: tools.map(({ name, description, inputSchema, readOnly }) => ({
       name,
@@ -16765,6 +16775,7 @@ else {
     ],
     workspace,
     version: package_default.version,
+    instructions,
     onUnexpectedError
   });
   await server.connect(new StdioServerTransport);
