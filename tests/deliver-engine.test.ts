@@ -301,6 +301,25 @@ test('says when the GitHub CLI is missing, and status still shows local facts', 
   });
 });
 
+test('says when Git is missing, with the PATH that was searched', async () => {
+  const { repo, at } = kitchen();
+  const [status] = createDeliverTools({
+    // > This folder holds the stand-in `gh` and no `git`.
+    engine: createDeliverEngine({
+      run: createRun({ ...process.env, PATH: at('bin') }, false),
+      workspace: repo,
+    }),
+    host: { authorize: async () => ({ allowed: true, scopeId: 'test', scope: undefined }) },
+    onUnexpectedError: () => {},
+  });
+  const refused = (await status!.invoke(
+    {},
+    { workspace: repo, signal: new AbortController().signal },
+  )) as DeliverResult;
+  expect(refused).toMatchObject({ status: 'blocked', code: 'GIT_UNAVAILABLE' });
+  expect(refused.message).toContain('The pantry searched the PATH it was started with.');
+});
+
 // == Merge
 
 test('merges a draft pull request and cleans up everywhere', async () => {

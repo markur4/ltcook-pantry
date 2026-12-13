@@ -17,8 +17,8 @@
 
 ### 🛠️ Changed
 
-- Commands get the `PATH` of the user's interactive shell and find the same
-  programs as a terminal.
+- On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
+  shell and find the same programs as a terminal.
 
 ### 🗑️ Deprecated
 

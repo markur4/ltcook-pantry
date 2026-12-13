@@ -20,9 +20,10 @@ The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
 For a repository in WSL, install them inside WSL.
 
-Every command gets the `PATH` of your interactive shell. A program that your
-terminal finds, for example one from Homebrew, is therefore found by the tools
-too. This also holds inside WSL when Claude Code runs on Windows.
+On macOS and Linux, and for a repository in WSL, every command gets the `PATH` of
+your interactive shell. A program that your terminal finds, for example one from
+Homebrew, is therefore found by the tools too. A repository on Windows itself keeps
+the `PATH` that Windows gives it.
 
 ## Use it in Claude Code
 

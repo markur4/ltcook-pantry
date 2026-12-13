@@ -187,7 +187,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
   hooks that call such programs failed for the same reason.
 - **Decision:** Once per server process and place, ask the user's login shell for
   its `PATH` and give it to every command. The shell is started interactively,
-  because most users extend the `PATH` in the interactive start-up file.
+  because most users extend the `PATH` in the interactive start-up file. Native
+  Windows is the exception: its commands keep the Windows `PATH`, because Windows
+  has no start-up file that extends it.
 - **Rationale:** Commands behave as they do in the user's terminal, and no machine
   needs configuring. There is no setting.
 - **Alternatives:** A configured list of directories. Resolving only `git` and `gh`
@@ -220,9 +222,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 ### Format `just --list` and parse no justfile
 
-- **Decision:** Call `just --list --list-submodules --no-dotenv`, remove the
-  padding, and shorten by rule. Above 6,000 characters the comments go first, then
-  the parameters, so that each group keeps its names on one line.
+- **Decision:** Call `just --list --list-submodules --no-dotenv --color never`,
+  remove the padding, and shorten by rule. Above 6,000 characters the comments go
+  first, then the parameters, so that each group keeps its names on one line.
 - **Rationale:** `just` knows its own files best, hides private recipes and
   resolves modules. Listing runs no recipe, no backtick and no `shell()` call, and
   it leaves `.env` unread. LTCook's provider parses the files itself, stops at 40

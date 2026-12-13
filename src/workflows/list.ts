@@ -198,8 +198,7 @@ async function agentSource(place: Place): Promise<Source | undefined> {
   const scripts = files
     .filter((file) => file.isFile() && !/^\.|\.(?:md|txt|json|ya?ml|toml|lock)$/i.test(file.name))
     .map(({ name }) => name)
-    .sort()
-    .slice(0, 40);
+    .sort();
   if (scripts.length === 0) return undefined;
   const entries = await Promise.all(
     scripts.map(async (name): Promise<Entry> => {

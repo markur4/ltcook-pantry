@@ -62,7 +62,7 @@ export function createDeliverEngine({
     }),
     commit: defineDeliverAction({
       description:
-        'Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken.',
+        'Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken. It commits whole files and never amends. For part of a file or an amended commit, use plain git.',
       effect: 'local',
       input: z.strictObject({
         ...inCheckout,
@@ -94,7 +94,7 @@ export function createDeliverEngine({
     }),
     pr: defineDeliverAction({
       description:
-        "Open a pull request for the pushed branch, or update the open one's title and body. Use it in place of `gh pr create` and `gh pr edit`: it finds the branch's open pull request itself and opens no second one.",
+        "Open a pull request for the pushed branch, or update the open one's title and body. Use it in place of `gh pr create` and `gh pr edit`: it finds the branch's open pull request itself and opens no second one. For comments, reviews, labels and the draft state of an open pull request, use `gh`.",
       effect: 'remote',
       input: z.strictObject({
         ...inCheckout,
@@ -112,7 +112,7 @@ export function createDeliverEngine({
     }),
     merge: defineDeliverAction({
       description:
-        'Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup.',
+        'Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup. For a squash or a rebase, use `gh pr merge`.',
       effect: 'remote',
       input: z.strictObject({
         ...inCheckout,

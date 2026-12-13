@@ -14170,7 +14170,7 @@ function createRun(environment = process.env, lookup = {}) {
   }
   async function askShell(place, { shell, timeoutSeconds = 10 }) {
     const named = shell ? `'${shell.replaceAll("'", `'\\''`)}'` : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
-    const script = `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` + 'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' + `exec "$shell" -ic 'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
+    const script = `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` + 'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' + `exec "$shell" -ic 'printf "\\n<<pantry-path:"; printenv PATH | tr -d "\\n"; printf ":pantry-path>>\\n"'`;
     try {
       const result = await start({ ...place, directory: "/" }, "sh", ["-c", script], {
         signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
@@ -14331,7 +14331,7 @@ class Checkout {
       timeoutSeconds: 30
     });
     if (found.code === 127)
-      stop("blocked", "GIT_UNAVAILABLE", `No Git or no directory at ${place.directory}.`);
+      stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
     const directory = found.stdout.replace(/\r?\n$/, "");
     if (found.code !== 0 || !directory)
       stop("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}.`);
@@ -14675,7 +14675,7 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout) => status(checkout, input.target), input.checkout, operation)
     }),
     commit: defineDeliverAction({
-      description: "Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken.",
+      description: "Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken. It commits whole files and never amends. For part of a file or an amended commit, use plain git.",
       effect: "local",
       input: strictObject({
         ...inCheckout,
@@ -14691,7 +14691,7 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout, beforeMutation) => push(checkout, input.target, beforeMutation), input.checkout, operation)
     }),
     pr: defineDeliverAction({
-      description: "Open a pull request for the pushed branch, or update the open one's title and body. Use it in place of `gh pr create` and `gh pr edit`: it finds the branch's open pull request itself and opens no second one.",
+      description: "Open a pull request for the pushed branch, or update the open one's title and body. Use it in place of `gh pr create` and `gh pr edit`: it finds the branch's open pull request itself and opens no second one. For comments, reviews, labels and the draft state of an open pull request, use `gh`.",
       effect: "remote",
       input: strictObject({
         ...inCheckout,
@@ -14703,7 +14703,7 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout, beforeMutation) => openPullRequest(checkout, input, beforeMutation), input.checkout, operation)
     }),
     merge: defineDeliverAction({
-      description: "Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup.",
+      description: "Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup. For a squash or a rebase, use `gh pr merge`.",
       effect: "remote",
       input: strictObject({
         ...inCheckout,
@@ -15180,7 +15180,7 @@ async function agentSource(place) {
   } catch (error) {
     return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
   }
-  const scripts = files.filter((file) => file.isFile() && !/^\.|\.(?:md|txt|json|ya?ml|toml|lock)$/i.test(file.name)).map(({ name }) => name).sort().slice(0, 40);
+  const scripts = files.filter((file) => file.isFile() && !/^\.|\.(?:md|txt|json|ya?ml|toml|lock)$/i.test(file.name)).map(({ name }) => name).sort();
   if (scripts.length === 0)
     return;
   const entries = await Promise.all(scripts.map(async (name) => {

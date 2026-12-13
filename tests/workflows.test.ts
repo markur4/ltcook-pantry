@@ -122,6 +122,15 @@ test('lists package scripts and the scripts that agents keep', async () => {
   });
 });
 
+test('lists every agent script of a large folder', async () => {
+  const names = Array.from({ length: 45 }, (_, index) => `step-${index + 11}.sh`);
+  const { list } = repository(
+    Object.fromEntries(names.map((name) => [`agents/dev/${name}`, '#!/bin/sh\n'])),
+  );
+  const lines = (await list())?.text.split('\n') ?? [];
+  expect(lines.slice(2).map((line) => line.trim())).toEqual(names);
+});
+
 test('says that just was not found instead of listing no recipes', async () => {
   const { list } = repository({ justfile: 'check:\n    true\n' }, 'missing');
   expect((await list())?.text).toContain(

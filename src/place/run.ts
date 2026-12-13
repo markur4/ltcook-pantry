@@ -93,10 +93,12 @@ export function createRun(
       ? `'${shell.replaceAll("'", `'\\''`)}'`
       : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
     // > Only an interactive shell reads the start-up file in which most users extend the PATH.
+    // > printenv prints what the shell hands to its programs. Shells differ in how they
+    // > expand "$PATH" themselves: for fish it is a list.
     const script =
       `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` +
       'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' +
-      `exec "$shell" -ic 'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
+      `exec "$shell" -ic 'printf "\\n<<pantry-path:"; printenv PATH | tr -d "\\n"; printf ":pantry-path>>\\n"'`;
     try {
       const result = await start({ ...place, directory: '/' }, 'sh', ['-c', script], {
         signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
