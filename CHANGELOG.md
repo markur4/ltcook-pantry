@@ -6,7 +6,7 @@
 
 - Design, Plan and Goal skills that work without LTCook.
 - A plugin for Claude Code with a portable Agent Plugins manifest.
-- A contract for Deliver tools, one per action, that asks for approval before each mutation.
+- A contract for Deliver tools, one per action, that checks with its host before each mutation.
 
 ### 🛠️ Changed
 

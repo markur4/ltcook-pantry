@@ -40,7 +40,7 @@ everything reusable follows a standard that other harnesses read too.
 - The portable manifest satisfies the published Agent Plugins 1.0.0 schema.
 - No skill refers to a file outside the plugin or needs LTCook's managed features.
 - Tests show that a Deliver engine cannot mutate without current approval, and
-  that a real MCP client can list and call the resulting tool.
+  that a real MCP client can list and call the resulting tools.
 
 ## Architecture
 
@@ -51,7 +51,7 @@ plugin/                      What a harness installs
 └── skills/                  Agent Skills, shared by both
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
-├── deliver/seam.ts          Contract for the Deliver tool
+├── deliver/seam.ts          Contract for the Deliver tools
 └── mcp/server.ts            Offers tools over MCP
 .claude-plugin/              Lists the plugin as a Claude Code marketplace
 ```
@@ -141,8 +141,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
   tool, and an allow rule cannot name a parameter. With a single `deliver` tool,
   allowing `status` would also allow `push`.
   [Documentation](https://code.claude.com/docs/en/permissions#mcp)
-- **Consequence: one visible effect per action.** Approval comes before the call,
-  and nothing can ask again halfway. Committing, pushing, opening a PR and
+- **Consequence: one visible effect per action.** Claude Code asks before the
+  call and cannot prompt again halfway. Committing, pushing, opening a PR and
   merging are therefore separate actions.
 - **No prompts of its own.** Deliver never marks a tool to always ask. Whether a
   merge may proceed is up to the user's agent instructions and permission rules,
