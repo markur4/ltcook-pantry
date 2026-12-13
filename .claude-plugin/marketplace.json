@@ -6,7 +6,7 @@
     {
       "name": "pantry",
       "source": "./plugin",
-      "description": "Design, plan and goal methods, and tools that commit, push and merge by fixed rules."
+      "description": "Design, plan and goal methods, the repository's dev workflows at session start, and tools that commit, push and merge by fixed rules."
     }
   ]
 }

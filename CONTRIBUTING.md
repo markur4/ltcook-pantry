@@ -39,3 +39,19 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
 - **Record copied material** in [PROVENANCE.md](PROVENANCE.md).
 - **Update both manifests together**: `plugin/plugin.json` and
   `plugin/.claude-plugin/plugin.json`, and `plugin/mcp.json` and `plugin/.mcp.json`.
+
+## Tools
+
+A model chooses a tool by its name and description. A tool that only says what it
+does stays unused next to the built-in route the model already knows.
+
+- **Name a tool `<area>_<action>`**, as in `deliver_status` and `workflows_list`.
+  One job per tool. No acronyms and no `ltcook_` prefix.
+- **Write a description in three parts:** what the tool returns, when it beats the
+  built-in route, and when to use something else.
+- **Keep the server instructions short.** `src/mcp/instructions.ts` says when to use
+  each tool family. A harness puts that text into every session.
+- **Return text as text.** A list or a report reaches the model as it is. An object
+  reaches it as JSON.
+- **Keep a hook thin.** A file under `plugin/hooks/` only starts a command of the
+  packaged server, so that other harnesses can call the same command.

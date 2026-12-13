@@ -8,13 +8,28 @@
 - A plugin for Claude Code with a portable Agent Plugins manifest.
 - Deliver tools that commit, push, open pull requests and merge. They also work on
   WSL repositories when Claude Code runs on Windows.
+- A `workflows_list` tool that lists `just` recipes, package scripts and the
+  scripts in `agents/dev/`, with the command that runs them.
+- A session-start hook for Claude Code that puts this list into the context when
+  a session starts, resumes, is cleared or is compacted.
+- Server instructions and tool descriptions that say when a tool beats the
+  built-in route.
 
 ### 🛠️ Changed
+
+- On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
+  shell and find the same programs as a terminal.
 
 ### 🗑️ Deprecated
 
 ### 🔥 Removed
 
 ### 🐛 Fixed
+
+- From Windows, the Deliver tools found no GitHub CLI in WSL when a package
+  manager such as Homebrew had installed it.
+  ([#2](https://github.com/markur4/ltcook-pantry/issues/2))
+- A missing GitHub CLI is reported as not found, with the `PATH` that was
+  searched. The message claimed that it was not installed.
 
 ### 🔒 Security

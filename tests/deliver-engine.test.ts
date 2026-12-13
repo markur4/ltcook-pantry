@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createDeliverEngine } from '../src/deliver/engine.js';
-import { createRun, excerpt, locate } from '../src/deliver/run.js';
+import { createRun, excerpt, locate } from '../src/place/run.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 
 const places: string[] = [];
@@ -68,7 +68,8 @@ function kitchen({ remote = false, gh = true } = {}) {
     refuses: false,
   };
   const tools = createDeliverTools({
-    engine: createDeliverEngine({ run: createRun(env), workspace: repo }),
+    // > `false` keeps this PATH, so that the stand-in `gh` wins over a real one.
+    engine: createDeliverEngine({ run: createRun(env, false), workspace: repo }),
     host: {
       authorize: async ({ mutation }) => {
         if (mutation && host.refuses) return { allowed: false, reason: 'Paused.' };
@@ -292,13 +293,31 @@ test('says when the GitHub CLI is missing, and status still shows local facts', 
   const { deliver, cook } = kitchen({ remote: true, gh: false });
   cook('pie');
   await deliver('push');
-  expect(await deliver('pr', { title: 'x' })).toMatchObject({
-    status: 'blocked',
-    code: 'GH_UNAVAILABLE',
-  });
+  const refused = await deliver('pr', { title: 'x' });
+  expect(refused).toMatchObject({ status: 'blocked', code: 'GH_UNAVAILABLE' });
+  expect(refused.message).toContain('not found on the PATH the pantry uses');
   expect(await deliver('status')).toMatchObject({
     data: { branch: 'pie', pullRequest: 'GH_UNAVAILABLE' },
   });
+});
+
+test('says when Git is missing, with the PATH that was searched', async () => {
+  const { repo, at } = kitchen();
+  const [status] = createDeliverTools({
+    // > This folder holds the stand-in `gh` and no `git`.
+    engine: createDeliverEngine({
+      run: createRun({ ...process.env, PATH: at('bin') }, false),
+      workspace: repo,
+    }),
+    host: { authorize: async () => ({ allowed: true, scopeId: 'test', scope: undefined }) },
+    onUnexpectedError: () => {},
+  });
+  const refused = (await status!.invoke(
+    {},
+    { workspace: repo, signal: new AbortController().signal },
+  )) as DeliverResult;
+  expect(refused).toMatchObject({ status: 'blocked', code: 'GIT_UNAVAILABLE' });
+  expect(refused.message).toContain('The pantry searched the PATH it was started with.');
 });
 
 // == Merge
@@ -544,7 +563,7 @@ test('runs overlapping calls one after another', async () => {
 test('stops a command that takes too long, with everything it started', async () => {
   const { repo, at } = kitchen();
   const late = at('late');
-  const result = await createRun()(
+  const result = await createRun(process.env, false)(
     { directory: repo },
     'git',
     ['-c', `alias.wait=!sleep 2; touch '${late}'`, 'wait'],

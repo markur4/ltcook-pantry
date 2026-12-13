@@ -1,5 +1,5 @@
 /** One Git checkout, and the local facts and commits Deliver needs from it. */
-import { excerpt, type Place, type Run, type RunResult } from './run.js';
+import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
 import type { DeliverResult } from './seam.js';
 
 /** Ends an action with a result the agent should see. */
@@ -40,7 +40,11 @@ export class Checkout {
       timeoutSeconds: 30,
     });
     if (found.code === 127)
-      stop('blocked', 'GIT_UNAVAILABLE', `No Git or no directory at ${place.directory}.`);
+      stop(
+        'blocked',
+        'GIT_UNAVAILABLE',
+        `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ''}`.trim(),
+      );
     const directory = found.stdout.replace(/\r?\n$/, '');
     if (found.code !== 0 || !directory)
       stop('blocked', 'NOT_A_CHECKOUT', `No Git checkout was found at ${place.directory}.`);

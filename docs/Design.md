@@ -19,8 +19,9 @@ everything reusable follows a standard that other harnesses read too.
 - **Purpose:** Keep using the best of LTCook while Claude Code is the main harness.
 - **Priorities:** Useful in daily work first, portable second, small always.
 - **Included now:** The Design, Plan and Goal methods as skills, five Deliver
-  tools, and one plugin that packages them.
-- **Excluded now:** Changes to LTCook or to the dotfiles skills, and publication.
+  tools, a list of the repository's dev workflows, and one plugin that packages
+  them.
+- **Excluded now:** Changes to LTCook or to the dotfiles skills, and a release.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
 
 ## Requirements
@@ -42,7 +43,11 @@ everything reusable follows a standard that other harnesses read too.
   in the checkout, the remote or the pull request. Refusing a later one stops
   there, and a local merge that was started is undone, unless something else was
   staged in the meantime.
-- The packaged server works on a repository in WSL when Windows starts it.
+- The packaged server works on a repository in WSL when Windows starts it, and
+  finds there the programs that the user's terminal finds.
+- A session in a repository with dev workflows has their list in its context from
+  the first turn. A repository without workflows adds nothing.
+- Listing workflows runs no code of the repository.
 
 ## Architecture
 
@@ -51,17 +56,24 @@ plugin/                      What a harness installs
 ├── plugin.json              Agent Plugins 1.0 manifest
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
-├── server/pantry.mjs        MCP server, built from src/
+├── hooks/hooks.json         Claude Code hook that prints the workflow list
+├── server/pantry.mjs        MCP server and hook command, built from src/
 └── skills/                  Agent Skills, shared by both
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
+├── place/run.ts             Runs programs here or inside WSL, with the user's PATH
 ├── deliver/
 │   ├── seam.ts              Contract for the Deliver tools
 │   ├── engine.ts            The five actions
 │   ├── checkout.ts          Local Git facts and commits
-│   ├── github.ts            Pull requests through the GitHub CLI
-│   └── run.ts               Runs commands here or inside WSL
-└── mcp/                     Offers tools over MCP, and starts the server
+│   └── github.ts            Pull requests through the GitHub CLI
+├── workflows/
+│   ├── list.ts              Reads the workflow sources and writes the list
+│   └── tool.ts              The `workflows_list` tool
+└── mcp/
+    ├── main.ts              Starts the server, or prints the list for a hook
+    ├── server.ts            Offers tools over MCP
+    └── instructions.ts      Tells a model when to use the tools
 .claude-plugin/              Lists the plugin as a Claude Code marketplace
 ```
 
@@ -70,7 +82,8 @@ src/
 | Skills | [Agent Skills](https://agentskills.io) | The format these skills already use. |
 | Tools | MCP over stdio | Claude Code, Codex and others start such servers themselves. |
 | Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification) and [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. |
-| Hooks and subagents | None yet | Agent Plugins 1.0 leaves them out. Add them per harness when needed. |
+| Hooks | [Claude Code hooks](https://code.claude.com/docs/en/hooks) | Agent Plugins 1.0 leaves hooks out. A hook file only starts a command of the packaged server, so another harness can call the same command. |
+| Subagents | None yet | Agent Plugins 1.0 leaves them out. Add them per harness when needed. |
 
 ## The Deliver seam
 
@@ -167,6 +180,72 @@ The engine has three duties that the seam cannot check, so engine tests must:
   that distribution. The server itself needs only Node.js on either side.
 - **Consequence:** The GitHub CLI must be installed and logged in inside WSL.
 
+### Use the interactive shell's PATH for every command
+
+- **Context:** `wsl.exe --exec` starts no shell. Programs that a start-up file
+  puts on the `PATH`, such as `gh` and `just` from Homebrew, were not found. Git
+  hooks that call such programs failed for the same reason.
+- **Decision:** Once per server process and place, ask the user's login shell for
+  its `PATH` and give it to every command. The shell is started interactively,
+  because most users extend the `PATH` in the interactive start-up file. Native
+  Windows is the exception: its commands keep the Windows `PATH`, because Windows
+  has no start-up file that extends it.
+- **Rationale:** Commands behave as they do in the user's terminal, and no machine
+  needs configuring. There is no setting.
+- **Alternatives:** A configured list of directories. Resolving only `git` and `gh`
+  to absolute paths. Probing well-known directories.
+- **Trade-offs:** The start-up files run once per server process and once per
+  session start. A start-up file that hangs costs up to 10 s once. The pantry then
+  keeps the inherited `PATH` and says so when a program is missing.
+- **Evidence:** From Windows the lookup takes about 0.5 s. Before it, only `git` was
+  found in WSL. After it, `gh`, `just`, `rg` and `jq` are found too, and
+  `deliver_status` shows the pull request.
+
+### Show the repository's dev workflows unasked
+
+- **Context:** An agent has no memory of earlier sessions. It writes a new script
+  for a job that a `just` recipe already does, unless something shows it the
+  recipes. A tool alone does not help, because calling it is the step agents skip.
+- **Decision:** `workflows_list` returns the list, and a session-start hook prints
+  the same list into the context when a session starts, resumes, is cleared or is
+  compacted. The server instructions carry only fixed guidance.
+- **Sources:** `just` recipes, the `scripts` of `package.json` in the root and in
+  the folders of `just` modules, and the files in `agents/dev/`.
+- **Rationale for the hook:** Its limit of 10,000 characters and its firing after
+  compaction are documented. The limit of server instructions is not.
+- **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
+  and the instructions. For LTCook the list costs 3,383 characters per session
+  start and compaction. Measuring whether that pays for itself is the next step.
+- **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
+  without a shell and received the list for a repository in WSL. From Windows the
+  command takes about 0.7 s for LTCook and 0.1 s for a folder without workflows.
+
+### Format `just --list` and parse no justfile
+
+- **Decision:** Call `just --list --list-submodules --no-dotenv --color never`,
+  remove the padding, and shorten by rule. Above 6,000 characters the comments go
+  first, then the parameters, so that each group keeps its names on one line.
+- **Rationale:** `just` knows its own files best, hides private recipes and
+  resolves modules. Listing runs no recipe, no backtick and no `shell()` call, and
+  it leaves `.env` unread. LTCook's provider parses the files itself, stops at 40
+  items and omits comments.
+- **Unknown is not empty:** A source that cannot be read is listed as unknown with
+  its reason. A missing `just` must not look like a repository without recipes.
+- **Trade-offs:** The text format belongs to `just` and may change between
+  versions. A test reads a real justfile to notice that. Makefile targets are left
+  out, because listing them reliably means running `make`.
+
+### Tell the model when a tool beats the built-in route
+
+- **Context:** A model chooses tools by name and description. Descriptions that
+  only said what a tool does gave no reason to prefer it over plain Git.
+- **Decision:** Tool names have the form `<area>_<action>`. A description says what
+  the tool returns, when it beats the built-in route, and when to use something
+  else. Short server instructions say when to use each tool family.
+- **Trade-off:** The instructions and descriptions cost context in every session.
+  They stay short, and a test checks that the instructions name only tools that
+  exist.
+
 ### Let Claude Code's permission prompts approve deliveries
 
 - **Decision:** In Claude Code, its own permission system decides whether a
@@ -200,14 +279,27 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 ## What comes next
 
-1. 📏 Compare Deliver with plain Git on real work, and drop actions that do not help.
-2. 🔎 Compare LTCook's Search, Locate and RIED with Claude Code's own search.
-   Extract them only if they win.
-3. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
-   strongest measured result.
+The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the open
+work. The next steps are:
+
+1. 📏 Measure sessions with and without the plugin
+   ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The first
+   question is whether the workflow list makes agents reuse recipes.
+2. 🚚 Compare Deliver with plain Git on real work, and drop actions that do not
+   help ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)).
+3. 🔎 Compare LTCook's file outline, Trace, Locate and semantic search with Claude
+   Code's own search. Extract them only if they win.
+4. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
+   strongest measured result
+   ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).
 
 ## Open questions
 
+- **Does the workflow list change what an agent does?** The hook delivers the
+  list, and Claude Code adds a session-start hook's output to the context. A
+  session in which a model answers from the list has not been observed yet. The
+  eval suite ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)) should
+  show whether agents then reuse recipes.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.

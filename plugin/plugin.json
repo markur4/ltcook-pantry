@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pantry",
-  "version": "0.1.0",
-  "description": "Design, plan and goal methods, and tools that commit, push and merge by fixed rules.",
+  "version": "0.2.0",
+  "description": "Design, plan and goal methods, the repository's dev workflows at session start, and tools that commit, push and merge by fixed rules.",
   "author": {
     "name": "markur4"
   },
   "repository": "https://github.com/markur4/ltcook-pantry",
   "license": "MIT",
-  "keywords": ["design", "planning", "goals"]
+  "keywords": ["design", "planning", "goals", "workflows", "git"]
 }
