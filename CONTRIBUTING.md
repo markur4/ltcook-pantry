@@ -41,7 +41,8 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
   `plugin/.claude-plugin/plugin.json`, and `plugin/mcp.json` and `plugin/.mcp.json`.
 - **Raise the version when the plugin changes**, in `package.json` and in both
   plugin manifests. Claude Code keeps an installed copy while the version is the
-  same, so a change without a new version never reaches an installed plugin.
+  same, so `claude plugin update` does not pick up a change that has no new
+  version.
 
 ## Tools
 

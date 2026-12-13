@@ -34,14 +34,19 @@ claude plugin marketplace add markur4/ltcook-pantry
 claude plugin install pantry@ltcook-pantry
 ```
 
-This installs the plugin for your user. The terminal, the desktop app and the VS
-Code extension read the same settings, so each of them loads it in every new
-session on this computer. Cloud sessions do not.
+> [!NOTE]
+> The desktop app on Windows does not put `claude` on the `PATH`. It brings its
+> own `claude.exe` below `%LOCALAPPDATA%\Claude-Data`. Search that folder for the
+> newest `claude.exe` and use its full path in place of `claude` in every command
+> of this section.
 
-The desktop app does not put `claude` on the `PATH`, but the program it brings
-along accepts the same commands. In version 2.1.345 on Windows that program lies
-below `%LOCALAPPDATA%\Claude-Data`. This route is tried with that version, in the
-desktop app on Windows with repositories in WSL.
+This installs the plugin for your user. The desktop app then loads it in every new
+session. According to the Claude Code documentation, the terminal and the VS Code
+extension read the same settings, and cloud sessions do not get a plugin that is
+installed for a user.
+
+The install, the check and the update below were tested with Claude Code 2.1.345
+in the desktop app on Windows, with a repository in WSL.
 
 To try a checkout for one session without installing anything:
 
@@ -57,7 +62,7 @@ already have personal skills with those names, both versions are listed.
 1. Run `claude plugin list`. It names `pantry@ltcook-pantry` with its version and
    the state `enabled`.
 2. Start a new session in a repository that has a justfile or package scripts. A
-   session that was already open loads the plugin after `/reload-plugins`.
+   session that was already open has the plugin once it is resumed.
 3. Ask the session which command runs the checks. It can answer from the list of
    dev workflows that the plugin put into its context, without calling a tool.
 4. Ask which pantry tools it has. It names the five `deliver_*` tools and
@@ -70,8 +75,10 @@ claude plugin marketplace update ltcook-pantry
 claude plugin update pantry@ltcook-pantry
 ```
 
-The update applies in the next session. Claude Code compares version numbers. While
-the plugin's `version` stays the same, `plugin update` keeps the installed copy.
+The plugin's `version` decides. While it stays the same, `plugin update` keeps the
+installed copy. With a new version it replaces the copy, and the next session
+loads it. So far only the first case is tested: both commands ran, and the plugin
+stayed at 0.2.0.
 
 ### Let deliveries run without prompts
 
