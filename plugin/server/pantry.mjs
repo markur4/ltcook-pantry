@@ -14141,8 +14141,10 @@ var package_default = {
 
 // src/place/run.ts
 import { spawn } from "node:child_process";
+import path from "node:path";
 var maxOutput = 8 * 1024 * 1024;
 var pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
+var shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
 function locate(directory, workspace, platform = process.platform) {
   if (platform !== "win32")
     return { directory };
@@ -14168,15 +14170,15 @@ function createRun(environment = process.env, lookup = {}) {
   }
   async function askShell(place, { shell, timeoutSeconds = 10 }) {
     const named = shell ? `'${shell.replaceAll("'", `'\\''`)}'` : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
-    const script = `shell=${named}; exec "\${shell:-\${SHELL:-/bin/sh}}" -ic ` + `'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
+    const script = `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` + 'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' + `exec "$shell" -ic 'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
     try {
       const result = await start({ ...place, directory: "/" }, "sh", ["-c", script], {
         signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
         timeoutSeconds
       });
-      const path = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
-      if (path)
-        return { path };
+      const path2 = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
+      if (path2)
+        return { path: path2, shell: shellMarker.exec(result.stdout)?.[1] };
       return {
         problem: result.timedOut ? `the shell did not answer within ${timeoutSeconds} s` : `the shell printed no PATH (exit status ${result.code})`
       };
@@ -14184,13 +14186,13 @@ function createRun(environment = process.env, lookup = {}) {
       return { problem: "the shell could not be started" };
     }
   }
-  function start(place, command, args, { signal, timeoutSeconds, input = "", env }, path) {
+  function start(place, command, args, { signal, timeoutSeconds, input = "", env }, path2) {
     signal.throwIfAborted();
     const variables = {
       LC_ALL: "C.UTF-8",
       GIT_TERMINAL_PROMPT: "0",
       GH_PROMPT_DISABLED: "1",
-      ...path !== undefined && { PATH: path },
+      ...path2 !== undefined && { PATH: path2 },
       ...env
     };
     const inherited = { ...environment };
@@ -14265,16 +14267,32 @@ function createRun(environment = process.env, lookup = {}) {
       });
     });
   }
-  return async (place, command, args, options) => {
+  const run = async (place, command, args, options) => {
     options.signal.throwIfAborted();
     const found = await searchPath(place);
     const result = await start(place, command, args, options, found.path);
     return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
   };
+  return Object.assign(run, {
+    async commandLine(place, command) {
+      if (!place.distro)
+        return command;
+      const { shell } = await searchPath(place);
+      const directory = /^[\w@%+=:,./-]+$/.test(place.directory) ? place.directory : `"${place.directory}"`;
+      const inShell = shell ? `${shell.split("/").at(-1)} -ic` : "sh -lc";
+      return `wsl.exe -d ${place.distro} -- ${inShell} 'cd ${directory} && ${command}'`;
+    }
+  });
 }
-function searched(place, { path, problem }) {
+function hostPath(place, ...parts) {
+  if (!place.distro)
+    return path.join(place.directory, ...parts);
+  const folders = [place.directory, ...parts].flatMap((part) => part.split("/"));
+  return ["\\\\wsl$", place.distro, ...folders].filter(Boolean).join("\\");
+}
+function searched(place, { path: path2, problem }) {
   const where = place.distro ? ` in WSL (${place.distro})` : "";
-  if (path !== undefined)
+  if (path2 !== undefined)
     return `The pantry searched the PATH of your interactive shell${where}. ` + "Install the program or add its directory to that PATH, then restart the session.";
   if (problem !== undefined)
     return `The pantry could not read the PATH of your interactive shell${where}, because ${problem}. ` + "It searched the default PATH instead.";
@@ -15042,6 +15060,229 @@ async function cleanUp(steps) {
 }
 function merged(data, left) {
   return left.length ? { status: "partial", code: "MERGED_CLEANUP_LEFT", data: { ...data, left } } : { status: "success", data };
+}
+
+// src/workflows/list.ts
+import { readdir, readFile } from "node:fs/promises";
+var levels = ["full", "signatures", "names"];
+async function listWorkflows({
+  run,
+  place,
+  signal,
+  filter,
+  budget = 6000
+}) {
+  const files = await readdir(hostPath(place)).catch(() => []);
+  const justfile = files.find((name) => /^\.?justfile$/i.test(name));
+  const just = justfile ? await justSource(run, place, signal, justfile) : undefined;
+  const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 ? [entry.text.slice(0, -1)] : []);
+  const manager = ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`))) ?? "npm";
+  const [agents, ...packages] = await Promise.all([
+    agentSource(place),
+    ...["", ...modules].map((folder) => packageSource(place, folder, manager))
+  ]);
+  const wanted = filter?.trim().toLowerCase();
+  const sources = [just, ...packages, agents].filter((source) => source !== undefined).map((source) => !wanted || source.title.toLowerCase().includes(wanted) ? source : { ...source, entries: select(source.entries, wanted) }).filter(({ entries, problem }) => entries.length > 0 || problem !== undefined);
+  if (sources.length === 0)
+    return wanted ? { text: `No workflow matches "${filter}".`, shortened: false } : undefined;
+  const there = await run.commandLine(place, "<command>");
+  const opening = [
+    "Dev workflows in this repository. Check here before you write a script.",
+    ...place.distro ? [`The repository is inside WSL. From this session, run a command there with: ${there}`] : []
+  ];
+  let text = "";
+  for (const level of levels) {
+    const closing = {
+      full: [],
+      signatures: ["Comments are left out to save space. A filter shows them."],
+      names: ["Parameters and comments are left out to save space. A filter shows them."]
+    }[level];
+    text = [...opening, ...sources.flatMap((source) => render(source, level)), ...closing].join(`
+`);
+    if (text.length <= budget)
+      return { text, shortened: level !== "full" };
+  }
+  const cut = text.slice(0, budget - 60);
+  return {
+    text: `${cut.slice(0, cut.lastIndexOf(`
+`))}
+The list is cut here. A filter shows the rest.`,
+    shortened: true
+  };
+}
+async function justSource(run, place, signal, title) {
+  const result = await run(place, "just", ["--list", "--list-submodules", "--no-dotenv", "--color", "never"], { signal, timeoutSeconds: 20 });
+  const firstError = result.stderr.split(`
+`).find((line) => line.trim()) ?? "";
+  const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not answer within 20 s." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
+  return problem === undefined ? { title, runWith: "just <recipe>", entries: parseJustList(result.stdout) } : { title, entries: [], problem };
+}
+function parseJustList(list) {
+  const entries = [];
+  let above;
+  for (const line of list.split(`
+`)) {
+    const indent = line.length - line.trimStart().length;
+    const text = line.trim();
+    if (!text || indent === 0)
+      continue;
+    const depth = Math.round(indent / 4);
+    if (text.startsWith("#"))
+      above = text.replace(/^#\s*/, "");
+    else if (/^\[.*\]$/.test(text))
+      entries.push({ kind: "group", depth, text });
+    else if (/^[A-Za-z_][\w-]*:$/.test(text))
+      entries.push({ kind: "module", depth, text });
+    else {
+      const [signature = "", ...comment] = text.split(/\s+# /);
+      const described = comment.join(" # ") || above;
+      const name = signature.split(/\s/)[0];
+      entries.push({ kind: "workflow", depth, name, signature, comment: described });
+      above = undefined;
+    }
+  }
+  return entries;
+}
+var packageFile = object({
+  scripts: record(string2(), unknown()).optional(),
+  packageManager: string2().optional()
+});
+async function packageSource(place, folder, manager) {
+  const title = folder ? `${folder}/package.json` : "package.json";
+  let text;
+  try {
+    text = await readFile(hostPath(place, folder, "package.json"), "utf8");
+  } catch (error) {
+    return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
+  }
+  let read;
+  try {
+    read = packageFile.parse(JSON.parse(text));
+  } catch {
+    return { title, entries: [], problem: "It is not a valid package file." };
+  }
+  const names = Object.keys(read.scripts ?? {});
+  if (names.length === 0)
+    return;
+  const program = read.packageManager?.split("@")[0] || manager;
+  return {
+    title,
+    runWith: `${program} run <script>${folder ? `, in ${folder}/` : ""}`,
+    namesOnly: true,
+    entries: names.map((name) => ({ kind: "workflow", depth: 1, name, signature: name }))
+  };
+}
+async function agentSource(place) {
+  const title = "agents/dev/";
+  let files;
+  try {
+    files = await readdir(hostPath(place, "agents/dev"), { withFileTypes: true });
+  } catch (error) {
+    return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
+  }
+  const scripts = files.filter((file) => file.isFile() && !/^\.|\.(?:md|txt|json|ya?ml|toml|lock)$/i.test(file.name)).map(({ name }) => name).sort().slice(0, 40);
+  if (scripts.length === 0)
+    return;
+  const entries = await Promise.all(scripts.map(async (name) => {
+    const comment = await firstComment(hostPath(place, "agents/dev", name));
+    return { kind: "workflow", depth: 1, name, signature: name, comment };
+  }));
+  return { title, runWith: "agents/dev/<file>", entries };
+}
+async function firstComment(file) {
+  const start = (await readFile(file, "utf8").catch(() => "")).slice(0, 2000);
+  let metadata = false;
+  for (const line of start.split(`
+`).slice(0, 20)) {
+    const text = line.trim();
+    if (/^#\s*\/\/\//.test(text))
+      metadata = !metadata;
+    if (!text || text.startsWith("#!") || metadata || /^#\s*\/\/\//.test(text))
+      continue;
+    const comment = /^(?:#+|\/\/+|\/\*+|\*|"""|'''|--|<#)\s*(.*?)\s*(?:\*\/|"""|''')?$/.exec(text);
+    if (!comment)
+      return;
+    if (comment[1])
+      return comment[1];
+  }
+  return;
+}
+function isMissing(error) {
+  const code = error.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+function select(entries, wanted) {
+  const kept = new Set;
+  const above = [];
+  for (const entry of entries) {
+    while (above.length > 0) {
+      const heading = above.at(-1);
+      const holds = heading.depth < entry.depth || heading.depth === entry.depth && heading.kind === "group" && entry.kind !== "group";
+      if (holds)
+        break;
+      above.pop();
+    }
+    if (entry.kind !== "workflow") {
+      above.push(entry);
+      continue;
+    }
+    const lines = [`${entry.signature} ${entry.comment ?? ""}`, ...above.map(({ text }) => text)];
+    if (lines.some((line) => line.toLowerCase().includes(wanted)))
+      for (const line of [...above, entry])
+        kept.add(line);
+  }
+  return entries.filter((entry) => kept.has(entry));
+}
+function render(source, level) {
+  const { title, runWith, entries, problem } = source;
+  const head = problem === undefined ? `${title}, run with: ${runWith}` : `${title}: unknown. ${problem}`;
+  const indent = (depth) => "    ".repeat(depth);
+  if (level !== "names" && !source.namesOnly)
+    return [
+      head,
+      ...entries.map((entry) => {
+        if (entry.kind !== "workflow")
+          return indent(entry.depth) + entry.text;
+        const comment = level === "full" && entry.comment ? `  # ${entry.comment}` : "";
+        return indent(entry.depth) + entry.signature + comment;
+      })
+    ];
+  const lines = [];
+  for (const entry of entries) {
+    const last = lines.at(-1);
+    if (entry.kind !== "workflow") {
+      const takes = entry.kind === "module" ? entry.depth + 1 : entry.depth;
+      lines.push({ depth: entry.depth, text: entry.text, names: [], takes });
+    } else if (last?.takes === entry.depth)
+      last.names.push(entry.name);
+    else
+      lines.push({ depth: entry.depth, text: "", names: [entry.name], takes: entry.depth });
+  }
+  return [
+    head,
+    ...lines.map(({ depth, text, names }) => indent(depth) + [text, names.join(", ")].filter(Boolean).join(" "))
+  ];
+}
+
+// src/workflows/tool.ts
+var input = strictObject({
+  checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
+  filter: string2().min(1).optional().describe("Keep the workflows whose name, parameters, comment, group or source contain this text.")
+});
+function createWorkflowsTool(run) {
+  return {
+    name: "workflows_list",
+    description: "Returns the repository's dev workflows as text: `just` recipes with parameters, comments, " + "groups and modules, package scripts, and the scripts in `agents/dev/`, with the command " + "that runs them from this session. Call it before you write a script or a long shell " + "command, and when the list from the session start is gone or you need a filter. It beats " + "reading the files yourself: modules are resolved, private recipes are hidden, and no code " + "of the repository runs. It only lists. Start a workflow with your shell tool.",
+    inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const { checkout, filter } = input.parse(raw);
+      const home = locate(workspace);
+      const place = checkout === undefined ? home : locate(checkout, home);
+      const list = await listWorkflows({ run, place, signal, filter });
+      return list?.text ?? `No justfile, package scripts or agents/dev/ scripts were found in ${place.directory}.`;
+    }
+  };
 }
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
@@ -16488,7 +16729,8 @@ function createPantryServer({
       throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
       const result = await tool.invoke(params.arguments ?? {}, { workspace, signal });
-      return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      const text = typeof result === "string" ? result : JSON.stringify(result);
+      return { content: [{ type: "text", text }] };
     } catch (error) {
       if (error instanceof ZodError)
         return { isError: true, content: [{ type: "text", text: prettifyError(error) }] };
@@ -16508,12 +16750,16 @@ var onUnexpectedError = (error) => {
   const text = error instanceof Error ? error.stack ?? error.message : String(error);
   console.error(excerpt({ stdout: "", stderr: text }));
 };
+var run = createRun();
 var server = createPantryServer({
-  tools: createDeliverTools({
-    engine: createDeliverEngine({ run: createRun(), workspace }),
-    host: harness,
-    onUnexpectedError
-  }),
+  tools: [
+    ...createDeliverTools({
+      engine: createDeliverEngine({ run, workspace }),
+      host: harness,
+      onUnexpectedError
+    }),
+    createWorkflowsTool(run)
+  ],
   workspace,
   version: package_default.version,
   onUnexpectedError

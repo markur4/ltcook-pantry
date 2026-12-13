@@ -4,6 +4,7 @@ import manifest from '../../package.json' with { type: 'json' };
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createRun, excerpt } from '../place/run.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
+import { createWorkflowsTool } from '../workflows/tool.js';
 import { createPantryServer } from './server.js';
 
 // > The harness decides before it calls a tool, so a call that arrives is already permitted.
@@ -17,12 +18,16 @@ const onUnexpectedError = (error: unknown) => {
   console.error(excerpt({ stdout: '', stderr: text }));
 };
 
+const run = createRun();
 const server = createPantryServer({
-  tools: createDeliverTools({
-    engine: createDeliverEngine({ run: createRun(), workspace }),
-    host: harness,
-    onUnexpectedError,
-  }),
+  tools: [
+    ...createDeliverTools({
+      engine: createDeliverEngine({ run, workspace }),
+      host: harness,
+      onUnexpectedError,
+    }),
+    createWorkflowsTool(run),
+  ],
   workspace,
   version: manifest.version,
   onUnexpectedError,

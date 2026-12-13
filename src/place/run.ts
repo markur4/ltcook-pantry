@@ -1,5 +1,6 @@
 /** Runs programs where a repository lives, including WSL from Windows. */
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 
 export interface Place {
   directory: string;
@@ -24,12 +25,11 @@ export interface RunResult {
   searched?: string;
 }
 
-export type Run = (
-  place: Place,
-  command: string,
-  args: readonly string[],
-  options: RunOptions,
-) => Promise<RunResult>;
+export interface Run {
+  (place: Place, command: string, args: readonly string[], options: RunOptions): Promise<RunResult>;
+  /** How an agent starts `command` in a place from its own terminal. */
+  commandLine(place: Place, command: string): Promise<string>;
+}
 
 /** How to ask the user's shell for its PATH. Tests name a stand-in shell. */
 export interface ShellLookup {
@@ -41,12 +41,15 @@ export interface ShellLookup {
 /** The PATH commands get in one place. Without `path` they keep the inherited one. */
 interface SearchPath {
   path?: string;
+  /** The shell that told the PATH. */
+  shell?: string;
   /** Why the shell did not tell its PATH. */
   problem?: string;
 }
 
 const maxOutput = 8 * 1024 * 1024;
 const pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
+const shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
 
 /** Find where a path lives. A Linux path given on Windows belongs to the workspace's distribution. */
 export function locate(directory: string, workspace?: Place, platform = process.platform): Place {
@@ -91,8 +94,9 @@ export function createRun(
       : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
     // > Only an interactive shell reads the start-up file in which most users extend the PATH.
     const script =
-      `shell=${named}; exec "\${shell:-\${SHELL:-/bin/sh}}" -ic ` +
-      `'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
+      `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` +
+      'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' +
+      `exec "$shell" -ic 'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
     try {
       const result = await start({ ...place, directory: '/' }, 'sh', ['-c', script], {
         signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
@@ -100,7 +104,7 @@ export function createRun(
       });
       // > Start-up files may print anything. Only the last marker is the shell's answer.
       const path = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
-      if (path) return { path };
+      if (path) return { path, shell: shellMarker.exec(result.stdout)?.[1] };
       return {
         problem: result.timedOut
           ? `the shell did not answer within ${timeoutSeconds} s`
@@ -209,12 +213,37 @@ export function createRun(
     });
   }
 
-  return async (place, command, args, options) => {
+  const run = async (
+    place: Place,
+    command: string,
+    args: readonly string[],
+    options: RunOptions,
+  ): Promise<RunResult> => {
     options.signal.throwIfAborted();
     const found = await searchPath(place);
     const result = await start(place, command, args, options, found.path);
     return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
   };
+  return Object.assign(run, {
+    async commandLine(place: Place, command: string): Promise<string> {
+      if (!place.distro) return command;
+      const { shell } = await searchPath(place);
+      const directory = /^[\w@%+=:,./-]+$/.test(place.directory)
+        ? place.directory
+        : `"${place.directory}"`;
+      // > Git Bash rewrites an argument that starts with a slash. So the shell goes by its
+      // > name, and the directory stands inside the quotes.
+      const inShell = shell ? `${shell.split('/').at(-1)} -ic` : 'sh -lc';
+      return `wsl.exe -d ${place.distro} -- ${inShell} 'cd ${directory} && ${command}'`;
+    },
+  });
+}
+
+/** The path under which this process reads the files of a place. */
+export function hostPath(place: Place, ...parts: string[]): string {
+  if (!place.distro) return path.join(place.directory, ...parts);
+  const folders = [place.directory, ...parts].flatMap((part) => part.split('/'));
+  return ['\\\\wsl$', place.distro, ...folders].filter(Boolean).join('\\');
 }
 
 function searched(place: Place, { path, problem }: SearchPath): string {

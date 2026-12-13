@@ -12,5 +12,6 @@ export interface Tool {
   /** JSON Schema for an object. `invoke` validates again, because transports may not. */
   inputSchema: { type: 'object'; [keyword: string]: unknown };
   readOnly: boolean;
-  invoke(input: unknown, context: ToolContext): Promise<object>;
+  /** Text reaches the agent as it is. An object reaches it as JSON. */
+  invoke(input: unknown, context: ToolContext): Promise<object | string>;
 }

@@ -39,7 +39,8 @@ export function createPantryServer({
     if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
       const result = await tool.invoke(params.arguments ?? {}, { workspace, signal });
-      return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      const text = typeof result === 'string' ? result : JSON.stringify(result);
+      return { content: [{ type: 'text', text }] };
     } catch (error) {
       // > Input errors help the agent correct its call. Other errors can contain credentials.
       if (error instanceof z.ZodError)

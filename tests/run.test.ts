@@ -73,6 +73,14 @@ test('keeps the inherited PATH when the shell fails, and asks only once', async 
   expect(asked()).toBe(1);
 });
 
+test('tells an agent how to start a command where the repository lives', async () => {
+  const run = createRun(process.env, false);
+  expect(await run.commandLine({ directory: '/home/cook/menu' }, 'just check')).toBe('just check');
+  expect(
+    await run.commandLine({ distro: 'Fedora', directory: '/home/cook/my menu' }, 'just check'),
+  ).toBe(`wsl.exe -d Fedora -- sh -lc 'cd "/home/cook/my menu" && just check'`);
+});
+
 test('keeps the inherited PATH when no lookup is wanted', async () => {
   const result = await createRun(process.env, false)({ directory: tmpdir() }, 'soup-nowhere', [], {
     signal: new AbortController().signal,
