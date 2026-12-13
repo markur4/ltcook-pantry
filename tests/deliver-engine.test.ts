@@ -211,6 +211,32 @@ test('changes nothing for a path that does not exist', async () => {
   expect(git('status', '--porcelain')).toBe('?? real.md');
 });
 
+test('names files that a hook added to a commit or a merge', async () => {
+  const { deliver, cook, git, write, script } = kitchen();
+  cook('pie');
+  script('menu/.git/hooks/pre-commit', 'date +%N > index.md; git add index.md');
+  write('mine.md', '1');
+  expect(await deliver('commit', { paths: ['mine.md'], message: 'x' })).toMatchObject({
+    status: 'success',
+    data: { addedByHooks: ['index.md'] },
+  });
+  expect(git('show', '--format=', '--name-only')).toBe('index.md\nmine.md');
+  git('reset', '--quiet', '--hard');
+  expect(await deliver('merge', { head: git('rev-parse', 'HEAD') })).toMatchObject({
+    status: 'success',
+    data: { addedByHooks: ['index.md'] },
+  });
+});
+
+test('makes the first commit of a repository', async () => {
+  const { deliver, git, write } = kitchen();
+  git('switch', '--quiet', '--orphan', 'fresh');
+  write('a.md', '1');
+  const result = await deliver('commit', { paths: ['a.md'], message: 'first' });
+  expect(result).toMatchObject({ status: 'success' });
+  expect(result.data).not.toHaveProperty('addedByHooks');
+});
+
 // == Push
 
 test('pushes a branch once and refuses the target branch', async () => {
@@ -458,7 +484,7 @@ test('undoes a local merge when the call is cancelled while a hook runs', async 
   expect(git('status', '--porcelain')).toBe('');
 });
 
-test('does not discard work staged while a merge was waiting', async () => {
+test('does not discard what a failing hook staged during a merge', async () => {
   const { deliver, cook, script, repo } = kitchen();
   const head = cook('pie');
   script('menu/.git/hooks/pre-commit', 'echo precious > theirs.md; git add theirs.md; exit 1');

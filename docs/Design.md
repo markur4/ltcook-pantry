@@ -40,7 +40,8 @@ everything reusable follows a standard that other harnesses read too.
 - No skill refers to a file outside the plugin or needs LTCook's managed features.
 - Every Deliver change asks its host first. Refusing the first one changes nothing
   in the checkout, the remote or the pull request. Refusing a later one stops
-  there, and a local merge that was started is undone.
+  there, and a local merge that was started is undone, unless something else was
+  staged in the meantime.
 - The packaged server works on a repository in WSL when Windows starts it.
 
 ## Architecture
@@ -101,7 +102,8 @@ These rules hold for every engine and host, so the refactor cannot lose them:
 The engine has three duties that the seam cannot check, so engine tests must:
 
 - Await `beforeMutation` immediately before each change, one change at a time.
-  Only undoing its own unfinished merge needs no new approval.
+  Only undoing its own unfinished merge, including the switch back, needs no new
+  approval.
 - Return `failure` only after confirming that nothing changed, for example when a
   pre-commit hook rejected the commit.
 - Remove credentials from command output before putting it in `message`.
@@ -145,7 +147,7 @@ The engine has three duties that the seam cannot check, so engine tests must:
 | Action | The rule it keeps |
 | --- | --- |
 | `status` | Branch, changes, pull request and checks in one answer |
-| `commit` | Only the named paths. Unsigned only when the signer is known to be broken, never after a hook failure, a timeout, a refusal or an unknown signing error. |
+| `commit` | Only the named paths. Unsigned only when the signer is known to be broken, never after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
 | `push` | Never forces, refuses the target branch, and confirms what arrived |
 | `pr` | One pull request per branch, opened only for a pushed commit |
 | `merge` | Only the commit that was verified, always with a merge commit, then cleanup |

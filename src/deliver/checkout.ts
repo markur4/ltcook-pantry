@@ -89,6 +89,11 @@ export class Checkout {
     );
   }
 
+  /** Stands in for the parent of a first commit. */
+  emptyTree(): Promise<string> {
+    return this.read(['hash-object', '-t', 'tree', '--stdin']); // < Standard input is empty.
+  }
+
   async isAncestor(ancestor: string, descendant: string): Promise<boolean> {
     return (await this.git(['merge-base', '--is-ancestor', ancestor, descendant])).code === 0;
   }
@@ -151,6 +156,12 @@ export class Checkout {
       return Checkout.open(this.run, { ...this.place, directory }, this.signal);
     }
     return undefined;
+  }
+
+  /** Files that differ between two trees or commits. */
+  async differences(from: string, to: string): Promise<string[]> {
+    const args = ['diff-tree', '-r', '-z', '--name-only', '--no-renames', from, to];
+    return (await this.read(args)).split('\0').filter(Boolean);
   }
 
   // -- Commits

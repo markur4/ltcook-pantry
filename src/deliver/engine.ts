@@ -246,6 +246,7 @@ async function commit(
   if (!(await staged()).length)
     return { status: 'failure', code: 'NOTHING_TO_COMMIT', message: 'Those paths are unchanged.' };
 
+  const parent = (await checkout.commit('HEAD')) ?? (await checkout.emptyTree());
   const recorded = await checkout.record(message, beforeMutation, paths);
   if ('code' in recorded)
     return {
@@ -253,7 +254,16 @@ async function commit(
       code: recorded.code,
       message: `The files are staged but not committed.\n${recorded.message}`,
     };
-  return { status: 'success', data: recorded };
+  const files = await checkout.differences(parent, recorded.commit);
+  return success(
+    recorded,
+    files.filter((file) => !named(file)),
+  );
+}
+
+/** A repository's own hooks may add files to a commit. The agent should hear about them. */
+function success(data: Record<string, unknown>, addedByHooks: string[]): DeliverResult {
+  return { status: 'success', data: { ...data, ...(addedByHooks.length && { addedByHooks }) } };
 }
 
 // ===============================================================
@@ -526,12 +536,16 @@ async function mergeLocally(
     await undo().catch(() => {}); // < The original error matters more.
     throw error;
   }
-  if (!('code' in recorded)) return finish({ ...recorded, target: into });
+  if (!('code' in recorded)) {
+    const addedByHooks = await place.differences(tree, recorded.commit);
+    const { data } = success(recorded, addedByHooks);
+    return finish({ ...data, target: into });
+  }
   if (await undo()) return { status: 'failure', ...recorded };
   return {
     status: 'partial',
     code: 'MERGE_LEFT_OPEN',
-    message: `The merge in ${place.place.directory} is not committed, and other work was staged there since.\n${recorded.message}`,
+    message: `${place.place.directory} is on ${into} with an uncommitted merge. Something else was staged there since, by a hook or another process, so it was not undone.\n${recorded.message}`,
   };
 }
 

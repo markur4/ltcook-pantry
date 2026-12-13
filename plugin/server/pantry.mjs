@@ -14300,6 +14300,9 @@ class Checkout {
   async requireBranch() {
     return await this.branch() ?? stop("blocked", "NO_BRANCH", "The checkout is on a detached commit. Switch to a branch.");
   }
+  emptyTree() {
+    return this.read(["hash-object", "-t", "tree", "--stdin"]);
+  }
   async isAncestor(ancestor, descendant) {
     return (await this.git(["merge-base", "--is-ancestor", ancestor, descendant])).code === 0;
   }
@@ -14352,6 +14355,10 @@ class Checkout {
       return Checkout.open(this.run, { ...this.place, directory }, this.signal);
     }
     return;
+  }
+  async differences(from, to) {
+    const args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
+    return (await this.read(args)).split("\x00").filter(Boolean);
   }
   async record(message, beforeMutation, paths = []) {
     const before = await this.commit("HEAD");
@@ -14721,6 +14728,7 @@ async function commit(checkout, requested, message, beforeMutation) {
   }
   if (!(await staged()).length)
     return { status: "failure", code: "NOTHING_TO_COMMIT", message: "Those paths are unchanged." };
+  const parent = await checkout.commit("HEAD") ?? await checkout.emptyTree();
   const recorded = await checkout.record(message, beforeMutation, paths);
   if ("code" in recorded)
     return {
@@ -14729,7 +14737,11 @@ async function commit(checkout, requested, message, beforeMutation) {
       message: `The files are staged but not committed.
 ${recorded.message}`
     };
-  return { status: "success", data: recorded };
+  const files = await checkout.differences(parent, recorded.commit);
+  return success(recorded, files.filter((file) => !named(file)));
+}
+function success(data, addedByHooks) {
+  return { status: "success", data: { ...data, ...addedByHooks.length && { addedByHooks } } };
 }
 async function remoteHead(checkout, remote, branch) {
   const ref = `refs/heads/${branch}`;
@@ -14923,14 +14935,17 @@ ${excerpt(preview)}`);
     await undo().catch(() => {});
     throw error;
   }
-  if (!("code" in recorded))
-    return finish({ ...recorded, target: into });
+  if (!("code" in recorded)) {
+    const addedByHooks = await place.differences(tree, recorded.commit);
+    const { data } = success(recorded, addedByHooks);
+    return finish({ ...data, target: into });
+  }
   if (await undo())
     return { status: "failure", ...recorded };
   return {
     status: "partial",
     code: "MERGE_LEFT_OPEN",
-    message: `The merge in ${place.place.directory} is not committed, and other work was staged there since.
+    message: `${place.place.directory} is on ${into} with an uncommitted merge. Something else was staged there since, by a hook or another process, so it was not undone.
 ${recorded.message}`
   };
 }
