@@ -1,0 +1,6 @@
+node_modules/
+agents/tmp/
+agents/draft-pr/
+.env*
+*Zone.Identifier
+.DS_Store
