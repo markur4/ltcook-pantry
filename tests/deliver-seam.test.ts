@@ -227,6 +227,34 @@ test('refuses a mutation after the action returned', async () => {
   await expect(kept!.beforeMutation('commit')).rejects.toThrow('already returned');
 });
 
+test('a refusal also stops a mutation that was still waiting for approval', async () => {
+  const slow = Promise.withResolvers<void>();
+  const tool = createDeliverTool<Scope>({
+    host: {
+      async authorize({ mutation }) {
+        if (mutation === 'slow') await slow.promise;
+        return mutation === 'refused' ? { allowed: false, reason: 'Paused.' } : granted;
+      },
+    },
+    engine: {
+      go: defineDeliverAction({
+        description: 'Go.',
+        effect: 'local',
+        input: z.strictObject({}),
+        async run(_input, { beforeMutation }: DeliverOperation<Scope>) {
+          const waiting = beforeMutation('slow');
+          await beforeMutation('refused').catch(() => {});
+          slow.resolve();
+          await waiting;
+          return { status: 'success' };
+        },
+      }),
+    },
+  });
+  const context = { workspace: '/checkout', signal: new AbortController().signal };
+  expect(await tool.invoke({ action: 'go' }, context)).toMatchObject({ status: 'blocked' });
+});
+
 test('keeps a checked failure after an approved mutation', async () => {
   const invoke = carelessTool(async ({ beforeMutation }) => {
     await beforeMutation('commit');

@@ -154,6 +154,11 @@ export function createDeliverTool<Scope>({
         withdrawn = reason;
         throw new Error(reason);
       }
+      function requireOpen(): void {
+        if (finished) throw new Error('The action already returned its result.');
+        if (withdrawn !== undefined) withdraw(withdrawn);
+        signal.throwIfAborted();
+      }
       try {
         signal.throwIfAborted();
         const opening = await host.authorize({ action: name, effect, workspace }, signal);
@@ -165,14 +170,12 @@ export function createDeliverTool<Scope>({
           signal,
           async beforeMutation(mutation) {
             if (effect === 'read') throw new Error(`The read action "${name}" tried to mutate.`);
-            if (withdrawn !== undefined) withdraw(withdrawn);
-            signal.throwIfAborted();
+            requireOpen();
             const grant = await host.authorize(
               { action: name, effect, workspace, mutation },
               signal,
             );
-            signal.throwIfAborted();
-            if (finished) throw new Error('The action already returned its result.');
+            requireOpen(); // < The state may have changed while the host decided.
             if (!grant.allowed) withdraw(grant.reason);
             if (grant.scopeId !== opening.scopeId)
               withdraw('The approved scope changed during delivery.');
