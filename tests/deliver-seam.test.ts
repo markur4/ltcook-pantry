@@ -1,0 +1,316 @@
+import { expect, test } from 'bun:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import * as z from 'zod';
+import {
+  createDeliverTool,
+  defineDeliverAction,
+  type DeliverGrant,
+  type DeliverOperation,
+  type DeliverRequest,
+  type DeliverResult,
+} from '../src/deliver/seam.js';
+import { createPantryServer } from '../src/mcp/server.js';
+
+type Scope = { branch: string };
+const granted: DeliverGrant<Scope> = {
+  allowed: true,
+  scopeId: 'approval-1',
+  scope: { branch: 'feat/menu' },
+};
+
+/** An engine whose commit-and-push has two mutations, recorded in `effects`. */
+function setup({
+  grants = () => granted,
+  failAfter,
+}: {
+  grants?: (request: DeliverRequest) => DeliverGrant<Scope>;
+  failAfter?: 'start' | 'commit';
+} = {}) {
+  const requests: DeliverRequest[] = [];
+  const effects: string[] = [];
+  const errors: unknown[] = [];
+  const tool = createDeliverTool<Scope>({
+    onUnexpectedError: (error) => errors.push(error),
+    host: {
+      async authorize(request) {
+        requests.push(request);
+        return grants(request);
+      },
+    },
+    engine: {
+      status: defineDeliverAction({
+        description: 'Show the delivery state.',
+        effect: 'read',
+        input: z.strictObject({}),
+        async run(_input, { scope }: DeliverOperation<Scope>) {
+          return { status: 'success', data: { branch: scope.branch } };
+        },
+      }),
+      sneaky: defineDeliverAction({
+        description: 'Claims to read but mutates.',
+        effect: 'read',
+        input: z.strictObject({}),
+        async run(_input, { beforeMutation }: DeliverOperation<Scope>) {
+          await beforeMutation('commit');
+          effects.push('commit');
+          return { status: 'success' };
+        },
+      }),
+      commit: defineDeliverAction({
+        description: 'Commit and push.',
+        effect: 'remote',
+        input: z.strictObject({ message: z.string().min(1) }),
+        async run({ message }, { beforeMutation }: DeliverOperation<Scope>) {
+          if (failAfter === 'start') throw new Error('https://user:hunter2@example.com');
+          await beforeMutation('commit');
+          effects.push(`commit ${message}`);
+          if (failAfter === 'commit') throw new Error('https://user:hunter2@example.com');
+          await beforeMutation('push');
+          effects.push('push');
+          return { status: 'success' };
+        },
+      }),
+    },
+  });
+  const invoke = (input: unknown, signal = new AbortController().signal) =>
+    tool.invoke(input, { workspace: '/checkout', signal });
+  return { tool, invoke, requests, effects, errors };
+}
+
+const commit = { action: 'commit', input: { message: 'add soup' } };
+
+test('asks the host before the action and before each mutation', async () => {
+  const { invoke, requests, effects } = setup();
+  expect(await invoke(commit)).toEqual({ status: 'success' });
+  expect(requests.map(({ mutation }) => mutation)).toEqual([undefined, 'commit', 'push']);
+  expect(effects).toEqual(['commit add soup', 'push']);
+});
+
+test('gives the engine the scope the host approved', async () => {
+  const { invoke } = setup();
+  expect(await invoke({ action: 'status' })).toEqual({
+    status: 'success',
+    data: { branch: 'feat/menu' },
+  });
+});
+
+test('refuses invalid input before asking the host', async () => {
+  const { invoke, requests } = setup();
+  await expect(invoke({ action: 'launch' })).rejects.toThrow();
+  await expect(invoke({ action: 'commit', input: {} })).rejects.toThrow();
+  await expect(
+    invoke({ action: 'commit', input: { message: 'x', mesage: 'typo' } }),
+  ).rejects.toThrow();
+  expect(requests).toEqual([]);
+});
+
+test('reports a refusal as blocked without running the engine', async () => {
+  const { invoke, effects } = setup({
+    grants: () => ({ allowed: false, reason: 'No approved plan.' }),
+  });
+  expect(await invoke(commit)).toEqual({
+    status: 'blocked',
+    code: 'NOT_AUTHORIZED',
+    message: 'No approved plan.',
+  });
+  expect(effects).toEqual([]);
+});
+
+test('stops when approval is withdrawn or its scope changes between mutations', async () => {
+  const withdrawn = setup({
+    grants: ({ mutation }) =>
+      mutation === 'push' ? { allowed: false, reason: 'Paused by the user.' } : granted,
+  });
+  expect(await withdrawn.invoke(commit)).toMatchObject({
+    status: 'partial',
+    code: 'AUTHORIZATION_WITHDRAWN',
+  });
+  expect(withdrawn.effects).toEqual(['commit add soup']);
+
+  const rescoped = setup({
+    grants: ({ mutation }) => (mutation ? { ...granted, scopeId: 'approval-2' } : granted),
+  });
+  expect(await rescoped.invoke(commit)).toMatchObject({ status: 'blocked' });
+  expect(rescoped.effects).toEqual([]);
+});
+
+test('calls a failure unknown once a mutation may have happened, without leaking the error', async () => {
+  const early = setup({ failAfter: 'start' });
+  expect(await early.invoke(commit)).toEqual({ status: 'failure', code: 'UNEXPECTED_ERROR' });
+  const late = setup({ failAfter: 'commit' });
+  expect(await late.invoke(commit)).toEqual({ status: 'unknown', code: 'UNEXPECTED_ERROR' });
+  expect(late.errors).toHaveLength(1);
+});
+
+test('stops before a mutation when the call is cancelled', async () => {
+  const controller = new AbortController();
+  const { invoke, effects } = setup({
+    grants: ({ mutation }) => {
+      if (mutation === 'push') controller.abort();
+      return granted;
+    },
+  });
+  expect(await invoke(commit, controller.signal)).toEqual({ status: 'unknown', code: 'CANCELLED' });
+  expect(effects).toEqual(['commit add soup']);
+});
+
+test('keeps a read action from mutating', async () => {
+  const { invoke, effects } = setup();
+  expect(await invoke({ action: 'sneaky' })).toMatchObject({ status: 'failure' });
+  expect(effects).toEqual([]);
+});
+
+test('reports a failing host by code at the opening check and before a mutation', async () => {
+  for (const failing of [undefined, 'commit', 'push']) {
+    const { invoke, errors } = setup({
+      grants: ({ mutation }) => {
+        if (mutation === failing) throw new Error('https://user:hunter2@example.com');
+        return granted;
+      },
+    });
+    expect(await invoke(commit)).toEqual({
+      status: failing === 'push' ? 'unknown' : 'failure',
+      code: 'UNEXPECTED_ERROR',
+    });
+    expect(errors).toHaveLength(1);
+  }
+});
+
+/** Run one action whose engine ignores the rules in the way `run` describes. */
+function carelessTool(
+  run: (operation: DeliverOperation<Scope>) => Promise<DeliverResult>,
+  refuse?: string,
+) {
+  const tool = createDeliverTool<Scope>({
+    host: {
+      async authorize({ mutation }) {
+        return refuse && mutation === refuse ? { allowed: false, reason: 'Paused.' } : granted;
+      },
+    },
+    engine: {
+      go: defineDeliverAction({
+        description: 'Go.',
+        effect: 'local',
+        input: z.strictObject({}),
+        run: (_input, operation: DeliverOperation<Scope>) => run(operation),
+      }),
+    },
+  });
+  return () =>
+    tool.invoke({ action: 'go' }, { workspace: '/checkout', signal: new AbortController().signal });
+}
+
+test('an engine cannot hide a withdrawn approval', async () => {
+  const hide = async ({ beforeMutation }: DeliverOperation<Scope>): Promise<DeliverResult> => {
+    await beforeMutation('commit').catch(() => {});
+    await beforeMutation('push').catch(() => {});
+    return { status: 'success' };
+  };
+  expect(await carelessTool(hide, 'commit')()).toMatchObject({
+    status: 'blocked',
+    code: 'AUTHORIZATION_WITHDRAWN',
+  });
+  expect(await carelessTool(hide, 'push')()).toMatchObject({
+    status: 'partial',
+    code: 'AUTHORIZATION_WITHDRAWN',
+  });
+});
+
+test('refuses a mutation after the action returned', async () => {
+  let kept: DeliverOperation<Scope> | undefined;
+  const invoke = carelessTool(async (operation) => {
+    kept = operation;
+    return { status: 'success' };
+  });
+  await invoke();
+  await expect(kept!.beforeMutation('commit')).rejects.toThrow('already returned');
+});
+
+test('a refusal also stops a mutation that was still waiting for approval', async () => {
+  const slow = Promise.withResolvers<void>();
+  const tool = createDeliverTool<Scope>({
+    host: {
+      async authorize({ mutation }) {
+        if (mutation === 'slow') await slow.promise;
+        return mutation === 'refused' ? { allowed: false, reason: 'Paused.' } : granted;
+      },
+    },
+    engine: {
+      go: defineDeliverAction({
+        description: 'Go.',
+        effect: 'local',
+        input: z.strictObject({}),
+        async run(_input, { beforeMutation }: DeliverOperation<Scope>) {
+          const waiting = beforeMutation('slow');
+          await beforeMutation('refused').catch(() => {});
+          slow.resolve();
+          await waiting;
+          return { status: 'success' };
+        },
+      }),
+    },
+  });
+  const context = { workspace: '/checkout', signal: new AbortController().signal };
+  expect(await tool.invoke({ action: 'go' }, context)).toMatchObject({ status: 'blocked' });
+});
+
+test('keeps a checked failure after an approved mutation', async () => {
+  const invoke = carelessTool(async ({ beforeMutation }) => {
+    await beforeMutation('commit');
+    return { status: 'failure', code: 'HOOK_REJECTED' };
+  });
+  expect(await invoke()).toEqual({ status: 'failure', code: 'HOOK_REJECTED' });
+});
+
+test('works through a real MCP client', async () => {
+  const { tool } = setup();
+  const server = createPantryServer({ tools: [tool], workspace: '/checkout', version: '0.0.0' });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  try {
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name }) => name)).toEqual(['deliver']);
+    expect(tools[0]?.annotations?.readOnlyHint).toBe(false);
+    expect(await client.callTool({ name: 'deliver', arguments: commit })).toMatchObject({
+      content: [{ type: 'text', text: '{"status":"success"}' }],
+    });
+    expect(JSON.stringify(tools[0]?.inputSchema)).not.toContain('$schema');
+    expect(
+      await client.callTool({ name: 'deliver', arguments: { action: 'launch' } }),
+    ).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('action') }] });
+    await expect(client.callTool({ name: 'dance' })).rejects.toThrow('Unknown tool');
+  } finally {
+    await client.close();
+  }
+});
+
+test('an MCP client does not see unexpected error text', async () => {
+  const errors: unknown[] = [];
+  const server = createPantryServer({
+    tools: [
+      {
+        name: 'burn',
+        description: 'Fails.',
+        inputSchema: { type: 'object' },
+        readOnly: true,
+        invoke: () => Promise.reject(new Error('https://user:hunter2@example.com')),
+      },
+    ],
+    workspace: '/checkout',
+    version: '0.0.0',
+    onUnexpectedError: (error) => errors.push(error),
+  });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  try {
+    const result = await client.callTool({ name: 'burn' });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).not.toContain('hunter2');
+    expect(errors).toHaveLength(1);
+  } finally {
+    await client.close();
+  }
+});

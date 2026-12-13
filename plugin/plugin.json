@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pantry",
+  "version": "0.1.0",
+  "description": "Design, plan and goal methods for coding agents.",
+  "author": {
+    "name": "markur4"
+  },
+  "repository": "https://github.com/markur4/ltcook-pantry",
+  "license": "MIT",
+  "keywords": ["design", "planning", "goals"]
+}

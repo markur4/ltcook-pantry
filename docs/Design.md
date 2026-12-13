@@ -20,7 +20,7 @@ everything reusable follows a standard that other harnesses read too.
 - **Priorities:** Useful in daily work first, portable second, small always.
 - **Included now:** The Design, Plan and Goal methods as skills, one plugin that
   packages them, and a seam for the Deliver tool.
-- **Excluded now:** Any Deliver behavior, a running MCP server, changes to LTCook
+- **Excluded now:** Any Deliver behavior, an MCP server in the plugin, changes to LTCook
   or to the dotfiles skills, and publication.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
 
@@ -38,7 +38,7 @@ everything reusable follows a standard that other harnesses read too.
 
 - Claude Code's plugin validator accepts the plugin and its marketplace.
 - The portable manifest satisfies the published Agent Plugins 1.0.0 schema.
-- No skill refers to a file outside the plugin or to LTCook's managed features.
+- No skill refers to a file outside the plugin or needs LTCook's managed features.
 - Tests show that a Deliver engine cannot mutate without current approval, and
   that a real MCP client can list and call the resulting tool.
 
@@ -85,12 +85,18 @@ These rules hold for every engine and host, so the refactor cannot lose them:
 2. The host approves the action, then approves **each mutation** again. A pause
    or a changed scope stops the work at the next mutation.
 3. A read action cannot pass the mutation check.
-4. A failure before any mutation is `failure`. A failure afterwards is `unknown`,
-   because a commit or push may have taken effect.
-5. Unexpected errors reach the agent as a code. Git errors can contain credentials.
+4. An unexpected error before any approved mutation is `failure`. Afterwards it is
+   `unknown`, because a commit or push may have taken effect.
+5. A withdrawn approval always reaches the agent, even if the engine catches it.
+6. Unexpected errors from the engine or host reach the agent only as a code. Git
+   errors can contain credentials.
 
-Rules 2 to 4 depend on the engine awaiting `beforeMutation` immediately before
-each change. The seam cannot detect an engine that skips it, so engine tests must.
+The engine has three duties that the seam cannot check, so engine tests must:
+
+- Await `beforeMutation` immediately before each change, one change at a time.
+- Return `failure` only after confirming that nothing changed, for example when a
+  pre-commit hook rejected the commit.
+- Keep raw command output out of `message`.
 
 ### How LTCook's Deliver maps onto it
 
