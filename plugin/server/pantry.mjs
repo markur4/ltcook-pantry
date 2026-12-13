@@ -14142,6 +14142,7 @@ var package_default = {
 // src/place/run.ts
 import { spawn } from "node:child_process";
 var maxOutput = 8 * 1024 * 1024;
+var pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
 function locate(directory, workspace, platform = process.platform) {
   if (platform !== "win32")
     return { directory };
@@ -14153,13 +14154,43 @@ function locate(directory, workspace, platform = process.platform) {
     return { distro: workspace.distro, directory: slashed };
   return { directory };
 }
-function createRun(environment = process.env) {
-  return (place, command, args, { signal, timeoutSeconds, input = "", env }) => {
+function createRun(environment = process.env, lookup = {}) {
+  const searchPaths = new Map;
+  function searchPath(place) {
+    const key = place.distro ?? "";
+    let found = searchPaths.get(key);
+    if (!found) {
+      const inherited = lookup === false || !place.distro && process.platform === "win32";
+      found = inherited ? Promise.resolve({}) : askShell(place, lookup);
+      searchPaths.set(key, found);
+    }
+    return found;
+  }
+  async function askShell(place, { shell, timeoutSeconds = 10 }) {
+    const named = shell ? `'${shell.replaceAll("'", `'\\''`)}'` : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
+    const script = `shell=${named}; exec "\${shell:-\${SHELL:-/bin/sh}}" -ic ` + `'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
+    try {
+      const result = await start({ ...place, directory: "/" }, "sh", ["-c", script], {
+        signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
+        timeoutSeconds
+      });
+      const path = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
+      if (path)
+        return { path };
+      return {
+        problem: result.timedOut ? `the shell did not answer within ${timeoutSeconds} s` : `the shell printed no PATH (exit status ${result.code})`
+      };
+    } catch {
+      return { problem: "the shell could not be started" };
+    }
+  }
+  function start(place, command, args, { signal, timeoutSeconds, input = "", env }, path) {
     signal.throwIfAborted();
     const variables = {
       LC_ALL: "C.UTF-8",
       GIT_TERMINAL_PROMPT: "0",
       GH_PROMPT_DISABLED: "1",
+      ...path !== undefined && { PATH: path },
       ...env
     };
     const inherited = { ...environment };
@@ -14233,7 +14264,21 @@ function createRun(environment = process.env) {
           });
       });
     });
+  }
+  return async (place, command, args, options) => {
+    options.signal.throwIfAborted();
+    const found = await searchPath(place);
+    const result = await start(place, command, args, options, found.path);
+    return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
   };
+}
+function searched(place, { path, problem }) {
+  const where = place.distro ? ` in WSL (${place.distro})` : "";
+  if (path !== undefined)
+    return `The pantry searched the PATH of your interactive shell${where}. ` + "Install the program or add its directory to that PATH, then restart the session.";
+  if (problem !== undefined)
+    return `The pantry could not read the PATH of your interactive shell${where}, because ${problem}. ` + "It searched the default PATH instead.";
+  return "The pantry searched the PATH it was started with.";
 }
 function excerpt({ stdout, stderr }) {
   return `${stdout}
@@ -14439,7 +14484,7 @@ class GitHub {
     const { run, place, signal } = this.checkout;
     const result = await run(place, "gh", args, { signal, timeoutSeconds: 60, input });
     if (result.code === 127)
-      stop("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) is not installed ${place.distro ? `in WSL (${place.distro})` : "here"}.`);
+      stop("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ""}`.trim());
     if (result.code === 4 || /gh auth login/.test(result.stderr))
       stop("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
     return result;

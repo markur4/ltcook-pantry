@@ -15,11 +15,13 @@ export interface RunOptions {
 }
 
 export interface RunResult {
-  /** 127 means the command is not installed. */
+  /** 127 means the program was not found. `searched` then says where the pantry looked. */
   code: number;
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  /** With code 127: the PATH that was searched and how to fix it, as sentences for the agent. */
+  searched?: string;
 }
 
 export type Run = (
@@ -29,7 +31,22 @@ export type Run = (
   options: RunOptions,
 ) => Promise<RunResult>;
 
+/** How to ask the user's shell for its PATH. Tests name a stand-in shell. */
+export interface ShellLookup {
+  /** Defaults to the login shell that the user database names. */
+  shell?: string;
+  timeoutSeconds?: number;
+}
+
+/** The PATH commands get in one place. Without `path` they keep the inherited one. */
+interface SearchPath {
+  path?: string;
+  /** Why the shell did not tell its PATH. */
+  problem?: string;
+}
+
 const maxOutput = 8 * 1024 * 1024;
+const pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
 
 /** Find where a path lives. A Linux path given on Windows belongs to the workspace's distribution. */
 export function locate(directory: string, workspace?: Place, platform = process.platform): Place {
@@ -42,13 +59,71 @@ export function locate(directory: string, workspace?: Place, platform = process.
   return { directory };
 }
 
-export function createRun(environment: NodeJS.ProcessEnv = process.env): Run {
-  return (place, command, args, { signal, timeoutSeconds, input = '', env }) => {
+/**
+ * Commands get the PATH of the user's interactive shell, so that they find the
+ * same programs as in a terminal. Pass `false` to keep the inherited PATH.
+ */
+export function createRun(
+  environment: NodeJS.ProcessEnv = process.env,
+  lookup: ShellLookup | false = {},
+): Run {
+  const searchPaths = new Map<string, Promise<SearchPath>>();
+
+  /** Asked once per place, because start-up files can be slow. */
+  function searchPath(place: Place): Promise<SearchPath> {
+    const key = place.distro ?? '';
+    let found = searchPaths.get(key);
+    if (!found) {
+      // > Windows itself has no start-up file that extends the PATH.
+      const inherited = lookup === false || (!place.distro && process.platform === 'win32');
+      found = inherited ? Promise.resolve({}) : askShell(place, lookup);
+      searchPaths.set(key, found);
+    }
+    return found;
+  }
+
+  async function askShell(
+    place: Place,
+    { shell, timeoutSeconds = 10 }: ShellLookup,
+  ): Promise<SearchPath> {
+    const named = shell
+      ? `'${shell.replaceAll("'", `'\\''`)}'`
+      : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
+    // > Only an interactive shell reads the start-up file in which most users extend the PATH.
+    const script =
+      `shell=${named}; exec "\${shell:-\${SHELL:-/bin/sh}}" -ic ` +
+      `'printf "\\n<<pantry-path:%s:pantry-path>>\\n" "$PATH"'`;
+    try {
+      const result = await start({ ...place, directory: '/' }, 'sh', ['-c', script], {
+        signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
+        timeoutSeconds,
+      });
+      // > Start-up files may print anything. Only the last marker is the shell's answer.
+      const path = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
+      if (path) return { path };
+      return {
+        problem: result.timedOut
+          ? `the shell did not answer within ${timeoutSeconds} s`
+          : `the shell printed no PATH (exit status ${result.code})`,
+      };
+    } catch {
+      return { problem: 'the shell could not be started' };
+    }
+  }
+
+  function start(
+    place: Place,
+    command: string,
+    args: readonly string[],
+    { signal, timeoutSeconds, input = '', env }: RunOptions,
+    path?: string,
+  ): Promise<RunResult> {
     signal.throwIfAborted();
     const variables = {
       LC_ALL: 'C.UTF-8',
       GIT_TERMINAL_PROMPT: '0',
       GH_PROMPT_DISABLED: '1',
+      ...(path !== undefined && { PATH: path }),
       ...env,
     };
     const inherited = { ...environment };
@@ -132,7 +207,29 @@ export function createRun(environment: NodeJS.ProcessEnv = process.env): Run {
           });
       });
     });
+  }
+
+  return async (place, command, args, options) => {
+    options.signal.throwIfAborted();
+    const found = await searchPath(place);
+    const result = await start(place, command, args, options, found.path);
+    return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
   };
+}
+
+function searched(place: Place, { path, problem }: SearchPath): string {
+  const where = place.distro ? ` in WSL (${place.distro})` : '';
+  if (path !== undefined)
+    return (
+      `The pantry searched the PATH of your interactive shell${where}. ` +
+      'Install the program or add its directory to that PATH, then restart the session.'
+    );
+  if (problem !== undefined)
+    return (
+      `The pantry could not read the PATH of your interactive shell${where}, because ${problem}. ` +
+      'It searched the default PATH instead.'
+    );
+  return 'The pantry searched the PATH it was started with.';
 }
 
 /** The end of a command's output with credentials removed, for showing to an agent. */

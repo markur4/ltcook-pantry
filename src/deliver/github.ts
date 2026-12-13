@@ -52,7 +52,7 @@ export class GitHub {
       stop(
         'blocked',
         'GH_UNAVAILABLE',
-        `The GitHub CLI (gh) is not installed ${place.distro ? `in WSL (${place.distro})` : 'here'}.`,
+        `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ''}`.trim(),
       );
     if (result.code === 4 || /gh auth login/.test(result.stderr))
       stop('blocked', 'GH_LOGIN_REQUIRED', 'The GitHub CLI needs the user to run `gh auth login`.');
