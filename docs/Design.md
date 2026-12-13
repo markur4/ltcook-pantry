@@ -214,6 +214,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
   and the instructions. For LTCook the list costs 3,383 characters per session
   start and compaction. Measuring whether that pays for itself is the next step.
+- **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
+  without a shell and received the list for a repository in WSL. From Windows the
+  command takes about 0.7 s for LTCook and 0.1 s for a folder without workflows.
 
 ### Format `just --list` and parse no justfile
 
@@ -290,6 +293,11 @@ work. The next steps are:
 
 ## Open questions
 
+- **Does the workflow list change what an agent does?** The hook delivers the
+  list, and Claude Code adds a session-start hook's output to the context. A
+  session in which a model answers from the list has not been observed yet. The
+  eval suite ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)) should
+  show whether agents then reuse recipes.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.
