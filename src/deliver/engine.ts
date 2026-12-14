@@ -1,8 +1,9 @@
 /** Deliver's actions: from changed files in a checkout to a merge into the target branch. */
 import * as z from 'zod';
-import { Checkout, type Committed, Stop, stop } from './checkout.js';
+import { Checkout, type Committed, createTurns, Stop, stop } from './checkout.js';
 import { GitHub, type PullRequest } from './github.js';
-import { excerpt, locate, type Run, type RunResult } from '../place/run.js';
+import { remoteHead, routeTo, unreachable, via } from './remote.js';
+import { excerpt, locate, type Run } from '../place/run.js';
 import {
   defineDeliverAction,
   type DeliverEngine,
@@ -24,31 +25,24 @@ const target = z.string().min(1).optional().describe('Branch to merge into. Defa
 export function createDeliverEngine({
   run,
   workspace,
+  inTurn = createTurns(),
 }: {
   run: Run;
   workspace: string;
+  /** Shared with other tools that change the same repositories. */
+  inTurn?: ReturnType<typeof createTurns>;
 }): DeliverEngine<unknown> {
   const home = locate(workspace);
-  // > Agents call tools in parallel, and two changes in one repository would mix.
-  let previous: Promise<unknown> = Promise.resolve();
 
   function act(
     work: (checkout: Checkout, beforeMutation: BeforeMutation) => Promise<DeliverResult>,
     place: string | undefined,
     { signal, beforeMutation }: DeliverOperation<unknown>,
   ): Promise<DeliverResult> {
-    const current = previous.then(async () => {
-      signal.throwIfAborted();
-      try {
-        const directory = place === undefined ? home : locate(place, home);
-        return await work(await Checkout.open(run, directory, signal), beforeMutation);
-      } catch (error) {
-        if (error instanceof Stop) return error.result;
-        throw error;
-      }
+    return inTurn(signal, async () => {
+      const directory = place === undefined ? home : locate(place, home);
+      return work(await Checkout.open(run, directory, signal), beforeMutation);
     });
-    previous = current.catch(() => {});
-    return current;
   }
 
   return {
@@ -90,12 +84,9 @@ export function createDeliverEngine({
       input: z.strictObject({
         ...inCheckout,
         target,
-        via: z
-          .enum(['gh'])
-          .optional()
-          .describe(
-            "Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. The remote keeps its address.",
-          ),
+        via: via.describe(
+          "Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. The remote keeps its address.",
+        ),
       }),
       run: (input, operation) =>
         act(
@@ -124,7 +115,7 @@ export function createDeliverEngine({
     }),
     merge: defineDeliverAction({
       description:
-        'Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup. For a squash or a rebase, use `gh pr merge`.',
+        'Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup. A local branch with its own worktree stays, and `branchKeptAt` names that worktree. For a squash or a rebase, use `gh pr merge`.',
       effect: 'remote',
       input: z.strictObject({
         ...inCheckout,
@@ -284,52 +275,6 @@ function success(data: Record<string, unknown>, addedByHooks: string[]): Deliver
 // ===============================================================
 // == Push
 
-/** How Git reaches the remote for one action. */
-interface Route {
-  remote: string;
-  /** Git options that replace the SSH key with the GitHub CLI's login. */
-  login: readonly string[];
-  /** What to do when the SSH key is the reason that the remote cannot be used. */
-  advice?: string;
-}
-
-async function remoteHead(checkout: Checkout, route: Route, branch: string) {
-  const ref = `refs/heads/${branch}`;
-  const listed = await checkout.git(
-    [...route.login, 'ls-remote', '--refs', '--', route.remote, ref],
-    { timeoutSeconds: 60 },
-  );
-  if (listed.code !== 0) return { failure: unreachable(route, listed) };
-  const line = listed.stdout.split('\n').find((entry) => entry.endsWith(`\t${ref}`));
-  return { commit: line?.split('\t')[0] };
-}
-
-/** Say why the remote could not be used. An SSH key that waits looks like a slow network. */
-function unreachable({ remote, advice }: Route, result: RunResult) {
-  const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
-  return {
-    code: result.timedOut ? 'REMOTE_NO_ANSWER' : 'REMOTE_UNAVAILABLE',
-    message: [
-      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
-      ...(advice && (result.timedOut || keyFailed) ? [advice] : []),
-    ].join('\n'),
-  };
-}
-
-/** How to push. Another route than the remote's own is the caller's choice and never automatic. */
-async function pushRoute(checkout: Checkout, remote: string, via?: 'gh'): Promise<Route> {
-  const github = await GitHub.of(checkout, remote);
-  if (via === 'gh') {
-    if (!github) stop('blocked', 'NOT_ON_GITHUB', `${remote} is not a GitHub repository.`);
-    await github.requireLogin();
-    return { remote, login: await github.login(remote) };
-  }
-  const advice =
-    'The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works';
-  const other = ', or pass `via: "gh"` to push with the GitHub CLI\'s login';
-  return { remote, login: [], advice: `${advice}${github ? other : ''}.` };
-}
-
 async function push(
   checkout: Checkout,
   { target: named, via }: { target?: string; via?: 'gh' },
@@ -343,7 +288,7 @@ async function push(
     stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch. Push a working branch.`);
   const head = await checkout.read(['rev-parse', 'HEAD']);
 
-  const route = await pushRoute(checkout, remote, via);
+  const route = await routeTo(checkout, remote, via);
   const before = await remoteHead(checkout, route, branch);
   if (before.failure) return { status: 'failure', ...before.failure };
   const data = { branch, remote, head };

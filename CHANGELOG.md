@@ -28,6 +28,10 @@
 - The plugin ships the license texts of the packages inside its server, and its own
   license. `bun run build` writes them.
   ([#22](https://github.com/markur4/ltcook-pantry/issues/22))
+- `worktree_create` gives a branch its own worktree at one agreed place, from the newest
+  target branch. `worktree_remove` removes a merged one with its branch. It refuses when
+  work would be lost, and names ignored files such as `.env` first.
+  ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
 - The LTCook icon and the Graffiti Jam banner. The README shows both. Codex reads
   the logo, a small composer icon and the brand color from the portable manifest.
   The Claude Code manifest names the icon for Anthropic's plugin directory, and the

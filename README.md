@@ -16,6 +16,7 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 🗺️ `plan`: turn an agreed design into an implementation plan | Ready |
 | 🎯 `goal`: pursue an objective until its stopping conditions | Ready |
 | 🚚 [`deliver_*`](docs/Design.md#write-a-small-deliver-engine-instead-of-moving-ltcooks): commit, push, open pull requests and merge by fixed rules | Ready, [kept after a trial on real pull requests](docs/Design.md#keep-all-five-deliver-tools) |
+| 🌳 [`worktree_*`](#give-a-branch-its-own-worktree): create a worktree at one agreed place, and remove it only when nothing is lost | Ready, not compared with plain Git |
 | 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
@@ -105,6 +106,23 @@ then stops with a message that says so, and the agent can choose another way:
 Deliver uses neither unless the call asks for it. The remote keeps its address, and
 Git keeps its own login settings. For a pull request, `deliver_pr` and
 `deliver_merge` always use the GitHub CLI's login.
+
+### Give a branch its own worktree
+
+Two agents that share a checkout change files under each other. A worktree gives a
+branch its own folder. The pantry has two tools for this:
+
+- `worktree_create` fetches, then creates the branch from the newest target branch. The
+  worktree lies at `~/_WORKTREES/<repository>/<branch>`. To use another root, set
+  `AGENT_WORKTREES` to an absolute path.
+- `worktree_remove` removes a worktree and its local branch once the branch is merged. It
+  refuses when a file is uncommitted or when the session runs there. Git would delete
+  ignored files such as `.env` without a word. The tool names them and waits for a second
+  call. What can be rebuilt, such as `node_modules`, goes without a question.
+
+The tool does not move the session. Claude Code's `EnterWorktree` can switch to the new
+folder and asks you first. Its own worktrees, such as those of `claude --worktree`, stay
+as they are.
 
 ### See the repository's dev routines
 
@@ -202,7 +220,7 @@ The update command also ran.
 | Part | Claude Code | Codex | Pi |
 | --- | --- | --- | --- |
 | `design`, `plan` and `goal` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
-| Deliver tools and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
+| Deliver and worktree tools, and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
 | Dev routine list at session start | Yes | Not tested | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
 

@@ -19,6 +19,8 @@ work. Update this page in the same change that closes an issue.
 | `deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
 | `deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Not compared with plain Git. Title and body need no shell quoting, and no second pull request appears. |
 | `deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | Not compared with plain Git. One call replaces the longest script of a delivery. |
+| `worktree_create` | Pantry. LTCook has a recipe and a command | Ready | Creates a branch in its own worktree, at one agreed place and from the newest target branch. | Not compared with plain Git. Git has no agreed place and does not fetch first. |
+| `worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
 
 LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's five tools cover
 its status, commit, push and pr actions, and, through merge, its integrate, cleanup
@@ -35,7 +37,6 @@ against it.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
-| Worktree tools | LTCook has recipes and a command | Planned, [18](https://github.com/markur4/ltcook-pantry/issues/18) | Create a worktree by one naming rule, and remove it only when nothing is lost. | Not measured. Every delivery of the [trial](Design.md#keep-all-five-deliver-tools) still needed a script for this. |
 | Warning before a new script | Nowhere yet | Planned, [7](https://github.com/markur4/ltcook-pantry/issues/7) | Points an agent to an existing dev routine when it writes a script. | Little room is left: with the list, agents ran the routine in nearly every measured run. |
 | File outline | LTCook: `ltcook_ried` | To compare, [10](https://github.com/markur4/ltcook-pantry/issues/10) | Returns the signatures in a file without the bodies. | Unknown until it is compared with Claude Code's LSP tool. |
 | Trace | LTCook: `ltcook_repo_locate` | Planned, [11](https://github.com/markur4/ltcook-pantry/issues/11) | Collects the deciding lines for several leads in one call. | One good run so far. |
