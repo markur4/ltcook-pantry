@@ -1,8 +1,18 @@
 # Design: <Title>
 
+<!--
+Delete this block from the finished Design.
+(required) sections appear in every Design. (conditional) sections appear only
+when their condition applies. Omit a field that has nothing to record.
+-->
+
 - **Status:** <Draft / Completed>
 
-## Intent
+## Design Summary (required)
+
+<A few sentences on what was discussed and decided. Not an implementation mini-Plan.>
+
+## Intent (required)
 
 - **Purpose:** <Why is this Design needed?>
 - **Requested Outcome:** <Advice, Design, Plan, or implementation>
@@ -14,27 +24,27 @@
 
 ## Requirements
 
-### Functional Requirements
+### Functional Requirements (conditional: the Design changes or adds behavior)
 
 - <Required functionality>
 
-### Non-functional Requirements & Constraints
+### Non-functional Requirements (conditional: a quality requirement goes beyond Constraints & Preferences)
 
-- <Quality requirements, constraints, and compatibility>
+- <Performance, reliability, security, usability, or maintainability requirement>
 
-### Acceptance Criteria
+### Acceptance Criteria (required)
 
-- <Conditions that define a successful solution>
+- <Observable condition that defines a successful solution>
 
-## Specifications
+## Specifications (conditional: a Requirement needs a precise technical contract)
 
 - **Behavior:** <Expected behavior and relevant edge cases>
 - **Interfaces:** <APIs, inputs, outputs, and contracts>
 - **Data:** <Data structures, formats, and persistence>
 - **Error Handling:** <Expected failure behavior>
-- **Compatibility:** <Existing interfaces, formats, or behavior that must remain supported>
+- **Compatibility:** <Interfaces or formats that must remain supported, where Preserved Behavior does not already state them>
 
-## Architecture
+## Architecture (conditional: the Design proposes a software change)
 
 ### Components & Relationships
 
@@ -58,19 +68,29 @@
 - **Existing:** <Libraries and implementations to reuse>
 - **New:** <Additional dependencies, if necessary>
 
-### Design Validation
+## Design Validation (required)
 
-- **Assumptions:** <Architectural assumptions requiring validation>
-- **Experiments:** <Prototypes, scripts, or feasibility checks>
-- **Results:** <Findings and their implications for the Design>
+- **Simpler Design:** <Why a simpler Design cannot satisfy the Requirements, or how this one was simplified>
+- **Assumptions:** <High-risk assumptions, if any>
+- **Experiments:** <Prototypes, scripts, or feasibility checks that ran>
+- **Results:** <Findings, their implications for the Design, and what they do not cover>
 
-## Design Decisions
+## Design Decisions (required)
 
 ### <Decision Title>
 
+- **Status:** <Confirmed by user / Inferred default / Waiting for user (Draft only), with the question>
 - **Context:** <Problem or choice that required a Decision>
 - **Decision:** <Chosen approach>
 - **Rationale:** <Why this approach was chosen>
 - **Alternatives:** <Relevant alternatives considered>
 - **Trade-offs:** <Advantages, disadvantages, and limitations>
 - **Evidence:** <Relevant research, experiments, or validation results>
+
+## Expected File Changes (conditional: the Design prepares an implementation)
+
+<Agreed tree from the change scope checklist, with estimates and totals>
+
+## Questions Deferred to Planning (conditional: there are any)
+
+- <Question, and why no answer to it would change this Design>
