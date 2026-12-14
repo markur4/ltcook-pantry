@@ -42,14 +42,10 @@ gaps you find below.
     - Inspect relevant source code, existing tests, documentation, dependencies, and project policies.
 2. _Identify_ the gaps, meaning every unresolved decision that matters for the user's intent.
 3. _Settle_ each gap by the first route that applies:
-    - Look it up in the code, documentation, user decisions and repository policy.
+    - Look it up in the user's request, the code, documentation, earlier decisions and repository policy.
     - Test it with a check or an experiment.
     - Decide routine matters yourself and record them as inferred defaults.
     - Ask the user when a consequential choice or conflict remains that only the user can settle, including compatibility or migration trade-offs and any verification permission the applicable policy leaves unresolved.
-
-A Plan that is presented for approval has no open questions. When an answer
-depends on a result of the implementation, plan a Task that obtains it and say
-what each outcome changes.
 
 ## Cover the planning topics
 
@@ -134,6 +130,11 @@ If the proposed scope changes materially before presentation, update the tree
 and resolve the changed scope. Explain minor estimate adjustments with the
 Plan. Use line estimates only to communicate expected scope. Judge completed
 work against the agreed outcomes and acceptance criteria.
+
+A Plan that is presented for approval has no open questions. Ask them before you
+present it. Do not ask the user to confirm an inferred default, because approving
+the Plan covers it. When an answer depends on a result of the implementation,
+plan a Task that obtains it and say what each outcome changes.
 
 Present the complete revision for approval of the included Passes. Present a
 fresh revision if the contents, scope or binding change before approval. The

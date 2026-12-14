@@ -93,8 +93,8 @@ Resolve Design-critical uncertainties before proceeding to Planning.
 Settle each question when it comes up, before writing the decisions that depend
 on it. Take the first route that applies:
 
-1. **Look it up.** Check the code, documentation, earlier decisions and
-   established conventions.
+1. **Look it up.** Check the user's request, the code, documentation, earlier
+   decisions and established conventions.
 2. **Test it.** Run a check or an experiment.
 3. **Decide it.** Make routine choices yourself and record them as inferred
    defaults.
@@ -107,6 +107,10 @@ on it. Take the first route that applies:
 
 Ask in the conversation instead of collecting questions in the document. Keep
 working on the parts that do not depend on the answer.
+
+A decision is either an inferred default or a question for the user, never both.
+Do not ask the user to confirm an inferred default. Name it in your message, so
+that the user can object.
 
 While a question waits for the user, mark the decision it affects as `Waiting
 for user`. The mark keeps the question visible if the Design continues in
