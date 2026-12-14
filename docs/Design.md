@@ -177,6 +177,37 @@ The engine has three duties that the seam cannot check, so engine tests must:
   "verified" means. Failed checks are shown by `status` but do not block a merge,
   unless GitHub's branch protection does.
 
+### Keep all five Deliver tools
+
+- **Context:** In LTCook's pilot, Deliver was as correct as plain Git and cost more.
+  [Issue 9](https://github.com/markur4/ltcook-pantry/issues/9) therefore asked for ten
+  real deliveries, to see which tools earn their place.
+- **Decision:** All five stay. Each one kept a rule that an agent otherwise carries in
+  its instructions, and none stood in the way after two corrections.
+
+| Tool | Calls | What it did better than plain Git | Decision |
+| --- | --- | --- | --- |
+| `deliver_status` | 8 | One call before a merge shows that the head, the files, the upstream and the pull request are still the reviewed ones. By hand these are three commands. | Keep |
+| `deliver_commit` | 21 | Committed only the named files. When the signer did not answer, it said so and made no unsigned commit until the call asked for one. | Keep, changed |
+| `deliver_push` | 22 | Every success was confirmed on the remote. When the SSH key did not answer, it said so and pushed another way only on request. | Keep, changed |
+| `deliver_pr` | 15 | Title and body are parameters, so a Windows session needs no quoting to reach WSL. It opened no second pull request. | Keep, changed |
+| `deliver_merge` | 7 | One call in place of the longest script: ready, merge of exactly the verified commit, cleanup, and the updated local `main`. | Keep |
+
+- **Counted:** The calls of the first nine deliveries. Two of those could not be
+  finished with the tools, because the SSH key did not answer. That led to the changes
+  of `deliver_commit` and `deliver_push` in version 0.6.0. `deliver_pr` once advised to
+  push a merged branch again, which version 0.2.1 corrected.
+- **Cost:** The five definitions take about 5,000 characters. The desktop app loads them
+  when a session needs them. Tokens for a whole delivery are not measured, because the
+  sandbox of `claude plugin eval` blocks `git`.
+- **Limits:** The same author's agents made all deliveries, and all but one were in this
+  repository. No delivery met a failing check, a conflict with `main`, or a head that
+  moved. Tests cover a failing check in the status, a conflict in a merge without a
+  remote, a merge that GitHub refuses, and a head that moved.
+- **Still done by hand:** Worktrees
+  ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)), and comments on pull
+  requests and issues, for which `gh` is enough.
+
 ### Keep delivering when the SSH key or the signer does not answer
 
 - **Context:** A key agent such as 1Password can wait for an approval on a desktop
@@ -428,8 +459,9 @@ work. The next steps are:
    routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
    stays. Deliver and the choice of tools are not,
    because the sandbox blocks `git`.
-2. 🚚 Compare Deliver with plain Git on real work, and drop actions that do not
-   help ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)).
+2. 🌳 Put the rules for worktrees into tools
+   ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)). It is the step
+   that every delivery still needed a script for.
 3. 🔎 Compare LTCook's file outline, Trace, Locate and semantic search with Claude
    Code's own search. Extract them only if they win.
 4. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
