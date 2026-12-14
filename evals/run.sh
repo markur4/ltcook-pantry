@@ -22,11 +22,14 @@ fi
 # > Below /tmp the sandbox makes a case's workspace read-only.
 export TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/pantry-evals"
 mkdir -p "$TMPDIR"
+root="$PWD"
 out="evals/results/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 
-claude plugin eval . --case "$1" --model "$2" --runs "$3" --max-cost-usd "$4" -j 2 \
+# > The sandbox leaves empty files such as .npmrc in the folder it starts from.
+cd "$TMPDIR"
+claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "$4" -j 2 \
   --scaffold --mocks off --trust-plugin --no-publish --threshold 0 \
   --allow-tools Bash Write Edit mcp__plugin_pantry_pantry__dev_routines_list \
-  ${EVAL_KEEP:+--keep-temp} --output-dir "$out" < /dev/null
+  ${EVAL_KEEP:+--keep-temp} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"
