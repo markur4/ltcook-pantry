@@ -18,6 +18,10 @@ const view = (pr) => ({
 });
 
 const args = process.argv.slice(2);
+if (args.join(' ') === 'auth git-credential get') {
+  console.log('username=cook\npassword=login-of-gh');
+  process.exit();
+}
 state.calls.push(args.slice(0, 6).join(' '));
 let reply;
 if (args[0] === 'pr' && args[1] === 'ready') {

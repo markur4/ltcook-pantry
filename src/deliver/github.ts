@@ -59,6 +59,27 @@ export class GitHub {
     return result;
   }
 
+  /** Stop with a clear message when the GitHub CLI is missing or not logged in. */
+  async requireLogin(): Promise<void> {
+    await this.gh(['api', '--hostname', 'github.com', 'rate_limit']); // < Counts against no limit.
+  }
+
+  /**
+   * Git options that reach this repository over HTTPS with the GitHub CLI's login, in place
+   * of the remote's own address and key. They hold for one command and change no setting.
+   */
+  async login(remote: string): Promise<string[]> {
+    const https = `https://github.com/${this.repository}.git`;
+    // > The complete address is the longest possible match, so it wins over the user's shortcuts.
+    const address = await this.checkout.read(['config', `remote.${remote}.url`]);
+    return [
+      `url.${https}.insteadOf=${address}`,
+      `url.${https}.pushInsteadOf=${address}`,
+      'credential.helper=', // < An empty value drops the helpers named before it.
+      'credential.https://github.com.helper=!gh auth git-credential',
+    ].flatMap((setting) => ['-c', setting]);
+  }
+
   private request(endpoint: string, method = 'GET', body?: object): Promise<RunResult> {
     const url = `repos/${this.repository}/${endpoint}`;
     const args = ['api', '--hostname', 'github.com', url, '--method', method];

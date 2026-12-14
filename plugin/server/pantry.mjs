@@ -14132,7 +14132,7 @@ class StdioServerTransport {
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.5.1",
+  version: "0.6.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -14158,6 +14158,11 @@ var package_default = {
     ]
   }
 };
+
+// src/deliver/checkout.ts
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path2 from "node:path";
 
 // src/place/run.ts
 import { spawn } from "node:child_process";
@@ -14234,15 +14239,21 @@ function createRun(environment = process.env, lookup = {}) {
     return new Promise((resolve, reject) => {
       let timedOut = false;
       let overflow = false;
+      let insist;
+      const signalAll = (name) => {
+        try {
+          process.kill(-child.pid, name);
+        } catch {}
+      };
       const stop = () => {
         if (!child.pid)
           return;
         if (process.platform === "win32")
           spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-        else
-          try {
-            process.kill(-child.pid, "SIGKILL");
-          } catch {}
+        else {
+          signalAll("SIGTERM");
+          insist ??= setTimeout(() => signalAll("SIGKILL"), 5000);
+        }
       };
       const timer = setTimeout(() => {
         timedOut = true;
@@ -14251,6 +14262,7 @@ function createRun(environment = process.env, lookup = {}) {
       signal.addEventListener("abort", stop, { once: true });
       const settle = () => {
         clearTimeout(timer);
+        clearTimeout(insist);
         signal.removeEventListener("abort", stop);
       };
       const output = { stdout: "", stderr: "" };
@@ -14335,6 +14347,38 @@ function stop(status, code, message) {
   throw new Stop({ status, code, message });
 }
 var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
+function unfinishedChild(trace) {
+  const running = new Map;
+  let own;
+  for (const line of trace.split(`
+`)) {
+    if (!line.endsWith("}"))
+      continue;
+    const event = JSON.parse(line);
+    own ??= event.sid;
+    if (event.sid !== own)
+      continue;
+    if (event.event === "child_start")
+      running.set(event.child_id, event);
+    if (event.event === "child_exit")
+      running.delete(event.child_id);
+  }
+  return [...running.values()].at(-1);
+}
+function rejected({ waitedFor, ...result }) {
+  if (!result.timedOut)
+    return { code: "COMMIT_REJECTED", message: excerpt(result) };
+  if (waitedFor?.argv.some((arg) => arg === "-bsau" || arg === "-Y"))
+    return {
+      code: "SIGNER_NO_ANSWER",
+      message: "The signer did not answer within 60 seconds. It may be locked or waiting for an approval on the desktop."
+    };
+  const waiting = waitedFor?.hook_name ? `The ${waitedFor.hook_name} hook` : "A signer or a hook";
+  return {
+    code: "COMMIT_TIMED_OUT",
+    message: `The commit did not finish within 60 seconds. ${waiting} may be waiting.`
+  };
+}
 
 class Checkout {
   run;
@@ -14363,6 +14407,27 @@ class Checkout {
   git(args, options = {}) {
     const { timeoutSeconds = 30, ...rest } = options;
     return this.run(this.place, "git", args, { signal: this.signal, timeoutSeconds, ...rest });
+  }
+  async traced(args, options) {
+    const temporary = { ...this.place, directory: this.place.distro ? "/tmp" : tmpdir() };
+    const folder = await mkdtemp(hostPath(temporary, "pantry-")).catch(() => {
+      return;
+    });
+    if (!folder)
+      return this.git(args, options);
+    try {
+      const trace = `${temporary.directory}/${path2.basename(folder)}/trace`;
+      const env = { ...options.env, GIT_TRACE2_EVENT: trace };
+      const result = await this.git(args, { ...options, env });
+      if (!result.timedOut)
+        return result;
+      const waitedFor = await readFile(path2.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
+        return;
+      });
+      return { ...result, waitedFor };
+    } finally {
+      await rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
   }
   async read(args) {
     const result = await this.git(args);
@@ -14443,10 +14508,10 @@ class Checkout {
     const args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
     return (await this.read(args)).split("\x00").filter(Boolean);
   }
-  async record(message, beforeMutation, paths = []) {
+  async record(message, beforeMutation, { paths = [], unsigned = false } = {}) {
     const before = await this.commit("HEAD");
     const attempt = async (options) => {
-      const result = await this.git([
+      const result = await this.traced([
         ...["commit", "--quiet", "--cleanup=whitespace", "--file=-", ...options],
         ...paths.length ? ["--only", "--", ...paths] : []
       ], { input: message, timeoutSeconds: 60, env: { GIT_LITERAL_PATHSPECS: "1" } });
@@ -14459,26 +14524,24 @@ class Checkout {
 `, 1)[0];
       return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
     };
+    const withoutSignature = async (signingFailure) => {
+      await beforeMutation("commit without a signature");
+      const { commit, result } = await attempt(["--no-gpg-sign"]);
+      return commit ? describe(commit, signingFailure) : rejected(result);
+    };
+    if (unsigned)
+      return withoutSignature();
     await beforeMutation("commit");
-    const first = await attempt([]);
-    if (first.commit)
-      return describe(first.commit);
-    if (first.result.timedOut)
-      return {
-        code: "COMMIT_TIMED_OUT",
-        message: "The commit did not finish within 60 seconds. A signer or a hook may be waiting."
-      };
+    const { commit, result } = await attempt([]);
+    if (commit)
+      return describe(commit);
     const signs = await this.find(["config", "--type=bool", "commit.gpgsign"]) === "true";
-    const unsigned = /failed to write commit object|failed to sign the data/.test(first.result.stderr);
-    if (!signs || !unsigned)
-      return { code: "COMMIT_REJECTED", message: excerpt(first.result) };
-    if (!brokenSigner.test(first.result.stderr))
-      return { code: "SIGNING_FAILED", message: excerpt(first.result) };
-    await beforeMutation("commit without a signature");
-    const second = await attempt(["--no-gpg-sign"]);
-    if (second.commit)
-      return describe(second.commit, excerpt(first.result));
-    return { code: "COMMIT_REJECTED", message: excerpt(second.result) };
+    const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
+    if (result.timedOut || !signs || !notSigned)
+      return rejected(result);
+    if (!brokenSigner.test(result.stderr))
+      return { code: "SIGNING_FAILED", message: excerpt(result) };
+    return withoutSignature(excerpt(result));
   }
 }
 
@@ -14526,6 +14589,19 @@ class GitHub {
     if (result.code === 4 || /gh auth login/.test(result.stderr))
       stop("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
     return result;
+  }
+  async requireLogin() {
+    await this.gh(["api", "--hostname", "github.com", "rate_limit"]);
+  }
+  async login(remote) {
+    const https = `https://github.com/${this.repository}.git`;
+    const address = await this.checkout.read(["config", `remote.${remote}.url`]);
+    return [
+      `url.${https}.insteadOf=${address}`,
+      `url.${https}.pushInsteadOf=${address}`,
+      "credential.helper=",
+      "credential.https://github.com.helper=!gh auth git-credential"
+    ].flatMap((setting) => ["-c", setting]);
   }
   request(endpoint, method = "GET", body) {
     const url = `repos/${this.repository}/${endpoint}`;
@@ -14695,20 +14771,25 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout) => status(checkout, input.target), input.checkout, operation)
     }),
     commit: defineDeliverAction({
-      description: "Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken. It commits whole files and never amends. For part of a file or an amended commit, use plain git.",
+      description: "Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken or you pass `unsigned`. It commits whole files and never amends. For part of a file or an amended commit, use plain git.",
       effect: "local",
       input: strictObject({
         ...inCheckout,
         paths: array(string2().min(1)).min(1).describe("Paths relative to the checkout root, including deleted files."),
-        message: string2().trim().min(1)
+        message: string2().trim().min(1),
+        unsigned: boolean2().default(false).describe("Skip the signature, for when the signer does not answer.")
       }),
-      run: (input, operation) => act((checkout, beforeMutation) => commit(checkout, input.paths, input.message, beforeMutation), input.checkout, operation)
+      run: (input, operation) => act((checkout, beforeMutation) => commit(checkout, input, beforeMutation), input.checkout, operation)
     }),
     push: defineDeliverAction({
       description: "Push the current branch and confirm it arrived. Use it in place of `git push`: it reads the remote back, so success means that the remote has your commit. Never forces, and refuses the target branch, which changes through `merge`.",
       effect: "remote",
-      input: strictObject({ ...inCheckout, target }),
-      run: (input, operation) => act((checkout, beforeMutation) => push(checkout, input.target, beforeMutation), input.checkout, operation)
+      input: strictObject({
+        ...inCheckout,
+        target,
+        via: _enum(["gh"]).optional().describe("Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. The remote keeps its address.")
+      }),
+      run: (input, operation) => act((checkout, beforeMutation) => push(checkout, input, beforeMutation), input.checkout, operation)
     }),
     pr: defineDeliverAction({
       description: "Open a pull request for the pushed branch, or update the open one's title and body. Use it in place of `gh pr create` and `gh pr edit`: it finds the branch's open pull request itself and opens no second one. For comments, reviews, labels and the draft state of an open pull request, use `gh`.",
@@ -14785,7 +14866,7 @@ function describe2(pr) {
     target: pr.base.ref
   };
 }
-async function commit(checkout, requested, message, beforeMutation) {
+async function commit(checkout, { paths: requested, message, unsigned }, beforeMutation) {
   const paths = requested.map((path) => {
     const clean = (process.platform === "win32" ? path.replaceAll("\\", "/") : path).replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
     if (!clean || clean === "." || /^(?:\/|[a-z]:)/i.test(clean) || clean.split("/").includes(".."))
@@ -14812,38 +14893,60 @@ async function commit(checkout, requested, message, beforeMutation) {
   if (!(await staged()).length)
     return { status: "failure", code: "NOTHING_TO_COMMIT", message: "Those paths are unchanged." };
   const parent = await checkout.commit("HEAD") ?? await checkout.emptyTree();
-  const recorded = await checkout.record(message, beforeMutation, paths);
-  if ("code" in recorded)
-    return {
-      status: "partial",
-      code: recorded.code,
-      message: `The files are staged but not committed.
-${recorded.message}`
-    };
+  const recorded = await checkout.record(message, beforeMutation, { paths, unsigned });
+  if ("code" in recorded) {
+    const lines = ["The files are staged but not committed.", recorded.message];
+    if (recorded.code === "SIGNER_NO_ANSWER")
+      lines.push("Repeat the call once the signer works, or pass `unsigned: true` if the user accepts a commit without a signature.");
+    return { status: "partial", code: recorded.code, message: lines.join(`
+`) };
+  }
   const files = await checkout.differences(parent, recorded.commit);
   return success(recorded, files.filter((file) => !named(file)));
 }
 function success(data, addedByHooks) {
   return { status: "success", data: { ...data, ...addedByHooks.length && { addedByHooks } } };
 }
-async function remoteHead(checkout, remote, branch) {
+async function remoteHead(checkout, route, branch) {
   const ref = `refs/heads/${branch}`;
-  const listed = await checkout.git(["ls-remote", "--refs", "--", remote, ref], {
-    timeoutSeconds: 60
-  });
+  const listed = await checkout.git([...route.login, "ls-remote", "--refs", "--", route.remote, ref], { timeoutSeconds: 60 });
   if (listed.code !== 0)
-    return { failure: { code: "REMOTE_UNAVAILABLE", message: excerpt(listed) } };
+    return { failure: unreachable(route, listed) };
   const line = listed.stdout.split(`
 `).find((entry) => entry.endsWith(`	${ref}`));
   return { commit: line?.split("\t")[0] };
 }
-async function push(checkout, named, beforeMutation) {
+function unreachable({ remote, advice }, result) {
+  const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
+  return {
+    code: result.timedOut ? "REMOTE_NO_ANSWER" : "REMOTE_UNAVAILABLE",
+    message: [
+      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
+      ...advice && (result.timedOut || keyFailed) ? [advice] : []
+    ].join(`
+`)
+  };
+}
+async function pushRoute(checkout, remote, via) {
+  const github = await GitHub.of(checkout, remote);
+  if (via === "gh") {
+    if (!github)
+      stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
+    await github.requireLogin();
+    return { remote, login: await github.login(remote) };
+  }
+  const advice = "The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works";
+  const other = ', or pass `via: "gh"` to push with the GitHub CLI\'s login';
+  return { remote, login: [], advice: `${advice}${github ? other : ""}.` };
+}
+async function push(checkout, { target: named, via }, beforeMutation) {
   const branch = await checkout.requireBranch();
   const remote = await checkout.remote(branch) ?? stop("blocked", "NO_REMOTE", "The repository has no remote to push to.");
   if (branch === (named ?? await checkout.target(remote)))
     stop("blocked", "TARGET_BRANCH", `${branch} is the target branch. Push a working branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
-  const before = await remoteHead(checkout, remote, branch);
+  const route = await pushRoute(checkout, remote, via);
+  const before = await remoteHead(checkout, route, branch);
   if (before.failure)
     return { status: "failure", ...before.failure };
   const data = { branch, remote, head };
@@ -14853,20 +14956,22 @@ async function push(checkout, named, beforeMutation) {
     stop("blocked", "REMOTE_HAS_OTHER_COMMITS", `${remote}/${branch} is at ${before.commit}, which this branch does not contain. Fetch and merge it first.`);
   await beforeMutation("push");
   const ref = `refs/heads/${branch}`;
-  const pushed = await checkout.git(["push", "--porcelain", "--set-upstream", "--", remote, `${ref}:${ref}`], { timeoutSeconds: 180 });
-  const after = await remoteHead(checkout, remote, branch);
+  const pushed = await checkout.git([...route.login, "push", "--porcelain", "--set-upstream", "--", remote, `${ref}:${ref}`], { timeoutSeconds: 180 });
+  const after = await remoteHead(checkout, route, branch);
   if (after.commit === head)
     return { status: "success", data };
   const unchanged = !after.failure && after.commit === before.commit;
+  if (unchanged && pushed.timedOut)
+    return { status: "failure", ...unreachable(route, pushed) };
   return {
     status: unchanged ? "failure" : "unknown",
     code: unchanged ? "PUSH_REJECTED" : "PUSH_UNCONFIRMED",
-    message: excerpt(pushed)
+    message: pushed.timedOut ? unreachable(route, pushed).message : excerpt(pushed)
   };
 }
 async function openPullRequest(checkout, input, beforeMutation) {
   const branch = await checkout.requireBranch();
-  const { remote, github } = await requireGitHub(checkout, branch);
+  const { remote, login, github } = await requireGitHub(checkout, branch);
   const into = input.target ?? await checkout.target(remote);
   if (branch === into)
     stop("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
@@ -14874,7 +14979,7 @@ async function openPullRequest(checkout, input, beforeMutation) {
   const existing = await github.pullRequest(branch);
   if (existing?.merged_at && existing.head.sha === head && existing.base.ref === into)
     stop("blocked", "PR_MERGED", `Pull request ${existing.number} is merged, and ${branch} has no newer commit. To change its title or body, use \`gh pr edit ${existing.number}\`.`);
-  const pushed = await remoteHead(checkout, remote, branch);
+  const pushed = await remoteHead(checkout, { remote, login }, branch);
   if (pushed.failure)
     return { status: "failure", ...pushed.failure };
   if (pushed.commit !== head)
@@ -14906,7 +15011,7 @@ async function openPullRequest(checkout, input, beforeMutation) {
 async function requireGitHub(checkout, branch) {
   const remote = await checkout.remote(branch) ?? stop("blocked", "NO_REMOTE", "The repository has no remote.");
   const github = await GitHub.of(checkout, remote) ?? stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
-  return { remote, github };
+  return { remote, login: await github.login(remote), github };
 }
 function refused(result, code) {
   const certain = /HTTP 4\d\d/.test(result.stderr);
@@ -14921,7 +15026,7 @@ async function merge2(checkout, input, beforeMutation) {
   return hasRemote ? mergePullRequest(checkout, branch, input, beforeMutation) : mergeLocally(checkout, branch, input, beforeMutation);
 }
 async function mergePullRequest(checkout, branch, { head, message, target: named }, beforeMutation) {
-  const { remote, github } = await requireGitHub(checkout, branch);
+  const { remote, login, github } = await requireGitHub(checkout, branch);
   let pr = await github.pullRequest(branch) ?? stop("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with \`pr\`.`);
   if (pr.head.sha !== head)
     stop("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}.`);
@@ -14949,7 +15054,7 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
   const data = { commit: pr.merge_commit_sha, target: into, pullRequest: describe2(pr) };
   const left = await cleanUp(async (attempt) => {
     await attempt("delete the remote branch", async () => {
-      const current = await remoteHead(checkout, remote, branch);
+      const current = await remoteHead(checkout, { remote, login }, branch);
       if (current.failure)
         return current.failure.message;
       if (!current.commit)
@@ -14959,7 +15064,7 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
       await beforeMutation("delete the remote branch");
       const ref = `refs/heads/${branch}`;
       const lease = `--force-with-lease=${ref}:${head}`;
-      const deleted = await checkout.git(["push", lease, "--", remote, `:${ref}`], {
+      const deleted = await checkout.git([...login, "push", lease, "--", remote, `:${ref}`], {
         timeoutSeconds: 180
       });
       return deleted.code === 0 ? undefined : excerpt(deleted);
@@ -14967,7 +15072,7 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
     await attempt(`update local ${into}`, async () => {
       await beforeMutation("fetch");
       const tracking = `refs/remotes/${remote}/${into}`;
-      const fetched = await checkout.git(["fetch", "--no-tags", "--", remote, `+refs/heads/${into}:${tracking}`], { timeoutSeconds: 180 });
+      const fetched = await checkout.git([...login, "fetch", "--no-tags", "--", remote, `+refs/heads/${into}:${tracking}`], { timeoutSeconds: 180 });
       if (fetched.code !== 0)
         return excerpt(fetched);
       const place = await checkoutFor(checkout, into, tracking, beforeMutation);
@@ -15085,7 +15190,7 @@ function merged(data, left) {
 }
 
 // src/dev-routines/list.ts
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile as readFile2 } from "node:fs/promises";
 var levels = ["full", "signatures", "names"];
 async function listDevRoutines({
   run,
@@ -15177,7 +15282,7 @@ async function packageSource(place, folder, manager) {
   const title = folder ? `${folder}/package.json` : "package.json";
   let text;
   try {
-    text = await readFile(hostPath(place, folder, "package.json"), "utf8");
+    text = await readFile2(hostPath(place, folder, "package.json"), "utf8");
   } catch (error) {
     return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
   }
@@ -15216,7 +15321,7 @@ async function agentSource(place) {
   return { title, runWith: "agents/dev/<file>", entries };
 }
 async function firstComment(file) {
-  const start = (await readFile(file, "utf8").catch(() => "")).slice(0, 2000);
+  const start = (await readFile2(file, "utf8").catch(() => "")).slice(0, 2000);
   let metadata = false;
   for (const line of start.split(`
 `).slice(0, 20)) {
