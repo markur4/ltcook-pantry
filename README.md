@@ -134,14 +134,63 @@ Refresh or filter this list with the dev_routines_list tool.
 
 A repository without dev routines adds nothing to the context.
 
-## Use it elsewhere
+## Use it in Codex
 
-`plugin/` also has an [Agent Plugins 1.0](https://agent-plugins.org/specification)
-manifest, and its `skills/` folder follows [Agent Skills](https://agentskills.io).
-Only Claude Code has been checked so far.
+Codex reads the same marketplace as Claude Code:
+
+```shell
+codex plugin marketplace add markur4/ltcook-pantry
+codex plugin add pantry@ltcook-pantry
+```
+
+Both commands also succeed when the pantry is already installed. `codex plugin list`
+then names `pantry@ltcook-pantry` as installed and enabled. The skills appear as
+`pantry:design`, `pantry:plan` and `pantry:goal`, and `codex mcp list` shows the
+pantry's server.
+
+To update it:
+
+```shell
+codex plugin marketplace upgrade ltcook-pantry
+codex plugin add pantry@ltcook-pantry
+```
+
+These commands were tested with Codex 0.171 on Linux. Two things are not tested yet:
+an update to a new version, and a call to a pantry tool from Codex.
+
+## Use it in Pi
+
+```shell
+pi install git:github.com/markur4/ltcook-pantry
+```
+
+Pi clones the repository and runs `npm install` in it. It loads the three skills as
+`design`, `plan` and `goal`; call one with `/skill:design`. Pi gives skills no plugin
+prefix. When `~/.agents/skills` holds a skill with the same name, Pi kept that one in
+a test, and according to its documentation it warns about the collision.
+
+To update it:
+
+```shell
+pi update git:github.com/markur4/ltcook-pantry
+```
+
+Tested with Pi 1.3.0 on Linux: the install, `pi list`, the update, and the list of
+loaded skills, which Pi's RPC mode returns without a prompt.
+
+## What each harness gets
+
+| Part | Claude Code | Codex | Pi |
+| --- | --- | --- | --- |
+| `design`, `plan` and `goal` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
+| Deliver tools and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
+| Dev routine list at session start | Yes | No | No |
 
 The session-start hook is a Claude Code file. Another harness can print the same
 list by starting `node plugin/server/pantry.mjs session-start` in the repository.
+
+`plugin/` also has an [Agent Plugins 1.0](https://agent-plugins.org/specification)
+manifest, and its `skills/` folder follows [Agent Skills](https://agentskills.io).
 
 ## Read more
 

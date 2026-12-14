@@ -16,6 +16,10 @@
   built-in route.
 - An eval suite that compares Claude Code with and without the plugin.
   `just eval` runs its first four cases, which measure the dev routine list.
+- `pi install git:github.com/markur4/ltcook-pantry` gives Pi the design, plan and
+  goal skills. The README shows how Codex installs the plugin from the same
+  marketplace as Claude Code, and what each harness gets.
+  ([#34](https://github.com/markur4/ltcook-pantry/issues/34))
 
 ### 🛠️ Changed
 
