@@ -14180,10 +14180,13 @@ class StdioServerTransport {
     });
   }
 }
+
+// src/mcp/main.ts
+import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.7.1",
+  version: "0.8.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -16981,13 +16984,14 @@ function createPantryServer({
   tools,
   workspace,
   version,
+  icons,
   instructions,
   onUnexpectedError
 }) {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length)
     throw new Error("Pantry tools must have unique names.");
-  const server = new Server({ name: "pantry", version }, { capabilities: { tools: {} }, instructions });
+  const server = new Server({ name: "pantry", version, icons }, { capabilities: { tools: {} }, instructions });
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: tools.map(({ name, description, inputSchema, readOnly }) => ({
       name,
@@ -17027,6 +17031,7 @@ var run = createRun();
 if (process.argv[2] === "session-start")
   await printDevRoutines();
 else {
+  const icon = readFileSync(new URL("../assets/icon-128.png", import.meta.url));
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
@@ -17038,6 +17043,13 @@ else {
     ],
     workspace,
     version: package_default.version,
+    icons: [
+      {
+        src: `data:image/png;base64,${icon.toString("base64")}`,
+        mimeType: "image/png",
+        sizes: ["128x128"]
+      }
+    ],
     instructions,
     onUnexpectedError
   });

@@ -67,6 +67,14 @@ test('the packaged server merges a branch and lists dev routines in the project 
     expect(named).toEqual(['dev_routines_list', 'deliver_status']);
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
 
+    // > The packaged server reads its icon from the plugin's assets/ folder.
+    const [icon] = client.getServerVersion()?.icons ?? [];
+    expect(icon).toMatchObject({ mimeType: 'image/png', sizes: ['128x128'] });
+    expect(icon?.src).toStartWith('data:image/png;base64,iVBORw0KGgo'); // < The PNG signature
+    // > The PNG header must give the 128x128 size that the icon declares.
+    const png = Buffer.from(icon?.src.split(',')[1] ?? '', 'base64');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
+
     const head = git('rev-parse', 'HEAD');
     const reply = await client.callTool({ name: 'deliver_merge', arguments: { head } });
     expect(JSON.stringify(reply)).toContain('success');
