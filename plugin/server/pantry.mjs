@@ -14117,7 +14117,7 @@ class StdioServerTransport {
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.3.0",
+  version: "0.3.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -14136,6 +14136,11 @@ var package_default = {
     "@types/node": "26.6.6",
     prettier: "3.10.1",
     typescript: "7.0.2"
+  },
+  pi: {
+    skills: [
+      "./plugin/skills"
+    ]
   }
 };
 
