@@ -122,7 +122,7 @@ justfile, run with: just <recipe>
     [Checks]
     check
     test
-    eval:
+    eval: (evals/justfile)
         eval all
         eval probe name
 package.json, run with: bun run <script>
@@ -135,7 +135,9 @@ Refresh or filter this list with the dev_routines_list tool.
 - **Sources:** `just` recipes with their groups and modules, the `scripts` of
   `package.json`, and the scripts in `agents/dev/`.
 - **Modules:** A recipe in a module has its complete name, so `eval all` runs with
-  `just eval all`.
+  `just eval all`. The heading names the file that defines the module's recipes.
+- **Subfolders:** A session that starts below the root of a Git checkout gets the dev
+  routines of its own folder first, then those of the root.
 - **Safe to read:** The list comes from `just --list`. No recipe runs, and `.env`
   stays unread.
 - **Size:** A long list first loses its comments, then its parameters. It stays

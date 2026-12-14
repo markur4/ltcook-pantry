@@ -42,6 +42,10 @@
   shell and find the same programs as a terminal.
 - `deliver_pr` and `deliver_merge` reach GitHub only with the GitHub CLI's login,
   which they already needed. They no longer use the SSH key.
+- The dev routine list names the file that defines each `just` module. A session in
+  a subfolder of a Git checkout gets the list of its own folder and of the root. It
+  got only its own folder's, and often nothing.
+  ([#24](https://github.com/markur4/ltcook-pantry/issues/24))
 
 ### 🗑️ Deprecated
 

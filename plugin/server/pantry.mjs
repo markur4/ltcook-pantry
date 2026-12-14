@@ -7024,6 +7024,28 @@ function floatSafeRemainder(val, step) {
     return 0;
   return ratio - roundedRatio;
 }
+var EVALUATING = /* @__PURE__ */ Symbol("evaluating");
+function defineLazy(object, key, getter) {
+  let value = undefined;
+  Object.defineProperty(object, key, {
+    get() {
+      if (value === EVALUATING) {
+        return;
+      }
+      if (value === undefined) {
+        value = EVALUATING;
+        value = getter();
+      }
+      return value;
+    },
+    set(v) {
+      Object.defineProperty(object, key, {
+        value: v
+      });
+    },
+    configurable: true
+  });
+}
 function assignProp(target, prop, value) {
   Object.defineProperty(target, prop, {
     value,
@@ -9991,6 +10013,23 @@ function handleReadonlyResult(payload) {
     payload.value = Object.freeze(payload.value);
   return payload;
 }
+var $ZodLazy = /* @__PURE__ */ $constructor("$ZodLazy", (inst, def) => {
+  $ZodType.init(inst, def);
+  defineLazy(inst._zod, "innerType", () => {
+    const d = def;
+    if (!d._cachedInner)
+      d._cachedInner = def.getter();
+    return d._cachedInner;
+  });
+  defineLazyInternal(inst, "pattern", (zod) => zod.innerType?._zod?.pattern);
+  defineLazyInternal(inst, "propValues", (zod) => zod.innerType?._zod?.propValues);
+  defineLazyInternal(inst, "optin", (zod) => zod.innerType?._zod?.optin ?? undefined);
+  defineLazyInternal(inst, "optout", (zod) => zod.innerType?._zod?.optout ?? undefined);
+  inst._zod.parse = (payload, ctx) => {
+    const inner = inst._zod.innerType;
+    return inner._zod.run(payload, ctx);
+  };
+});
 var $ZodCustom = /* @__PURE__ */ $constructor("$ZodCustom", (inst, def) => {
   $ZodCheck.init(inst, def);
   $ZodType.init(inst, def);
@@ -13167,6 +13206,18 @@ function readonly(innerType) {
     innerType
   });
 }
+var ZodLazy = /* @__PURE__ */ $constructor("ZodLazy", (inst, def) => {
+  $ZodLazy.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => lazyProcessor(inst, ctx, json, params);
+  inst.unwrap = () => inst._zod.def.getter();
+});
+function lazy(getter) {
+  return new ZodLazy({
+    type: "lazy",
+    getter
+  });
+}
 var ZodCustom = /* @__PURE__ */ $constructor("ZodCustom", (inst, def) => {
   $ZodCustom.init(inst, def);
   ZodType.init(inst, def);
@@ -14132,7 +14183,7 @@ class StdioServerTransport {
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.6.0",
+  version: "0.7.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -15190,7 +15241,8 @@ function merged(data, left) {
 }
 
 // src/dev-routines/list.ts
-import { readdir, readFile as readFile2 } from "node:fs/promises";
+import { access, readdir, readFile as readFile2 } from "node:fs/promises";
+import path3 from "node:path";
 var levels = ["full", "signatures", "names"];
 async function listDevRoutines({
   run,
@@ -15199,23 +15251,19 @@ async function listDevRoutines({
   filter,
   budget = 6000
 }) {
-  const files = await readdir(hostPath(place)).catch(() => []);
-  const justfile = files.find((name) => /^\.?justfile$/i.test(name));
-  const just = justfile ? await justSource(run, place, signal, justfile) : undefined;
-  const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 ? [entry.text.slice(0, -1)] : []);
-  const manager = ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`))) ?? "npm";
-  const [agents, ...packages] = await Promise.all([
-    agentSource(place),
-    ...["", ...modules].map((folder) => packageSource(place, folder, manager))
-  ]);
+  const root = await checkoutRoot(place) ?? place;
+  const within = relative(root, place.directory);
+  const found = await Promise.all((within ? [within, ""] : [""]).map((folder) => sourcesIn(run, root, folder, signal)));
   const wanted = filter?.trim().toLowerCase();
-  const sources = [just, ...packages, agents].filter((source) => source !== undefined).map((source) => !wanted || source.title.toLowerCase().includes(wanted) ? source : { ...source, entries: select(source.entries, wanted) }).filter(({ entries, problem }) => entries.length > 0 || problem !== undefined);
+  const sources = found.flat().filter(({ title }, index, all) => all.findIndex((other) => other.title === title) === index).map((source) => !wanted || source.title.toLowerCase().includes(wanted) ? source : { ...source, entries: select(source.entries, wanted) }).filter(({ entries, problem }) => entries.length > 0 || problem !== undefined);
   if (sources.length === 0)
     return wanted ? { text: `No dev routine matches "${filter}".`, shortened: false } : undefined;
-  const there = await run.commandLine(place, "<command>");
+  const there = await run.commandLine(root, "<command>");
   const opening = [
     "Dev routines in this repository. Check here before you write a script.",
-    ...place.distro ? [`The repository is inside WSL. From this session, run a command there with: ${there}`] : []
+    ...root.distro ? [`The repository is inside WSL. From this session, run a command there with: ${there}`] : within ? [
+      `This session is in ${within}/. Run a command from the root with: cd "${root.directory}"; <command>`
+    ] : []
   ];
   let text = "";
   for (const level of levels) {
@@ -15237,14 +15285,80 @@ The list is cut here. A filter shows the rest.`,
     shortened: true
   };
 }
-async function justSource(run, place, signal, title) {
-  const result = await run(place, "just", ["--list", "--list-submodules", "--no-dotenv", "--color", "never"], { signal, timeoutSeconds: 20 });
+async function checkoutRoot(place) {
+  const { dirname } = place.distro ? path3.posix : path3;
+  let { directory } = place;
+  for (;; ) {
+    const here = { ...place, directory };
+    const isRoot = await access(hostPath(here, ".git")).then(() => true, () => false);
+    if (isRoot)
+      return here;
+    if (dirname(directory) === directory)
+      return;
+    directory = dirname(directory);
+  }
+}
+function relative(place, target) {
+  return (place.distro ? path3.posix : path3).relative(place.directory, target).replaceAll(path3.sep, "/");
+}
+var inFolder = (folder) => folder ? `, in ${folder}/` : "";
+async function sourcesIn(run, root, folder, signal) {
+  const read = (name) => readdir(hostPath(root, name)).catch(() => []);
+  const files = await read(folder);
+  const justfile = files.find((name) => /^\.?justfile$/i.test(name));
+  const just = justfile ? await justSource(run, root, folder, signal, justfile) : undefined;
+  const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 && !entry.folder.startsWith("..") ? [entry.folder] : []);
+  const manager = managerOf(files) ?? (folder ? managerOf(await read("")) : undefined) ?? "npm";
+  const [agents, ...packages] = await Promise.all([
+    agentSource(root, folder),
+    ...[folder, ...modules].map((name) => packageSource(root, name, manager))
+  ]);
+  return [just, ...packages, agents].filter((source) => source !== undefined);
+}
+function managerOf(files) {
+  return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
+}
+async function justSource(run, root, folder, signal, justfile) {
+  const join = (place, name) => (place.distro ? path3.posix : path3).join(place.directory, name);
+  const place = { ...root, directory: join(root, folder) };
+  const title = folder ? `${folder}/${justfile}` : justfile;
+  const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
+    signal,
+    timeoutSeconds: 20
+  });
+  const [result, dumped] = await Promise.all([
+    just("--list", "--list-submodules"),
+    just("--dump", "--dump-format", "json")
+  ]);
   const firstError = result.stderr.split(`
 `).find((line) => line.trim()) ?? "";
   const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not answer within 20 s." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
-  return problem === undefined ? { title, runWith: "just <recipe>", entries: parseJustList(result.stdout) } : { title, entries: [], problem };
+  return problem === undefined ? {
+    title,
+    runWith: `just <recipe>${inFolder(folder)}`,
+    entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout))
+  } : { title, entries: [], problem };
 }
-function parseJustList(list) {
+var moduleSchema = object({
+  source: string2().nullish(),
+  modules: record(string2(), lazy(() => moduleSchema)).optional()
+});
+function moduleFiles(root, dump) {
+  const files = new Map;
+  const visit = ({ modules = {} }, above) => {
+    for (const [name, module] of Object.entries(modules)) {
+      const names = [...above, name];
+      if (module.source)
+        files.set(names.join(" "), relative(root, module.source));
+      visit(module, names);
+    }
+  };
+  try {
+    visit(moduleSchema.parse(JSON.parse(dump)), []);
+  } catch {}
+  return files;
+}
+function parseJustList(list, folder, moduleFiles) {
   const entries = [];
   const modules = [];
   let above;
@@ -15261,8 +15375,13 @@ function parseJustList(list) {
     else if (/^\[.*\]$/.test(text))
       entries.push({ kind: "group", depth, text });
     else if (/^[A-Za-z_][\w-]*:$/.test(text)) {
-      entries.push({ kind: "module", depth, text });
       modules.push(text.slice(0, -1));
+      const file = moduleFiles.get(modules.join(" "));
+      entries.push({
+        ...{ kind: "module", depth },
+        text: file ? `${text} (${file})` : text,
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path3.posix.join(folder, ...modules)
+      });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
       const described = comment.join(" # ") || above;
@@ -15298,16 +15417,16 @@ async function packageSource(place, folder, manager) {
   const program = read.packageManager?.split("@")[0] || manager;
   return {
     title,
-    runWith: `${program} run <script>${folder ? `, in ${folder}/` : ""}`,
+    runWith: `${program} run <script>${inFolder(folder)}`,
     namesOnly: true,
     entries: names.map((name) => ({ kind: "devRoutine", depth: 1, name, signature: name }))
   };
 }
-async function agentSource(place) {
-  const title = "agents/dev/";
+async function agentSource(root, folder) {
+  const title = folder ? `${folder}/agents/dev/` : "agents/dev/";
   let files;
   try {
-    files = await readdir(hostPath(place, "agents/dev"), { withFileTypes: true });
+    files = await readdir(hostPath(root, title), { withFileTypes: true });
   } catch (error) {
     return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
   }
@@ -15315,10 +15434,10 @@ async function agentSource(place) {
   if (scripts.length === 0)
     return;
   const entries = await Promise.all(scripts.map(async (name) => {
-    const comment = await firstComment(hostPath(place, "agents/dev", name));
+    const comment = await firstComment(hostPath(root, title, name));
     return { kind: "devRoutine", depth: 1, name, signature: name, comment };
   }));
-  return { title, runWith: "agents/dev/<file>", entries };
+  return { title, runWith: `agents/dev/<file>${inFolder(folder)}`, entries };
 }
 async function firstComment(file) {
   const start = (await readFile2(file, "utf8").catch(() => "")).slice(0, 2000);
@@ -15403,7 +15522,7 @@ var input = strictObject({
 function createDevRoutinesTool(run) {
   return {
     name: "dev_routines_list",
-    description: "Returns the repository's dev routines as text: `just` recipes with parameters, comments, " + "groups and modules, package scripts, and the scripts in `agents/dev/`, with the command " + "that runs them from this session. Call it before you write a script or a long shell " + "command, and when the list from the session start is gone or you need a filter. It beats " + "reading the files yourself: modules are resolved, private recipes are hidden, and no code " + "of the repository runs. It only lists. Start a dev routine with your shell tool.",
+    description: "Returns the repository's dev routines as text: `just` recipes with parameters, comments, " + "groups and modules, package scripts, and the scripts in `agents/dev/`, with the command " + "that runs them from this session and the file that defines them. Call it before you write " + "a script or a long shell command, and when the list from the session start is gone or you " + "need a filter. It beats reading the files yourself: modules are resolved, private recipes " + "are hidden, and no code of the repository runs. It only lists. Start a dev routine with " + "your shell tool.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
@@ -15411,7 +15530,7 @@ function createDevRoutinesTool(run) {
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
       const list = await listDevRoutines({ run, place, signal, filter });
-      return list?.text ?? `No justfile, package scripts or agents/dev/ scripts were found in ${place.directory}.`;
+      return list?.text ?? `No justfile, package scripts or agents/dev/ scripts were found in ${place.directory} or at the root of its repository.`;
     }
   };
 }
