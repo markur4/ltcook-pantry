@@ -305,6 +305,44 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Rationale:** The shell tool already has permission rules, background runs and live
   output. A tool would have to repeat them.
 
+### Leave the file outline and Locate to Claude Code's own search
+
+- **Context:** LTCook has a tool that returns the signatures in a file, and one that
+  finds a symbol in the text of a repository.
+  [Issue 10](https://github.com/markur4/ltcook-pantry/issues/10) and
+  [issue 12](https://github.com/markur4/ltcook-pantry/issues/12) asked for a comparison
+  before either is ported.
+- **Decision:** Port neither. The README names language plugins for the case that text
+  search handles badly.
+- **Outline:** Plain search with one pattern per language returned less than LTCook's
+  outline for every file, and with line numbers, which the outline lacks. Three kinds
+  of files come back whole from the outline. The shares are of the file's characters:
+
+| File | Characters | LTCook's outline | Plain search | Language server |
+| --- | --- | --- | --- | --- |
+| TypeScript service | 14,626 | 24 % | 8 % | 58 % |
+| React component | 18,402 | 9 % | 3 % | 28 % |
+| Python module | 16,494 | 12 % | 3 % | 11 % |
+| Shell script | 13,693 | 8 % | 2 % | not tried |
+| `justfile` | 32,252 | whole file | 3 % | not tried |
+| Markdown | 71,204 | whole file | 1 % | not tried |
+| TOML | 2,680 | whole file | 14 % | not tried |
+
+- **Locate:** For four distinctive names, plain search and the language server found the
+  same 53 places. For the name `get`, plain search found 458 places, and 4 of them were
+  real. LTCook's Locate takes its labels from a text search too
+  ([issue 12](https://github.com/markur4/ltcook-pantry/issues/12)), so the same problem is
+  expected there. Locate itself was not run on these names. A language server does not
+  have the problem.
+- **TypeScript 7:** Anthropic's TypeScript plugin starts `typescript-language-server`,
+  which needs the `tsserver` program. TypeScript 7 no longer ships it. With TypeScript
+  5.9.3 in its place, the server found 1 of 16 and 3 of 31 references in LTCook.
+  TypeScript 7's own server, `tsc --lsp --stdio`, found all of them.
+- **Limits:** No model took part, so this shows what a search returns and not how well an
+  agent uses it. A smaller result also says less: the search shows only the first line
+  of a long signature. The language servers were asked directly and not through Claude
+  Code's LSP tool.
+
 ### Call them dev routines
 
 - **Context:** The list first called its entries dev workflows. "Workflow" also
@@ -463,7 +501,8 @@ work. The next steps are:
 2. 🌳 Put the rules for worktrees into tools
    ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)). It is the step
    that every delivery still needed a script for.
-3. 🔎 Compare LTCook's file outline, Trace and Locate with Claude Code's own search. Extract them only if they win.
+3. 🔎 Compare LTCook's Trace with Claude Code's own search, and port it only if it wins
+   ([issue 11](https://github.com/markur4/ltcook-pantry/issues/11)).
 4. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
    strongest measured result
    ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).

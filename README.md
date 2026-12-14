@@ -152,6 +152,19 @@ Refresh or filter this list with the dev_routines_list tool.
 
 A repository without dev routines adds nothing to the context.
 
+### Add a language server for common names
+
+The pantry has no tool that finds symbols, because Claude Code's own search does this
+well for distinctive names. For a name like `get`, text search returns mostly wrong
+places. A language plugin gives Claude Code the real references. Anthropic's
+[guide](https://code.claude.com/docs/en/plugins/code-intelligence) lists the plugin and
+the program that each language needs.
+
+> [!NOTE]
+> The TypeScript plugin does not suit a project that uses TypeScript 7. In our test it
+> found 1 of 16 references
+> ([comparison](docs/Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)).
+
 ## Use it in Codex
 
 Codex reads the same marketplace as Claude Code:
