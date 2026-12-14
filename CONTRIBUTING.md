@@ -39,6 +39,8 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
   higher, or when the scores are within 0.15 and it costs at least 10 % less. Do not
   keep it when the control case gets worse by 0.15 or more. The
   [eval README](evals/README.md) has the full rule.
+- **Keep the [component page](docs/Components.md) current.** Update it in the same
+  change that closes an issue.
 - **Never depend on LTCook.** LTCook may depend on this repository.
 - **Keep skills self-contained.** Link only to files inside `plugin/`.
 - **Record copied material** in [PROVENANCE.md](PROVENANCE.md). The build writes the
