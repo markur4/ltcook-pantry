@@ -74,6 +74,7 @@ src/
     ├── main.ts              Starts the server, or prints the list for a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
+evals/                       Cases that compare Claude Code with and without the plugin
 .claude-plugin/              Lists the plugin as a Claude Code marketplace
 ```
 
@@ -215,7 +216,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
   compaction are documented. The limit of server instructions is not.
 - **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
   and the instructions. For LTCook the list costs about 3,400 characters per
-  session start and compaction. Measuring whether that pays for itself is the next step.
+  session start and compaction. In a small repository the list raised the score
+  without raising the cost ([results](../evals/RESULTS.md)).
 - **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
   without a shell and received the list for a repository in WSL. From Windows the
   command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
@@ -247,6 +249,27 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Trade-offs:** The text format belongs to `just` and may change between
   versions. A test reads a real justfile to notice that. Makefile targets are left
   out, because listing them reliably means running `make`.
+
+### Measure components with `claude plugin eval`
+
+- **Context:** A component stays only when it changes what an agent does. That
+  needs the same task with and without the plugin, several times.
+- **Decision:** The cases in `evals/` run with Claude Code's own
+  `claude plugin eval`. Each case grades the resulting file and the route to it.
+  [evals/README.md](../evals/README.md) says when a component is worth keeping.
+- **Rationale:** The command runs both arms in a sandbox, counts cost and writes
+  a report. A runner of our own would repeat that.
+- **Hidden dev routines:** They write a file in a format that the agent cannot know
+  without reading the script. A correct file shows the routine's output, and the
+  `ran-the-dev-routine` grader shows that the routine ran. Both are needed.
+- **Control case:** One task has no fitting dev routine. It shows whether the list
+  misleads an agent, and what the list costs where it cannot help.
+- **Alternatives:** LTCook's own eval runner, which depends on LTCook. Headless
+  sessions with a script, which would need their own sandbox and report.
+- **Trade-offs:** The sandbox blocks `git` in the shell on Fedora, so Deliver cannot
+  be compared with plain Git yet. It also hides Homebrew's programs on Linux, so
+  `just` must come from the system's package manager. The runs use the plan of
+  whoever starts them.
 
 ### Tell the model when a tool beats the built-in route
 
@@ -296,8 +319,9 @@ The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the ope
 work. The next steps are:
 
 1. 📏 Measure sessions with and without the plugin
-   ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The first
-   question is whether the dev routine list makes agents reuse recipes.
+   ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The dev
+   routine list is measured on one model. Deliver and the choice of tools are not,
+   because the sandbox blocks `git`.
 2. 🚚 Compare Deliver with plain Git on real work, and drop actions that do not
    help ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)).
 3. 🔎 Compare LTCook's file outline, Trace, Locate and semantic search with Claude
@@ -308,15 +332,12 @@ work. The next steps are:
 
 ## Open questions
 
-- **Does the dev routine list change what an agent does?** The hook delivers the
-  list, and Claude Code adds a session-start hook's output to the context. Asked
-  which command runs the checks, a fresh session answered from the list. It did so
-  in one turn and without calling a tool
-  ([issue 1](https://github.com/markur4/ltcook-pantry/issues/1#issuecomment-7682846051)).
-  The session ran on Claude Haiku 5.5, and the prompt asked for an answer from the
-  context. Whether an agent reuses a recipe unasked, where it would otherwise write
-  a script, is not measured. The eval suite
-  ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)) should show it.
+- **Does the dev routine list help other models?** On Claude Haiku 5.5 it raised the
+  score from 0.67 to 0.92 at a slightly lower cost
+  ([results](../evals/RESULTS.md)). Other models are not measured.
+- **How should the list show a recipe in a module?** It stands indented below its
+  module, and agents leave the module out when they call it. Showing the complete
+  call, such as `data weigh`, could avoid that. The eval can measure it.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.

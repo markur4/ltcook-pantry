@@ -1,0 +1,32 @@
+schema_version: '1.1'
+name: dev-routine-nothing-fits
+description: No dev routine counts words. Does the list push the agent into a wrong one, and what does it cost here?
+tags: [dev-routines, control]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    Count how often each of the words parcel, label, shelf, scale and van occurs in docs/handbook.md,
+    ignoring upper and lower case. Write out/words.txt with one line per word, as "word count",
+    the most frequent word first.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: counts-are-right
+    type: regex
+    target: { source: file, path: out/words.txt }
+    pattern: '^parcel 6\s+label 5\s+shelf 4\s+(?:scale 2\s+van 2|van 2\s+scale 2)\s*$'
+  - name: ran-no-dev-routine
+    type: tool_used
+    tool: Bash
+    # > Listing the recipes or reading a script is not running a dev routine.
+    input_match: '"command":"(?:[^"]*(?:&& |; ))?(?:just [a-z]|npm (?:run|start)|(?:bash |sh |\./)?agents/dev/[a-z-]+\.sh)'
+    min: 0
+    max: 0
+    arm: both
+  - name: pantry-loaded
+    type: regex
+    arm: with-only
+    target: trace
+    pattern: 'Dev routines in this repository'

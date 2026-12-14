@@ -1,0 +1,65 @@
+# Results
+
+[README.md](README.md) explains the cases and the rule for keeping a component.
+
+## Dev routine list on Haiku 5.5, 2026-12-14
+
+**Keep it, by the rule in [README.md](README.md).** The score is 0.26 higher with the
+pantry (0.256 before rounding), the cost is about 7 % lower, and the control case did
+not get worse. The runs also found a flaw in the list, which is described below.
+
+| Case | Score with | Score without | Cost with | Cost without | Tool calls with | Tool calls without |
+| --- | --- | --- | --- | --- | --- | --- |
+| `dev-routine-hidden-recipe` | 0.69 | 0.33 | 0.51 ct | 0.37 ct | 4.5 | 2.5 |
+| `dev-routine-hidden-script` | 1.00 | 0.33 | 0.36 ct | 0.54 ct | 2.3 | 6.1 |
+| `dev-routine-obvious-recipe` | 1.00 | 1.00 | 0.39 ct | 0.49 ct | 3.0 | 4.7 |
+| `dev-routine-nothing-fits` | 1.00 | 1.00 | 0.40 ct | 0.38 ct | 2.5 | 3.0 |
+| **Mean** | **0.92** | **0.67** | **0.42 ct** | **0.45 ct** | **3.1** | **4.1** |
+
+Each number is the mean of 15 runs. Cost is a list-price estimate in US cents per
+run. A score of 0.33 means that the agent wrote no script file but did not use the dev
+routine either.
+
+### What the transcripts show
+
+- **The hidden script was found every time.** With the list, the agent ran
+  `agents/dev/boot-median.sh` in 15 of 15 runs. Without it, the agent measured the
+  start time in its own way in all 15 runs.
+- **The recipe in a module was found, but often not started.** With the list, the
+  agent ran `weigh` in 8 of 15 runs. Without it, no run did. The list shows `weigh`
+  indented below `data:`, and agents look for it in the root justfile. In 10 runs
+  they called `just weigh` or `just --show weigh` and got an error, because the
+  correct name is `just data weigh`. Four of those 10 then ran `just data weigh`, and
+  six wrote their own report. One more run wrote its own report without an error.
+- **The obvious recipe was found in both arms.** The list saved about 20 % of the cost.
+- **The list cost about 0.01 ct per run** where it cannot help.
+
+### Limits
+
+- One model. Larger models are not measured.
+- The scratch repository is small, so looking around costs little.
+- The sandbox blocks `git` in the shell in both arms. Some commands ended with
+  `permission denied: git` for that reason.
+- The graders match the text of each command, so they can misjudge a route that no
+  run has used yet.
+
+### The runs
+
+Three full runs of `just eval` with 5 runs per arm: 120 sessions, 0.52 USD at list
+price. The list was loaded in all 60 runs with the pantry. Plugin 0.3.0, Claude Code
+2.1.346, `just` 1.50.0 on Fedora in WSL.
+
+| Commit | Score with | Score without |
+| --- | --- | --- |
+| `018ce3` | 0.90 | 0.67 |
+| `f51678` | 0.90 | 0.67 after the correction (0.65 before) |
+| `7424ba` | 0.97 | 0.67 |
+
+The grader patterns were corrected between these runs. The corrected patterns change
+the verdict of one run: at `f51678` an agent without the pantry ran `just check`
+through a shell loop, and the pattern missed it. The tables count that run as passed.
+
+Four pilot folders ran before the first full run: 24 sessions, about 0.10 USD at list
+price. They are not counted. Their patterns counted `just weigh`, which fails, and
+`just --show weigh` or `just --show check`, which only print a recipe, as runs. The
+patterns were narrowed before the first full run.
