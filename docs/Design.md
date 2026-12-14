@@ -185,7 +185,7 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Decision:** All five stay. Each one kept a rule that an agent otherwise carries in
   its instructions, and none stood in the way after two corrections.
 
-| Tool | Calls | What it did better than plain Git | Decision |
+| Tool | Calls | The rule it keeps | Decision |
 | --- | --- | --- | --- |
 | `deliver_status` | 8 | One call before a merge shows that the head, the files, the upstream and the pull request are still the reviewed ones. By hand these are three commands. | Keep |
 | `deliver_commit` | 21 | Committed only the named files. When the signer did not answer, it said so and made no unsigned commit until the call asked for one. | Keep, changed |
@@ -193,13 +193,14 @@ The engine has three duties that the seam cannot check, so engine tests must:
 | `deliver_pr` | 15 | Title and body are parameters, so a Windows session needs no quoting to reach WSL. It opened no second pull request. | Keep, changed |
 | `deliver_merge` | 7 | One call in place of the longest script: ready, merge of exactly the verified commit, cleanup, and the updated local `main`. | Keep |
 
-- **Counted:** The calls of the first nine deliveries. Two of those could not be
-  finished with the tools, because the SSH key did not answer. That led to the changes
+- **Exception to requirement 2:** No measured comparison with plain Git exists, because
+  the sandbox of `claude plugin eval` blocks `git`. The trial stands in for it.
+- **Counted:** The calls of the first nine deliveries. The tenth delivers this decision.
+  Two of the nine could not be finished with the tools, because the SSH key did not answer. That led to the changes
   of `deliver_commit` and `deliver_push` in version 0.6.0. `deliver_pr` once advised to
   push a merged branch again, which version 0.2.1 corrected.
 - **Cost:** The five definitions take about 5,000 characters. The desktop app loads them
-  when a session needs them. Tokens for a whole delivery are not measured, because the
-  sandbox of `claude plugin eval` blocks `git`.
+  when a session needs them. Tokens for a whole delivery are not measured.
 - **Limits:** The same author's agents made all deliveries, and all but one were in this
   repository. No delivery met a failing check, a conflict with `main`, or a head that
   moved. Tests cover a failing check in the status, a conflict in a merge without a
@@ -462,8 +463,7 @@ work. The next steps are:
 2. 🌳 Put the rules for worktrees into tools
    ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)). It is the step
    that every delivery still needed a script for.
-3. 🔎 Compare LTCook's file outline, Trace, Locate and semantic search with Claude
-   Code's own search. Extract them only if they win.
+3. 🔎 Compare LTCook's file outline, Trace and Locate with Claude Code's own search. Extract them only if they win.
 4. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
    strongest measured result
    ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).

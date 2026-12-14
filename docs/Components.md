@@ -13,20 +13,25 @@ work. Update this page in the same change that closes an issue.
 | `design`, `plan`, `goal` | Both, separate texts | Ready | Skills that guide an agent from an idea to an approved plan, or toward a goal. | Not measured. They bring fixed templates and approval rules. |
 | `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
 | Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session. | Measured together with `dev_routines_list`. |
-| `deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request and checks. | One call in place of about three commands before a merge ([trial](Design.md#keep-all-five-deliver-tools)). |
-| `deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | It leaves other files out and says when the signer does not answer. |
-| `deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Success means that the commit arrived. It never forces. |
-| `deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Title and body need no shell quoting, and no second pull request appears. |
-| `deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | One call in place of the longest script of a delivery. |
+| Server instructions and tool descriptions | Pantry | Ready, [effect open](https://github.com/markur4/ltcook-pantry/issues/3) | Tell the model when to use the dev routine list and the Deliver tools, and that reading stays with plain Git. | Not measured. The sandbox of `claude plugin eval` blocks `git`, so the choice of tools cannot be measured yet ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). |
+| `deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request and checks. | Not compared with plain Git. One call replaces about three commands before a merge ([trial](Design.md#keep-all-five-deliver-tools)). |
+| `deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
+| `deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
+| `deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Not compared with plain Git. Title and body need no shell quoting, and no second pull request appears. |
+| `deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | Not compared with plain Git. One call replaces the longest script of a delivery. |
 
-LTCook has one tool, `ltcook_deliver`, for all five Deliver actions. "Separate
-texts" and "separate code" mean that a change in one repository does not reach the
-other.
+LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's five tools cover
+its status, commit, push and pr actions, and, through merge, its integrate, cleanup
+and recover actions. The Deliver rows are not compared with plain Git, because the
+sandbox of `claude plugin eval` blocks `git`. "Separate texts" and "separate code"
+mean that a change in one repository does not reach the other.
 
 ## Planned
 
 Each of these is built only when a measurement or a comparison speaks for it. The
-linked issue holds the evidence.
+linked issue holds the evidence. "To test", "to compare" and "to decide" mean that an
+experiment comes before any building. "Deferred" means that the first results spoke
+against it.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
@@ -36,7 +41,7 @@ linked issue holds the evidence.
 | Trace | LTCook: `ltcook_repo_locate` | Planned, [11](https://github.com/markur4/ltcook-pantry/issues/11) | Collects the deciding lines for several leads in one call. | One good run so far. |
 | Locate | LTCook: `ltcook_repo_locate` | To decide, [12](https://github.com/markur4/ltcook-pantry/issues/12) | Finds a symbol and labels definitions and references. | Probably not: the LSP tool knows real references. |
 | Semantic search | LTCook: `ltcook_repo_search` | Deferred, [13](https://github.com/markur4/ltcook-pantry/issues/13) | Finds code by meaning. | Not yet: it found the right file for three of six questions. |
-| Structured-file explorer | LTCook: `ltcook_explore_file` | Planned, [14](https://github.com/markur4/ltcook-pantry/issues/14) | Shows the shape of a large JSON, YAML, TOML or Markdown file and fetches exact parts. | For large files. A small file is cheaper to read whole. |
+| Structured-file explorer | LTCook: `ltcook_explore_file` | Planned, [14](https://github.com/markur4/ltcook-pantry/issues/14) | Shows the shape of a large JSON, YAML, TOML or Markdown file and fetches exact parts. | Large files: overviews of about 1,900 to 2,700 characters for files of 10,800 to 398,000 characters. In LTCook's task test it solved 7 of 12 tasks against 6 for plain reading, at 85 % more tokens at the median. A small file is cheaper to read whole. |
 | Web search and fetch | LTCook: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Planned, [15](https://github.com/markur4/ltcook-pantry/issues/15) | Search through your own SearXNG, and read stored pages in parts. | Undecided: each side won one of two test questions. |
 | Research subagent | Nowhere yet | Planned, [16](https://github.com/markur4/ltcook-pantry/issues/16) | Answers with quotes that code has checked against the pages. | Not built, so not measured. |
 | Output compression | LTCook: `ltcook_original_tool_output` reads the full text back | To test, [17](https://github.com/markur4/ltcook-pantry/issues/17) | Shortens long command output and keeps the important lines. | LTCook's strongest result, on a small local model. Not tested with Claude. |
@@ -46,8 +51,8 @@ linked issue holds the evidence.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
-| BugHunter | LTCook: a background service, not a tool | Not planned: dropped for the pantry by the author and by the assessment | Investigates failures in LTCook and can propose or run repairs. | No evidence. |
-| Summarize | LTCook: `ltcook_summarize` | Not planned: slower and no replacement for reading | Summarizes a text with a small local model. | It did not. It took about 10 s longer, and a source read was still needed. |
+| BugHunter | LTCook: a background service, not a tool | Not planned: the author dropped it for the pantry | Investigates failures in LTCook and can propose or run repairs. | No evidence. |
+| Summarize | LTCook: `ltcook_summarize` | Not planned: slower and no replacement for reading | Summarizes a text with a small local model. | In LTCook's measurement it took about 10 s longer, and a source read was still needed. |
 | Session memory summaries | Nowhere: removed in LTCook | Not planned | Summarized a session continuously. LTCook still records the conversation, which the next row searches. | No evidence. |
 | Conversation history | LTCook: `ltcook_conversation_history` | Not planned: it needs LTCook's stored conversations | Searches earlier messages of a chat and of its team. | Only inside LTCook. |
 | Team, Workflow Documents, Restart | LTCook: `ltcook_team`, `ltcook_workflow_document_write`, `ltcook_restart` | Not planned: they belong to LTCook's managed sessions | Coordinate agents, write LTCook's planning documents, and restart LTCook. | Only inside LTCook. |
@@ -58,7 +63,8 @@ linked issue holds the evidence.
 - **`ltcook_worktree`** creates no worktree. It reports the path of one to LTCook's
   interface.
 - **`ltcook_workspace`** is no tool. It is the name of an MCP server of LTCook.
-- **`ltcook_ried`** is LTCook's repository inventory. Its parts are separate rows here,
-  because the pantry judges them one by one.
+- **`ltcook_ried`** is one tool with several sections: inventory, Git details, a
+  directory map, a source outline and workflows. Only the outline has a row here. The
+  workflows section is what `dev_routines_list` does in the pantry.
 
 _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-14._
