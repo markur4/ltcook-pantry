@@ -1,11 +1,14 @@
 # Agree on expected changes
 
-After investigating the relevant repository evidence, present an **Expected file
-changes** tree during Design validation before settling a software Design for
-Planning. On direct Plan entry, register the minimum necessary Design and
-complete this checkpoint before drafting the complete implementation plan. Include every
-anticipated changed file: code, tests, configuration, and documentation. Use
-repository-relative paths, qualified by repository when more than one is involved.
+Present an **Expected file changes** tree once the architecture is settled and
+before completing a software Design for Planning. The per-file estimates depend
+on the chosen architecture, so an earlier tree would have to be redone. On
+direct Plan entry, register the minimum necessary Design and complete this
+checkpoint before drafting the complete implementation plan.
+
+Include every anticipated changed file: code, tests, configuration, and
+documentation. Use repository-relative paths, qualified by repository when more
+than one is involved.
 
 Show only affected files with enough parent directories to locate them. Use a
 plain-text code block without colors or ANSI escapes. Keep each file's rough

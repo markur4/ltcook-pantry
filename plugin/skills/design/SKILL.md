@@ -7,9 +7,13 @@ description: Work out what to build, why, and whether it is feasible before plan
 
 Use Design to decide what to implement, why, and whether it is feasible. Start
 with the user's intended outcome and acceptance criteria. Explore ideas and
-alternatives incrementally. Clarify only consequential ambiguities or
-preferences after checking existing code, documentation and decisions. Design
-also serves requests for advice on their own.
+alternatives incrementally, and settle questions as they come up. Design also
+serves requests for advice on their own.
+
+The numbered questions below are prompts for finding gaps. Answer the ones that
+affect a decision in this Design and skip the rest. The [Design
+template](references/design-template.md) marks each section as required or
+conditional, so a small change produces a short Design.
 
 ## Design: User Intent
 
@@ -66,7 +70,6 @@ Express each decision as a Requirement, a Specification, or both, wherever neces
     - What alternative Designs are available?
     - What are their advantages and disadvantages?
     - Which Design was chosen, and why?
-6. Write additional Validation scripts?
 
 ## Design Validation
 
@@ -77,28 +80,62 @@ Express each decision as a Requirement, a Specification, or both, wherever neces
 2. Is the proposed Design compatible with existing Requirements and system constraints?
    - Existing behavior, architectural constraints, dependencies, external APIs, backward compatibility.
 3. Which high-risk Design assumptions require experimental validation?
-   - Proofs of concept, temporary code, agent evaluations, performance benchmarks, capability tests.
+   - Proofs of concept, validation scripts, temporary code, agent evaluations, performance benchmarks, capability tests.
 
-Conduct investigations where uncertainty could materially affect a Design decision. Write temporary code and conduct experiments where necessary. Resolve Design-critical uncertainties before proceeding to Planning.
+Investigate where uncertainty could materially affect a Design decision. Write
+temporary code and run short experiments on your own initiative, and report
+what they showed. Ask first only when an experiment is extensive and the user
+does not expect it, for example a long benchmark or a large agent evaluation.
+Resolve Design-critical uncertainties before proceeding to Planning.
+
+## Settle questions while designing
+
+Settle each question when it comes up, before writing the decisions that depend
+on it. Take the first route that applies:
+
+1. **Look it up.** Check the user's request, the code, documentation, earlier
+   decisions and established conventions.
+2. **Test it.** Run a check or an experiment.
+3. **Decide it.** Make routine choices yourself and record them as inferred
+   defaults.
+4. **Ask the user.** Ask when different answers would materially change the
+   Design and only the user can supply the missing preference, approval or
+   evidence. Say what you checked, why the question is still open, which options
+   exist, and which one you recommend.
+5. **Defer it to Planning.** Defer a question only when no answer would change
+   what the Design decides. It usually concerns how or when to build something.
+
+Ask in the conversation instead of collecting questions in the document. Keep
+working on the parts that do not depend on the answer.
+
+A decision is either an inferred default or a question for the user, never both.
+Do not ask the user to confirm an inferred default. Name it in your message, so
+that the user can object.
+
+While a question waits for the user, mark the decision it affects as `Waiting
+for user`. The mark keeps the question visible if the Design continues in
+another session. A completed Design has no such mark left.
 
 ## Develop the Design
 
-Use the [Design template](references/design-template.md). Update the Design as the
-discussion and evidence evolve. Record alternatives, material decisions, their
-rationale and any questions still open. Keep the discussion read-only unless
-the user has authorized a specific feasibility check under the available
-runtime permissions. Consider whether existing capabilities or a smaller
-change can satisfy the requirements.
+Use the [Design template](references/design-template.md). Update the Design as
+the discussion and evidence evolve. Record alternatives, material decisions and
+their rationale.
 
-- Keep one authoritative `DESIGN.md`. Use the location the repository prescribes for working documents, or ask when there is none. In a read-only mode, present the document in chat and report that it is unsaved.
-    - Summarizes Requirements, Specifications where needed, Architecture, Design Decisions, rationale, and open questions from the design Session.
+- Keep one authoritative `DESIGN.md`. Use the location the repository prescribes for working documents. When there is none, choose one and say where it is. In a read-only mode, present the document in chat and report that it is unsaved.
+    - It summarizes Requirements, Specifications where needed, Architecture, Design Decisions and their rationale.
     - Update it when meaningful information changes; avoid duplicating the same information in several places.
 - Always provide a concise _Design Summary_:
     - The Design Summary is a summary of what was discussed and decided, not an implementation mini-Plan.
     - The full Design can grow over multiple discussions and may later inform multiple Plans.
-- Keep unresolved questions visible. Distinguish confirmed decisions from inferred defaults.
+- Mark each decision as confirmed by the user or as an inferred default, so the user can see which decisions the agent made.
 
-When the Design prepares an implementation, use the [change scope
-checklist](references/change-scope.md) during Design validation. Continue with
-the `plan` skill once the user agrees to the Design. This skill grants no
-permission to edit, run or publish anything.
+## Complete the Design
+
+Set the Design to `Completed` when every question is settled or deferred to
+Planning. Completing a Design does not start its implementation.
+
+When the Design prepares an implementation, agree on the [change
+scope](references/change-scope.md) once the architecture is settled and before
+completing the Design. Continue with the `plan` skill once the user agrees to
+the Design.

@@ -5,36 +5,52 @@ description: Turn an agreed design or request into an implementation plan with s
 
 # Plan method
 
+Use Plan to decide how to implement the Design autonomously. A complete Plan
+anticipates foreseeable issues and is clear enough to execute. It does not try
+to predict _all_ possible issues or prescribe every Action.
+
 A **Pass** is a unit of changes that can be integrated on its own. A **Task** is
 one assigned piece of work inside a Pass. A Plan contains one or more Passes.
 
-## Decide what the Plan needs
+## Size the Plan to the change
 
-1. If no Design document is present, create the minimum necessary Design. Bring essential unresolved decisions to the user and resolve routine gaps in Planning.
-2. Investigate, fill gaps, make reasonable decisions, and ask only necessary questions.
-3. A complete Plan should anticipate foreseeable issues and be sufficiently clear to execute, without trying to predict _all_ possible issues or prescribe every Action.
-4. Optional: Perform (small) Plan validations of high-risk areas, including experimental code!
-5. Veto: Check for overengineering and unnecessary complexity!
-6. Clarify procedural issues (push? How to parallelize subagents? What tests are needed?)
+The [Plan template](references/plan-template.md) marks each section as required
+or conditional, so a small change produces a short Plan.
+
+- Omit a conditional section when its condition does not apply.
+- Write `Repository default` with a link where the repository's contribution
+  rules already decide a delivery item. Describe the item yourself only where
+  the Plan deviates from those rules or they leave a choice open.
+- Use one Pass unless parts of the change can be integrated independently.
+- Combine work that shares an owner and an expected result into one Task.
+
+## Start from the Design
+
+Reuse an agreed Design and its scope when they still match the request. If no
+Design document is present, create the minimum necessary Design first.
+
+Settle the questions that the Design deferred to Planning together with the
+gaps you find below.
 
 ## Investigate the repository
 
-- _Analyze_, _identify_, and _clarify_ the gaps (all unresolved decisions) that matter for the user's intent.
-- _Analysis_:
+1. _Analyze_ the current state:
     - Check the repository's Git state. The current checkout might be `main` or an existing branch related to the Session; verify instead of assuming.
     - Check for uncommitted changes, relevant branches, and remote divergence. Preserve unrelated user work.
     - Double-check that the discussion, Design, and actual code are in sync. Pull relevant information into context.
     - If the checkout is outdated, record the required synchronization. Synchronize through an authorized preparation or execution step under the active native permissions.
     - Inspect relevant source code, existing tests, documentation, dependencies, and project policies.
-- _Identify_ all material planning gaps:
-    - Distinguish discoverable facts from preferences that require user input.
-    - Distinguish blocking questions from matters that can safely be defaulted.
-- _Clarify_:
-    - Resolve discoverable questions through investigation.
-    - Ask user questions only when necessary.
-    - Record important Decisions, assumptions, and unresolved questions in the Plan or linked Design.
+2. _Identify_ the gaps, meaning every unresolved decision that matters for the user's intent.
+3. _Settle_ each gap by the first route that applies:
+    - Look it up in the user's request, the code, documentation, earlier decisions and repository policy.
+    - Test it with a check or an experiment.
+    - Decide routine matters yourself and record them as inferred defaults.
+    - Ask the user when a consequential choice or conflict remains that only the user can settle, including compatibility or migration trade-offs and any verification permission the applicable policy leaves unresolved.
 
 ## Cover the planning topics
+
+Use these topics to find gaps. A planning topic does not always require a
+separate Decision.
 
 1. _User Intent_: Advice or implementation? What outcome does the user expect?
 2. _Design_: Requirements, Specifications, Architecture, naming schemes, extra validation code, etc.
@@ -43,13 +59,7 @@ one assigned piece of work inside a Pass. A Plan contains one or more Passes.
 5. _Verification & Validation_: Formatting, type-checking, tests, integration tests, real-world use cases, and how to check acceptance criteria.
 6. _Integration & Delivery_: Branches, worktrees, commits, PRs, pushing, merging, releasing, deployment, and rollback when necessary.
 
-(1) and (2) are primarily addressed by the `design` skill; the rest is addressed here. Fill remaining gaps in (1) and (2) while planning. A planning topic does not always require a separate Decision.
-
-Use these topics to find gaps. Reuse user decisions, repository policy and
-safe defaults. Investigate discoverable facts first. Ask when a consequential
-choice or conflict remains, including compatibility or migration trade-offs
-and any verification permission the applicable policy leaves unresolved.
-Record significant decisions and their source, and flag material assumptions.
+(1) and (2) are primarily addressed by the `design` skill; the rest is addressed here. Fill remaining gaps in (1) and (2) while planning.
 
 ## Change Scope
 
@@ -84,9 +94,16 @@ work.
 8. How will independently implemented Tasks be integrated?
 9. What cleanup or documentation updates are necessary?
 
-Check for overengineering. Revisit Design assumptions and experiment where a
-material uncertainty affects the feasibility of the Plan. Apply the current
-permissions for exploratory work and disposable validation.
+### Validate the Plan
+
+**Veto:** Check for overengineering and unnecessary complexity before
+presenting the Plan. Remove whatever the agreed outcome does not need.
+
+Revisit Design assumptions where a material uncertainty affects the feasibility
+of the Plan. Validate high-risk areas with short experiments and throwaway code
+on your own initiative. Ask first only when an experiment is extensive and the
+user does not expect it, for example a long benchmark or a large agent
+evaluation.
 
 ## Verification and delivery
 
@@ -104,17 +121,25 @@ deployment only where relevant.
 ## Draft and present the Plan
 
 Use one [Plan template](references/plan-template.md) for the proposed independently
-integrable Passes. Link the Design, include the agreed file tree near the
-outcome and scope, and record Tasks, dependencies, verification, integration
-and completion criteria. Manage a Task within its existing Pass and checkout.
+integrable Passes. Link the Design and include the agreed file tree near the
+outcome and scope. Give each Pass its own heading and list its Tasks under it,
+with IDs that name the Pass, such as `P1-T3`. Manage a Task within its existing
+Pass and checkout.
 
 If the proposed scope changes materially before presentation, update the tree
 and resolve the changed scope. Explain minor estimate adjustments with the
 Plan. Use line estimates only to communicate expected scope. Judge completed
-work against the agreed outcomes and acceptance criteria. Present the complete
-revision for approval of the included Passes. Present a fresh revision if the
-contents, scope or binding change before approval. Preserve the approved revision, track delivery in the
-active checklist, and use the accepted scope to advance eligible work.
+work against the agreed outcomes and acceptance criteria.
+
+A Plan that is presented for approval has no open questions. Ask them before you
+present it. Do not ask the user to confirm an inferred default, because approving
+the Plan covers it. When an answer depends on a result of the implementation,
+plan a Task that obtains it and say what each outcome changes.
+
+Present the complete revision for approval of the included Passes. Present a
+fresh revision if the contents, scope or binding change before approval. The
+approved revision stays unchanged, so track progress and evidence in the active
+checklist (`TODO.md`). Use the accepted scope to advance eligible work.
 
 Use the harness's own plan approval when it has one. Drafting a Plan grants no
 permission to implement it.
