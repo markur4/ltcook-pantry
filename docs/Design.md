@@ -356,7 +356,8 @@ work. The next steps are:
 
 1. 📏 Measure sessions with and without the plugin
    ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The dev
-   routine list is measured on one model. Deliver and the choice of tools are not,
+   routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
+   stays. Deliver and the choice of tools are not,
    because the sandbox blocks `git`.
 2. 🚚 Compare Deliver with plain Git on real work, and drop actions that do not
    help ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)).
@@ -368,8 +369,8 @@ work. The next steps are:
 
 ## Open questions
 
-- **Does the dev routine list help other models?** On Claude Haiku 5.5 it raised the
-  score from 0.67 to 0.99 at about 12 % lower cost
-  ([results](../evals/RESULTS.md)). Other models are not measured.
+- **Does the dev routine list help other models?** It helped Claude Haiku 5.5 and,
+  in a small test, Claude Sonnet 5.5 ([results](../evals/RESULTS.md)). Opus and Fable
+  are not measured.
 - **Which license texts must ship with the server?** `pantry.mjs` contains the MCP
   SDK, Zod and their dependencies. Add their notices before publishing.

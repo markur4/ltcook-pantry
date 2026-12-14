@@ -14,7 +14,7 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 🗺️ `plan`: turn an agreed design into an implementation plan | Ready |
 | 🎯 `goal`: pursue an objective until its stopping conditions | Ready |
 | 🚚 [`deliver_*`](docs/Design.md#write-a-small-deliver-engine-instead-of-moving-ltcooks): commit, push, open pull requests and merge by fixed rules | Ready, in trial on real pull requests ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)) |
-| 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps in a first measurement](evals/RESULTS.md) |
+| 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
