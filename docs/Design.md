@@ -339,7 +339,7 @@ The engine has three duties that the seam cannot check, so engine tests must:
   personal skill collections, and an edit in one copy did not reach the others
   ([issue 21](https://github.com/markur4/ltcook-pantry/issues/21)).
 - **Decision:** The pantry owns the text of these methods. A personal skill
-  collection uses the plugin's skills instead of keeping its own copies. LTCook's
+  collection should load the plugin's skills and keep no copy of its own. LTCook's
   copy is not kept in step.
 - **Rationale:** Requirement 4 lets LTCook depend on the pantry and never the
   reverse, so only the pantry can be the source.

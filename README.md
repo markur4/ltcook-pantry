@@ -175,8 +175,9 @@ To update it:
 pi update git:github.com/markur4/ltcook-pantry
 ```
 
-Tested with Pi 1.3.0 on Linux: the install, `pi list`, the update, and the list of
-loaded skills, which Pi's RPC mode returns without a prompt.
+Tested with Pi 1.3.0 on Linux. Installed from GitHub, this version loaded the three
+skills, which Pi's RPC mode listed without a prompt, and `pi list` named the package.
+The update command also ran.
 
 ## What each harness gets
 
@@ -184,7 +185,7 @@ loaded skills, which Pi's RPC mode returns without a prompt.
 | --- | --- | --- | --- |
 | `design`, `plan` and `goal` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | Deliver tools and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
-| Dev routine list at session start | Yes | No | No |
+| Dev routine list at session start | Yes | Not tested | No |
 
 The session-start hook is a Claude Code file. Another harness can print the same
 list by starting `node plugin/server/pantry.mjs session-start` in the repository.
