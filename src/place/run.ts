@@ -71,7 +71,8 @@ export function createRun(
   lookup: ShellLookup | false = {},
 ): Run {
   // !! Windows looks for a program in the working directory first, so a `just.exe` in an opened
-  // !! repository would run. Node asks its own environment for this, not the one it passes on.
+  // !! repository would run. The variable counts only in the environment of this process, so
+  // !! setting it in `environment` would not help.
   if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1';
   const searchPaths = new Map<string, Promise<SearchPath>>();
 
