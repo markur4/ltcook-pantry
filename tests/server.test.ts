@@ -61,6 +61,9 @@ test('the packaged server merges a branch and lists dev routines in the project 
     const [icon] = client.getServerVersion()?.icons ?? [];
     expect(icon).toMatchObject({ mimeType: 'image/png', sizes: ['128x128'] });
     expect(icon?.src).toStartWith('data:image/png;base64,iVBORw0KGgo'); // < The PNG signature
+    // > The PNG header must give the 128x128 size that the icon declares.
+    const png = Buffer.from(icon?.src.split(',')[1] ?? '', 'base64');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
 
     const head = git('rev-parse', 'HEAD');
     const reply = await client.callTool({ name: 'deliver_merge', arguments: { head } });

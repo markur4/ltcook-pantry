@@ -28,8 +28,9 @@ test('every icon that a manifest names ships inside the plugin as a square PNG',
   const { composerIcon, logo } = portable.extensions['com.openai'].interface;
   for (const icon of [claude.icon, composerIcon, logo]) {
     const png = readFileSync(path.join(plugin, icon));
-    // > A PNG names its width and height at bytes 16 and 20. Codex accepts only square icons.
-    expect([icon, png.readUInt32BE(16)]).toEqual([icon, png.readUInt32BE(20)]);
+    // > A PNG has the name PNG at bytes 1 to 3, and its width and height at bytes 16 and 20.
+    expect([icon, png.toString('latin1', 1, 4)]).toEqual([icon, 'PNG']);
+    expect([icon, png.readUInt32BE(16)]).toEqual([icon, png.readUInt32BE(20)]); // < Square
   }
 });
 
