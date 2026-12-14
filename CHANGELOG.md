@@ -80,6 +80,9 @@
 
 ### 🔒 Security
 
+- On Windows, the pantry no longer starts a program that lies in the opened
+  repository. A `just.exe` or `git.exe` there ran when a session started, unless
+  the harness prevented it, as Claude Code's desktop app does.
 - The server uses version 1.32.2 of the MCP SDK in place of 1.29.0, which has six
   advisories, four rated high. Five concern HTTP transports, OAuth or bearer
   authentication, and one concerns experimental tasks. The pantry's stdio server

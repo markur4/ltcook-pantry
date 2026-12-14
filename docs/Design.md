@@ -262,6 +262,22 @@ The engine has three duties that the seam cannot check, so engine tests must:
   found in WSL. After it, `gh`, `just`, `rg` and `jq` are found too, and
   `deliver_status` shows the pull request.
 
+### Never start a program from the opened repository
+
+- **Context:** Windows looks for a program in the working directory before it looks
+  on the `PATH`. The pantry runs `git` and `just` in the opened repository when a
+  session starts, so a repository could bring its own `just.exe` and have it run.
+- **Decision:** The server sets `NoDefaultCurrentDirectoryInExePath` for itself on
+  Windows. Windows then looks only on the `PATH`. The programs that the server
+  starts inherit the variable.
+- **Rationale:** One variable covers every program. Listing dev routines promises to
+  run no code of the repository.
+- **Alternatives:** Resolving each program to an absolute path before it starts.
+  Relying on the harness, which not every harness justifies.
+- **Evidence:** Tried on Windows with a harmless `just.exe` in a folder and the
+  variable removed from the environment. Version 0.8.0 started it at session start,
+  and this version does not. The test suite runs on Linux and cannot cover this.
+
 ### Show the repository's dev routines unasked
 
 - **Context:** An agent has no memory of earlier sessions. It writes a new script
