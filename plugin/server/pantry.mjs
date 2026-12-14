@@ -14117,7 +14117,7 @@ class StdioServerTransport {
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.2.1",
+  version: "0.3.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -15064,10 +15064,10 @@ function merged(data, left) {
   return left.length ? { status: "partial", code: "MERGED_CLEANUP_LEFT", data: { ...data, left } } : { status: "success", data };
 }
 
-// src/workflows/list.ts
+// src/dev-routines/list.ts
 import { readdir, readFile } from "node:fs/promises";
 var levels = ["full", "signatures", "names"];
-async function listWorkflows({
+async function listDevRoutines({
   run,
   place,
   signal,
@@ -15086,10 +15086,10 @@ async function listWorkflows({
   const wanted = filter?.trim().toLowerCase();
   const sources = [just, ...packages, agents].filter((source) => source !== undefined).map((source) => !wanted || source.title.toLowerCase().includes(wanted) ? source : { ...source, entries: select(source.entries, wanted) }).filter(({ entries, problem }) => entries.length > 0 || problem !== undefined);
   if (sources.length === 0)
-    return wanted ? { text: `No workflow matches "${filter}".`, shortened: false } : undefined;
+    return wanted ? { text: `No dev routine matches "${filter}".`, shortened: false } : undefined;
   const there = await run.commandLine(place, "<command>");
   const opening = [
-    "Dev workflows in this repository. Check here before you write a script.",
+    "Dev routines in this repository. Check here before you write a script.",
     ...place.distro ? [`The repository is inside WSL. From this session, run a command there with: ${there}`] : []
   ];
   let text = "";
@@ -15139,7 +15139,7 @@ function parseJustList(list) {
       const [signature = "", ...comment] = text.split(/\s+# /);
       const described = comment.join(" # ") || above;
       const name = signature.split(/\s/)[0];
-      entries.push({ kind: "workflow", depth, name, signature, comment: described });
+      entries.push({ kind: "devRoutine", depth, name, signature, comment: described });
       above = undefined;
     }
   }
@@ -15171,7 +15171,7 @@ async function packageSource(place, folder, manager) {
     title,
     runWith: `${program} run <script>${folder ? `, in ${folder}/` : ""}`,
     namesOnly: true,
-    entries: names.map((name) => ({ kind: "workflow", depth: 1, name, signature: name }))
+    entries: names.map((name) => ({ kind: "devRoutine", depth: 1, name, signature: name }))
   };
 }
 async function agentSource(place) {
@@ -15187,7 +15187,7 @@ async function agentSource(place) {
     return;
   const entries = await Promise.all(scripts.map(async (name) => {
     const comment = await firstComment(hostPath(place, "agents/dev", name));
-    return { kind: "workflow", depth: 1, name, signature: name, comment };
+    return { kind: "devRoutine", depth: 1, name, signature: name, comment };
   }));
   return { title, runWith: "agents/dev/<file>", entries };
 }
@@ -15224,7 +15224,7 @@ function select(entries, wanted) {
         break;
       above.pop();
     }
-    if (entry.kind !== "workflow") {
+    if (entry.kind !== "devRoutine") {
       above.push(entry);
       continue;
     }
@@ -15243,7 +15243,7 @@ function render(source, level) {
     return [
       head,
       ...entries.map((entry) => {
-        if (entry.kind !== "workflow")
+        if (entry.kind !== "devRoutine")
           return indent(entry.depth) + entry.text;
         const comment = level === "full" && entry.comment ? `  # ${entry.comment}` : "";
         return indent(entry.depth) + entry.signature + comment;
@@ -15252,7 +15252,7 @@ function render(source, level) {
   const lines = [];
   for (const entry of entries) {
     const last = lines.at(-1);
-    if (entry.kind !== "workflow") {
+    if (entry.kind !== "devRoutine") {
       const takes = entry.kind === "module" ? entry.depth + 1 : entry.depth;
       lines.push({ depth: entry.depth, text: entry.text, names: [], takes });
     } else if (last?.takes === entry.depth)
@@ -15266,22 +15266,22 @@ function render(source, level) {
   ];
 }
 
-// src/workflows/tool.ts
+// src/dev-routines/tool.ts
 var input = strictObject({
   checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
-  filter: string2().min(1).optional().describe("Keep the workflows whose name, parameters, comment, group or source contain this text.")
+  filter: string2().min(1).optional().describe("Keep the dev routines whose name, parameters, comment, group or source contain this text.")
 });
-function createWorkflowsTool(run) {
+function createDevRoutinesTool(run) {
   return {
-    name: "workflows_list",
-    description: "Returns the repository's dev workflows as text: `just` recipes with parameters, comments, " + "groups and modules, package scripts, and the scripts in `agents/dev/`, with the command " + "that runs them from this session. Call it before you write a script or a long shell " + "command, and when the list from the session start is gone or you need a filter. It beats " + "reading the files yourself: modules are resolved, private recipes are hidden, and no code " + "of the repository runs. It only lists. Start a workflow with your shell tool.",
+    name: "dev_routines_list",
+    description: "Returns the repository's dev routines as text: `just` recipes with parameters, comments, " + "groups and modules, package scripts, and the scripts in `agents/dev/`, with the command " + "that runs them from this session. Call it before you write a script or a long shell " + "command, and when the list from the session start is gone or you need a filter. It beats " + "reading the files yourself: modules are resolved, private recipes are hidden, and no code " + "of the repository runs. It only lists. Start a dev routine with your shell tool.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
       const { checkout, filter } = input.parse(raw);
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
-      const list = await listWorkflows({ run, place, signal, filter });
+      const list = await listDevRoutines({ run, place, signal, filter });
       return list?.text ?? `No justfile, package scripts or agents/dev/ scripts were found in ${place.directory}.`;
     }
   };
@@ -15290,7 +15290,7 @@ function createWorkflowsTool(run) {
 // src/mcp/instructions.ts
 var instructions = [
   "Pantry tools for the repository of this session.",
-  "- Before you write a script or a long shell command, read the dev workflows shown at session start, or call workflows_list. Run an existing workflow when one fits.",
+  "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
   "- To commit, push, open a pull request or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- deliver_status answers branch, changes, pull request and checks in one call."
 ].join(`
@@ -16764,7 +16764,7 @@ var onUnexpectedError = (error) => {
 };
 var run = createRun();
 if (process.argv[2] === "session-start")
-  await printWorkflows();
+  await printDevRoutines();
 else {
   const server = createPantryServer({
     tools: [
@@ -16773,7 +16773,7 @@ else {
         host: harness,
         onUnexpectedError
       }),
-      createWorkflowsTool(run)
+      createDevRoutinesTool(run)
     ],
     workspace,
     version: package_default.version,
@@ -16782,7 +16782,7 @@ else {
   });
   await server.connect(new StdioServerTransport);
 }
-async function printWorkflows() {
+async function printDevRoutines() {
   setTimeout(() => process.exit(0), 12000).unref();
   try {
     let input = "";
@@ -16795,13 +16795,13 @@ async function printWorkflows() {
       if (typeof cwd === "string" && cwd)
         directory = cwd;
     } catch {}
-    const list = await listWorkflows({
+    const list = await listDevRoutines({
       run,
       place: locate(directory),
       signal: AbortSignal.timeout(12000)
     });
     if (list)
       console.log(`${list.text}
-Refresh or filter this list with the workflows_list tool.`);
+Refresh or filter this list with the dev_routines_list tool.`);
   } catch {}
 }

@@ -2,8 +2,8 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { listDevRoutines } from '../src/dev-routines/list.js';
 import { createRun } from '../src/place/run.js';
-import { listWorkflows } from '../src/workflows/list.js';
 
 const places: string[] = [];
 afterEach(() => {
@@ -51,7 +51,7 @@ function repository(
     just === 'missing' ? path.join(base, 'bin') : `${path.join(base, 'bin')}:${process.env.PATH}`;
   const run = createRun({ ...process.env, PATH }, false);
   const list = (options: { filter?: string; budget?: number; folder?: string } = {}) =>
-    listWorkflows({
+    listDevRoutines({
       run,
       place: { directory: path.join(base, 'repo', options.folder ?? '') },
       signal: new AbortController().signal,
@@ -60,7 +60,7 @@ function repository(
   return { list, at: (file: string) => path.join(base, 'repo', file) };
 }
 
-const opening = 'Dev workflows in this repository. Check here before you write a script.';
+const opening = 'Dev routines in this repository. Check here before you write a script.';
 
 test.skipIf(!Bun.which('just'))(
   'lists the recipes of a real justfile and runs none of its code',
@@ -153,7 +153,7 @@ test('reports an unreadable package file as unknown', async () => {
   expect((await list())?.text).toContain('package.json: unknown. It is not a valid package file.');
 });
 
-test('finds nothing in a folder without workflows, even below another project', async () => {
+test('finds nothing in a folder without dev routines, even below another project', async () => {
   const { list } = repository({ justfile: 'x', 'inner/notes.md': 'x' }, { prints: recipes });
   expect(await list({ folder: 'inner' })).toBeUndefined();
 });
@@ -187,7 +187,7 @@ test('leaves out comments, then parameters, to stay within the budget', async ()
   expect(cut.text).toEndWith('The list is cut here. A filter shows the rest.');
 });
 
-test('a filter keeps the matching workflows with their headings', async () => {
+test('a filter keeps the matching dev routines with their headings', async () => {
   const { list } = repository(
     { justfile: 'x', 'package.json': '{ "scripts": { "probe-all": "x", "dev": "x" } }' },
     { prints: recipes },
@@ -208,7 +208,7 @@ test('a filter keeps the matching workflows with their headings', async () => {
   expect((await list({ filter: 'release assets' }))?.text).toContain('    stage tag');
   expect((await list({ filter: 'package.json' }))?.text).toContain('    probe-all, dev');
   expect(await list({ filter: 'braise' })).toEqual({
-    text: 'No workflow matches "braise".',
+    text: 'No dev routine matches "braise".',
     shortened: false,
   });
 });

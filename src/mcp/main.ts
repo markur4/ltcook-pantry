@@ -1,15 +1,15 @@
 /**
  * The pantry's entry point. Without an argument it is the MCP server, which the harness
- * starts over standard input and output. With `session-start` it prints the dev workflows
+ * starts over standard input and output. With `session-start` it prints the dev routines
  * for a session-start hook.
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import manifest from '../../package.json' with { type: 'json' };
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
+import { listDevRoutines } from '../dev-routines/list.js';
+import { createDevRoutinesTool } from '../dev-routines/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
-import { listWorkflows } from '../workflows/list.js';
-import { createWorkflowsTool } from '../workflows/tool.js';
 import { instructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 
@@ -25,7 +25,7 @@ const onUnexpectedError = (error: unknown) => {
 };
 const run = createRun();
 
-if (process.argv[2] === 'session-start') await printWorkflows();
+if (process.argv[2] === 'session-start') await printDevRoutines();
 else {
   const server = createPantryServer({
     tools: [
@@ -34,7 +34,7 @@ else {
         host: harness,
         onUnexpectedError,
       }),
-      createWorkflowsTool(run),
+      createDevRoutinesTool(run),
     ],
     workspace,
     version: manifest.version,
@@ -45,10 +45,10 @@ else {
 }
 
 /**
- * Prints the workflows of the directory that the hook names on standard input.
+ * Prints the dev routines of the directory that the hook names on standard input.
  * A hook must not hold up or fail a session, so every problem ends in silence.
  */
-async function printWorkflows(): Promise<void> {
+async function printDevRoutines(): Promise<void> {
   setTimeout(() => process.exit(0), 12_000).unref();
   try {
     let input = '';
@@ -61,13 +61,13 @@ async function printWorkflows(): Promise<void> {
     } catch {
       // > Started by hand, without the hook's input.
     }
-    const list = await listWorkflows({
+    const list = await listDevRoutines({
       run,
       place: locate(directory),
       signal: AbortSignal.timeout(12_000),
     });
     if (list)
-      console.log(`${list.text}\nRefresh or filter this list with the workflows_list tool.`);
+      console.log(`${list.text}\nRefresh or filter this list with the dev_routines_list tool.`);
   } catch {
     // > The session starts without the list.
   }

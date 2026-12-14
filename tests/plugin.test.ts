@@ -17,7 +17,7 @@ test('both plugin manifests describe the same plugin', async () => {
   expect(portable).toEqual(claude);
 });
 
-test('the session-start hook prints the workflows of the session directory', async () => {
+test('the session-start hook prints the dev routines of the session directory', async () => {
   const [{ command, args }] = (await json('hooks/hooks.json')).hooks.SessionStart[0].hooks;
   const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   try {
@@ -31,10 +31,10 @@ test('the session-start hook prints the workflows of the session directory', asy
       );
     const shown = start(place);
     expect(shown.stdout.split('\n')).toEqual([
-      'Dev workflows in this repository. Check here before you write a script.',
+      'Dev routines in this repository. Check here before you write a script.',
       'package.json, run with: npm run <script>',
       '    simmer',
-      'Refresh or filter this list with the workflows_list tool.',
+      'Refresh or filter this list with the dev_routines_list tool.',
       '',
     ]);
     expect(start(path.join(place, 'missing'))).toMatchObject({ status: 0, stdout: '', stderr: '' });
