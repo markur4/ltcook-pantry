@@ -2,6 +2,31 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Dev routine list on Sonnet 5.5, 2026-12-14
+
+**The list helps a stronger model too.** With the pantry, Sonnet 5.5 ran the existing
+recipe or script in 6 of 6 runs. Without it, no run did, and each wrote its own report
+or measurement. This was a small test of the two hidden cases only, with 3 runs per arm.
+
+| Case | Ran it with | Ran it without | Score with | Score without | Cost with | Cost without | Tool calls with | Tool calls without |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `dev-routine-hidden-recipe` | 3 of 3 | 0 of 3 | 1.00 | 0.33 | 7.4 ct | 5.1 ct | 1.0 | 1.3 |
+| `dev-routine-hidden-script` | 3 of 3 | 0 of 3 | 1.00 | 0.33 | 5.7 ct | 6.3 ct | 2.0 | 4.3 |
+
+- **Sonnet used the list directly.** All three recipe runs started with
+  `just data weigh`. No run searched the root justfile first, as Haiku often did.
+- **Looking around did not replace the list.** Without the pantry, all three script runs
+  printed the justfile and listed `docs/` and `tools/`. None opened `agents/dev/`.
+- **The cost is about the same.** The first two recipe runs with the pantry cost 8.2 and
+  8.3 ct, because they had to fill the prompt cache. The third one ran the same command
+  for 5.6 ct.
+- **Not measured on Sonnet:** the obvious recipe and the control case. Whether the list
+  misleads Sonnet where nothing fits is therefore open. On Haiku it did not.
+
+The runs: `just eval-case 'dev-routine-hidden-*' claude-sonnet-5-5 3 2`. 12 sessions,
+0.73 USD at list price. The list was loaded in all 6 runs with the pantry. Commit
+`c32a01`, plugin 0.4.1, Claude Code 2.1.346, `just` 1.50.0 on Fedora in WSL.
+
 ## Dev routine list with complete names on Haiku 5.5, 2026-12-14
 
 **Agents now run the recipe in a module almost every time, and the list stays.** The
