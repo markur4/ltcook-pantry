@@ -38,6 +38,9 @@
 
 ### 🐛 Fixed
 
+- The dev routine list shows a recipe in a `just` module by its complete name, such
+  as `data weigh`. It showed `weigh` indented below `data:`, and agents called
+  `just weigh`, which fails.
 - From Windows, the Deliver tools found no GitHub CLI in WSL when a package
   manager such as Homebrew had installed it.
   ([#2](https://github.com/markur4/ltcook-pantry/issues/2))

@@ -244,6 +244,11 @@ The engine has three duties that the seam cannot check, so engine tests must:
   resolves modules. Listing runs no recipe, no backtick and no `shell()` call, and
   it leaves `.env` unread. LTCook's provider parses the files itself, stops at 40
   items and omits comments.
+- **Complete names:** A recipe in a module is listed as `data weigh`, also when the
+  list is shortened. `just` prints `weigh` indented below `data:`, and agents left
+  the module out when they called it. With complete names the agent ran the recipe in
+  14 of 15 runs, up from 8 of 15 before the change ([results](../evals/RESULTS.md)).
+  The list grows by the name of the module for each of its recipes.
 - **Unknown is not empty:** A source that cannot be read is listed as unknown with
   its reason. A missing `just` must not look like a repository without recipes.
 - **Trade-offs:** The text format belongs to `just` and may change between
@@ -333,11 +338,8 @@ work. The next steps are:
 ## Open questions
 
 - **Does the dev routine list help other models?** On Claude Haiku 5.5 it raised the
-  score from 0.67 to 0.92 at a slightly lower cost
+  score from 0.67 to 0.99 at about 12 % lower cost
   ([results](../evals/RESULTS.md)). Other models are not measured.
-- **How should the list show a recipe in a module?** It stands indented below its
-  module, and agents leave the module out when they call it. Showing the complete
-  call, such as `data weigh`, could avoid that. The eval can measure it.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.
