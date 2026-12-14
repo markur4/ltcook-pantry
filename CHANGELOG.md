@@ -31,5 +31,8 @@
   ([#2](https://github.com/markur4/ltcook-pantry/issues/2))
 - A missing GitHub CLI is reported as not found, with the `PATH` that was
   searched. The message claimed that it was not installed.
+- `deliver_pr` says that a pull request is merged when it is called after the
+  merge, and names `gh pr edit` for its title and body. It asked for a push, which
+  would have brought the merged branch back.
 
 ### 🔒 Security
