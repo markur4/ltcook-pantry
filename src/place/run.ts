@@ -161,16 +161,22 @@ export function createRun(
     return new Promise((resolve, reject) => {
       let timedOut = false;
       let overflow = false;
+      let insist: NodeJS.Timeout | undefined;
+      const signalAll = (name: 'SIGTERM' | 'SIGKILL') => {
+        try {
+          process.kill(-child.pid!, name);
+        } catch {
+          // > It ended on its own in the meantime.
+        }
+      };
       const stop = () => {
         if (!child.pid) return;
         if (process.platform === 'win32')
           spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
-        else
-          try {
-            process.kill(-child.pid, 'SIGKILL');
-          } catch {
-            // > It ended on its own in the meantime.
-          }
+        else {
+          signalAll('SIGTERM'); // < Lets Git remove its lock files, as `timeout` does in WSL.
+          insist ??= setTimeout(() => signalAll('SIGKILL'), 5000);
+        }
       };
       const timer = setTimeout(
         () => {
@@ -182,6 +188,7 @@ export function createRun(
       signal.addEventListener('abort', stop, { once: true });
       const settle = () => {
         clearTimeout(timer);
+        clearTimeout(insist);
         signal.removeEventListener('abort', stop);
       };
 

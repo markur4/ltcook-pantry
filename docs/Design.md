@@ -162,8 +162,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
 | Action | The rule it keeps |
 | --- | --- |
 | `status` | Branch, changes, pull request and checks in one answer |
-| `commit` | Only the named paths. Unsigned only when the signer is known to be broken, never after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
-| `push` | Never forces, refuses the target branch, and confirms what arrived |
+| `commit` | Only the named paths. Unsigned only when the caller asks for it or the signer is known to be broken, never by itself after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
+| `push` | Never forces, refuses the target branch, and confirms what arrived. Uses the GitHub CLI's login only when the caller asks for it. |
 | `pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |
 | `merge` | Only the commit that was verified, always with a merge commit, then cleanup |
 
@@ -173,6 +173,29 @@ The engine has three duties that the seam cannot check, so engine tests must:
   must pass the verified commit to `merge`, and its instructions say what
   "verified" means. Failed checks are shown by `status` but do not block a merge,
   unless GitHub's branch protection does.
+
+### Keep delivering when the SSH key or the signer does not answer
+
+- **Context:** A key agent such as 1Password can wait for an approval on a desktop
+  that nobody watches. A push then failed after 60 s with an empty message, and a
+  commit could not say whether the signer or a hook was waiting
+  ([issue 30](https://github.com/markur4/ltcook-pantry/issues/30)).
+- **Decision:** The message names what is waiting. The caller can then pass
+  `via: "gh"` to push with the GitHub CLI's login, or `unsigned: true` to commit
+  without a signature. Deliver never chooses either after a timeout or a refusal,
+  because silence can be a person's answer too. Both inputs are visible in a
+  permission prompt.
+- **Pull requests:** `pr` and `merge` need the GitHub CLI's login anyway, so their
+  Git commands use it as well, and an SSH key is not involved.
+- **One command only:** The login is passed as options of a single Git command, which
+  replace the remote's own address for that command. No setting is written.
+- **Who is waiting:** Each commit writes Git's trace to a temporary folder. After a
+  timeout, the trace names the program that had started and not ended.
+- **Alternatives:** A separate push tool, which would repeat every rule of `push`.
+  Switching by itself, which issue 30 rules out. Changing the remote to HTTPS,
+  which changes the user's setup.
+- **Trade-off:** A remote outside GitHub has no second route. A local merge has no
+  `unsigned` input, so plain Git finishes it when the signer does not answer.
 
 ### Run Git where the repository lives
 

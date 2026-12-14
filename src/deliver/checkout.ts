@@ -1,5 +1,8 @@
 /** One Git checkout, and the local facts and commits Deliver needs from it. */
-import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { excerpt, hostPath, type Place, type Run, type RunResult } from '../place/run.js';
 import type { DeliverResult } from './seam.js';
 
 /** Ends an action with a result the agent should see. */
@@ -20,6 +23,45 @@ export type Committed =
 /** Messages of signers that are missing, stopped or locked, rather than refused by a person. */
 const brokenSigner =
   /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
+
+/** A program that Git started, as its trace describes it. */
+interface Child {
+  child_id: number;
+  hook_name?: string;
+  argv: string[];
+}
+
+/** The program that Git was still waiting for when its trace ended. */
+function unfinishedChild(trace: string): Child | undefined {
+  const running = new Map<number, Child>();
+  let own: string | undefined; // < Git commands inside a hook write to the same trace.
+  for (const line of trace.split('\n')) {
+    if (!line.endsWith('}')) continue; // < The last line may be cut off.
+    const event = JSON.parse(line) as Child & { event: string; sid: string };
+    own ??= event.sid;
+    if (event.sid !== own) continue;
+    if (event.event === 'child_start') running.set(event.child_id, event);
+    if (event.event === 'child_exit') running.delete(event.child_id);
+  }
+  return [...running.values()].at(-1);
+}
+
+/** Why Git made no commit, apart from a signer that answered with an error. */
+function rejected({ waitedFor, ...result }: RunResult & { waitedFor?: Child }) {
+  if (!result.timedOut) return { code: 'COMMIT_REJECTED', message: excerpt(result) };
+  // > How Git calls gpg and gpgsm, and how it calls ssh-keygen or a program in its place.
+  if (waitedFor?.argv.some((arg) => arg === '-bsau' || arg === '-Y'))
+    return {
+      code: 'SIGNER_NO_ANSWER',
+      message:
+        'The signer did not answer within 60 seconds. It may be locked or waiting for an approval on the desktop.',
+    };
+  const waiting = waitedFor?.hook_name ? `The ${waitedFor.hook_name} hook` : 'A signer or a hook';
+  return {
+    code: 'COMMIT_TIMED_OUT',
+    message: `The commit did not finish within 60 seconds. ${waiting} may be waiting.`,
+  };
+}
 
 interface GitOptions {
   input?: string;
@@ -61,6 +103,29 @@ export class Checkout {
   git(args: readonly string[], options: GitOptions = {}): Promise<RunResult> {
     const { timeoutSeconds = 30, ...rest } = options;
     return this.run(this.place, 'git', args, { signal: this.signal, timeoutSeconds, ...rest });
+  }
+
+  /** Like `git`. After a timeout it also names the program that Git was still waiting for. */
+  private async traced(
+    args: readonly string[],
+    options: GitOptions,
+  ): Promise<RunResult & { waitedFor?: Child }> {
+    const temporary = { ...this.place, directory: this.place.distro ? '/tmp' : tmpdir() };
+    // > A program that outlives Git cannot write to the trace again once its folder is gone.
+    const folder = await mkdtemp(hostPath(temporary, 'pantry-')).catch(() => undefined);
+    if (!folder) return this.git(args, options);
+    try {
+      const trace = `${temporary.directory}/${path.basename(folder)}/trace`;
+      const env = { ...options.env, GIT_TRACE2_EVENT: trace };
+      const result = await this.git(args, { ...options, env });
+      if (!result.timedOut) return result;
+      const waitedFor = await readFile(path.join(folder, 'trace'), 'utf8')
+        .then(unfinishedChild)
+        .catch(() => undefined); // < The result stands without it.
+      return { ...result, waitedFor };
+    } finally {
+      await rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   /** Output of a command that must succeed. */
@@ -171,18 +236,18 @@ export class Checkout {
   // -- Commits
 
   /**
-   * Commit the given paths, or a prepared merge. When the signer is known to be
-   * broken, commit without a signature. Nothing else falls back: no hook failure,
-   * timeout, refusal or unknown signing error.
+   * Commit the given paths, or a prepared merge. Commit without a signature when the
+   * caller asks for it or the signer is known to be broken. Nothing else falls back:
+   * no hook failure, timeout, refusal or unknown signing error.
    */
   async record(
     message: string,
     beforeMutation: (mutation: string) => Promise<void>,
-    paths: readonly string[] = [],
+    { paths = [], unsigned = false }: { paths?: readonly string[]; unsigned?: boolean } = {},
   ): Promise<Committed> {
     const before = await this.commit('HEAD');
     const attempt = async (options: string[]) => {
-      const result = await this.git(
+      const result = await this.traced(
         [
           ...['commit', '--quiet', '--cleanup=whitespace', '--file=-', ...options],
           // > `--only` keeps out whatever another process stages in the meantime.
@@ -199,26 +264,22 @@ export class Checkout {
       return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
     };
 
+    const withoutSignature = async (signingFailure?: string): Promise<Committed> => {
+      await beforeMutation('commit without a signature');
+      const { commit, result } = await attempt(['--no-gpg-sign']);
+      return commit ? describe(commit, signingFailure) : rejected(result);
+    };
+
+    if (unsigned) return withoutSignature();
     await beforeMutation('commit');
-    const first = await attempt([]);
-    if (first.commit) return describe(first.commit);
-    if (first.result.timedOut)
-      return {
-        code: 'COMMIT_TIMED_OUT',
-        message: 'The commit did not finish within 60 seconds. A signer or a hook may be waiting.',
-      };
+    const { commit, result } = await attempt([]);
+    if (commit) return describe(commit);
     const signs = (await this.find(['config', '--type=bool', 'commit.gpgsign'])) === 'true';
     // > Git signs after its hooks ran, and reports a failed signature with one of these.
-    const unsigned = /failed to write commit object|failed to sign the data/.test(
-      first.result.stderr,
-    );
-    if (!signs || !unsigned) return { code: 'COMMIT_REJECTED', message: excerpt(first.result) };
-    if (!brokenSigner.test(first.result.stderr))
-      return { code: 'SIGNING_FAILED', message: excerpt(first.result) };
-
-    await beforeMutation('commit without a signature');
-    const second = await attempt(['--no-gpg-sign']);
-    if (second.commit) return describe(second.commit, excerpt(first.result));
-    return { code: 'COMMIT_REJECTED', message: excerpt(second.result) };
+    const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
+    if (result.timedOut || !signs || !notSigned) return rejected(result);
+    if (!brokenSigner.test(result.stderr))
+      return { code: 'SIGNING_FAILED', message: excerpt(result) };
+    return withoutSignature(excerpt(result));
   }
 }

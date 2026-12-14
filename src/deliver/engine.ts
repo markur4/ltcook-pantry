@@ -2,7 +2,7 @@
 import * as z from 'zod';
 import { Checkout, type Committed, Stop, stop } from './checkout.js';
 import { GitHub, type PullRequest } from './github.js';
-import { excerpt, locate, type Run } from '../place/run.js';
+import { excerpt, locate, type Run, type RunResult } from '../place/run.js';
 import {
   defineDeliverAction,
   type DeliverEngine,
@@ -62,7 +62,7 @@ export function createDeliverEngine({
     }),
     commit: defineDeliverAction({
       description:
-        'Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken. It commits whole files and never amends. For part of a file or an amended commit, use plain git.',
+        'Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken or you pass `unsigned`. It commits whole files and never amends. For part of a file or an amended commit, use plain git.',
       effect: 'local',
       input: z.strictObject({
         ...inCheckout,
@@ -71,11 +71,14 @@ export function createDeliverEngine({
           .min(1)
           .describe('Paths relative to the checkout root, including deleted files.'),
         message: z.string().trim().min(1),
+        unsigned: z
+          .boolean()
+          .default(false)
+          .describe('Skip the signature, for when the signer does not answer.'),
       }),
       run: (input, operation) =>
         act(
-          (checkout, beforeMutation) =>
-            commit(checkout, input.paths, input.message, beforeMutation),
+          (checkout, beforeMutation) => commit(checkout, input, beforeMutation),
           input.checkout,
           operation,
         ),
@@ -84,10 +87,19 @@ export function createDeliverEngine({
       description:
         'Push the current branch and confirm it arrived. Use it in place of `git push`: it reads the remote back, so success means that the remote has your commit. Never forces, and refuses the target branch, which changes through `merge`.',
       effect: 'remote',
-      input: z.strictObject({ ...inCheckout, target }),
+      input: z.strictObject({
+        ...inCheckout,
+        target,
+        via: z
+          .enum(['gh'])
+          .optional()
+          .describe(
+            "Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. Changes no Git setting.",
+          ),
+      }),
       run: (input, operation) =>
         act(
-          (checkout, beforeMutation) => push(checkout, input.target, beforeMutation),
+          (checkout, beforeMutation) => push(checkout, input, beforeMutation),
           input.checkout,
           operation,
         ),
@@ -198,8 +210,7 @@ function describe(pr: PullRequest) {
 
 async function commit(
   checkout: Checkout,
-  requested: string[],
-  message: string,
+  { paths: requested, message, unsigned }: { paths: string[]; message: string; unsigned: boolean },
   beforeMutation: BeforeMutation,
 ): Promise<DeliverResult> {
   const paths = requested.map((path) => {
@@ -247,13 +258,16 @@ async function commit(
     return { status: 'failure', code: 'NOTHING_TO_COMMIT', message: 'Those paths are unchanged.' };
 
   const parent = (await checkout.commit('HEAD')) ?? (await checkout.emptyTree());
-  const recorded = await checkout.record(message, beforeMutation, paths);
-  if ('code' in recorded)
-    return {
-      status: 'partial',
-      code: recorded.code,
-      message: `The files are staged but not committed.\n${recorded.message}`,
-    };
+  const recorded = await checkout.record(message, beforeMutation, { paths, unsigned });
+  if ('code' in recorded) {
+    const lines = ['The files are staged but not committed.', recorded.message];
+    // > The signer may have been refused by a person, so the choice stays with the caller.
+    if (['SIGNER_NO_ANSWER', 'SIGNING_FAILED'].includes(recorded.code))
+      lines.push(
+        'Repeat the call once the signer works, or pass `unsigned: true` if the user accepts a commit without a signature.',
+      );
+    return { status: 'partial', code: recorded.code, message: lines.join('\n') };
+  }
   const files = await checkout.differences(parent, recorded.commit);
   return success(
     recorded,
@@ -269,20 +283,55 @@ function success(data: Record<string, unknown>, addedByHooks: string[]): Deliver
 // ===============================================================
 // == Push
 
-async function remoteHead(checkout: Checkout, remote: string, branch: string) {
+/** How Git reaches the remote for one action. */
+interface Route {
+  remote: string;
+  /** Git options that replace the SSH key with the GitHub CLI's login. */
+  login: readonly string[];
+  /** What to do when the SSH key is the reason that the remote cannot be used. */
+  advice?: string;
+}
+
+async function remoteHead(checkout: Checkout, route: Route, branch: string) {
   const ref = `refs/heads/${branch}`;
-  const listed = await checkout.git(['ls-remote', '--refs', '--', remote, ref], {
-    timeoutSeconds: 60,
-  });
-  if (listed.code !== 0)
-    return { failure: { code: 'REMOTE_UNAVAILABLE', message: excerpt(listed) } };
+  const listed = await checkout.git(
+    [...route.login, 'ls-remote', '--refs', '--', route.remote, ref],
+    { timeoutSeconds: 60 },
+  );
+  if (listed.code !== 0) return { failure: unreachable(route, listed) };
   const line = listed.stdout.split('\n').find((entry) => entry.endsWith(`\t${ref}`));
   return { commit: line?.split('\t')[0] };
 }
 
+/** Say why the remote could not be used. An SSH key that waits looks like a slow network. */
+function unreachable({ remote, advice }: Route, result: RunResult) {
+  const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
+  return {
+    code: result.timedOut ? 'REMOTE_NO_ANSWER' : 'REMOTE_UNAVAILABLE',
+    message: [
+      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
+      ...(advice && (result.timedOut || keyFailed) ? [advice] : []),
+    ].join('\n'),
+  };
+}
+
+/** How to push. Another route than the remote's own is the caller's choice and never automatic. */
+async function pushRoute(checkout: Checkout, remote: string, via?: 'gh'): Promise<Route> {
+  const github = await GitHub.of(checkout, remote);
+  if (via === 'gh') {
+    if (!github) stop('blocked', 'NOT_ON_GITHUB', `${remote} is not a GitHub repository.`);
+    await github.requireLogin();
+    return { remote, login: await github.login(remote) };
+  }
+  const advice =
+    'The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works';
+  const other = ', or pass `via: "gh"` to push with the GitHub CLI\'s login';
+  return { remote, login: [], advice: `${advice}${github ? other : ''}.` };
+}
+
 async function push(
   checkout: Checkout,
-  named: string | undefined,
+  { target: named, via }: { target?: string; via?: 'gh' },
   beforeMutation: BeforeMutation,
 ): Promise<DeliverResult> {
   const branch = await checkout.requireBranch();
@@ -293,7 +342,8 @@ async function push(
     stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch. Push a working branch.`);
   const head = await checkout.read(['rev-parse', 'HEAD']);
 
-  const before = await remoteHead(checkout, remote, branch);
+  const route = await pushRoute(checkout, remote, via);
+  const before = await remoteHead(checkout, route, branch);
   if (before.failure) return { status: 'failure', ...before.failure };
   const data = { branch, remote, head };
   if (before.commit === head) return { status: 'success', data: { ...data, alreadyPushed: true } };
@@ -307,12 +357,13 @@ async function push(
   await beforeMutation('push');
   const ref = `refs/heads/${branch}`;
   const pushed = await checkout.git(
-    ['push', '--porcelain', '--set-upstream', '--', remote, `${ref}:${ref}`],
+    [...route.login, 'push', '--porcelain', '--set-upstream', '--', remote, `${ref}:${ref}`],
     { timeoutSeconds: 180 },
   );
-  const after = await remoteHead(checkout, remote, branch);
+  const after = await remoteHead(checkout, route, branch);
   if (after.commit === head) return { status: 'success', data };
   const unchanged = !after.failure && after.commit === before.commit;
+  if (unchanged && pushed.timedOut) return { status: 'failure', ...unreachable(route, pushed) };
   return {
     status: unchanged ? 'failure' : 'unknown',
     code: unchanged ? 'PUSH_REJECTED' : 'PUSH_UNCONFIRMED',
@@ -329,7 +380,7 @@ async function openPullRequest(
   beforeMutation: BeforeMutation,
 ): Promise<DeliverResult> {
   const branch = await checkout.requireBranch();
-  const { remote, github } = await requireGitHub(checkout, branch);
+  const { remote, login, github } = await requireGitHub(checkout, branch);
   const into = input.target ?? (await checkout.target(remote));
   if (branch === into) stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch.`);
 
@@ -342,7 +393,7 @@ async function openPullRequest(
       'PR_MERGED',
       `Pull request ${existing.number} is merged, and ${branch} has no newer commit. To change its title or body, use \`gh pr edit ${existing.number}\`.`,
     );
-  const pushed = await remoteHead(checkout, remote, branch);
+  const pushed = await remoteHead(checkout, { remote, login }, branch);
   if (pushed.failure) return { status: 'failure', ...pushed.failure };
   if (pushed.commit !== head)
     stop('blocked', 'PUSH_FIRST', `${remote}/${branch} does not have the current commit yet.`);
@@ -373,6 +424,7 @@ async function openPullRequest(
   return refused(created, 'PR_NOT_OPENED');
 }
 
+/** Pull requests need the GitHub CLI's login anyway, so Git uses it here too and no SSH key. */
 async function requireGitHub(checkout: Checkout, branch: string) {
   const remote =
     (await checkout.remote(branch)) ??
@@ -380,7 +432,7 @@ async function requireGitHub(checkout: Checkout, branch: string) {
   const github =
     (await GitHub.of(checkout, remote)) ??
     stop('blocked', 'NOT_ON_GITHUB', `${remote} is not a GitHub repository.`);
-  return { remote, github };
+  return { remote, login: await github.login(remote), github };
 }
 
 /** GitHub answers a refusal with a 4xx status. Anything else may have taken effect. */
@@ -419,7 +471,7 @@ async function mergePullRequest(
   { head, message, target: named }: MergeInput,
   beforeMutation: BeforeMutation,
 ): Promise<DeliverResult> {
-  const { remote, github } = await requireGitHub(checkout, branch);
+  const { remote, login, github } = await requireGitHub(checkout, branch);
   let pr =
     (await github.pullRequest(branch)) ??
     stop('blocked', 'NO_PULL_REQUEST', `${branch} has no pull request. Open one with \`pr\`.`);
@@ -450,7 +502,7 @@ async function mergePullRequest(
   const data = { commit: pr.merge_commit_sha, target: into, pullRequest: describe(pr) };
   const left = await cleanUp(async (attempt) => {
     await attempt('delete the remote branch', async () => {
-      const current = await remoteHead(checkout, remote, branch);
+      const current = await remoteHead(checkout, { remote, login }, branch);
       if (current.failure) return current.failure.message;
       if (!current.commit) return undefined;
       if (current.commit !== head) return 'It has newer commits.';
@@ -458,7 +510,7 @@ async function mergePullRequest(
       const ref = `refs/heads/${branch}`;
       // > The lease deletes the branch only while it still ends at the merged commit.
       const lease = `--force-with-lease=${ref}:${head}`;
-      const deleted = await checkout.git(['push', lease, '--', remote, `:${ref}`], {
+      const deleted = await checkout.git([...login, 'push', lease, '--', remote, `:${ref}`], {
         timeoutSeconds: 180,
       });
       return deleted.code === 0 ? undefined : excerpt(deleted);
@@ -467,7 +519,7 @@ async function mergePullRequest(
       await beforeMutation('fetch');
       const tracking = `refs/remotes/${remote}/${into}`;
       const fetched = await checkout.git(
-        ['fetch', '--no-tags', '--', remote, `+refs/heads/${into}:${tracking}`],
+        [...login, 'fetch', '--no-tags', '--', remote, `+refs/heads/${into}:${tracking}`],
         { timeoutSeconds: 180 },
       );
       if (fetched.code !== 0) return excerpt(fetched);

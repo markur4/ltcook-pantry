@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createDeliverEngine } from '../src/deliver/engine.js';
-import { createRun, excerpt, locate } from '../src/place/run.js';
+import { createRun, excerpt, locate, type Run } from '../src/place/run.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 
 const places: string[] = [];
@@ -21,8 +21,16 @@ afterEach(() => {
   for (const place of places.splice(0)) rmSync(place, { recursive: true, force: true });
 });
 
-/** A real repository on `main` with one commit, optionally with a GitHub-like remote. */
-function kitchen({ remote = false, gh = true } = {}) {
+/**
+ * A real repository on `main` with one commit, optionally with a GitHub-like remote. `ssh` is
+ * a script that stands in for a key that does not work. `seconds` shortens every time limit.
+ */
+function kitchen({
+  remote = false,
+  gh = true,
+  ssh,
+  seconds = Infinity,
+}: { remote?: boolean; gh?: boolean; ssh?: string; seconds?: number } = {}) {
   const base = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   places.push(base);
   const at = (...parts: string[]) => path.join(base, ...parts);
@@ -37,11 +45,26 @@ function kitchen({ remote = false, gh = true } = {}) {
   if (gh) script('bin/gh', `exec node '${path.join(import.meta.dir, 'fake-gh.mjs')}' "$@"`);
   writeFileSync(at('gh.json'), JSON.stringify({ pulls: [], calls: [] }));
   writeFileSync(at('config'), '[user]\nname = Cook\nemail = cook@example.com\n');
+  // > Git calls this program for https addresses. It notes the login that Git found, then
+  // > serves the local repository.
+  mkdirSync(at('exec'));
+  script(
+    'exec/git-remote-https',
+    `printf 'protocol=https\\nhost=github.com\\n\\n' |
+  GIT_ASKPASS=false GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null >> '${at('logins')}'
+while read -r command service; do
+  case "$command" in
+    capabilities) printf 'connect\\n\\n' ;;
+    connect) echo; exec git "\${service#git-}" '${at('remote.git')}' ;;
+  esac
+done`,
+  );
   const env = {
     ...process.env,
     PATH: gh ? `${bin}:${process.env.PATH}` : bin,
     GIT_CONFIG_GLOBAL: at('config'),
     GIT_CONFIG_SYSTEM: '/dev/null',
+    GIT_EXEC_PATH: at('exec'),
     FAKE_GH_STATE: at('gh.json'),
     FAKE_GH_REPOSITORY: at('remote.git'),
   };
@@ -59,17 +82,29 @@ function kitchen({ remote = false, gh = true } = {}) {
   git('commit', '--quiet', '-m', 'start');
   if (remote) {
     git('init', '--quiet', '--bare', '-b', 'main', at('remote.git'));
-    git('config', `url.${at('remote.git')}.insteadOf`, 'https://github.com/cook/menu.git');
     git('remote', 'add', 'origin', 'https://github.com/cook/menu.git');
     git('push', '--quiet', '-u', 'origin', 'main');
   }
+  if (ssh) {
+    git('remote', 'set-url', 'origin', 'git@github.com:cook/menu.git');
+    git('config', 'core.sshCommand', script('ssh', ssh));
+  }
+  const started = createRun(env, false);
+  const run: Run = Object.assign(
+    (...[place, command, args, options]: Parameters<Run>) =>
+      started(place, command, args, {
+        ...options,
+        timeoutSeconds: Math.min(options.timeoutSeconds, seconds),
+      }),
+    { commandLine: started.commandLine },
+  );
   const mutations: string[] = [];
   const host: { refuses: boolean; onMutation?: (mutation: string) => unknown } = {
     refuses: false,
   };
   const tools = createDeliverTools({
     // > `false` keeps this PATH, so that the stand-in `gh` wins over a real one.
-    engine: createDeliverEngine({ run: createRun(env, false), workspace: repo }),
+    engine: createDeliverEngine({ run, workspace: repo }),
     host: {
       authorize: async ({ mutation }) => {
         if (mutation && host.refuses) return { allowed: false, reason: 'Paused.' };
@@ -192,6 +227,45 @@ test('signs, and commits unsigned only for a signer known to be broken', async (
   expect(git('rev-parse', 'HEAD')).toBe(before);
 });
 
+test('names a signer that does not answer, and commits unsigned only on request', async () => {
+  const { deliver, git, write, script, at, mutations } = kitchen({ seconds: 2 });
+  git('config', 'commit.gpgsign', 'true');
+  git('config', 'user.signingkey', 'cook');
+  git('config', 'gpg.ssh.program', script('waiting', 'sleep 20'));
+  git('config', 'gpg.program', at('waiting'));
+  write('a.md', '1');
+  const before = git('rev-parse', 'HEAD');
+  for (const format of ['ssh', 'openpgp']) {
+    git('config', 'gpg.format', format);
+    const waited = await deliver('commit', { paths: ['a.md'], message: 'a' });
+    expect(waited).toMatchObject({ status: 'partial', code: 'SIGNER_NO_ANSWER' });
+    expect(waited.message).toContain('unsigned: true');
+  }
+  expect(git('rev-parse', 'HEAD')).toBe(before);
+  expect(mutations).not.toContain('commit without a signature');
+
+  // > The repeated call also shows that the stopped ones left no lock file behind.
+  expect(await deliver('commit', { paths: ['a.md'], message: 'a', unsigned: true })).toMatchObject({
+    status: 'success',
+    data: { signed: false },
+  });
+  expect(mutations.at(-1)).toBe('commit without a signature');
+}, 15_000);
+
+test('names the hook that a commit waited for, also without a signature', async () => {
+  const { deliver, git, write, script } = kitchen({ seconds: 2 });
+  script('menu/.git/hooks/pre-commit', 'git status > /dev/null; sleep 20');
+  write('a.md', '1');
+  const before = git('rev-parse', 'HEAD');
+  for (const unsigned of [false, true]) {
+    const waited = await deliver('commit', { paths: ['a.md'], message: 'a', unsigned });
+    expect(waited).toMatchObject({ status: 'partial', code: 'COMMIT_TIMED_OUT' });
+    expect(waited.message).toContain('The pre-commit hook');
+    expect(waited.message).not.toContain('unsigned: true');
+  }
+  expect(git('rev-parse', 'HEAD')).toBe(before);
+}, 15_000);
+
 test('keeps out a file that another process stages during the commit', async () => {
   const { deliver, git, write, host } = kitchen();
   write('mine.md', '1');
@@ -271,6 +345,55 @@ test('reports a push the remote rejected', async () => {
   expect(result.message).toContain('kitchen closed');
 });
 
+test('says when the SSH key does not answer, and pushes with the GitHub login on request', async () => {
+  const { deliver, git, cook, at, mutations } = kitchen({
+    ...{ remote: true, ssh: 'sleep 20', seconds: 2 },
+  });
+  const logins = () => readFileSync(at('logins'), 'utf8');
+  const head = cook('pie');
+  const settings = git('config', '--list', '--local');
+  const waited = await deliver('push');
+  expect(waited).toMatchObject({ status: 'failure', code: 'REMOTE_NO_ANSWER' });
+  expect(waited.message).toContain('via: "gh"');
+  expect(mutations).toEqual([]);
+  expect(logins()).not.toContain('login-of-gh');
+
+  expect(await deliver('push', { via: 'gh' })).toMatchObject({ status: 'success', data: { head } });
+  expect(git('rev-parse', '@{upstream}')).toBe(head);
+  expect(logins()).toContain('login-of-gh');
+  const upstream = ['branch.pie.remote=origin', 'branch.pie.merge=refs/heads/pie'];
+  expect(git('config', '--list', '--local').split('\n')).toEqual([
+    ...settings.split('\n'),
+    ...upstream,
+  ]);
+
+  // > The pull request needs the GitHub login anyway, so nothing here waits for the key.
+  expect(await deliver('pr', { title: 'Pie' })).toMatchObject({ status: 'success' });
+  expect(await deliver('merge', { head })).toMatchObject({ status: 'success' });
+  expect(git('branch', '--format=%(refname:short)')).toBe('main');
+  expect(git('--git-dir', at('remote.git'), 'branch', '--format=%(refname:short)')).toBe('main');
+}, 15_000);
+
+test('explains a refused key, and the GitHub login cannot overwrite or leave GitHub', async () => {
+  const { deliver, git, cook, mutations } = kitchen({
+    remote: true,
+    ssh: 'echo "sign_and_send_pubkey: signing failed: agent refused operation" >&2; exit 255',
+  });
+  cook('pie');
+  const refused = await deliver('push');
+  expect(refused).toMatchObject({ status: 'failure', code: 'REMOTE_UNAVAILABLE' });
+  expect(refused.message).toContain('agent refused operation');
+  expect(refused.message).toContain('via: "gh"');
+
+  await deliver('push', { via: 'gh' });
+  git('commit', '--quiet', '--amend', '-m', 'rewritten');
+  expect(await deliver('push', { via: 'gh' })).toMatchObject({ code: 'REMOTE_HAS_OTHER_COMMITS' });
+  git('remote', 'set-url', 'origin', 'git@example.com:cook/menu.git');
+  expect(await deliver('push', { via: 'gh' })).toMatchObject({ code: 'NOT_ON_GITHUB' });
+  expect((await deliver('push')).message).not.toContain('via: "gh"');
+  expect(mutations).toEqual(['push']);
+});
+
 // == Pull request
 
 test('opens a pull request for the pushed commit, then updates only what is given', async () => {
@@ -332,6 +455,7 @@ test('says when the GitHub CLI is missing, and status still shows local facts', 
   const refused = await deliver('pr', { title: 'x' });
   expect(refused).toMatchObject({ status: 'blocked', code: 'GH_UNAVAILABLE' });
   expect(refused.message).toContain('not found on the PATH the pantry uses');
+  expect(await deliver('push', { via: 'gh' })).toMatchObject({ code: 'GH_UNAVAILABLE' });
   expect(await deliver('status')).toMatchObject({
     data: { branch: 'pie', pullRequest: 'GH_UNAVAILABLE' },
   });

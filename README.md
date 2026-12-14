@@ -92,6 +92,17 @@ rule to `permissions.allow` in your Claude Code settings:
 Name a single tool instead, such as `mcp__plugin_pantry_pantry__deliver_merge`, to
 allow only that one.
 
+### Deliver while your SSH key or signer does not answer
+
+A key agent such as 1Password can wait for an approval that nobody sees. Deliver
+then stops with a message that says so, and the agent can choose another way:
+
+- `deliver_push` with `via: "gh"` pushes to GitHub with the login of the GitHub CLI.
+- `deliver_commit` with `unsigned: true` commits without a signature.
+
+Deliver uses neither unless the call asks for it, and it changes no Git setting.
+`deliver_pr` and `deliver_merge` always use the GitHub CLI's login.
+
 ### See the repository's dev routines
 
 A dev routine is a command that the repository keeps for a recurring job: a `just`

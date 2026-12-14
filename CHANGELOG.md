@@ -20,6 +20,11 @@
   goal skills. The README shows how Codex installs the plugin from the same
   marketplace as Claude Code, and what each harness gets.
   ([#34](https://github.com/markur4/ltcook-pantry/issues/34))
+- `deliver_push` takes `via: "gh"` to push to GitHub with the GitHub CLI's login,
+  and `deliver_commit` takes `unsigned: true` to skip the signature. Both help when
+  a password manager such as 1Password does not answer, and neither is used unless
+  the call asks for it.
+  ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
 
 ### 🛠️ Changed
 
@@ -35,6 +40,8 @@
   Plan template has one block per Pass in place of five fixed phases.
 - On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
   shell and find the same programs as a terminal.
+- `deliver_pr` and `deliver_merge` reach GitHub only with the GitHub CLI's login,
+  which they already needed. They no longer use the SSH key.
 
 ### 🗑️ Deprecated
 
@@ -53,6 +60,12 @@
 - `deliver_pr` says that a pull request is merged when its branch still ends at
   the merged commit, and names `gh pr edit` for its title and body. It asked for a
   push, which would have brought the merged branch back.
+- A push that gets no answer says so and names the SSH key as the likely reason. It
+  failed with an empty message. A commit that runs out of time says whether the
+  signer or a hook was still running.
+  ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
+- A command that the pantry stops on macOS or Linux can clean up first. Git left its
+  lock file behind, and the next commit failed.
 
 ### 🔒 Security
 
