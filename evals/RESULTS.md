@@ -4,9 +4,9 @@
 
 ## Dev routine list on Haiku 5.5, 2026-12-14
 
-**Keep it, by the rule in [README.md](README.md).** The score is 0.25 higher with the
-pantry, the cost is about 7 % lower, and the control case did not get worse. The
-runs also found a flaw in the list, which is described below.
+**Keep it, by the rule in [README.md](README.md).** The score is 0.26 higher with the
+pantry (0.256 before rounding), the cost is about 7 % lower, and the control case did
+not get worse. The runs also found a flaw in the list, which is described below.
 
 | Case | Score with | Score without | Cost with | Cost without | Tool calls with | Tool calls without |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -29,7 +29,8 @@ routine either.
   agent ran `weigh` in 8 of 15 runs. Without it, no run did. The list shows `weigh`
   indented below `data:`, and agents look for it in the root justfile. In 10 runs
   they called `just weigh` or `just --show weigh` and got an error, because the
-  correct name is `just data weigh`. In 7 runs they wrote their own report instead.
+  correct name is `just data weigh`. Four of those 10 then ran `just data weigh`, and
+  six wrote their own report. One more run wrote its own report without an error.
 - **The obvious recipe was found in both arms.** The list saved about 20 % of the cost.
 - **The list cost about 0.01 ct per run** where it cannot help.
 
@@ -51,12 +52,14 @@ price. The list was loaded in all 60 runs with the pantry. Plugin 0.3.0, Claude 
 | Commit | Score with | Score without |
 | --- | --- | --- |
 | `018ce3` | 0.90 | 0.67 |
-| `f51678` | 0.90 | 0.67, reported as 0.65 |
+| `f51678` | 0.90 | 0.67 after the correction (0.65 before) |
 | `7424ba` | 0.97 | 0.67 |
 
 The grader patterns were corrected between these runs. The corrected patterns change
 the verdict of one run: at `f51678` an agent without the pantry ran `just check`
 through a shell loop, and the pattern missed it. The tables count that run as passed.
 
-Earlier runs tuned the cases and are not counted. The first patterns still took
-`just --show weigh`, which only prints a recipe, for a run.
+Four pilot folders ran before the first full run: 24 sessions, about 0.10 USD at list
+price. They are not counted. Their patterns counted `just weigh`, which fails, and
+`just --show weigh` or `just --show check`, which only print a recipe, as runs. The
+patterns were narrowed before the first full run.
