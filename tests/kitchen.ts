@@ -70,7 +70,8 @@ done`,
     GIT_EXEC_PATH: at('exec'),
     FAKE_GH_STATE: at('gh.json'),
     FAKE_GH_REPOSITORY: at('remote.git'),
-    AGENT_WORKTREES: at(worktrees),
+    AGENT_WORKTREES: worktrees && at(worktrees),
+    HOME: base,
   };
   const repo = at('menu');
   const git = (...args: string[]) =>

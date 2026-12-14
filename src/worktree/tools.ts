@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
-import { Checkout, type createTurns, stop } from '../deliver/checkout.js';
+import { Checkout, type createTurns, Stop, stop } from '../deliver/checkout.js';
 import { GitHub } from '../deliver/github.js';
 import { routeTo, unreachable, via } from '../deliver/remote.js';
 import type { DeliverResult } from '../deliver/seam.js';
@@ -37,10 +37,10 @@ const removal = z.strictObject({
     .min(1)
     .optional()
     .describe('Branch that must contain the work. Defaults to main.'),
-  discardIgnored: z
-    .boolean()
-    .default(false)
-    .describe('Also delete the ignored files that an earlier call named.'),
+  discard: z
+    .array(z.string().min(1))
+    .default([])
+    .describe('Ignored files or folders that may be deleted, as an earlier call named them.'),
 });
 
 export function createWorktreeTools({
@@ -54,7 +54,7 @@ export function createWorktreeTools({
     {
       name: 'worktree_create',
       description:
-        'Create a branch in its own worktree, so that work on it leaves the current checkout alone. Use it in place of `git worktree add`: it fetches first and starts from the newest target branch, and every worktree lies at `~/_WORKTREES/<repository>/<branch>`, or below `$AGENT_WORKTREES` when that is set. It installs no dependencies. For a branch that exists already, use plain git.',
+        'Create a branch in its own worktree, so that work on it leaves the current checkout alone. Use it in place of `git worktree add`: without a `base` it fetches and starts from the newest target branch, and every worktree lies at `~/_WORKTREES/<repository>/<branch>`, or below `$AGENT_WORKTREES` when that is set. Returns the folder, the base and the commit. It installs no dependencies. For a branch that exists already, use plain git.',
       inputSchema: schema(creation),
       readOnly: false,
       async invoke(raw, { workspace, signal }) {
@@ -69,7 +69,7 @@ export function createWorktreeTools({
     {
       name: 'worktree_remove',
       description:
-        'Remove a finished worktree and its local branch. Use it in place of `git worktree remove` and `git branch -D`: it refuses while the branch is not merged, a file is uncommitted, or this session runs there, and it names ignored files such as `.env`, which git deletes without a word. To drop work that is not merged, ask the user and use plain git.',
+        'Remove a finished worktree and its local branch. Use it in place of `git worktree remove` and `git branch -D`: it refuses while the branch is not merged, a file is uncommitted, or this session runs there, and it names ignored files such as `.env`, which git deletes without a word. Returns what was removed and where the branch was merged. To drop work that is not merged, ask the user and use plain git.',
       inputSchema: schema(removal),
       readOnly: false,
       async invoke(raw, { workspace, signal }) {
@@ -113,34 +113,50 @@ async function create(
         stop('blocked', 'BRANCH_EXISTS', `${branch} exists already (${ref}).`);
   };
   await exists();
-  const from = base ?? (await newestTarget(checkout, remote, via));
+  const from: { name: string; ref?: string } =
+    base === undefined ? await newestTarget(checkout, remote, via) : { name: base };
   await exists(); // < The fetch may have brought it.
   const commit =
-    (await checkout.commit(from)) ?? stop('blocked', 'NO_BASE', `${from} names no commit here.`);
+    (await checkout.commit(from.ref ?? from.name)) ??
+    stop('blocked', 'NO_BASE', `${from.name} names no commit here.`);
 
   const added = await checkout.git(
     ['worktree', 'add', '--quiet', '--no-track', '-b', branch, '--', directory, commit],
     { timeoutSeconds: 180 },
   );
-  const created = await checkout.checkoutOf(branch).catch(() => undefined);
-  if (!created) {
+  const problem = added.timedOut
+    ? 'Git did not finish in time.'
+    : added.code !== 0 && excerpt(added);
+  const listed = await isListed(checkout, (worktree) => worktree.branch === branch);
+  if (listed === undefined) {
+    const message = `Git could not say whether ${directory} was created. ${problem || ''}`.trim();
+    return { status: 'unknown', code: 'CREATION_UNCONFIRMED', message };
+  }
+  if (!listed) {
     // > Git makes the branch first, and keeps it when the worktree fails.
-    const left = (await checkout.commit(`refs/heads/${branch}`)) === commit;
-    if (left) await checkout.git(['branch', '--delete', '--force', '--', branch]);
-    return { status: 'failure', code: 'NOT_CREATED', message: excerpt(added) };
+    if ((await checkout.commit(`refs/heads/${branch}`)) === commit)
+      await checkout.git(['branch', '--delete', '--force', '--', branch]);
+    if (await checkout.commit(`refs/heads/${branch}`)) {
+      const message = `There is no worktree, but the branch ${branch} is left. ${problem}`;
+      return { status: 'partial', code: 'BRANCH_LEFT', message };
+    }
+    return { status: 'failure', code: 'NOT_CREATED', message: problem || 'Git gave no reason.' };
   }
   // > The author's own worktree script writes and needs the same note.
   await checkout.git(['config', `branch.${branch}.agentWorktreeBase`, commit]);
-  const data = { checkout: directory, ...windowsPath(created.place), branch, base: from, commit };
-  if (added.code === 0) return { status: 'success', data };
-  const message = `The worktree exists, but Git reported a problem, for example from a post-checkout hook. Check its files.\n${excerpt(added)}`;
+  const data = {
+    ...{ checkout: directory, ...windowsPath({ ...place, directory }) },
+    ...{ branch, base: from.name, commit },
+  };
+  if (!problem) return { status: 'success', data };
+  const message = `The worktree exists, but files may be missing or a post-checkout hook may have failed. Check it before you use it.\n${problem}`;
   return { status: 'partial', code: 'CREATED_WITH_PROBLEM', message, data };
 }
 
-/** The target branch as the remote has it now. */
+/** The target branch as the remote has it now. The complete ref cannot be mistaken for a tag. */
 async function newestTarget(checkout: Checkout, remote: string | undefined, via?: 'gh') {
   const target = await checkout.target(remote);
-  if (!remote) return target;
+  if (!remote) return { name: target, ref: `refs/heads/${target}` };
   const route = await routeTo(checkout, remote, via);
   const fetched = await checkout.git([...route.login, 'fetch', '--quiet', '--', remote], {
     timeoutSeconds: 120,
@@ -149,7 +165,16 @@ async function newestTarget(checkout: Checkout, remote: string | undefined, via?
     const { code, message } = unreachable(route, fetched);
     stop('failure', code, `${message}\nTo start without a fetch, name a \`base\`.`);
   }
-  return `${remote}/${target}`;
+  return { name: `${remote}/${target}`, ref: `refs/remotes/${remote}/${target}` };
+}
+
+/** Whether Git lists such a worktree, or undefined when Git cannot say. */
+async function isListed(
+  checkout: Checkout,
+  wanted: (worktree: { directory: string; branch?: string }) => boolean,
+): Promise<boolean | undefined> {
+  const worktrees = await checkout.worktrees().catch(() => undefined);
+  return worktrees?.some(wanted);
 }
 
 /** Where all worktrees lie, as the user's environment in the repository's place says. */
@@ -168,28 +193,40 @@ async function worktreesRoot({ run, place, signal }: Checkout): Promise<string> 
 // ===============================================================
 // == Remove
 
-/** Folders and files that a build or an installation makes again. */
-const rebuildable = new Set([
+/** Names that belong to one tool, which makes everything below them again. */
+const caches = new Set([
   ...['node_modules', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache'],
-  ...['.ruff_cache', '.tox', '.nox', 'dist', 'build', 'target', 'coverage', 'htmlcov'],
-  ...['.coverage', '.next', '.turbo', '.vite', '.gradle', '.eslintcache', '.DS_Store'],
+  ...['.ruff_cache', '.tox', '.nox', '.next', '.turbo', '.vite', '.gradle'],
+  ...['.eslintcache', '.coverage', '.DS_Store'],
 ]);
-const rebuildableFile = /\.(?:pyc|tsbuildinfo|egg-info)$/;
+/** General names. They count only when the folder itself is ignored. */
+const outputs = new Set(['dist', 'build', 'target', 'coverage', 'htmlcov']);
+
+function canBeRebuilt(ignored: string): boolean {
+  const parts = ignored.replace(/\/$/, '').split('/');
+  return (
+    parts.some((part) => caches.has(part)) ||
+    (ignored.endsWith('/') && outputs.has(parts.at(-1)!)) ||
+    /\.(?:pyc|tsbuildinfo|egg-info)$/.test(parts.at(-1)!)
+  );
+}
 
 async function remove(
   run: Run,
   place: Place,
   session: Place,
-  { target, discardIgnored }: { target?: string; discardIgnored: boolean },
+  { target, discard }: { target?: string; discard: string[] },
   signal: AbortSignal,
 ): Promise<DeliverResult> {
+  if (!rules(place).isAbsolute(place.directory))
+    stop('blocked', 'INVALID_PATH', 'Name the worktree by its absolute path.');
   const checkout = await Checkout.open(run, place, signal);
   const { directory } = checkout.place;
   // > Git answers for every folder inside a checkout. A removal needs the exact one.
   const below = await run(place, 'git', ['rev-parse', '--show-prefix'], {
     ...{ signal, timeoutSeconds: 30 },
   });
-  if (below.stdout.trim())
+  if (below.code !== 0 || below.stdout.trim())
     stop('blocked', 'NOT_A_WORKTREE', `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
   const main = worktrees[0]!.directory;
@@ -200,35 +237,59 @@ async function remove(
   );
   if (inner)
     stop('blocked', 'CONTAINS_WORKTREE', `The worktree ${inner.directory} lies inside it.`);
-  const here = await Checkout.open(run, session, signal).catch(() => ({ place: session }));
-  if (here.place.distro === place.distro && within(place, here.place.directory, directory))
-    stop('blocked', 'SESSION_RUNS_THERE', `This session runs in ${directory}.`);
+  if (samePlace(session, place)) {
+    // > Git resolves links in the path. A session outside of any checkout keeps its own path.
+    const here = await Checkout.open(run, session, signal).catch((error: unknown) => {
+      if (error instanceof Stop) return { place: session };
+      throw error;
+    });
+    if (within(place, here.place.directory, directory))
+      stop('blocked', 'SESSION_RUNS_THERE', `This session runs in ${directory}.`);
+  }
 
   await checkout.requireIdle();
-  const { changed, ignored } = await unsaved(checkout);
+  const { changed, overlooked, ignored } = await unsaved(checkout);
   if (changed.length)
     stop(
       'blocked',
       'UNCOMMITTED_CHANGES',
       `${directory} has uncommitted files: ${some(changed)}. Commit or move them first.`,
     );
+  if (overlooked.length)
+    stop(
+      'blocked',
+      'OVERLOOKED_FILES',
+      `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`,
+    );
   const merged = await requireMerged(checkout, target);
-  if (ignored.length && !discardIgnored)
+  const named = discard.map((file) => file.replace(/\/+$/, ''));
+  const unnamed = ignored.filter(
+    (file) => !named.some((name) => `${file}/`.startsWith(`${name}/`)),
+  );
+  if (unnamed.length)
     stop(
       'blocked',
       'IGNORED_FILES',
-      `Git ignores these files in ${directory}, and the removal would delete them: ${some(ignored)}. Save what is still needed, then repeat the call with \`discardIgnored: true\`.`,
+      `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name the rest in \`discard\`.`,
     );
 
   const { branch, head, into } = merged;
   const home = await checkout.at(main); // < Git cannot remove the folder that it runs in.
-  const removed = await home.git(['worktree', 'remove', '--', directory], { timeoutSeconds: 180 });
+  const removed = await home.git(
+    // > Git looks once more itself. The setting makes it see untracked files too.
+    ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', '--', directory],
+    { timeoutSeconds: 180 },
+  );
   if (removed.code !== 0) {
-    const listed = (await home.worktrees()).some((other) => other.directory === directory);
+    // > Once Git has begun to delete files, it also drops the worktree from its list.
+    const listed = await isListed(home, (other) => other.directory === directory);
+    if (listed && !removed.timedOut)
+      return { status: 'failure', code: 'NOT_REMOVED', message: excerpt(removed) };
+    const problem = removed.timedOut ? 'Git did not finish in time.' : excerpt(removed);
     return {
-      status: listed && !removed.timedOut ? 'failure' : 'partial',
-      code: 'NOT_REMOVED',
-      message: excerpt(removed) || `Git did not finish the removal of ${directory} in time.`,
+      status: listed === undefined ? 'unknown' : 'partial',
+      code: 'PARTLY_REMOVED',
+      message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ''}. ${problem}`,
     };
   }
   const data = { removed: directory, branch: branch ?? null, mergedIn: merged.by };
@@ -240,23 +301,34 @@ async function remove(
   return { status: 'partial', code: 'BRANCH_LEFT', message, data };
 }
 
-/** Files that exist only here: changed or untracked ones, and ignored ones worth a question. */
+/**
+ * Files that may exist only here: changed or untracked ones, those whose changes Git was told
+ * to overlook, and ignored ones that nothing makes again.
+ */
 async function unsaved(checkout: Checkout) {
-  const listed = await checkout.read([
+  const list = async (args: string[]) => {
+    const result = await checkout.git(args, { timeoutSeconds: 120 });
+    if (result.code !== 0)
+      stop('failure', 'STATUS_FAILED', excerpt(result) || 'Git did not list the files in time.');
+    return result.stdout.split('\0').filter(Boolean);
+  };
+  const entries = await list([
     ...['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--no-renames'],
     // > Named here, because the user's settings may hide untracked files.
     ...['--untracked-files=normal', '--ignored=matching', '--ignore-submodules=none'],
   ]);
-  const entries = listed.split('\0').filter(Boolean);
   const files = (ignored: boolean) =>
     entries.filter((entry) => entry.startsWith('!!') === ignored).map((entry) => entry.slice(3));
+  // > A small letter means "assume unchanged" and S means "skip". A sparse checkout skips
+  // > the files that it leaves out, and Git itself looks at those that are there anyway.
+  const sparse = (await checkout.find(['config', '--type=bool', 'core.sparseCheckout'])) === 'true';
+  const flagged = (await list(['ls-files', '-v', '-z'])).filter((entry) =>
+    (sparse ? /^[a-z]/ : /^[a-zS]/).test(entry),
+  );
   return {
     changed: files(false),
-    ignored: files(true).filter(
-      (file) =>
-        !rebuildableFile.test(file.replace(/\/$/, '')) &&
-        !file.split('/').some((part) => rebuildable.has(part)),
-    ),
+    overlooked: flagged.map((entry) => entry.slice(2)),
+    ignored: files(true).filter((file) => !canBeRebuilt(file)),
   };
 }
 
@@ -266,9 +338,13 @@ async function requireMerged(checkout: Checkout, named: string | undefined) {
   const head = await checkout.read(['rev-parse', 'HEAD']);
   const remote = await checkout.remote(branch);
   const into = named ?? (await checkout.target(remote));
-  for (const by of [into, ...(remote ? [`${remote}/${into}`] : [])])
-    if ((await checkout.commit(by)) && (await checkout.isAncestor(head, by)))
-      return { branch, head, into, by };
+  // > Complete refs, because a tag or `HEAD` would answer to a short name too.
+  const refs = [`refs/heads/${into}`, ...(remote ? [`refs/remotes/${remote}/${into}`] : [])];
+  const known = await Promise.all(refs.map((ref) => checkout.commit(ref)));
+  if (!known.some(Boolean)) stop('blocked', 'NO_TARGET', `There is no branch ${into}.`);
+  for (const [index, ref] of refs.entries())
+    if (known[index] && (await checkout.isAncestor(head, known[index])))
+      return { branch, head, into, by: ref.replace(/^refs\/(?:heads|remotes)\//, '') };
 
   // > A squash or a rebase leaves other commits in the target. GitHub knows which one it merged.
   let problem = '';
@@ -295,6 +371,11 @@ async function requireMerged(checkout: Checkout, named: string | undefined) {
 /** The path rules of the place, which may be a Linux distribution below this Windows. */
 function rules(place: Place) {
   return place.distro ? path.posix : path;
+}
+
+/** Whether two folders belong to the same system. Windows ignores the case of a distribution. */
+function samePlace(one: Place, other: Place): boolean {
+  return one.distro?.toLowerCase() === other.distro?.toLowerCase();
 }
 
 /** Whether `directory` is `folder` or lies inside it. */

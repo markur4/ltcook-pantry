@@ -45,6 +45,23 @@ test('creates a branch and its worktree from the newest target branch', async ()
   expect(git('config', 'branch.fix/slow-start.agentWorktreeBase')).toBe(newest);
 });
 
+test('uses a folder in the home directory without a setting', async () => {
+  const { worktree, at } = kitchen({ worktrees: '' });
+  expect(await worktree('create', { branch: 'feat/pie' })).toMatchObject({
+    data: { checkout: at('_WORKTREES/menu/feat/pie'), base: 'main' },
+  });
+});
+
+test('starts from the target branch and not from a tag with its name', async () => {
+  const { worktree, git, write } = kitchen();
+  git('tag', 'main');
+  write('menu.md', 'stew\n');
+  git('commit', '--quiet', '-a', '-m', 'stew');
+  expect(await worktree('create', { branch: 'feat/pie' })).toMatchObject({
+    data: { commit: git('rev-parse', 'refs/heads/main') },
+  });
+});
+
 test('creates nothing when the name, the branch or the place is taken', async () => {
   const place = kitchen({ remote: true });
   const { git, at, worktree, cook } = place;
@@ -147,7 +164,7 @@ test('keeps a worktree that has work nobody else has', async () => {
   git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', head);
   git('config', 'status.showUntrackedFiles', 'no'); // < Git would then delete them silently.
   put('recipe.md', 'secret sauce');
-  const dirty = await remove({ discardIgnored: true });
+  const dirty = await remove({ discard: ['recipe.md'] });
   expect(dirty).toMatchObject({ status: 'blocked', code: 'UNCOMMITTED_CHANGES' });
   expect(dirty.message).toContain('recipe.md');
   local('add', 'recipe.md');
@@ -158,11 +175,58 @@ test('keeps a worktree that has work nobody else has', async () => {
   git('merge', '--quiet', '--no-ff', '-m', 'Merge recipe', 'feat/pie');
   put('.env', 'TOKEN=1');
   put('notes/idea.md', 'more salt');
+  put('dist/.env', 'TOKEN=2'); // < Ignored by its own name, and not as build output.
   const ignored = await remove();
   expect(ignored).toMatchObject({ status: 'blocked', code: 'IGNORED_FILES' });
-  expect(ignored.message).toContain('.env, notes/');
+  expect(ignored.message).toContain('.env, dist/.env, notes/');
+  const unnamed = await remove({ discard: ['.env', 'notes'] });
+  expect(unnamed).toMatchObject({ status: 'blocked', code: 'IGNORED_FILES' });
+  expect(unnamed.message).toContain('delete them: dist/.env.');
   expect(existsSync(path.join(directory, '.env'))).toBe(true);
-  expect(await remove({ discardIgnored: true })).toMatchObject({ status: 'success' });
+  expect(await remove({ discard: ['.env', 'dist', 'notes/'] })).toMatchObject({
+    status: 'success',
+  });
+});
+
+test('takes only a branch as the proof of a merge', async () => {
+  const place = kitchen({ remote: true });
+  const { worktree, git } = place;
+  const { directory, head } = await station(place);
+  git('tag', 'main', head);
+  git('tag', 'origin/main', head);
+  const before = state(place);
+  for (const target of [undefined, 'HEAD', head, 'v1', 'refs/tags/main'])
+    expect(await worktree('remove', { checkout: directory, target })).toMatchObject({
+      status: 'blocked',
+      code: target === undefined ? 'NOT_MERGED' : 'NO_TARGET',
+    });
+  expect(state(place)).toEqual(before);
+});
+
+test('finds edits that Git was told to overlook', async () => {
+  const place = kitchen();
+  const { directory, put, local } = await station(place);
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
+  put('pie.md', 'my own pie');
+  for (const flag of ['assume-unchanged', 'skip-worktree']) {
+    local('update-index', `--${flag}`, 'pie.md');
+    expect(local('status', '--porcelain')).toBe('');
+    const result = await place.worktree('remove', { checkout: directory });
+    expect(result).toMatchObject({ status: 'blocked', code: 'OVERLOOKED_FILES' });
+    expect(result.message).toContain('pie.md');
+    local('update-index', `--no-${flag}`, 'pie.md');
+  }
+});
+
+test('removes a worktree without a branch only when the target has its commit', async () => {
+  const place = kitchen();
+  const { directory, local } = await station(place);
+  local('switch', '--quiet', '--detach');
+  const remove = () => place.worktree('remove', { checkout: directory });
+  expect(await remove()).toMatchObject({ code: 'NOT_MERGED' });
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
+  expect(await remove()).toMatchObject({ status: 'success', data: { branch: null } });
+  expect(place.git('branch', '--list', 'feat/pie')).toContain('feat/pie');
 });
 
 test('never removes the main checkout, a subfolder or the place of this session', async () => {
@@ -181,6 +245,7 @@ test('never removes the main checkout, a subfolder or the place of this session'
   expect(await code(repo)).toBe('MAIN_CHECKOUT');
   expect(await code(at('worktrees'))).toBe('NOT_A_CHECKOUT');
   expect(await code(path.join(directory, 'src'))).toBe('NOT_A_WORKTREE');
+  expect(await code(path.relative(process.cwd(), directory))).toBe('INVALID_PATH');
   expect(await code(directory, directory)).toBe('SESSION_RUNS_THERE');
   expect(await code(directory, path.join(directory, 'src'))).toBe('SESSION_RUNS_THERE');
   expect(await code(directory, at('shortcut'))).toBe('SESSION_RUNS_THERE');
@@ -193,7 +258,9 @@ test('never removes a worktree that contains another one', async () => {
   const { directory } = await station(place);
   git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
   git('worktree', 'add', '--quiet', '-b', 'inner', path.join(directory, 'node_modules/inner'));
-  expect(await worktree('remove', { checkout: directory, discardIgnored: true })).toMatchObject({
+  expect(
+    await worktree('remove', { checkout: directory, discard: ['node_modules'] }),
+  ).toMatchObject({
     status: 'blocked',
     code: 'CONTAINS_WORKTREE',
   });

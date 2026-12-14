@@ -226,19 +226,23 @@ The engine has three duties that the seam cannot check, so engine tests must:
   answer, the tool creates nothing and says how to go on: with the GitHub CLI's login, or
   from a commit that the call names.
 - **When a removal is refused:** The branch is not merged. A file is uncommitted or
-  untracked, also when the user's settings hide it. The session runs there. It is the
-  main checkout, or it contains another worktree.
-- **What counts as merged:** The target contains the commit, here or on the remote as of
-  the last fetch. Otherwise GitHub must have merged a pull request into the target with
+  untracked, also when the user's settings hide it. Git was told to overlook changes in a
+  file. The session runs there. It is the main checkout, or it contains another worktree.
+- **What counts as merged:** The target branch contains the commit, here or on the remote
+  as of the last fetch. A tag or a commit ID is no target. Otherwise GitHub must have merged a pull request into the target with
   exactly this commit, which covers squashed branches.
 - **Ignored files:** `git worktree remove` deletes them without a word. The tool deletes
-  what a build or an installation makes again, such as `node_modules`. For anything else,
-  such as `.env`, it stops and names the files. A second call can then ask for the removal.
+  what a build or an installation makes again, such as `node_modules` or an ignored
+  `dist` folder with everything in it. For anything else, such as `.env`, it stops and
+  names the files. The next call must name each of them, or a folder around them. A yes to
+  everything would also cover files that nobody has seen.
 - **No force:** Dropping unmerged work stays with plain Git and the user.
 - **No hooks:** Claude Code can ask a plugin to create its worktrees. Such a hook replaces
   Claude Code's own way for everybody who installs the plugin, so the tools come first.
 - **Limits:** The tool knows the folder in which the session started, and not one that the
-  session moved to later. It does not look for other programs that use the worktree.
+  session moved to later. It does not look for other programs that use the worktree. From
+  Windows, it sees an `AGENT_WORKTREES` in WSL only when the variable is set for every
+  program there, and not only in a start-up file of the interactive shell.
 - **Alternatives:** A worktree made by `deliver_commit`, which would hide a second effect
   in one call. Claude Code's `EnterWorktree` alone, which places new worktrees inside the
   repository, names branches `worktree-<name>` and does not exist in other harnesses.
