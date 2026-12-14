@@ -26,6 +26,13 @@
 - **Breaking:** 💥 `workflows_list` is now `dev_routines_list`, without an alias.
   The list and the documents say "dev routines" in place of "dev workflows". A
   permission rule that names the old tool needs the new name.
+- The `design` skill settles questions while the Design is written. A finished
+  Design lists only questions deferred to planning, and a Plan presented for
+  approval has none.
+- The `design` and `plan` skills let an agent run short experiments without asking.
+  It asks before an extensive experiment that the user does not expect.
+- The Design and Plan templates mark each section as required or conditional. The
+  Plan template has one block per Pass in place of five fixed phases.
 - On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
   shell and find the same programs as a terminal.
 
@@ -35,6 +42,9 @@
 
 ### 🐛 Fixed
 
+- The dev routine list shows a recipe in a `just` module by its complete name, such
+  as `data weigh`. It showed `weigh` indented below `data:`, and agents called
+  `just weigh`, which fails.
 - From Windows, the Deliver tools found no GitHub CLI in WSL when a package
   manager such as Homebrew had installed it.
   ([#2](https://github.com/markur4/ltcook-pantry/issues/2))

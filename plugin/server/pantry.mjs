@@ -14117,7 +14117,7 @@ class StdioServerTransport {
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.3.1",
+  version: "0.4.2",
   private: true,
   type: "module",
   license: "MIT",
@@ -15126,6 +15126,7 @@ async function justSource(run, place, signal, title) {
 }
 function parseJustList(list) {
   const entries = [];
+  const modules = [];
   let above;
   for (const line of list.split(`
 `)) {
@@ -15134,16 +15135,19 @@ function parseJustList(list) {
     if (!text || indent === 0)
       continue;
     const depth = Math.round(indent / 4);
+    modules.splice(Math.max(depth - 1, 0));
     if (text.startsWith("#"))
       above = text.replace(/^#\s*/, "");
     else if (/^\[.*\]$/.test(text))
       entries.push({ kind: "group", depth, text });
-    else if (/^[A-Za-z_][\w-]*:$/.test(text))
+    else if (/^[A-Za-z_][\w-]*:$/.test(text)) {
       entries.push({ kind: "module", depth, text });
-    else {
-      const [signature = "", ...comment] = text.split(/\s+# /);
+      modules.push(text.slice(0, -1));
+    } else {
+      const [own = "", ...comment] = text.split(/\s+# /);
       const described = comment.join(" # ") || above;
-      const name = signature.split(/\s/)[0];
+      const signature = [...modules, own].join(" ");
+      const name = [...modules, own.split(/\s/)[0]].join(" ");
       entries.push({ kind: "devRoutine", depth, name, signature, comment: described });
       above = undefined;
     }
