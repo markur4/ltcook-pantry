@@ -55,3 +55,9 @@
   push, which would have brought the merged branch back.
 
 ### 🔒 Security
+
+- The server uses version 1.32.2 of the MCP SDK in place of 1.29.0, which has
+  advisories rated up to high. Most of them concern HTTP transports and OAuth,
+  which the pantry's stdio server does not use. A Pi install, which runs
+  `npm install`, no longer reports a vulnerability.
+  ([#38](https://github.com/markur4/ltcook-pantry/issues/38))
