@@ -50,7 +50,7 @@ against it.
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
 | File outline | LTCook: `ltcook_ried` | Not planned: plain search returns less and adds line numbers | Returns the signatures in a file without the bodies. | In none of seven files ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)). |
-| Locate | LTCook: `ltcook_repo_locate` | Not planned: plain search finds the same places | Finds a symbol and labels definitions and references. | Not expected. Its labels come from a text search, which finds mostly wrong places for a common name ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)). |
+| Locate | LTCook: `ltcook_repo_locate` | Not planned: for distinctive names, plain search finds the same places | Finds a symbol and labels definitions and references. | Not expected. Its labels come from a text search, which finds mostly wrong places for a common name ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)). |
 | BugHunter | LTCook: a background service, not a tool | Not planned: the author dropped it for the pantry | Investigates failures in LTCook and can propose or run repairs. | No evidence. |
 | Summarize | LTCook: `ltcook_summarize` | Not planned: slower and no replacement for reading | Summarizes a text with a small local model. | In LTCook's measurement it took about 10 s longer, and a source read was still needed. |
 | Session memory summaries | Nowhere: removed in LTCook | Not planned | Summarized a session continuously. LTCook still records the conversation, which the next row searches. | No evidence. |

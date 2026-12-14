@@ -161,8 +161,9 @@ places. A language plugin gives Claude Code the real references. Anthropic's
 the program that each language needs.
 
 > [!NOTE]
-> The TypeScript plugin does not suit a project that uses TypeScript 7. In our test it
-> found 1 of 16 references
+> The TypeScript plugin needs the program `tsserver`, which TypeScript 7 no longer ships.
+> With TypeScript 5.9.3 in its place, the language server found 1 of 16 references in a
+> project that uses TypeScript 7. TypeScript 7's own language server found all 16
 > ([comparison](docs/Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)).
 
 ## Use it in Codex

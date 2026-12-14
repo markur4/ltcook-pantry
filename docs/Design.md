@@ -338,8 +338,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
   which needs the `tsserver` program. TypeScript 7 no longer ships it. With TypeScript
   5.9.3 in its place, the server found 1 of 16 and 3 of 31 references in LTCook.
   TypeScript 7's own server, `tsc --lsp --stdio`, found all of them.
-- **Limits:** No model took part, so this shows what a search returns and not how well an
-  agent uses it. A smaller result also says less: the search shows only the first line
+- **Limits:** The sample is small: seven files and five names from repositories of one
+  author. The answers of the language servers count as the truth. No model took part, so
+  this shows what a search returns and not how well an agent uses it. A smaller result also says less: the search shows only the first line
   of a long signature. The language servers were asked directly and not through Claude
   Code's LSP tool.
 
