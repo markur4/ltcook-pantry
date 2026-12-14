@@ -33,7 +33,7 @@ Progress and evidence go in `TODO.md` after approval, not in this Plan.
 
 ### Settled Questions (conditional: the Design deferred questions or Planning raised some)
 
-- <Question, its answer, and the source: evidence, user, or assumption>
+- <Question, its answer, and the source: evidence, user, or inferred default>
 
 ### Verification & Validation (required)
 
@@ -74,17 +74,15 @@ List the Passes in dependency order and repeat this block for each one.
 
 #### Tasks
 
-List only the Tasks this Pass needs, in order. A Task belongs to one Phase:
-Preparation, Implementation, Verification, Candidate Assembly, Review,
-Delivery, or Cleanup. Keep this order where the Tasks exist:
+List only the Tasks this Pass needs, in order. Keep this order where the Tasks
+exist:
 
-- Candidate Assembly combines the implementation scopes and retires tracked
+- Candidate assembly combines the implementation scopes and retires tracked
   planning artifacts before the final review.
 - Final verification runs after the review and its fixes.
 - Cleanup follows confirmed target integration and preserved records.
 
 1. **P1-T1 — <Task title>**
-   - Phase: <Phase>
    - Agent: <Agent>
    - Work: <What the Task does>
    - Dependencies: <Prerequisite Tasks>

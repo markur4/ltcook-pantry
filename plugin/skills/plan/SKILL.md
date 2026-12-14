@@ -19,10 +19,10 @@ or conditional, so a small change produces a short Plan.
 
 - Omit a conditional section when its condition does not apply.
 - Write `Repository default` with a link where the repository's contribution
-  rules already decide a delivery item. Record a decision only where the Plan
-  deviates from those rules or they leave a choice open.
+  rules already decide a delivery item. Describe the item yourself only where
+  the Plan deviates from those rules or they leave a choice open.
 - Use one Pass unless parts of the change can be integrated independently.
-- Combine Steps that share an owner and an expected result into one Task.
+- Combine work that shares an owner and an expected result into one Task.
 
 ## Start from the Design
 
@@ -44,7 +44,7 @@ gaps you find below.
 3. _Settle_ each gap by the first route that applies:
     - Look it up in the code, documentation, user decisions and repository policy.
     - Test it with a check or an experiment.
-    - Decide routine matters yourself and record them as assumptions.
+    - Decide routine matters yourself and record them as inferred defaults.
     - Ask the user when a consequential choice or conflict remains that only the user can settle, including compatibility or migration trade-offs and any verification permission the applicable policy leaves unresolved.
 
 A Plan that is presented for approval has no open questions. When an answer

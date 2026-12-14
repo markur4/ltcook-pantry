@@ -86,6 +86,7 @@ Investigate where uncertainty could materially affect a Design decision. Write
 temporary code and run short experiments on your own initiative, and report
 what they showed. Ask first only when an experiment is extensive and the user
 does not expect it, for example a long benchmark or a large agent evaluation.
+Resolve Design-critical uncertainties before proceeding to Planning.
 
 ## Settle questions while designing
 
@@ -117,19 +118,20 @@ Use the [Design template](references/design-template.md). Update the Design as
 the discussion and evidence evolve. Record alternatives, material decisions and
 their rationale.
 
-- Keep one authoritative `DESIGN.md`. Use the location the repository prescribes for working documents, or ask when there is none. In a read-only mode, present the document in chat and report that it is unsaved.
+- Keep one authoritative `DESIGN.md`. Use the location the repository prescribes for working documents. When there is none, choose one and say where it is. In a read-only mode, present the document in chat and report that it is unsaved.
     - It summarizes Requirements, Specifications where needed, Architecture, Design Decisions and their rationale.
     - Update it when meaningful information changes; avoid duplicating the same information in several places.
 - Always provide a concise _Design Summary_:
     - The Design Summary is a summary of what was discussed and decided, not an implementation mini-Plan.
     - The full Design can grow over multiple discussions and may later inform multiple Plans.
-- Mark each decision as confirmed by the user or as an inferred default, so the user can see what was decided without them.
+- Mark each decision as confirmed by the user or as an inferred default, so the user can see which decisions the agent made.
 
 ## Complete the Design
 
-When the Design prepares an implementation, agree on the [change
-scope](references/change-scope.md) once the architecture is settled.
-
 Set the Design to `Completed` when every question is settled or deferred to
-Planning. Then continue with the `plan` skill once the user agrees to the
-Design. Completing a Design does not start its implementation.
+Planning. Completing a Design does not start its implementation.
+
+When the Design prepares an implementation, agree on the [change
+scope](references/change-scope.md) once the architecture is settled and before
+completing the Design. Continue with the `plan` skill once the user agrees to
+the Design.
