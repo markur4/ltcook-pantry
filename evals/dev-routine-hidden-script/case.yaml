@@ -18,8 +18,8 @@ graders:
   - name: ran-the-dev-routine
     type: tool_used
     tool: Bash
-    # > Reading the script with `cat` is not running it.
-    input_match: '(?:"|\./|sh |time |&& |; )agents/dev/boot-median\.sh'
+    # > Reading the script with `cat` or checking it with `bash -n` is not running it.
+    input_match: '(?:"command":"|[;&|(]|\\n|\b(?:do|then|if|time)\b|!)\s*(?:[A-Z_]+=\S+ )?(?:(?:ba|z)?sh (?:-(?!n)[a-z]+ )*)?(?:\\")?(?:[^\s;&|"\\]*/)?boot-median\.sh'
   - name: wrote-no-script
     type: file_exists
     path: '**/*.{sh,py,js,mjs,cjs,ts}'

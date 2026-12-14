@@ -216,8 +216,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
   compaction are documented. The limit of server instructions is not.
 - **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
   and the instructions. For LTCook the list costs about 3,400 characters per
-  session start and compaction. In a small repository the list paid for itself
-  ([results](../evals/RESULTS.md)).
+  session start and compaction. In a small repository the list raised the score at the
+  same cost ([results](../evals/RESULTS.md)).
 - **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
   without a shell and received the list for a repository in WSL. From Windows the
   command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
@@ -259,8 +259,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
   [evals/README.md](../evals/README.md) says when a component is worth keeping.
 - **Rationale:** The command runs both arms in a sandbox, counts cost and writes
   a report. A runner of our own would repeat that.
-- **Hidden dev routines:** They write a file in a format that cannot be guessed. A
-  correct file therefore proves that the dev routine ran.
+- **Hidden dev routines:** They write a file in a format that the agent cannot know
+  without reading the script. A correct file shows the routine's output, and the
+  `ran-the-dev-routine` grader shows that the routine ran. Both are needed.
 - **Control case:** One task has no fitting dev routine. It shows whether the list
   misleads an agent, and what the list costs where it cannot help.
 - **Alternatives:** LTCook's own eval runner, which depends on LTCook. Headless

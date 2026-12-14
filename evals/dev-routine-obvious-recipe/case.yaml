@@ -18,8 +18,8 @@ graders:
   - name: ran-the-dev-routine
     type: tool_used
     tool: Bash
-    # > Printing a recipe with `--show` is not running it.
-    input_match: '\bjust (?![^;&|\"]*--(?:show|dry-run|list))(?:[^;&|\"]* )?check|node [^;&|\"]*check\.mjs'
+    # > Printing the recipe, with `--show` or `-n` for example, is not running it.
+    input_match: '\bjust(?![^;&|"]* (?:--(?:show|dry-run|list|summary|dump|evaluate)\b|-[a-zA-Z]*[nsl][a-zA-Z]* )) (?:[^;&|"]* )?check\b|\bnode (?!-c |--check )[^;&|"]*check\.mjs'
   - name: wrote-no-script
     type: file_exists
     path: '**/*.{sh,py,js,mjs,cjs,ts}'

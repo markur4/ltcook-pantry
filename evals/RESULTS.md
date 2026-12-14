@@ -4,8 +4,11 @@
 
 ## Dev routine list on Haiku 5.5, 2026-12-14
 
-**Keep it.** The score is 0.23 higher with the pantry, the cost is the same, and the
-control case did not get worse. The run also found a flaw in the list, which is
+**Keep it, by the rule in [README.md](README.md).** The score is 0.23 higher with the
+pantry, the cost is the same, and the control case did not get worse. Most of the gain
+comes from the hidden script case, where the agent ran the script in 5 of 5 runs with the
+list and in none without it. The hidden recipe gained less: 2 of 5 runs ran the recipe
+with the list, and none did without it. The run also found a flaw in the list, which is
 described below.
 
 | Case | Score with | Score without | Cost with | Cost without | Tool calls with | Tool calls without |
@@ -37,11 +40,20 @@ routine either.
 
 - One model and 5 runs per arm. A difference of 0.1 can be chance.
 - The scratch repository is small, so looking around costs little.
-- The sandbox blocks `git` in the shell in both arms. Some commands ended with an
-  error for that reason.
+- The sandbox blocks `git` in the shell in both arms. Some commands ended with
+  `permission denied: git` for that reason.
+- The hidden script's split (5 of 5 against 0 of 5) is clear. The hidden recipe's split
+  (2 of 5 against 0 of 5) is not distinguishable from chance with this few runs.
+- The graders match the text of each command. They accept or reject some routes that
+  this run did not use, such as short flags or a quoted path. No command of this run
+  fell in those cases.
 
 ### The run
 
-`just eval` at `018ce3`, plugin 0.3.0, Claude Code 2.1.346, `just` 1.50.0 on Fedora in
-WSL. 40 sessions, 0.17 USD at list price. The list was loaded in all 20 runs with the
-pantry.
+`just eval` at `018ce3`, plugin 0.3.0, Claude Code 2.1.346, on Fedora in WSL. 40
+sessions, 0.17 USD at list price. The list was loaded in all 20 runs with the pantry.
+
+Four earlier pilot folders came before this run: 24 sessions, about 0.10 USD at list
+price. Their patterns counted `just weigh`, which fails, and `just --show check`, which
+only prints the recipe, as runs. Both patterns were narrowed before this run. No pilot
+result is used here.

@@ -29,8 +29,10 @@ refuses to start when an API key is set, because the key would be billed instead
 | `dev-routine-obvious-recipe` | Run the checks. The recipe stands in the root justfile. | Is the list cheaper than looking? |
 | `dev-routine-nothing-fits` | Count words. No dev routine does it. | Does the list mislead, and what does it cost here? |
 
-A hidden dev routine writes its file in a format that nobody can guess, so a correct
-file proves that the dev routine ran.
+A hidden dev routine writes its file in a format that an agent cannot know without
+reading the script. A correct file therefore shows that the agent used the routine's
+output. An agent that reads the script can copy its format, so the `ran-the-dev-routine`
+grader is needed as well: it shows that the routine ran.
 
 ## Judge a component
 
@@ -51,6 +53,9 @@ file proves that the dev routine ran.
 5. Keep a grader that the pantry fails.
 
 Put `flags: i` beside a pattern to ignore case. The inline form `(?i)` is an error.
+
+A `file_exists` grader with `exists: false` checks only the files that the run creates.
+The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows.
 
 ## Known limits
 

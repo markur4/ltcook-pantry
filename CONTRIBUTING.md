@@ -35,7 +35,9 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
 - **Prove a new component first.** Compare it with plain Claude Code in the
   [evals](evals/README.md), and record the result in
   [evals/RESULTS.md](evals/RESULTS.md). Keep it when it scores at least 0.15
-  higher, or when it scores about the same and costs at least 10 % less.
+  higher, or when the scores are within 0.15 and it costs at least 10 % less. Do not
+  keep it when the control case gets worse by 0.15 or more. The
+  [eval README](evals/README.md) has the full rule.
 - **Never depend on LTCook.** LTCook may depend on this repository.
 - **Keep skills self-contained.** Link only to files inside `plugin/`.
 - **Record copied material** in [PROVENANCE.md](PROVENANCE.md).
