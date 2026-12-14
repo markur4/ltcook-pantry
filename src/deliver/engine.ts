@@ -336,7 +336,7 @@ async function openPullRequest(
   const head = await checkout.read(['rev-parse', 'HEAD']);
   const existing = await github.pullRequest(branch);
   // > A merge removes the remote branch. Asking for a push here would bring it back.
-  if (existing?.merged_at && existing.head.sha === head)
+  if (existing?.merged_at && existing.head.sha === head && existing.base.ref === into)
     stop(
       'blocked',
       'PR_MERGED',

@@ -14852,7 +14852,7 @@ async function openPullRequest(checkout, input, beforeMutation) {
     stop("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
   const existing = await github.pullRequest(branch);
-  if (existing?.merged_at && existing.head.sha === head)
+  if (existing?.merged_at && existing.head.sha === head && existing.base.ref === into)
     stop("blocked", "PR_MERGED", `Pull request ${existing.number} is merged, and ${branch} has no newer commit. To change its title or body, use \`gh pr edit ${existing.number}\`.`);
   const pushed = await remoteHead(checkout, remote, branch);
   if (pushed.failure)

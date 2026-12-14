@@ -305,6 +305,14 @@ test('says that the pull request is merged, and opens a new one only for a newer
   const refused = await deliver('pr', { checkout, body: 'Done' });
   expect(refused).toMatchObject({ status: 'blocked', code: 'PR_MERGED' });
   expect(refused.message).toContain('gh pr edit 1');
+  // > A pull request into another branch is new work, so it takes the normal route.
+  expect(await deliver('pr', { checkout, target: 'dessert', title: 'Pie' })).toMatchObject({
+    code: 'PUSH_FIRST',
+  });
+  // > The answer is the same when the remote branch outlived the merge.
+  git('push', '--quiet', 'origin', 'pie');
+  expect(await deliver('pr', { checkout, title: 'Again' })).toMatchObject({ code: 'PR_MERGED' });
+  expect(github().pulls).toHaveLength(1);
   expect(github().pulls[0]).toMatchObject({ body: 'Baking' });
 
   writeFileSync(at('pie', 'cream.md'), 'cream');

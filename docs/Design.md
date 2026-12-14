@@ -162,7 +162,7 @@ The engine has three duties that the seam cannot check, so engine tests must:
 | `status` | Branch, changes, pull request and checks in one answer |
 | `commit` | Only the named paths. Unsigned only when the signer is known to be broken, never after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
 | `push` | Never forces, refuses the target branch, and confirms what arrived |
-| `pr` | One pull request per branch, opened only for a pushed commit. After the merge it asks for no push, so the merged branch does not come back. |
+| `pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |
 | `merge` | Only the commit that was verified, always with a merge commit, then cleanup |
 
 - **Local merges:** A repository without a remote has no pull request, so `merge`
