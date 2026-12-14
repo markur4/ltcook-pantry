@@ -1,6 +1,7 @@
 /** The dev routines of a repository as compact text for an agent's context. */
 import type { Dirent } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { access, readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import * as z from 'zod';
 import { excerpt, hostPath, type Place, type Run } from '../place/run.js';
 
@@ -12,7 +13,9 @@ export interface DevRoutineList {
 
 /** One line of a source. A module's dev routines stand one level deeper than its heading. */
 type Entry =
-  | { kind: 'group' | 'module'; depth: number; text: string }
+  | { kind: 'group'; depth: number; text: string }
+  // > The folder holds the module's file, named from the root.
+  | { kind: 'module'; depth: number; text: string; folder: string }
   // > The name is what a caller types, so it includes the modules: `data weigh`.
   | { kind: 'devRoutine'; depth: number; name: string; signature: string; comment?: string };
 
@@ -31,7 +34,10 @@ interface Source {
 const levels = ['full', 'signatures', 'names'] as const;
 type Level = (typeof levels)[number];
 
-/** The list for one checkout, or undefined when it defines no dev routines. */
+/**
+ * The list for one checkout, or undefined when it defines no dev routines. A place below
+ * the root shows its own dev routines first. All paths in the text start at the root.
+ */
 export async function listDevRoutines({
   run,
   place,
@@ -47,24 +53,16 @@ export async function listDevRoutines({
   /** The most characters the text may have. */
   budget?: number;
 }): Promise<DevRoutineList | undefined> {
-  const files = await readdir(hostPath(place)).catch(() => [] as string[]);
-  // > `just` also finds a justfile in a folder above. That one belongs to another project.
-  const justfile = files.find((name) => /^\.?justfile$/i.test(name));
-  const just = justfile ? await justSource(run, place, signal, justfile) : undefined;
-  const modules = (just?.entries ?? []).flatMap((entry) =>
-    entry.kind === 'module' && entry.depth === 1 ? [entry.text.slice(0, -1)] : [],
+  const root = (await checkoutRoot(place)) ?? place;
+  const within = relative(root, place.directory);
+  const found = await Promise.all(
+    (within ? [within, ''] : ['']).map((folder) => sourcesIn(run, root, folder, signal)),
   );
-  const manager =
-    (['bun', 'pnpm', 'yarn'] as const).find((name) =>
-      files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)),
-    ) ?? 'npm';
-  const [agents, ...packages] = await Promise.all([
-    agentSource(place),
-    ...['', ...modules].map((folder) => packageSource(place, folder, manager)),
-  ]);
   const wanted = filter?.trim().toLowerCase();
-  const sources = [just, ...packages, agents]
-    .filter((source) => source !== undefined)
+  const sources = found
+    .flat()
+    // > The package file of a module can also belong to the session's own folder.
+    .filter(({ title }, index, all) => all.findIndex((other) => other.title === title) === index)
     .map((source) =>
       !wanted || source.title.toLowerCase().includes(wanted)
         ? source
@@ -74,12 +72,16 @@ export async function listDevRoutines({
   if (sources.length === 0)
     return wanted ? { text: `No dev routine matches "${filter}".`, shortened: false } : undefined;
 
-  const there = await run.commandLine(place, '<command>');
+  const there = await run.commandLine(root, '<command>');
   const opening = [
     'Dev routines in this repository. Check here before you write a script.',
-    ...(place.distro
+    ...(root.distro
       ? [`The repository is inside WSL. From this session, run a command there with: ${there}`]
-      : []),
+      : within
+        ? [
+            `This session is in ${within}/. Run a command from the root with: cd "${root.directory}" && <command>`,
+          ]
+        : []),
   ];
   let text = '';
   for (const level of levels) {
@@ -101,21 +103,89 @@ export async function listDevRoutines({
 }
 
 // ===============================================================
+// == Places
+
+/** The folder with the `.git` entry at or above a place. Looking for it starts no program. */
+async function checkoutRoot(place: Place): Promise<Place | undefined> {
+  const { dirname } = place.distro ? path.posix : path;
+  let { directory } = place;
+  for (;;) {
+    const here = { ...place, directory };
+    const isRoot = await access(hostPath(here, '.git')).then(
+      () => true,
+      () => false,
+    );
+    if (isRoot) return here;
+    if (dirname(directory) === directory) return undefined;
+    directory = dirname(directory);
+  }
+}
+
+/** A path as seen from a place, with slashes and without a leading `./`. */
+function relative(place: Place, target: string): string {
+  return (place.distro ? path.posix : path)
+    .relative(place.directory, target)
+    .replaceAll(path.sep, '/');
+}
+
+const inFolder = (folder: string) => (folder ? `, in ${folder}/` : '');
+
+// ===============================================================
 // == Sources
+
+/** The sources in one folder of the checkout. The empty name is the root. */
+async function sourcesIn(
+  run: Run,
+  root: Place,
+  folder: string,
+  signal: AbortSignal,
+): Promise<Source[]> {
+  const read = (name: string) => readdir(hostPath(root, name)).catch(() => [] as string[]);
+  const files = await read(folder);
+  // > `just` also finds a justfile in a folder above. That one belongs to another project.
+  const justfile = files.find((name) => /^\.?justfile$/i.test(name));
+  const just = justfile ? await justSource(run, root, folder, signal, justfile) : undefined;
+  const modules = (just?.entries ?? []).flatMap((entry) =>
+    entry.kind === 'module' && entry.depth === 1 && !entry.folder.startsWith('..')
+      ? [entry.folder]
+      : [],
+  );
+  const manager =
+    managerOf(files) ?? (folder ? managerOf(await read('')) : undefined) ?? ('npm' as const);
+  const [agents, ...packages] = await Promise.all([
+    agentSource(root, folder),
+    ...[folder, ...modules].map((name) => packageSource(root, name, manager)),
+  ]);
+  return [just, ...packages, agents].filter((source) => source !== undefined);
+}
+
+function managerOf(files: readonly string[]) {
+  return (['bun', 'pnpm', 'yarn'] as const).find((name) =>
+    files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)),
+  );
+}
 
 async function justSource(
   run: Run,
-  place: Place,
+  root: Place,
+  folder: string,
   signal: AbortSignal,
-  title: string,
+  justfile: string,
 ): Promise<Source> {
-  // > `--list` reads the recipes and runs nothing. `--no-dotenv` leaves `.env` unread.
-  const result = await run(
-    place,
-    'just',
-    ['--list', '--list-submodules', '--no-dotenv', '--color', 'never'],
-    { signal, timeoutSeconds: 20 },
-  );
+  const join = (place: Place, name: string) =>
+    (place.distro ? path.posix : path).join(place.directory, name);
+  const place = { ...root, directory: join(root, folder) };
+  const title = folder ? `${folder}/${justfile}` : justfile;
+  // > Both calls read the recipes and run nothing. `--no-dotenv` leaves `.env` unread.
+  const just = (...args: string[]) =>
+    run(place, 'just', [...args, '--no-dotenv', '--color', 'never'], {
+      signal,
+      timeoutSeconds: 20,
+    });
+  const [result, dumped] = await Promise.all([
+    just('--list', '--list-submodules'),
+    just('--dump', '--dump-format', 'json'),
+  ]);
   const firstError = result.stderr.split('\n').find((line) => line.trim()) ?? '';
   const problem =
     result.code === 127
@@ -126,12 +196,55 @@ async function justSource(
           ? `\`just --list\` failed: ${excerpt({ stdout: '', stderr: firstError }).slice(0, 200)}`
           : undefined;
   return problem === undefined
-    ? { title, runWith: 'just <recipe>', entries: parseJustList(result.stdout) }
+    ? {
+        title,
+        runWith: `just <recipe>${inFolder(folder)}`,
+        entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout)),
+      }
     : { title, entries: [], problem };
 }
 
+interface Module {
+  source?: string;
+  modules?: Record<string, Module>;
+}
+const moduleSchema: z.ZodType<Module> = z.object({
+  source: z.string().optional(),
+  modules: z
+    .record(
+      z.string(),
+      z.lazy(() => moduleSchema),
+    )
+    .optional(),
+});
+
+/**
+ * The file of each module by the module's complete name, such as `prep sink`. Empty when
+ * this version of `just` does not name them.
+ */
+function moduleFiles(root: Place, dump: string): Map<string, string> {
+  const files = new Map<string, string>();
+  const visit = ({ modules = {} }: Module, above: string[]) => {
+    for (const [name, module] of Object.entries(modules)) {
+      const names = [...above, name];
+      if (module.source) files.set(names.join(' '), relative(root, module.source));
+      visit(module, names);
+    }
+  };
+  try {
+    visit(moduleSchema.parse(JSON.parse(dump)), []);
+  } catch {
+    // > The list is complete without the files.
+  }
+  return files;
+}
+
 /** The lines of `just --list`: four spaces per level, groups in brackets, modules with a colon. */
-function parseJustList(list: string): Entry[] {
+function parseJustList(
+  list: string,
+  folder: string,
+  moduleFiles: ReadonlyMap<string, string>,
+): Entry[] {
   const entries: Entry[] = [];
   const modules: string[] = []; // < The modules around the current line, from the outside in.
   let above: string | undefined; // < `just` prints a long comment on a line of its own.
@@ -144,8 +257,16 @@ function parseJustList(list: string): Entry[] {
     if (text.startsWith('#')) above = text.replace(/^#\s*/, '');
     else if (/^\[.*\]$/.test(text)) entries.push({ kind: 'group', depth, text });
     else if (/^[A-Za-z_][\w-]*:$/.test(text)) {
-      entries.push({ kind: 'module', depth, text });
       modules.push(text.slice(0, -1));
+      // > Agents looked for a module's recipe in the root justfile, so the heading names the file.
+      const file = moduleFiles.get(modules.join(' '));
+      entries.push({
+        ...{ kind: 'module', depth },
+        text: file ? `${text} (${file})` : text,
+        folder: file
+          ? file.slice(0, Math.max(file.lastIndexOf('/'), 0))
+          : path.posix.join(folder, ...modules),
+      });
     } else {
       const [own = '', ...comment] = text.split(/\s+# /);
       const described = comment.join(' # ') || above;
@@ -187,18 +308,18 @@ async function packageSource(
   const program = read.packageManager?.split('@')[0] || manager;
   return {
     title,
-    runWith: `${program} run <script>${folder ? `, in ${folder}/` : ''}`,
+    runWith: `${program} run <script>${inFolder(folder)}`,
     namesOnly: true,
     entries: names.map((name) => ({ kind: 'devRoutine', depth: 1, name, signature: name })),
   };
 }
 
 /** Scripts that agents keep for recurring procedures. */
-async function agentSource(place: Place): Promise<Source | undefined> {
-  const title = 'agents/dev/';
+async function agentSource(root: Place, folder: string): Promise<Source | undefined> {
+  const title = folder ? `${folder}/agents/dev/` : 'agents/dev/';
   let files: Dirent[];
   try {
-    files = await readdir(hostPath(place, 'agents/dev'), { withFileTypes: true });
+    files = await readdir(hostPath(root, title), { withFileTypes: true });
   } catch (error) {
     return isMissing(error) ? undefined : { title, entries: [], problem: 'It cannot be read.' };
   }
@@ -209,11 +330,11 @@ async function agentSource(place: Place): Promise<Source | undefined> {
   if (scripts.length === 0) return undefined;
   const entries = await Promise.all(
     scripts.map(async (name): Promise<Entry> => {
-      const comment = await firstComment(hostPath(place, 'agents/dev', name));
+      const comment = await firstComment(hostPath(root, title, name));
       return { kind: 'devRoutine', depth: 1, name, signature: name, comment };
     }),
   );
-  return { title, runWith: 'agents/dev/<file>', entries };
+  return { title, runWith: `agents/dev/<file>${inFolder(folder)}`, entries };
 }
 
 /** What a script says about itself before its code starts. */
