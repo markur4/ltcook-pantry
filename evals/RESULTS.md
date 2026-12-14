@@ -4,56 +4,59 @@
 
 ## Dev routine list on Haiku 5.5, 2026-12-14
 
-**Keep it, by the rule in [README.md](README.md).** The score is 0.23 higher with the
-pantry, the cost is the same, and the control case did not get worse. Most of the gain
-comes from the hidden script case, where the agent ran the script in 5 of 5 runs with the
-list and in none without it. The hidden recipe gained less: 2 of 5 runs ran the recipe
-with the list, and none did without it. The run also found a flaw in the list, which is
-described below.
+**Keep it, by the rule in [README.md](README.md).** The score is 0.25 higher with the
+pantry, the cost is about 7 % lower, and the control case did not get worse. The
+runs also found a flaw in the list, which is described below.
 
 | Case | Score with | Score without | Cost with | Cost without | Tool calls with | Tool calls without |
 | --- | --- | --- | --- | --- | --- | --- |
-| `dev-routine-hidden-recipe` | 0.60 | 0.33 | 0.49 ct | 0.34 ct | 4.2 | 2.0 |
-| `dev-routine-hidden-script` | 1.00 | 0.33 | 0.36 ct | 0.53 ct | 2.2 | 5.2 |
-| `dev-routine-obvious-recipe` | 1.00 | 1.00 | 0.47 ct | 0.50 ct | 4.4 | 5.0 |
-| `dev-routine-nothing-fits` | 1.00 | 1.00 | 0.43 ct | 0.38 ct | 3.0 | 3.0 |
-| **Mean** | **0.90** | **0.67** | **0.44 ct** | **0.44 ct** | **3.5** | **3.8** |
+| `dev-routine-hidden-recipe` | 0.69 | 0.33 | 0.51 ct | 0.37 ct | 4.5 | 2.5 |
+| `dev-routine-hidden-script` | 1.00 | 0.33 | 0.36 ct | 0.54 ct | 2.3 | 6.1 |
+| `dev-routine-obvious-recipe` | 1.00 | 1.00 | 0.39 ct | 0.49 ct | 3.0 | 4.7 |
+| `dev-routine-nothing-fits` | 1.00 | 1.00 | 0.40 ct | 0.38 ct | 2.5 | 3.0 |
+| **Mean** | **0.92** | **0.67** | **0.42 ct** | **0.45 ct** | **3.1** | **4.1** |
 
-Each number is the mean of 5 runs. Cost is a list-price estimate in US cents per run.
-A score of 0.33 means that the agent wrote no script file but did not use the dev
+Each number is the mean of 15 runs. Cost is a list-price estimate in US cents per
+run. A score of 0.33 means that the agent wrote no script file but did not use the dev
 routine either.
 
 ### What the transcripts show
 
 - **The hidden script was found every time.** With the list, the agent ran
-  `agents/dev/boot-median.sh` in all 5 runs. Without it, the agent measured the start
-  time in its own way in all 5 runs.
+  `agents/dev/boot-median.sh` in 15 of 15 runs. Without it, the agent measured the
+  start time in its own way in all 15 runs.
 - **The recipe in a module was found, but often not started.** With the list, the
-  agent knew of `weigh` in all 5 runs and ran it in 2. The list shows `weigh`
-  indented below `data:`, and the agent called `just weigh`. The correct call is
-  `just data weigh`. After the error, 3 runs took the list for outdated and wrote
-  their own report. Without the list, no run found the recipe.
-- **The list costs about 0.05 ct per run** where it cannot help.
-- **The obvious recipe was found in both arms.** The list saved about 6 % of the cost.
+  agent ran `weigh` in 8 of 15 runs. Without it, no run did. The list shows `weigh`
+  indented below `data:`, and agents look for it in the root justfile. In 10 runs
+  they called `just weigh` or `just --show weigh` and got an error, because the
+  correct name is `just data weigh`. In 7 runs they wrote their own report instead.
+- **The obvious recipe was found in both arms.** The list saved about 20 % of the cost.
+- **The list cost about 0.01 ct per run** where it cannot help.
 
 ### Limits
 
-- One model and 5 runs per arm. A difference of 0.1 can be chance.
+- One model. Larger models are not measured.
 - The scratch repository is small, so looking around costs little.
 - The sandbox blocks `git` in the shell in both arms. Some commands ended with
   `permission denied: git` for that reason.
-- The hidden script's split (5 of 5 against 0 of 5) is clear. The hidden recipe's split
-  (2 of 5 against 0 of 5) is not distinguishable from chance with this few runs.
-- The graders match the text of each command. They accept or reject some routes that
-  this run did not use, such as short flags or a quoted path. No command of this run
-  fell in those cases.
+- The graders match the text of each command, so they can misjudge a route that no
+  run has used yet.
 
-### The run
+### The runs
 
-`just eval` at `018ce3`, plugin 0.3.0, Claude Code 2.1.346, on Fedora in WSL. 40
-sessions, 0.17 USD at list price. The list was loaded in all 20 runs with the pantry.
+Three full runs of `just eval` with 5 runs per arm: 120 sessions, 0.52 USD at list
+price. The list was loaded in all 60 runs with the pantry. Plugin 0.3.0, Claude Code
+2.1.346, `just` 1.50.0 on Fedora in WSL.
 
-Four earlier pilot folders came before this run: 24 sessions, about 0.10 USD at list
-price. Their patterns counted `just weigh`, which fails, and `just --show check`, which
-only prints the recipe, as runs. Both patterns were narrowed before this run. No pilot
-result is used here.
+| Commit | Score with | Score without |
+| --- | --- | --- |
+| `018ce3` | 0.90 | 0.67 |
+| `f51678` | 0.90 | 0.67, reported as 0.65 |
+| `7424ba` | 0.97 | 0.67 |
+
+The grader patterns were corrected between these runs. The corrected patterns change
+the verdict of one run: at `f51678` an agent without the pantry ran `just check`
+through a shell loop, and the pattern missed it. The tables count that run as passed.
+
+Earlier runs tuned the cases and are not counted. The first patterns still took
+`just --show weigh`, which only prints a recipe, for a run.

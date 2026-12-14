@@ -216,8 +216,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
   compaction are documented. The limit of server instructions is not.
 - **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
   and the instructions. For LTCook the list costs about 3,400 characters per
-  session start and compaction. In a small repository the list raised the score at the
-  same cost ([results](../evals/RESULTS.md)).
+  session start and compaction. In a small repository the list raised the score
+  without raising the cost ([results](../evals/RESULTS.md)).
 - **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
   without a shell and received the list for a repository in WSL. From Windows the
   command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
@@ -333,11 +333,11 @@ work. The next steps are:
 ## Open questions
 
 - **Does the dev routine list help other models?** On Claude Haiku 5.5 it raised the
-  score from 0.67 to 0.90 at the same cost ([results](../evals/RESULTS.md)). Other
-  models are not measured.
+  score from 0.67 to 0.92 at a slightly lower cost
+  ([results](../evals/RESULTS.md)). Other models are not measured.
 - **How should the list show a recipe in a module?** It stands indented below its
   module, and agents leave the module out when they call it. Showing the complete
-  call, such as `data weigh`, would avoid that.
+  call, such as `data weigh`, could avoid that. The eval can measure it.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
   text, edits can drift apart.
