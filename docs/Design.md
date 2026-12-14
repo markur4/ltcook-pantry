@@ -297,11 +297,12 @@ work. The next steps are:
 
 - **Does the workflow list change what an agent does?** The hook delivers the
   list, and Claude Code adds a session-start hook's output to the context. Asked
-  which command runs the checks, a fresh session answered from the list, in one
-  turn and without calling a tool
+  which command runs the checks, a fresh session answered from the list. It did so
+  in one turn and without calling a tool
   ([issue 1](https://github.com/markur4/ltcook-pantry/issues/1#issuecomment-7682846051)).
-  The prompt asked for an answer from the context. Whether an agent reuses a recipe
-  unasked, where it would otherwise write a script, is not measured. The eval suite
+  The session ran on Claude Haiku 5.5, and the prompt asked for an answer from the
+  context. Whether an agent reuses a recipe unasked, where it would otherwise write
+  a script, is not measured. The eval suite
   ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)) should show it.
 - **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
   `goal` skills read LTCook's copies of these methods. Until one source owns the
