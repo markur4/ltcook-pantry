@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -13,8 +13,25 @@ test('both plugin manifests describe the same plugin', async () => {
     json('plugin.json'),
     json('.claude-plugin/plugin.json'),
   ]);
+  // > Each manifest also carries settings that only its own harness reads.
   delete portable.$schema;
+  delete portable.extensions;
+  delete claude.icon;
   expect(portable).toEqual(claude);
+});
+
+test('every icon that a manifest names ships inside the plugin as a square PNG', async () => {
+  const [portable, claude] = await Promise.all([
+    json('plugin.json'),
+    json('.claude-plugin/plugin.json'),
+  ]);
+  const { composerIcon, logo } = portable.extensions['com.openai'].interface;
+  for (const icon of [claude.icon, composerIcon, logo]) {
+    const png = readFileSync(path.join(plugin, icon));
+    // > A PNG has the name PNG at bytes 1 to 3, and its width and height at bytes 16 and 20.
+    expect([icon, png.toString('latin1', 1, 4)]).toEqual([icon, 'PNG']);
+    expect([icon, png.readUInt32BE(16)]).toEqual([icon, png.readUInt32BE(20)]); // < Square
+  }
 });
 
 test('Claude Code, Codex and Pi read the three methods from the same folder', async () => {

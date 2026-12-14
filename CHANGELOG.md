@@ -28,6 +28,10 @@
 - The plugin ships the license texts of the packages inside its server, and its own
   license. `bun run build` writes them.
   ([#22](https://github.com/markur4/ltcook-pantry/issues/22))
+- The LTCook icon and the Graffiti Jam banner. The README shows both. Codex reads
+  the logo, a small composer icon and the brand color from the portable manifest.
+  The Claude Code manifest names the icon for Anthropic's plugin directory, and the
+  MCP server announces the small icon when a harness connects.
 
 ### 🛠️ Changed
 

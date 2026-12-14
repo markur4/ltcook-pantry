@@ -4,6 +4,7 @@
  * for a session-start hook.
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { readFileSync } from 'node:fs';
 import manifest from '../../package.json' with { type: 'json' };
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
@@ -27,6 +28,8 @@ const run = createRun();
 
 if (process.argv[2] === 'session-start') await printDevRoutines();
 else {
+  // > The packaged server runs from plugin/server/, and the plugin ships its icon in plugin/assets/.
+  const icon = readFileSync(new URL('../assets/icon-128.png', import.meta.url));
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
@@ -38,6 +41,13 @@ else {
     ],
     workspace,
     version: manifest.version,
+    icons: [
+      {
+        src: `data:image/png;base64,${icon.toString('base64')}`,
+        mimeType: 'image/png',
+        sizes: ['128x128'],
+      },
+    ],
     instructions,
     onUnexpectedError,
   });

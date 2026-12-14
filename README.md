@@ -1,4 +1,6 @@
-# LTCook Pantry 🥫
+# <img src="plugin/assets/icon-128.png" alt="" width="40" align="top"> LTCook Pantry 🥫
+
+<img src="docs/assets/let-them-cook-graffiti-jam.webp" alt="Let Them Cook: graffiti lettering surrounded by monsters coding on laptops">
 
 Ingredients for any coding agent: planning skills and tool building blocks taken
 from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
@@ -202,6 +204,7 @@ The update command also ran.
 | `design`, `plan` and `goal` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | Deliver tools and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
 | Dev routine list at session start | Yes | Not tested | No |
+| LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
 
 The session-start hook is a Claude Code file. Another harness can print the same
 list by starting `node plugin/server/pantry.mjs session-start` in the repository.
