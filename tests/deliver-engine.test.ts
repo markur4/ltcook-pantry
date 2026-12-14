@@ -757,18 +757,18 @@ test('ends a command that ignores the request to stop', async () => {
 }, 10_000);
 
 test('finds repositories inside WSL from Windows', () => {
-  const home = locate('\\\\wsl.localhost\\Fedora\\home\\mk\\menu', undefined, 'win32');
-  expect(home).toEqual({ distro: 'Fedora', directory: '/home/mk/menu' });
+  const home = locate('\\\\wsl.localhost\\Fedora\\home\\cook\\menu', undefined, 'win32');
+  expect(home).toEqual({ distro: 'Fedora', directory: '/home/cook/menu' });
   expect(locate('//wsl$/Fedora/srv', undefined, 'win32')).toEqual({
     distro: 'Fedora',
     directory: '/srv',
   });
-  expect(locate('/home/mk/pie', home, 'win32')).toEqual({
+  expect(locate('/home/cook/pie', home, 'win32')).toEqual({
     distro: 'Fedora',
-    directory: '/home/mk/pie',
+    directory: '/home/cook/pie',
   });
   expect(locate('C:\\menu', home, 'win32')).toEqual({ directory: 'C:\\menu' });
-  expect(locate('/home/mk/menu', undefined, 'linux')).toEqual({ directory: '/home/mk/menu' });
+  expect(locate('/home/cook/menu', undefined, 'linux')).toEqual({ directory: '/home/cook/menu' });
 });
 
 test('removes credentials from output shown to an agent', () => {

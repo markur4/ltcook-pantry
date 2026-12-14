@@ -214,3 +214,4 @@ manifest, and its `skills/` folder follows [Agent Skills](https://agentskills.io
 - [Design](docs/Design.md): scope, decisions and what comes next
 - [Contributing](CONTRIBUTING.md): setup, checks and rules
 - [Provenance](PROVENANCE.md): what came from LTCook
+- [Third-party notices](plugin/THIRD_PARTY_NOTICES.md): the packages inside the server
