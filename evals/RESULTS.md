@@ -13,7 +13,7 @@ runs. In 2 of them it looked only into the root justfile first, down from 10 of 
 | --- | --- | --- | --- |
 | Ran the recipe | 14 of 15 | 15 of 15 | 0 of 15 |
 | Looked only into the root justfile first | 10 of 15 | 2 of 15 | |
-| Score | 0.96 | 1.00 | 0.33 |
+| Score | 0.96 | 1.00 (0.98 as graded) | 0.33 |
 | Cost | 0.43 ct | 0.43 ct | 0.36 ct |
 | Tool calls | 3.4 | 2.7 | 2.4 |
 
@@ -28,12 +28,12 @@ runs. In 2 of them it looked only into the root justfile first, down from 10 of 
   would appear in about 0.8 % of such comparisons (two-sided Fisher's exact test, p = 0.008).
 - **No saving in cost.** The runs need fewer tool calls, but most still read the recipe and
   the script behind it before they run it.
-- **One grader pattern was corrected after the runs.** It missed
-  `cd data 2>/dev/null && just weigh`, so one run scored 0.67 although it ran the recipe.
-  The table counts it as passed. The corrected pattern changes the verdict of no other run
+- **One grader pattern was corrected after the runs.** The grader counted the recipe in 14
+  of 15 runs. It missed `cd data 2>/dev/null && just weigh`, so one run scored 0.67
+  although it ran the recipe and its report was right. The table counts it as passed. The corrected pattern changes the verdict of no other run
   in this measurement or the one before.
 - **Not repeated:** the other three cases. Their dev routines stand in the root justfile or
-  in `agents/dev/`, where the list only gained the two file names.
+  in `agents/dev/`, and those lines of the list did not change.
 
 The runs: `just eval-case dev-routine-hidden-recipe claude-haiku-5-5 15 0.25`. 30 sessions,
 0.12 USD at list price. The list was loaded in all 15 runs with the pantry. Commit `766b48`,

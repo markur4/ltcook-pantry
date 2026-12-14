@@ -79,7 +79,8 @@ export async function listDevRoutines({
       ? [`The repository is inside WSL. From this session, run a command there with: ${there}`]
       : within
         ? [
-            `This session is in ${within}/. Run a command from the root with: cd "${root.directory}" && <command>`,
+            // > Windows PowerShell 5 knows no `&&`.
+            `This session is in ${within}/. Run a command from the root with: cd "${root.directory}"; <command>`,
           ]
         : []),
   ];
@@ -205,11 +206,11 @@ async function justSource(
 }
 
 interface Module {
-  source?: string;
+  source?: string | null;
   modules?: Record<string, Module>;
 }
 const moduleSchema: z.ZodType<Module> = z.object({
-  source: z.string().optional(),
+  source: z.string().nullish(),
   modules: z
     .record(
       z.string(),

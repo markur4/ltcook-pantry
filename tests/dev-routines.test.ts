@@ -194,7 +194,7 @@ test.skipIf(!Bun.which('just'))(
     const ofAgents = ['agents/dev/, run with: agents/dev/<file>', '    probe.sh'];
     const start = (folder: string) => [
       opening,
-      `This session is in ${folder}/. Run a command from the root with: cd "${at('')}" && <command>`,
+      `This session is in ${folder}/. Run a command from the root with: cd "${at('')}"; <command>`,
     ];
     const lines = async (folder: string) => (await list({ folder }))?.text.split('\n');
     expect(await lines('')).toEqual([opening, ...ofRoot, ...ofModule, ...ofAgents]);

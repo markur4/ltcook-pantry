@@ -15262,7 +15262,7 @@ async function listDevRoutines({
   const opening = [
     "Dev routines in this repository. Check here before you write a script.",
     ...root.distro ? [`The repository is inside WSL. From this session, run a command there with: ${there}`] : within ? [
-      `This session is in ${within}/. Run a command from the root with: cd "${root.directory}" && <command>`
+      `This session is in ${within}/. Run a command from the root with: cd "${root.directory}"; <command>`
     ] : []
   ];
   let text = "";
@@ -15340,7 +15340,7 @@ async function justSource(run, root, folder, signal, justfile) {
   } : { title, entries: [], problem };
 }
 var moduleSchema = object({
-  source: string2().optional(),
+  source: string2().nullish(),
   modules: record(string2(), lazy(() => moduleSchema)).optional()
 });
 function moduleFiles(root, dump) {
