@@ -2,8 +2,8 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createRun } from '../src/place/run.js';
 import { listDevRoutines } from '../src/dev-routines/list.js';
+import { createRun } from '../src/place/run.js';
 
 const places: string[] = [];
 afterEach(() => {

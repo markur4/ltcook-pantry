@@ -7,9 +7,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import manifest from '../../package.json' with { type: 'json' };
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
-import { createRun, excerpt, locate } from '../place/run.js';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { createDevRoutinesTool } from '../dev-routines/tool.js';
+import { createRun, excerpt, locate } from '../place/run.js';
 import { instructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 

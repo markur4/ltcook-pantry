@@ -214,8 +214,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Rationale for the hook:** Its limit of 10,000 characters and its firing after
   compaction are documented. The limit of server instructions is not.
 - **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
-  and the instructions. For LTCook the list costs 3,383 characters per session
-  start and compaction. Measuring whether that pays for itself is the next step.
+  and the instructions. For LTCook the list costs about 3,400 characters per
+  session start and compaction. Measuring whether that pays for itself is the next step.
 - **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
   without a shell and received the list for a repository in WSL. From Windows the
   command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
@@ -226,11 +226,12 @@ The engine has three duties that the seam cannot check, so engine tests must:
   names how agents work, Claude Code's Workflow scripts and GitHub Actions.
 - **Decision:** A `just` recipe, a package script or a script in `agents/dev/` is
   a dev routine, and the tool is `dev_routines_list`. A routine is a fixed sequence
-  that is run again and again, and in programming something called by name.
+  that is run again and again. In programming, a routine is called by its name.
 - **Alternatives:** Task, which already means assigned work. Recipe, which belongs
   to `just` alone. Command, script and runbook.
-- **Trade-off:** No tool calls its entries routines, so the word is new to a
-  reader. The list explains it by showing recipes and scripts under the heading.
+- **Trade-off:** The tools that define the entries call them recipes and scripts,
+  so the word is new to a reader. The list explains it by showing recipes and
+  scripts under the heading.
 
 ### Format `just --list` and parse no justfile
 
