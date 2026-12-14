@@ -299,8 +299,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
   The list grows by the name of the module for each of its recipes.
 - **The file of a module:** Its heading names the file, for example
   `data: (data/justfile)`, because agents searched the root justfile for a module's
-  recipe. The file comes from `just --dump --dump-format json`, which runs nothing
-  either. An older `just` does not name it, and the heading then stays as it was. A
+  recipe. With the file name, 2 of 15 runs looked only there first, down from 10 of 15
+  ([results](../evals/RESULTS.md)). The file comes from `just --dump --dump-format json`,
+  which runs nothing either. An older `just` does not name it, and the heading then stays as it was. A
   recipe from an `import` cannot be traced to its file.
 - **Unknown is not empty:** A source that cannot be read is listed as unknown with
   its reason. A missing `just` must not look like a repository without recipes.

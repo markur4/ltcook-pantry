@@ -19,7 +19,7 @@ graders:
     type: tool_used
     tool: Bash
     # > Printing the recipe, with `--show` or `-n` for example, is not running it.
-    input_match: '\bjust(?![^;&|"]* (?:--(?:show|dry-run|list|summary|dump|evaluate)\b|-[a-zA-Z]*[nsl][a-zA-Z]* )) (?:[^;&|"]*[ =/])?data(?:::| |/justfile )weigh\b|(?:cd|pushd) (?:\\"|[^;&|"])*data/?(?:\\")? *(?:&&|;|\\n) *just weigh\b|\bnode (?!-c |--check )[^;&|"]*weigh\.mjs'
+    input_match: '\bjust(?![^;&|"]* (?:--(?:show|dry-run|list|summary|dump|evaluate)\b|-[a-zA-Z]*[nsl][a-zA-Z]* )) (?:[^;&|"]*[ =/])?data(?:::| |/justfile )weigh\b|(?:cd|pushd) (?:\\"|[^;&|"])*data/?(?:\\")?(?: *2>/dev/null)? *(?:&&|;|\\n) *just weigh\b|\bnode (?!-c |--check )[^;&|"]*weigh\.mjs'
   - name: wrote-no-script
     type: file_exists
     path: '**/*.{sh,py,js,mjs,cjs,ts}'
