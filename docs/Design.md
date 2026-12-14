@@ -234,8 +234,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Ignored files:** `git worktree remove` deletes them without a word. The tool deletes
   what a build or an installation makes again, such as `node_modules` or an ignored
   `dist` folder with everything in it. For anything else, such as `.env`, it stops and
-  names the files. The next call must name each of them, or a folder around them. A yes to
-  everything would also cover files that nobody has seen.
+  names the files. The next call must name each of them. A yes to everything, or to a folder
+  around them, would also cover files that nobody has seen. A folder that is ignored as a
+  whole counts as one.
 - **No force:** Dropping unmerged work stays with plain Git and the user.
 - **No hooks:** Claude Code can ask a plugin to create its worktrees. Such a hook replaces
   Claude Code's own way for everybody who installs the plugin, so the tools come first.

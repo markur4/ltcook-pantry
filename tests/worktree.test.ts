@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -60,6 +60,30 @@ test('starts from the target branch and not from a tag with its name', async () 
   expect(await worktree('create', { branch: 'feat/pie' })).toMatchObject({
     data: { commit: git('rev-parse', 'refs/heads/main') },
   });
+});
+
+test('starts from the named branch and not from a tag with its name', async () => {
+  const { worktree, git, cook } = kitchen();
+  git('tag', 'cake');
+  const head = cook('cake');
+  expect(await worktree('create', { branch: 'feat/pie', base: 'cake' })).toMatchObject({
+    data: { base: 'cake', commit: head },
+  });
+  expect(await worktree('create', { branch: 'feat/tart', base: head })).toMatchObject({
+    data: { commit: head },
+  });
+});
+
+test('names the folder that a failed creation left', async () => {
+  const { worktree, script, at } = kitchen();
+  const directory = at('worktrees/menu/feat/pie');
+  script(
+    'bin/git',
+    `case "$*" in "worktree add"*) mkdir -p '${directory}'; exit 1 ;; esac; exec '${Bun.which('git')}' "$@"`,
+  );
+  const result = await worktree('create', { branch: 'feat/pie' });
+  expect(result).toMatchObject({ status: 'partial', code: 'NOT_CREATED' });
+  expect(result.message).toContain(`Left: the folder ${directory}.`);
 });
 
 test('creates nothing when the name, the branch or the place is taken', async () => {
@@ -183,7 +207,11 @@ test('keeps a worktree that has work nobody else has', async () => {
   expect(unnamed).toMatchObject({ status: 'blocked', code: 'IGNORED_FILES' });
   expect(unnamed.message).toContain('delete them: dist/.env.');
   expect(existsSync(path.join(directory, '.env'))).toBe(true);
-  expect(await remove({ discard: ['.env', 'dist', 'notes/'] })).toMatchObject({
+  // > A folder around a named file may hold others that nobody has seen.
+  expect(await remove({ discard: ['.env', 'dist', 'notes'] })).toMatchObject({
+    code: 'IGNORED_FILES',
+  });
+  expect(await remove({ discard: ['.env', 'dist/.env', 'notes/'] })).toMatchObject({
     status: 'success',
   });
 });
@@ -250,6 +278,33 @@ test('never removes the main checkout, a subfolder or the place of this session'
   expect(await code(directory, path.join(directory, 'src'))).toBe('SESSION_RUNS_THERE');
   expect(await code(directory, at('shortcut'))).toBe('SESSION_RUNS_THERE');
   expect(state(place)).toEqual(before);
+});
+
+test('removes nothing when it cannot tell where the session runs', async () => {
+  const place = kitchen({ seconds: 2 });
+  const { directory } = await station(place);
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
+  mkdirSync(place.at('slow'));
+  const real = `exec '${Bun.which('git')}' "$@"`;
+  place.script('bin/git', `case "$PWD" in */slow) sleep 20 ;; esac; ${real}`);
+  expect(await place.worktree('remove', { checkout: directory }, place.at('slow'))).toMatchObject({
+    status: 'failure',
+    code: 'GIT_NO_ANSWER',
+  });
+  expect(existsSync(directory)).toBe(true);
+});
+
+test('says when a removal stopped halfway', async () => {
+  const place = kitchen();
+  const { directory, put } = await station(place);
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
+  put('node_modules/oven/index.js', '');
+  const locked = path.join(directory, 'node_modules/oven');
+  chmodSync(locked, 0o555);
+  const result = await place.worktree('remove', { checkout: directory });
+  chmodSync(locked, 0o755);
+  expect(result).toMatchObject({ status: 'partial', code: 'PARTLY_REMOVED' });
+  expect(result.message).toContain('the branch feat/pie is still there');
 });
 
 test('never removes a worktree that contains another one', async () => {

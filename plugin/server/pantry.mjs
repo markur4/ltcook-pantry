@@ -14467,6 +14467,8 @@ class Checkout {
     });
     if (found.code === 127)
       stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
+    if (found.timedOut)
+      stop("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
     if (found.code !== 0 || !directory)
       stop("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}.`);
@@ -15570,7 +15572,7 @@ var creation = strictObject({
 var removal = strictObject({
   checkout: string2().min(1).describe("Absolute path of the worktree to remove."),
   target: string2().min(1).optional().describe("Branch that must contain the work. Defaults to main."),
-  discard: array(string2().min(1)).default([]).describe("Ignored files or folders that may be deleted, as an earlier call named them.")
+  discard: array(string2().min(1)).default([]).describe("Ignored files and folders that may go, spelled as an earlier call named them.")
 });
 function createWorktreeTools({
   run,
@@ -15615,9 +15617,10 @@ async function create(checkout, { branch, base, via: via2 }) {
   const around = worktrees.find((worktree) => within(place, directory, worktree.directory));
   if (around)
     stop("blocked", "INSIDE_CHECKOUT", `${directory} would lie inside ${around.directory}.`);
-  if (await lstat(hostPath({ ...place, directory })).catch(() => {
+  const onDisk = () => lstat(hostPath({ ...place, directory })).catch(() => {
     return;
-  }))
+  });
+  if (await onDisk())
     stop("blocked", "PATH_TAKEN", `${directory} exists already.`);
   const remote = await checkout.remote();
   const exists = async () => {
@@ -15628,7 +15631,7 @@ async function create(checkout, { branch, base, via: via2 }) {
   await exists();
   const from = base === undefined ? await newestTarget(checkout, remote, via2) : { name: base };
   await exists();
-  const commit = await checkout.commit(from.ref ?? from.name) ?? stop("blocked", "NO_BASE", `${from.name} names no commit here.`);
+  const commit = await checkout.commit(from.ref ?? `refs/heads/${from.name}`) ?? await checkout.commit(from.ref ?? from.name) ?? stop("blocked", "NO_BASE", `${from.name} names no commit here.`);
   const added = await checkout.git(["worktree", "add", "--quiet", "--no-track", "-b", branch, "--", directory, commit], { timeoutSeconds: 180 });
   const problem = added.timedOut ? "Git did not finish in time." : added.code !== 0 && excerpt(added);
   const listed = await isListed(checkout, (worktree) => worktree.branch === branch);
@@ -15639,11 +15642,13 @@ async function create(checkout, { branch, base, via: via2 }) {
   if (!listed) {
     if (await checkout.commit(`refs/heads/${branch}`) === commit)
       await checkout.git(["branch", "--delete", "--force", "--", branch]);
-    if (await checkout.commit(`refs/heads/${branch}`)) {
-      const message = `There is no worktree, but the branch ${branch} is left. ${problem}`;
-      return { status: "partial", code: "BRANCH_LEFT", message };
-    }
-    return { status: "failure", code: "NOT_CREATED", message: problem || "Git gave no reason." };
+    const left = [
+      ...await checkout.commit(`refs/heads/${branch}`) ? [`the branch ${branch}`] : [],
+      ...await onDisk() ? [`the folder ${directory}`] : []
+    ];
+    const reason = problem || "Git gave no reason.";
+    return left.length ? { status: "partial", code: "NOT_CREATED", message: `${reason}
+Left: ${left.join(", ")}.` } : { status: "failure", code: "NOT_CREATED", message: reason };
   }
   await checkout.git(["config", `branch.${branch}.agentWorktreeBase`, commit]);
   const data = {
@@ -15717,7 +15722,7 @@ async function remove(run, place, session, { target, discard }, signal) {
     stop("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
   if (samePlace(session, place)) {
     const here = await Checkout.open(run, session, signal).catch((error) => {
-      if (error instanceof Stop)
+      if (error instanceof Stop && error.result.code !== "GIT_NO_ANSWER")
         return { place: session };
       throw error;
     });
@@ -15725,16 +15730,17 @@ async function remove(run, place, session, { target, discard }, signal) {
       stop("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
   }
   await checkout.requireIdle();
+  const merged = await requireMerged(checkout, target);
   const { changed, overlooked, ignored } = await unsaved(checkout);
   if (changed.length)
     stop("blocked", "UNCOMMITTED_CHANGES", `${directory} has uncommitted files: ${some(changed)}. Commit or move them first.`);
   if (overlooked.length)
     stop("blocked", "OVERLOOKED_FILES", `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`);
-  const merged = await requireMerged(checkout, target);
-  const named = discard.map((file) => file.replace(/\/+$/, ""));
-  const unnamed = ignored.filter((file) => !named.some((name) => `${file}/`.startsWith(`${name}/`)));
+  const bare = (file) => file.replace(/\/$/, "");
+  const named = new Set(discard.map(bare));
+  const unnamed = ignored.filter((file) => !named.has(bare(file)));
   if (unnamed.length)
-    stop("blocked", "IGNORED_FILES", `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name the rest in \`discard\`.`);
+    stop("blocked", "IGNORED_FILES", `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name each of them in \`discard\`.`);
   const { branch, head, into } = merged;
   const home = await checkout.at(main);
   const removed = await home.git(["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "--", directory], { timeoutSeconds: 180 });

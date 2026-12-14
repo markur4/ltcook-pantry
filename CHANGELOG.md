@@ -79,6 +79,8 @@
   failed with an empty message. A commit that runs out of time says whether the
   signer or a hook was still running.
   ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
+- When Git itself does not answer, the Deliver tools say so. They claimed that there was
+  no checkout.
 - A command that the pantry stops on macOS or Linux can clean up first. Git left its
   lock file behind, and the next commit failed.
 

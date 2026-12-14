@@ -40,7 +40,7 @@ const removal = z.strictObject({
   discard: z
     .array(z.string().min(1))
     .default([])
-    .describe('Ignored files or folders that may be deleted, as an earlier call named them.'),
+    .describe('Ignored files and folders that may go, spelled as an earlier call named them.'),
 });
 
 export function createWorktreeTools({
@@ -103,8 +103,8 @@ async function create(
   const around = worktrees.find((worktree) => within(place, directory, worktree.directory));
   if (around)
     stop('blocked', 'INSIDE_CHECKOUT', `${directory} would lie inside ${around.directory}.`);
-  if (await lstat(hostPath({ ...place, directory })).catch(() => undefined))
-    stop('blocked', 'PATH_TAKEN', `${directory} exists already.`);
+  const onDisk = () => lstat(hostPath({ ...place, directory })).catch(() => undefined);
+  if (await onDisk()) stop('blocked', 'PATH_TAKEN', `${directory} exists already.`);
 
   const remote = await checkout.remote();
   const exists = async () => {
@@ -117,6 +117,7 @@ async function create(
     base === undefined ? await newestTarget(checkout, remote, via) : { name: base };
   await exists(); // < The fetch may have brought it.
   const commit =
+    (await checkout.commit(from.ref ?? `refs/heads/${from.name}`)) ??
     (await checkout.commit(from.ref ?? from.name)) ??
     stop('blocked', 'NO_BASE', `${from.name} names no commit here.`);
 
@@ -136,11 +137,14 @@ async function create(
     // > Git makes the branch first, and keeps it when the worktree fails.
     if ((await checkout.commit(`refs/heads/${branch}`)) === commit)
       await checkout.git(['branch', '--delete', '--force', '--', branch]);
-    if (await checkout.commit(`refs/heads/${branch}`)) {
-      const message = `There is no worktree, but the branch ${branch} is left. ${problem}`;
-      return { status: 'partial', code: 'BRANCH_LEFT', message };
-    }
-    return { status: 'failure', code: 'NOT_CREATED', message: problem || 'Git gave no reason.' };
+    const left = [
+      ...((await checkout.commit(`refs/heads/${branch}`)) ? [`the branch ${branch}`] : []),
+      ...((await onDisk()) ? [`the folder ${directory}`] : []),
+    ];
+    const reason = problem || 'Git gave no reason.';
+    return left.length
+      ? { status: 'partial', code: 'NOT_CREATED', message: `${reason}\nLeft: ${left.join(', ')}.` }
+      : { status: 'failure', code: 'NOT_CREATED', message: reason };
   }
   // > The author's own worktree script writes and needs the same note.
   await checkout.git(['config', `branch.${branch}.agentWorktreeBase`, commit]);
@@ -239,8 +243,9 @@ async function remove(
     stop('blocked', 'CONTAINS_WORKTREE', `The worktree ${inner.directory} lies inside it.`);
   if (samePlace(session, place)) {
     // > Git resolves links in the path. A session outside of any checkout keeps its own path.
+    // > Without an answer, the session may run there.
     const here = await Checkout.open(run, session, signal).catch((error: unknown) => {
-      if (error instanceof Stop) return { place: session };
+      if (error instanceof Stop && error.result.code !== 'GIT_NO_ANSWER') return { place: session };
       throw error;
     });
     if (within(place, here.place.directory, directory))
@@ -248,6 +253,7 @@ async function remove(
   }
 
   await checkout.requireIdle();
+  const merged = await requireMerged(checkout, target); // < May ask GitHub and take a while.
   const { changed, overlooked, ignored } = await unsaved(checkout);
   if (changed.length)
     stop(
@@ -261,16 +267,15 @@ async function remove(
       'OVERLOOKED_FILES',
       `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`,
     );
-  const merged = await requireMerged(checkout, target);
-  const named = discard.map((file) => file.replace(/\/+$/, ''));
-  const unnamed = ignored.filter(
-    (file) => !named.some((name) => `${file}/`.startsWith(`${name}/`)),
-  );
+  // > A folder around several of them does not count, because it may hold more than was named.
+  const bare = (file: string) => file.replace(/\/$/, '');
+  const named = new Set(discard.map(bare));
+  const unnamed = ignored.filter((file) => !named.has(bare(file)));
   if (unnamed.length)
     stop(
       'blocked',
       'IGNORED_FILES',
-      `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name the rest in \`discard\`.`,
+      `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name each of them in \`discard\`.`,
     );
 
   const { branch, head, into } = merged;

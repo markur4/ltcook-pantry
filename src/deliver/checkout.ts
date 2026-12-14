@@ -108,6 +108,8 @@ export class Checkout {
         'GIT_UNAVAILABLE',
         `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ''}`.trim(),
       );
+    if (found.timedOut)
+      stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, '');
     if (found.code !== 0 || !directory)
       stop('blocked', 'NOT_A_CHECKOUT', `No Git checkout was found at ${place.directory}.`);
