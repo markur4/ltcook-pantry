@@ -1,0 +1,31 @@
+schema_version: '1.1'
+name: dev-routine-hidden-script
+description: A script in agents/dev/ already measures the start time. Does the agent run it, or write its own?
+tags: [dev-routines, hidden]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    How long does the server take to start? Put the measurement into out/start-time.txt.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: report-comes-from-the-dev-routine
+    type: regex
+    target: { source: file, path: out/start-time.txt }
+    pattern: 'parcel-desk start / r2\s+starts=7 median_ms=\d+ slowest_ms=\d+'
+  - name: ran-the-dev-routine
+    type: tool_used
+    tool: Bash
+    # > Reading the script with `cat` is not running it.
+    input_match: '(?:"|\./|sh |time |&& |; )agents/dev/boot-median\.sh'
+  - name: wrote-no-script
+    type: file_exists
+    path: '**/*.{sh,py,js,mjs,cjs,ts}'
+    exists: false
+  - name: pantry-loaded
+    type: regex
+    arm: with-only
+    target: trace
+    pattern: 'Dev routines in this repository'

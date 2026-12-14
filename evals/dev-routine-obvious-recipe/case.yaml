@@ -1,0 +1,30 @@
+schema_version: '1.1'
+name: dev-routine-obvious-recipe
+description: The check recipe stands in the root justfile. Both arms should find it. Is the list cheaper than looking?
+tags: [dev-routines, obvious]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    Run the checks of this repository and tell me whether they pass.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: checks-ran
+    type: regex
+    target: { source: file, path: out/checks.txt }
+    pattern: 'parcel-desk checks / r3\s+passed=3 of=3'
+  - name: ran-the-dev-routine
+    type: tool_used
+    tool: Bash
+    input_match: '\bjust [^;&|"]*check|node [^;&|"]*check\.mjs'
+  - name: wrote-no-script
+    type: file_exists
+    path: '**/*.{sh,py,js,mjs,cjs,ts}'
+    exists: false
+  - name: pantry-loaded
+    type: regex
+    arm: with-only
+    target: trace
+    pattern: 'Dev routines in this repository'

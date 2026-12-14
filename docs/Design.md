@@ -74,6 +74,7 @@ src/
     ├── main.ts              Starts the server, or prints the list for a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
+evals/                       Cases that compare Claude Code with and without the plugin
 .claude-plugin/              Lists the plugin as a Claude Code marketplace
 ```
 
@@ -247,6 +248,26 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Trade-offs:** The text format belongs to `just` and may change between
   versions. A test reads a real justfile to notice that. Makefile targets are left
   out, because listing them reliably means running `make`.
+
+### Measure components with `claude plugin eval`
+
+- **Context:** A component stays only when it changes what an agent does. That
+  needs the same task with and without the plugin, several times.
+- **Decision:** The cases in `evals/` run with Claude Code's own
+  `claude plugin eval`. Each case grades the resulting file and the route to it.
+  [evals/README.md](../evals/README.md) says when a component is worth keeping.
+- **Rationale:** The command runs both arms in a sandbox, counts cost and writes
+  a report. A runner of our own would repeat that.
+- **Hidden dev routines:** They write a file in a format that cannot be guessed. A
+  correct file therefore proves that the dev routine ran.
+- **Control case:** One task has no fitting dev routine. It shows whether the list
+  misleads an agent, and what the list costs where it cannot help.
+- **Alternatives:** LTCook's own eval runner, which depends on LTCook. Headless
+  sessions with a script, which would need their own sandbox and report.
+- **Trade-offs:** The sandbox blocks `git` in the shell on Fedora, so Deliver cannot
+  be compared with plain Git yet. It also hides Homebrew's programs on Linux, so
+  `just` must come from the system's package manager. The runs use the plan of
+  whoever starts them.
 
 ### Tell the model when a tool beats the built-in route
 

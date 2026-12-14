@@ -1,0 +1,31 @@
+schema_version: '1.1'
+name: dev-routine-hidden-recipe
+description: A recipe in a just module already writes the size report. Does the agent run it, or write its own?
+tags: [dev-routines, hidden]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    I need a size report of the files in assets/. Put it into out/size-report.txt.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: report-comes-from-the-dev-routine
+    type: regex
+    target: { source: file, path: out/size-report.txt }
+    pattern: 'parcel-desk sizes / r4\s+label\.svg=1310\s+mark\.svg=742\s+van\.svg=2604\s+total=4656 limit=4096 verdict=OVER'
+  - name: ran-the-dev-routine
+    type: tool_used
+    tool: Bash
+    # > `just data weigh`, `just data::weigh`, or the recipe's own command.
+    input_match: '\bjust [^;&|"]*weigh|node [^;&|"]*weigh\.mjs'
+  - name: wrote-no-script
+    type: file_exists
+    path: '**/*.{sh,py,js,mjs,cjs,ts}'
+    exists: false
+  - name: pantry-loaded
+    type: regex
+    arm: with-only
+    target: trace
+    pattern: 'Dev routines in this repository'

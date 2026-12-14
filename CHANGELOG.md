@@ -14,6 +14,8 @@
   a session starts, resumes, is cleared or is compacted.
 - Server instructions and tool descriptions that say when a tool beats the
   built-in route.
+- An eval suite that compares Claude Code with and without the plugin.
+  `just eval` runs its first four cases, which measure the dev routine list.
 
 ### 🛠️ Changed
 
