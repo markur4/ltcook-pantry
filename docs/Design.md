@@ -188,7 +188,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Pull requests:** `pr` and `merge` need the GitHub CLI's login anyway, so their
   Git commands use it as well, and an SSH key is not involved.
 - **One command only:** The login is passed as options of a single Git command, which
-  replace the remote's own address for that command. No setting is written.
+  replace the remote's own address for that command. The remote's address and Git's
+  login settings stay as they are. Like any push, it records the branch's upstream.
 - **Who is waiting:** Each commit writes Git's trace to a temporary folder. After a
   timeout, the trace names the program that had started and not ended.
 - **Alternatives:** A separate push tool, which would repeat every rule of `push`.

@@ -346,9 +346,8 @@ test('reports a push the remote rejected', async () => {
 });
 
 test('says when the SSH key does not answer, and pushes with the GitHub login on request', async () => {
-  const { deliver, git, cook, at, mutations } = kitchen({
-    ...{ remote: true, ssh: 'sleep 20', seconds: 2 },
-  });
+  const kitchenware = { remote: true, ssh: 'sleep 20', seconds: 2 };
+  const { deliver, git, cook, at, mutations } = kitchen(kitchenware);
   const logins = () => readFileSync(at('logins'), 'utf8');
   const head = cook('pie');
   const settings = git('config', '--list', '--local');
@@ -372,6 +371,17 @@ test('says when the SSH key does not answer, and pushes with the GitHub login on
   expect(await deliver('merge', { head })).toMatchObject({ status: 'success' });
   expect(git('branch', '--format=%(refname:short)')).toBe('main');
   expect(git('--git-dir', at('remote.git'), 'branch', '--format=%(refname:short)')).toBe('main');
+}, 15_000);
+
+test('names the key when a push runs out of time and cannot be confirmed', async () => {
+  // > The first look at the remote succeeds. Everything after it waits.
+  const { deliver, cook, at, script } = kitchen({ remote: true, ssh: 'exit 1', seconds: 2 });
+  const serve = `for last; do :; done; last="\${last%% *}"; exec git "\${last#git-}" '${at('remote.git')}'`;
+  script('ssh', `[ -e '${at('seen')}' ] && sleep 20; touch '${at('seen')}'; ${serve}`);
+  cook('pie');
+  const waited = await deliver('push');
+  expect(waited).toMatchObject({ status: 'unknown', code: 'PUSH_UNCONFIRMED' });
+  expect(waited.message).toContain('The SSH key may be locked');
 }, 15_000);
 
 test('explains a refused key, and the GitHub login cannot overwrite or leave GitHub', async () => {
@@ -733,6 +743,18 @@ test('stops a command that takes too long, with everything it started', async ()
   await Bun.sleep(2200);
   expect(existsSync(late)).toBe(false);
 });
+
+test('ends a command that ignores the request to stop', async () => {
+  const { repo, at } = kitchen();
+  const { timedOut } = await createRun(process.env, false)(
+    { directory: repo },
+    'sh',
+    ['-c', `trap '' TERM; sleep 8; touch '${at('late')}'`],
+    { signal: new AbortController().signal, timeoutSeconds: 0.3 },
+  );
+  expect(timedOut).toBe(true);
+  expect(existsSync(at('late'))).toBe(false);
+}, 10_000);
 
 test('finds repositories inside WSL from Windows', () => {
   const home = locate('\\\\wsl.localhost\\Fedora\\home\\mk\\menu', undefined, 'win32');

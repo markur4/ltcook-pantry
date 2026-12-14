@@ -100,8 +100,9 @@ then stops with a message that says so, and the agent can choose another way:
 - `deliver_push` with `via: "gh"` pushes to GitHub with the login of the GitHub CLI.
 - `deliver_commit` with `unsigned: true` commits without a signature.
 
-Deliver uses neither unless the call asks for it, and it changes no Git setting.
-`deliver_pr` and `deliver_merge` always use the GitHub CLI's login.
+Deliver uses neither unless the call asks for it. The remote keeps its address, and
+Git keeps its own login settings. For a pull request, `deliver_pr` and
+`deliver_merge` always use the GitHub CLI's login.
 
 ### See the repository's dev routines
 

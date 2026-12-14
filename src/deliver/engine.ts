@@ -94,7 +94,7 @@ export function createDeliverEngine({
           .enum(['gh'])
           .optional()
           .describe(
-            "Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. Changes no Git setting.",
+            "Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. The remote keeps its address.",
           ),
       }),
       run: (input, operation) =>
@@ -261,8 +261,9 @@ async function commit(
   const recorded = await checkout.record(message, beforeMutation, { paths, unsigned });
   if ('code' in recorded) {
     const lines = ['The files are staged but not committed.', recorded.message];
-    // > The signer may have been refused by a person, so the choice stays with the caller.
-    if (['SIGNER_NO_ANSWER', 'SIGNING_FAILED'].includes(recorded.code))
+    // > Only a signer that does not answer is offered `unsigned`. A refused or unknown signature
+    // > may be a person's answer, so that choice stays with the caller and the user.
+    if (recorded.code === 'SIGNER_NO_ANSWER')
       lines.push(
         'Repeat the call once the signer works, or pass `unsigned: true` if the user accepts a commit without a signature.',
       );
@@ -367,7 +368,8 @@ async function push(
   return {
     status: unchanged ? 'failure' : 'unknown',
     code: unchanged ? 'PUSH_REJECTED' : 'PUSH_UNCONFIRMED',
-    message: excerpt(pushed),
+    // > A push that ran out of time printed nothing that could explain it.
+    message: pushed.timedOut ? unreachable(route, pushed).message : excerpt(pushed),
   };
 }
 

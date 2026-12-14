@@ -14787,7 +14787,7 @@ function createDeliverEngine({
       input: strictObject({
         ...inCheckout,
         target,
-        via: _enum(["gh"]).optional().describe("Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. Changes no Git setting.")
+        via: _enum(["gh"]).optional().describe("Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. The remote keeps its address.")
       }),
       run: (input, operation) => act((checkout, beforeMutation) => push(checkout, input, beforeMutation), input.checkout, operation)
     }),
@@ -14896,7 +14896,7 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
   const recorded = await checkout.record(message, beforeMutation, { paths, unsigned });
   if ("code" in recorded) {
     const lines = ["The files are staged but not committed.", recorded.message];
-    if (["SIGNER_NO_ANSWER", "SIGNING_FAILED"].includes(recorded.code))
+    if (recorded.code === "SIGNER_NO_ANSWER")
       lines.push("Repeat the call once the signer works, or pass `unsigned: true` if the user accepts a commit without a signature.");
     return { status: "partial", code: recorded.code, message: lines.join(`
 `) };
@@ -14966,7 +14966,7 @@ async function push(checkout, { target: named, via }, beforeMutation) {
   return {
     status: unchanged ? "failure" : "unknown",
     code: unchanged ? "PUSH_REJECTED" : "PUSH_UNCONFIRMED",
-    message: excerpt(pushed)
+    message: pushed.timedOut ? unreachable(route, pushed).message : excerpt(pushed)
   };
 }
 async function openPullRequest(checkout, input, beforeMutation) {
