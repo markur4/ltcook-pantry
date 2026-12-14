@@ -4,6 +4,7 @@ import {
   ErrorCode,
   ListToolsRequestSchema,
   McpError,
+  type Implementation,
 } from '@modelcontextprotocol/sdk/types.js';
 import * as z from 'zod';
 import type { Tool } from '../tools/tool.js';
@@ -13,12 +14,15 @@ export function createPantryServer({
   tools,
   workspace,
   version,
+  icons,
   instructions,
   onUnexpectedError,
 }: {
   tools: readonly Tool[];
   workspace: string;
   version: string;
+  /** Images that a harness may show for the server. */
+  icons?: Implementation['icons'];
   /** Tells the model when to use the tools. The harness shows it in every session. */
   instructions?: string;
   /** Receives errors the client only sees as a general message. */
@@ -27,7 +31,7 @@ export function createPantryServer({
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length) throw new Error('Pantry tools must have unique names.');
   const server = new Server(
-    { name: 'pantry', version },
+    { name: 'pantry', version, icons },
     { capabilities: { tools: {} }, instructions },
   );
 

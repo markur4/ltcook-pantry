@@ -25,6 +25,10 @@
   a password manager such as 1Password does not answer, and neither is used unless
   the call asks for it.
   ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
+- The LTCook icon and the Graffiti Jam banner. The README shows both. Codex reads
+  the logo, a small composer icon and the brand color from the portable manifest.
+  The Claude Code manifest names the icon for Anthropic's plugin directory, and the
+  MCP server announces the small icon when a harness connects.
 
 ### 🛠️ Changed
 
