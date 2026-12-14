@@ -13,7 +13,7 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 📐 `design`: decide what to build, why, and whether it is feasible | Ready |
 | 🗺️ `plan`: turn an agreed design into an implementation plan | Ready |
 | 🎯 `goal`: pursue an objective until its stopping conditions | Ready |
-| 🚚 [`deliver_*`](docs/Design.md#write-a-small-deliver-engine-instead-of-moving-ltcooks): commit, push, open pull requests and merge by fixed rules | Ready, pull requests not yet tried on GitHub |
+| 🚚 [`deliver_*`](docs/Design.md#write-a-small-deliver-engine-instead-of-moving-ltcooks): commit, push, open pull requests and merge by fixed rules | Ready, in trial on real pull requests ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)) |
 | 🧭 [`workflows_list`](#see-the-repositorys-dev-workflows): show the repository's dev workflows before the agent writes a script | Ready, effect not yet measured |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
