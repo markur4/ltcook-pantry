@@ -15130,7 +15130,7 @@ function parseJustList(list) {
     if (!text || indent === 0)
       continue;
     const depth = Math.round(indent / 4);
-    modules.splice(depth - 1);
+    modules.splice(Math.max(depth - 1, 0));
     if (text.startsWith("#"))
       above = text.replace(/^#\s*/, "");
     else if (/^\[.*\]$/.test(text))

@@ -4,11 +4,11 @@
 
 ## Dev routine list with complete names on Haiku 5.5, 2026-12-14
 
-**The change helped, and the list stays.** The list now shows a recipe in a module as
-`data weigh`. It showed `weigh` indented below `data:` before. The agent ran this
-recipe in 14 of 15 runs, up from 8 of 15 in the
+**Agents now run the recipe in a module almost every time, and the list stays.** The
+list now shows a recipe in a module as `data weigh`. It showed `weigh` indented below
+`data:` before. The agent ran this recipe in 14 of 15 runs, up from 8 of 15 in the
 [first measurement](#dev-routine-list-on-haiku-55-2026-12-14). With the pantry the
-score is 0.32 higher and the cost about 13 % lower than without it.
+score is 0.32 higher and the cost about 12 % lower than without it.
 
 | Case | Runs per arm | Score with | Score without | Cost with | Cost without | Tool calls with | Tool calls without |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -25,16 +25,16 @@ score is 0.32 higher and the cost about 13 % lower than without it.
   the recipe stands in `data/justfile`. Nine of those 10 then ran `just data weigh`,
   and one wrote its own report. The other five runs started with `just data weigh`.
 - **Only the changed case is compared with the first measurement.** If the change had
-  no effect, a difference as large as 8 and 14 of 15 would appear in about 4 % of such
-  comparisons (Fisher's exact test). The other cases ran five times per arm, which is
-  enough to notice a large loss and not a small one.
+  no effect, a difference as large as 8 and 14 of 15 would appear in about 3.5 % of such
+  comparisons (two-sided Fisher's exact test, p = 0.035). The other cases ran five times
+  per arm, which is enough to notice a large loss and not a small one.
 
 The runs: `just eval` with 5 runs per arm, then 10 more per arm of
-`dev-routine-hidden-recipe`. The split was fixed before the first run. 60 sessions, 0.24
-USD at list price. The list was loaded in all 30 runs with the pantry. Commit
-`aae752`, plugin 0.4.1, Claude Code 2.1.346, `just` 1.50.0 on Fedora in WSL. Plugin
-0.4.0 also changed the `design` and `plan` skills, which no case uses. The limits of
-the first measurement apply here too.
+`dev-routine-hidden-recipe`, as set before the first run. 60 sessions, 0.24 USD at list price. The list was loaded in
+all 30 runs with the pantry. Commit `aae752`, plugin 0.4.1, Claude Code 2.1.346, `just`
+1.50.0 on Fedora in WSL. The plugin changed from 0.3.0 to 0.4.1 in other ways too, such
+as the `design` and `plan` skills, which no case uses. These runs do not separate those
+changes from the name change. The limits of the first measurement apply here too.
 
 ## Dev routine list on Haiku 5.5, 2026-12-14
 

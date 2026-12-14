@@ -140,7 +140,7 @@ function parseJustList(list: string): Entry[] {
     const text = line.trim();
     if (!text || indent === 0) continue; // < The heading "Available recipes:".
     const depth = Math.round(indent / 4);
-    modules.splice(depth - 1); // < Leave the modules that ended above this line.
+    modules.splice(Math.max(depth - 1, 0)); // < Leave the modules that ended above this line.
     if (text.startsWith('#')) above = text.replace(/^#\s*/, '');
     else if (/^\[.*\]$/.test(text)) entries.push({ kind: 'group', depth, text });
     else if (/^[A-Za-z_][\w-]*:$/.test(text)) {
