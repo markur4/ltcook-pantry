@@ -2,9 +2,10 @@ import { afterEach, expect, test } from 'bun:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { build, notices } from '../build.js';
 
 const root = path.join(import.meta.dir, '..');
 const packaged = path.join(root, 'plugin/server/pantry.mjs');
@@ -13,13 +14,22 @@ afterEach(() => {
   if (place) rmSync(place, { recursive: true, force: true });
 });
 
-test('the packaged server is built from the current source', async () => {
-  const built = await Bun.build({
-    entrypoints: [path.join(root, 'src/mcp/main.ts')],
-    target: 'node',
-  });
-  const same = (await built.outputs[0]!.text()) === (await Bun.file(packaged).text());
-  expect(same, 'Run `bun run build`.').toBe(true);
+test('the packaged server and its license notices are built from the current source', async () => {
+  for (const [file, text] of Object.entries(await build())) {
+    const same = (await Bun.file(path.join(root, file)).text()) === text;
+    expect(same, `${file} is out of date. Run \`bun run build\`.`).toBe(true);
+  }
+});
+
+test('the build stops for a package without a license text', async () => {
+  place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
+  const folder = path.join(place, 'node_modules/@cook/salt');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, 'package.json'), '{ "name": "@cook/salt", "version": "1.0.0" }');
+  const used = [path.join(folder, 'index.js')];
+  await expect(notices(used)).rejects.toThrow('@cook/salt ships no license text.');
+  writeFileSync(path.join(folder, 'LICENSE'), 'Use it freely.');
+  expect(await notices(used)).toContain('## @cook/salt 1.0.0');
 });
 
 test('the packaged server merges a branch and lists dev routines in the project directory', async () => {

@@ -24,3 +24,7 @@ code is copied: LTCook parses the files, and the pantry formats `just --list`.
 `deliver-git.ts` and `deliver-remote.ts` in `runtime/src/operations/`: authorizing
 each mutation, confirming remote results, merging only the verified commit, and
 deleting a remote branch only while it still ends there.
+
+`plugin/server/pantry.mjs` contains npm packages. `bun run build` takes the list of
+packages from the bundler and their license texts from `node_modules/`, and writes both
+to `plugin/THIRD_PARTY_NOTICES.md`.

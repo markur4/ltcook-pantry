@@ -70,6 +70,7 @@ test.skipIf(!Bun.which('just'))(
         'set dotenv-load',
         'made := `touch ran`',
         'mod prep',
+        "mod pans 'tools/just/pans.just'",
         '',
         '# Serve the soup',
         "[group('Cook')]",
@@ -82,6 +83,8 @@ test.skipIf(!Bun.which('just'))(
         '',
       ].join('\n'),
       'prep/mod.just': 'mod sink\n\n# Peel things\npeel:\n    echo peel\n',
+      'tools/just/pans.just': 'scrub:\n    echo scrub\n',
+      'tools/just/package.json': '{ "scripts": { "shine": "x" } }',
       'prep/sink/mod.just': "[group('Water')]\nrinse times='2':\n    echo rinse\n",
       'prep/package.json': '{ "scripts": { "dev": "vite" } }',
       '.env': 'PASSWORD=hunter2\n',
@@ -89,13 +92,17 @@ test.skipIf(!Bun.which('just'))(
     expect((await list())?.text.split('\n')).toEqual([
       opening,
       'justfile, run with: just <recipe>',
-      '    prep:',
+      '    pans: (tools/just/pans.just)',
+      '        pans scrub',
+      '    prep: (prep/mod.just)',
       '        prep peel  # Peel things',
-      '        sink:',
+      '        sink: (prep/sink/mod.just)',
       '            [Water]',
       "            prep sink rinse times='2'",
       '    [Cook]',
       '    serve host="localhost" *ARGS  # Serve the soup',
+      'tools/just/package.json, run with: npm run <script>, in tools/just/',
+      '    shine',
       'prep/package.json, run with: npm run <script>, in prep/',
       '    dev',
     ]);
@@ -161,6 +168,52 @@ test('finds nothing in a folder without dev routines, even below another project
   const { list } = repository({ justfile: 'x', 'inner/notes.md': 'x' }, { prints: recipes });
   expect(await list({ folder: 'inner' })).toBeUndefined();
 });
+
+test.skipIf(!Bun.which('just'))(
+  'shows the dev routines of the session folder first, then those of the repository',
+  async () => {
+    const { list, at } = repository({
+      '.git': 'gitdir: elsewhere', // < A linked worktree has a file here in place of a folder.
+      justfile: 'mod oven\n\ncheck:\n    true\n',
+      'bun.lock': '',
+      'package.json': '{ "scripts": { "dev": "x" } }',
+      'agents/dev/probe.sh': '#!/bin/sh\n',
+      'oven/justfile': 'heat:\n    true\n',
+      'oven/package.json': '{ "scripts": { "bake": "x" } }',
+      'oven/trays/notes.md': 'x',
+    });
+    const ofRoot = [
+      'justfile, run with: just <recipe>',
+      '    check',
+      '    oven: (oven/justfile)',
+      '        oven heat',
+      'package.json, run with: bun run <script>',
+      '    dev',
+    ];
+    const ofModule = ['oven/package.json, run with: bun run <script>, in oven/', '    bake'];
+    const ofAgents = ['agents/dev/, run with: agents/dev/<file>', '    probe.sh'];
+    const start = (folder: string) => [
+      opening,
+      `This session is in ${folder}/. Run a command from the root with: cd "${at('')}"; <command>`,
+    ];
+    const lines = async (folder: string) => (await list({ folder }))?.text.split('\n');
+    expect(await lines('')).toEqual([opening, ...ofRoot, ...ofModule, ...ofAgents]);
+    expect(await lines('oven')).toEqual([
+      ...start('oven'),
+      'oven/justfile, run with: just <recipe>, in oven/',
+      '    heat',
+      ...ofModule,
+      ...ofRoot,
+      ...ofAgents,
+    ]);
+    expect(await lines('oven/trays')).toEqual([
+      ...start('oven/trays'),
+      ...ofRoot,
+      ...ofModule,
+      ...ofAgents,
+    ]);
+  },
+);
 
 test('leaves out comments, then parameters, to stay within the budget', async () => {
   const { list } = repository({ justfile: 'x' }, { prints: recipes });

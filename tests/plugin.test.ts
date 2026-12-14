@@ -75,6 +75,21 @@ test('the session-start hook prints the dev routines of the session directory', 
   }
 });
 
+test('no tracked file names the home folder of a real person', async () => {
+  const root = path.join(import.meta.dir, '..');
+  const listed = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' });
+  const files = listed.stdout.split('\0').filter(Boolean);
+  expect(files).toContain('package.json');
+  const found: string[] = [];
+  for (const file of files) {
+    const text = await Bun.file(path.join(root, file)).text();
+    // > The invented cook is the only person in the examples.
+    for (const [home, name] of text.matchAll(/(?:\/|\\)(?:home|Users)[/\\]+(\w[\w.-]*)/g))
+      if (name !== 'cook') found.push(`${file}: ${home}`);
+  }
+  expect(found).toEqual([]);
+});
+
 test('skills do not depend on LTCook', async () => {
   const dependent: string[] = [];
   for await (const file of new Glob('skills/**/*.md').scan(plugin)) {

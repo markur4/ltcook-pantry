@@ -58,6 +58,8 @@ plugin/                      What a harness installs
 ├── mcp.json, .mcp.json      Start the server, once per format
 ├── hooks/hooks.json         Claude Code hook that prints the dev routine list
 ├── server/pantry.mjs        MCP server and hook command, built from src/
+├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
+├── LICENSE                  Copy of the repository's license, built too
 └── skills/                  Agent Skills, shared by both
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
@@ -74,6 +76,7 @@ src/
     ├── main.ts              Starts the server, or prints the list for a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
+build.ts                     Writes the built files of plugin/
 evals/                       Cases that compare Claude Code with and without the plugin
 .claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
 package.json                 Its `pi` entry points Pi at plugin/skills
@@ -247,6 +250,29 @@ The engine has three duties that the seam cannot check, so engine tests must:
   without a shell and received the list for a repository in WSL. From Windows the
   command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
 
+### List the root's dev routines in a subfolder too
+
+- **Context:** A session can start below the root of a checkout. It got only the dev
+  routines of that folder, which usually has none.
+- **Decision:** The list shows the session folder's own dev routines first, then
+  those of the root, and all paths in it start at the root. The root is the nearest
+  folder above with a `.git` entry. A folder outside Git behaves as before.
+- **Alternative:** Walking up to the nearest justfile, as `just` does. Outside a
+  checkout that file can belong to another project.
+- **Trade-offs:** Folders between the session folder and the root are not listed. When
+  the session folder is also a `just` module of the root, its recipes appear twice,
+  each time with a command that works.
+
+### Start dev routines with the shell, not with a tool
+
+- **Context:** A repository in WSL needs another command than one on the same system.
+  [Issue 8](https://github.com/markur4/ltcook-pantry/issues/8) asked for either a
+  tested command in the list or a tool that runs a dev routine.
+- **Decision:** The list names the command, and no tool runs it. From Windows the
+  command worked in PowerShell and in Git Bash.
+- **Rationale:** The shell tool already has permission rules, background runs and live
+  output. A tool would have to repeat them.
+
 ### Call them dev routines
 
 - **Context:** The list first called its entries dev workflows. "Workflow" also
@@ -274,6 +300,12 @@ The engine has three duties that the seam cannot check, so engine tests must:
   the module out when they called it. With complete names the agent ran the recipe in
   14 of 15 runs, up from 8 of 15 before the change ([results](../evals/RESULTS.md)).
   The list grows by the name of the module for each of its recipes.
+- **The file of a module:** Its heading names the file, for example
+  `data: (data/justfile)`, because agents searched the root justfile for a module's
+  recipe. With the file name, 2 of 15 runs looked only there first, down from 10 of 15
+  ([results](../evals/RESULTS.md)). The file comes from `just --dump --dump-format json`,
+  which runs nothing either. An older `just` does not name it, and the heading then stays as it was. A
+  recipe from an `import` cannot be traced to its file.
 - **Unknown is not empty:** A source that cannot be read is listed as unknown with
   its reason. A missing `just` must not look like a repository without recipes.
 - **Trade-offs:** The text format belongs to `just` and may change between
@@ -343,6 +375,19 @@ The engine has three duties that the seam cannot check, so engine tests must:
   plugin MCP configuration from loading as this repository's own project
   configuration.
 
+### Build the license notices with the server
+
+- **Context:** The server contains the MCP SDK, Zod and the packages they need. Their
+  licenses require that the license text accompanies a copy, and an installed plugin
+  contains nothing from outside `plugin/`.
+- **Decision:** The build asks the bundler which packages it used, and writes their
+  names, versions and license texts to `plugin/THIRD_PARTY_NOTICES.md`. It also copies
+  the pantry's own license. A test fails when one of them is out of date.
+- **Rationale:** A list kept by hand would miss the packages that a dependency brings
+  along. Six of the eight bundled packages are of that kind.
+- **Trade-off:** The build stops for a package that ships no license text. Somebody
+  then has to look the license up and decide.
+
 ### Let each harness install the pantry with its own command
 
 - **Context:** The pantry is meant for any harness, but only Claude Code was
@@ -396,5 +441,3 @@ work. The next steps are:
 - **Does the dev routine list help other models?** It helped Claude Haiku 5.5 and,
   in a small test, Claude Sonnet 5.5 ([results](../evals/RESULTS.md)). Opus and Fable
   are not measured.
-- **Which license texts must ship with the server?** `pantry.mjs` contains the MCP
-  SDK, Zod and their dependencies. Add their notices before publishing.
