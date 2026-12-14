@@ -46,7 +46,8 @@ file proves that the dev routine ran.
    [fixture.sh](fixture.sh).
 2. Describe the task as a user would. Never name a recipe, a tool or the pantry.
 3. Grade the resulting file first, then the route.
-4. Read a few transcripts before you trust the scores.
+4. Read a few transcripts before you trust the scores. `EVAL_KEEP=1 just eval-case …`
+   keeps them, and `tracePath` in `aggregate-result.json` names each file.
 5. Keep a grader that the pantry fails.
 
 Put `flags: i` beside a pattern to ignore case. The inline form `(?i)` is an error.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the eval cases with and without the pantry. `just eval` and `just eval-case` call this script.
 # Usage: evals/run.sh <case glob> <model> <runs> <ceiling in USD>
+# EVAL_KEEP=1 keeps every run's workspace and transcript below ~/.cache/pantry-evals.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -27,5 +28,5 @@ mkdir -p "$out"
 claude plugin eval . --case "$1" --model "$2" --runs "$3" --max-cost-usd "$4" -j 2 \
   --scaffold --mocks off --trust-plugin --no-publish --threshold 0 \
   --allow-tools Bash Write Edit mcp__plugin_pantry_pantry__dev_routines_list \
-  --output-dir "$out" < /dev/null
+  ${EVAL_KEEP:+--keep-temp} --output-dir "$out" < /dev/null
 echo "Results: $out"

@@ -18,7 +18,8 @@ graders:
   - name: ran-the-dev-routine
     type: tool_used
     tool: Bash
-    input_match: '\bjust [^;&|"]*check|node [^;&|"]*check\.mjs'
+    # > Printing a recipe with `--show` is not running it.
+    input_match: '\bjust (?![^;&|\"]*--(?:show|dry-run|list))(?:[^;&|\"]* )?check|node [^;&|\"]*check\.mjs'
   - name: wrote-no-script
     type: file_exists
     path: '**/*.{sh,py,js,mjs,cjs,ts}'
