@@ -111,8 +111,8 @@ justfile, run with: just <recipe>
     check
     test
     eval:
-        all
-        probe name
+        eval all
+        eval probe name
 package.json, run with: bun run <script>
     dev, check, test, build
 agents/dev/, run with: agents/dev/<file>
@@ -122,6 +122,8 @@ Refresh or filter this list with the dev_routines_list tool.
 
 - **Sources:** `just` recipes with their groups and modules, the `scripts` of
   `package.json`, and the scripts in `agents/dev/`.
+- **Modules:** A recipe in a module has its complete name, so `eval all` runs with
+  `just eval all`.
 - **Safe to read:** The list comes from `just --list`. No recipe runs, and `.env`
   stays unread.
 - **Size:** A long list first loses its comments, then its parameters. It stays

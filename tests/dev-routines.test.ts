@@ -81,7 +81,8 @@ test.skipIf(!Bun.which('just'))(
         '    echo no',
         '',
       ].join('\n'),
-      'prep/mod.just': '# Peel things\npeel:\n    echo peel\n',
+      'prep/mod.just': 'mod sink\n\n# Peel things\npeel:\n    echo peel\n',
+      'prep/sink/mod.just': "[group('Water')]\nrinse times='2':\n    echo rinse\n",
       'prep/package.json': '{ "scripts": { "dev": "vite" } }',
       '.env': 'PASSWORD=hunter2\n',
     });
@@ -89,7 +90,10 @@ test.skipIf(!Bun.which('just'))(
       opening,
       'justfile, run with: just <recipe>',
       '    prep:',
-      '        peel  # Peel things',
+      '        prep peel  # Peel things',
+      '        sink:',
+      '            [Water]',
+      "            prep sink rinse times='2'",
       '    [Cook]',
       '    serve host="localhost" *ARGS  # Serve the soup',
       'prep/package.json, run with: npm run <script>, in prep/',
@@ -179,7 +183,7 @@ test('leaves out comments, then parameters, to stay within the budget', async ()
     '    [Checks] check, test',
     '    [Evals]',
     '    eval:',
-    '        [Evals] all, probe',
+    '        [Evals] eval all, eval probe',
   ]);
 
   const cut = (await list({ budget: 180 }))!;
@@ -198,7 +202,7 @@ test('a filter keeps the matching dev routines with their headings', async () =>
     '    [Evals]',
     '    eval:',
     '        [Evals]',
-    '        probe name',
+    '        eval probe name',
     'package.json, run with: npm run <script>',
     '    probe-all',
   ]);

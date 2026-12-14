@@ -13,6 +13,7 @@ export interface DevRoutineList {
 /** One line of a source. A module's dev routines stand one level deeper than its heading. */
 type Entry =
   | { kind: 'group' | 'module'; depth: number; text: string }
+  // > The name is what a caller types, so it includes the modules: `data weigh`.
   | { kind: 'devRoutine'; depth: number; name: string; signature: string; comment?: string };
 
 interface Source {
@@ -132,19 +133,25 @@ async function justSource(
 /** The lines of `just --list`: four spaces per level, groups in brackets, modules with a colon. */
 function parseJustList(list: string): Entry[] {
   const entries: Entry[] = [];
+  const modules: string[] = []; // < The modules around the current line, from the outside in.
   let above: string | undefined; // < `just` prints a long comment on a line of its own.
   for (const line of list.split('\n')) {
     const indent = line.length - line.trimStart().length;
     const text = line.trim();
     if (!text || indent === 0) continue; // < The heading "Available recipes:".
     const depth = Math.round(indent / 4);
+    modules.splice(depth - 1); // < Leave the modules that ended above this line.
     if (text.startsWith('#')) above = text.replace(/^#\s*/, '');
     else if (/^\[.*\]$/.test(text)) entries.push({ kind: 'group', depth, text });
-    else if (/^[A-Za-z_][\w-]*:$/.test(text)) entries.push({ kind: 'module', depth, text });
-    else {
-      const [signature = '', ...comment] = text.split(/\s+# /);
+    else if (/^[A-Za-z_][\w-]*:$/.test(text)) {
+      entries.push({ kind: 'module', depth, text });
+      modules.push(text.slice(0, -1));
+    } else {
+      const [own = '', ...comment] = text.split(/\s+# /);
       const described = comment.join(' # ') || above;
-      const name = signature.split(/\s/)[0]!;
+      // > Agents read an indented `weigh` as `just weigh`, which fails. They get the complete name.
+      const signature = [...modules, own].join(' ');
+      const name = [...modules, own.split(/\s/)[0]].join(' ');
       entries.push({ kind: 'devRoutine', depth, name, signature, comment: described });
       above = undefined;
     }
