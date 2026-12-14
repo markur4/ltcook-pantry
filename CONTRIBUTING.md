@@ -13,8 +13,9 @@ bun run check
 bun test
 ```
 
-`bun run build` writes `plugin/server/pantry.mjs`. Commit it with the source change,
-because installing the plugin does not build anything. A test compares the two.
+`bun run build` writes `plugin/server/pantry.mjs`, `plugin/THIRD_PARTY_NOTICES.md` and
+`plugin/LICENSE`. Commit them with the source change, because installing the plugin does
+not build anything. A test compares them with a fresh build.
 
 Check the packaging after changing anything under `plugin/` or `.claude-plugin/`:
 
@@ -40,7 +41,10 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
   [eval README](evals/README.md) has the full rule.
 - **Never depend on LTCook.** LTCook may depend on this repository.
 - **Keep skills self-contained.** Link only to files inside `plugin/`.
-- **Record copied material** in [PROVENANCE.md](PROVENANCE.md).
+- **Record copied material** in [PROVENANCE.md](PROVENANCE.md). The build writes the
+  licenses of bundled packages itself, and it stops for a package without a license text.
+- **Use invented paths.** The repository is public, so an example names
+  `/home/cook` and never a real person's home folder. A test checks every tracked file.
 - **Update both manifests together**: `plugin/plugin.json` and
   `plugin/.claude-plugin/plugin.json`, and `plugin/mcp.json` and `plugin/.mcp.json`.
 - **Raise the version when the plugin changes**, in `package.json` and in both

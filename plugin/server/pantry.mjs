@@ -14183,7 +14183,7 @@ class StdioServerTransport {
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.7.0",
+  version: "0.7.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -14191,7 +14191,7 @@ var package_default = {
   scripts: {
     check: "prettier --check . && tsc --noEmit",
     format: "prettier --write .",
-    build: "bun build src/mcp/main.ts --target=node --outfile=plugin/server/pantry.mjs"
+    build: "bun build.ts"
   },
   dependencies: {
     "@modelcontextprotocol/sdk": "1.32.2",

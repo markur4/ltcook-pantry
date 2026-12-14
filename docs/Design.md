@@ -58,6 +58,8 @@ plugin/                      What a harness installs
 ├── mcp.json, .mcp.json      Start the server, once per format
 ├── hooks/hooks.json         Claude Code hook that prints the dev routine list
 ├── server/pantry.mjs        MCP server and hook command, built from src/
+├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
+├── LICENSE                  Copy of the repository's license, built too
 └── skills/                  Agent Skills, shared by both
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
@@ -74,6 +76,7 @@ src/
     ├── main.ts              Starts the server, or prints the list for a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
+build.ts                     Writes the built files of plugin/
 evals/                       Cases that compare Claude Code with and without the plugin
 .claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
 package.json                 Its `pi` entry points Pi at plugin/skills
@@ -372,6 +375,19 @@ The engine has three duties that the seam cannot check, so engine tests must:
   plugin MCP configuration from loading as this repository's own project
   configuration.
 
+### Build the license notices with the server
+
+- **Context:** The server contains the MCP SDK, Zod and the packages they need. Their
+  licenses require that the license text accompanies a copy, and an installed plugin
+  contains nothing from outside `plugin/`.
+- **Decision:** The build asks the bundler which packages it used, and writes their
+  names, versions and license texts to `plugin/THIRD_PARTY_NOTICES.md`. It also copies
+  the pantry's own license. A test fails when one of them is out of date.
+- **Rationale:** A list kept by hand would miss the packages that a dependency brings
+  along. Six of the eight bundled packages are of that kind.
+- **Trade-off:** The build stops for a package that ships no license text. Somebody
+  then has to look the license up and decide.
+
 ### Let each harness install the pantry with its own command
 
 - **Context:** The pantry is meant for any harness, but only Claude Code was
@@ -425,5 +441,3 @@ work. The next steps are:
 - **Does the dev routine list help other models?** It helped Claude Haiku 5.5 and,
   in a small test, Claude Sonnet 5.5 ([results](../evals/RESULTS.md)). Opus and Fable
   are not measured.
-- **Which license texts must ship with the server?** `pantry.mjs` contains the MCP
-  SDK, Zod and their dependencies. Add their notices before publishing.
