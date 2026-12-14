@@ -17,6 +17,21 @@ test('both plugin manifests describe the same plugin', async () => {
   expect(portable).toEqual(claude);
 });
 
+test('Claude Code, Codex and Pi read the three methods from the same folder', async () => {
+  const root = path.join(import.meta.dir, '..');
+  const read = (file: string) => Bun.file(path.join(root, file)).json();
+  const [{ pi }, { plugins }] = await Promise.all([
+    read('package.json'),
+    read('.claude-plugin/marketplace.json'),
+  ]);
+  // > Claude Code and Codex reach the plugin's skills/ folder through the marketplace. Pi reads
+  // > the `pi` key of package.json.
+  const shared = path.join(plugins[0].source, 'skills');
+  expect(pi.skills.map((folder: string) => path.normalize(folder))).toEqual([shared]);
+  for (const method of ['design', 'plan', 'goal'])
+    expect(existsSync(path.join(root, shared, method, 'SKILL.md'))).toBe(true);
+});
+
 test('the session-start hook prints the dev routines of the session directory', async () => {
   const [{ command, args }] = (await json('hooks/hooks.json')).hooks.SessionStart[0].hooks;
   const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));

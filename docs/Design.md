@@ -75,14 +75,15 @@ src/
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
 evals/                       Cases that compare Claude Code with and without the plugin
-.claude-plugin/              Lists the plugin as a Claude Code marketplace
+.claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
+package.json                 Its `pi` entry points Pi at plugin/skills
 ```
 
 | Part | Standard | Reason |
 | --- | --- | --- |
 | Skills | [Agent Skills](https://agentskills.io) | The format these skills already use. |
 | Tools | MCP over stdio | Claude Code, Codex and others start such servers themselves. |
-| Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification) and [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. |
+| Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification), [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) and Pi packages | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. Codex reads the Claude Code marketplace, and Pi reads the `pi` entry of `package.json`. |
 | Hooks | [Claude Code hooks](https://code.claude.com/docs/en/hooks) | Agent Plugins 1.0 leaves hooks out. A hook file only starts a command of the packaged server, so another harness can call the same command. |
 | Subagents | None yet | Agent Plugins 1.0 leaves them out. Add them per harness when needed. |
 
@@ -318,6 +319,36 @@ The engine has three duties that the seam cannot check, so engine tests must:
   plugin MCP configuration from loading as this repository's own project
   configuration.
 
+### Let each harness install the pantry with its own command
+
+- **Context:** The pantry is meant for any harness, but only Claude Code was
+  documented and checked.
+- **Decision:** Claude Code and Codex install the plugin from
+  `.claude-plugin/marketplace.json`. Pi installs the repository as a package, and the
+  `pi` entry in `package.json` points it at `plugin/skills`. All three read the same
+  skill files, and a test keeps the two routes on one folder.
+- **Rationale:** Each harness keeps its own install and update commands, and no copy
+  is made for any of them.
+- **Trade-offs:** Pi gets the skills only. A Pi extension could start the server,
+  but no tool has earned that yet. Pi also runs `npm install` for the package,
+  although the packaged server already contains its dependencies. The server
+  inlines `package.json`, so any change to that file changes the plugin and needs
+  a new version.
+- **Evidence:** In isolated homes, Codex 0.171 installed the plugin, listed the
+  three skills in its rendered prompt and configured the server. Pi 1.3.0 installed
+  a checkout and loaded exactly the three skills.
+
+### Own the text of the three methods
+
+- **Context:** The design, plan and goal methods existed here, in LTCook and in
+  personal skill collections, and an edit in one copy did not reach the others
+  ([issue 21](https://github.com/markur4/ltcook-pantry/issues/21)).
+- **Decision:** The pantry owns the text of these methods. A personal skill
+  collection should load the plugin's skills and keep no copy of its own. LTCook's
+  copy is not kept in step.
+- **Rationale:** Requirement 4 lets LTCook depend on the pantry and never the
+  reverse, so only the pantry can be the source.
+
 ## What comes next
 
 The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the open
@@ -340,8 +371,5 @@ work. The next steps are:
 - **Does the dev routine list help other models?** On Claude Haiku 5.5 it raised the
   score from 0.67 to 0.99 at about 12 % lower cost
   ([results](../evals/RESULTS.md)). Other models are not measured.
-- **When do the dotfiles skills switch over?** The dotfiles `design`, `plan` and
-  `goal` skills read LTCook's copies of these methods. Until one source owns the
-  text, edits can drift apart.
 - **Which license texts must ship with the server?** `pantry.mjs` contains the MCP
   SDK, Zod and their dependencies. Add their notices before publishing.
