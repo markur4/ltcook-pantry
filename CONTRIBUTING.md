@@ -49,8 +49,12 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
 A model chooses a tool by its name and description. A tool that only says what it
 does stays unused next to the built-in route the model already knows.
 
-- **Name a tool `<area>_<action>`**, as in `deliver_status` and `workflows_list`.
+- **Name a tool `<area>_<action>`**, as in `deliver_status` and `dev_routines_list`.
   One job per tool. No acronyms and no `ltcook_` prefix.
+- **Say "dev routine"** for a `just` recipe, a package script or a script in
+  `agents/dev/` that a repository keeps for a recurring job. Always use both words,
+  and never call it a workflow: that word already names how agents work, Claude
+  Code's Workflow scripts and GitHub Actions.
 - **Write a description in three parts:** what the tool returns, when it beats the
   built-in route, and when to use something else.
 - **Keep the server instructions short.** `src/mcp/instructions.ts` says when to use

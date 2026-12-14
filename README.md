@@ -14,7 +14,7 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 🗺️ `plan`: turn an agreed design into an implementation plan | Ready |
 | 🎯 `goal`: pursue an objective until its stopping conditions | Ready |
 | 🚚 [`deliver_*`](docs/Design.md#write-a-small-deliver-engine-instead-of-moving-ltcooks): commit, push, open pull requests and merge by fixed rules | Ready, in trial on real pull requests ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)) |
-| 🧭 [`workflows_list`](#see-the-repositorys-dev-workflows): show the repository's dev workflows before the agent writes a script | Ready, effect not yet measured |
+| 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, effect not yet measured |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
@@ -64,9 +64,9 @@ already have personal skills with those names, both versions are listed.
 2. Start a new session in a repository that has a justfile or package scripts. A
    session that was already open has the plugin once it is resumed.
 3. Ask the session which command runs the checks. It can answer from the list of
-   dev workflows that the plugin put into its context, without calling a tool.
+   dev routines that the plugin put into its context, without calling a tool.
 4. Ask which pantry tools it has. It names the five `deliver_*` tools and
-   `workflows_list`.
+   `dev_routines_list`.
 
 ### Update it
 
@@ -92,15 +92,18 @@ rule to `permissions.allow` in your Claude Code settings:
 Name a single tool instead, such as `mcp__plugin_pantry_pantry__deliver_merge`, to
 allow only that one.
 
-### See the repository's dev workflows
+### See the repository's dev routines
+
+A dev routine is a command that the repository keeps for a recurring job: a `just`
+recipe, a package script or a script in `agents/dev/`.
 
 Agents remember nothing from earlier sessions. Without help they write a new
-script for a job that a recipe already does. The plugin therefore puts the list
-of dev workflows into the context when a session starts, resumes, is cleared or
-is compacted:
+script for a job that a dev routine already does. The plugin therefore puts the
+list of dev routines into the context when a session starts, resumes, is cleared
+or is compacted:
 
 ```text
-Dev workflows in this repository. Check here before you write a script.
+Dev routines in this repository. Check here before you write a script.
 justfile, run with: just <recipe>
     clean  # Remove build artifacts and caches.
     lock *ARGS  # Create the lock file.
@@ -114,7 +117,7 @@ package.json, run with: bun run <script>
     dev, check, test, build
 agents/dev/, run with: agents/dev/<file>
     probe.sh  # Measure how long the server takes to start.
-Refresh or filter this list with the workflows_list tool.
+Refresh or filter this list with the dev_routines_list tool.
 ```
 
 - **Sources:** `just` recipes with their groups and modules, the `scripts` of
@@ -125,11 +128,11 @@ Refresh or filter this list with the workflows_list tool.
   below 6,000 characters.
 - **WSL:** For a repository in WSL the list also names the command that reaches it
   from a Windows session.
-- **The tool:** `workflows_list` returns the same list on request and takes a
+- **The tool:** `dev_routines_list` returns the same list on request and takes a
   `filter`. It only reads, so you can allow it with
-  `mcp__plugin_pantry_pantry__workflows_list`.
+  `mcp__plugin_pantry_pantry__dev_routines_list`.
 
-A repository without workflows adds nothing to the context.
+A repository without dev routines adds nothing to the context.
 
 ## Use it elsewhere
 

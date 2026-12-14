@@ -8,7 +8,7 @@
 - A plugin for Claude Code with a portable Agent Plugins manifest.
 - Deliver tools that commit, push, open pull requests and merge. They also work on
   WSL repositories when Claude Code runs on Windows.
-- A `workflows_list` tool that lists `just` recipes, package scripts and the
+- A `dev_routines_list` tool that lists `just` recipes, package scripts and the
   scripts in `agents/dev/`, with the command that runs them.
 - A session-start hook for Claude Code that puts this list into the context when
   a session starts, resumes, is cleared or is compacted.
@@ -17,6 +17,9 @@
 
 ### 🛠️ Changed
 
+- **Breaking:** 💥 `workflows_list` is now `dev_routines_list`, without an alias.
+  The list and the documents say "dev routines" in place of "dev workflows". A
+  permission rule that names the old tool needs the new name.
 - On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
   shell and find the same programs as a terminal.
 

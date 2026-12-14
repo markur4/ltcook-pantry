@@ -22,7 +22,7 @@ test('the packaged server is built from the current source', async () => {
   expect(same, 'Run `bun run build`.').toBe(true);
 });
 
-test('the packaged server merges a branch and lists workflows in the project directory', async () => {
+test('the packaged server merges a branch and lists dev routines in the project directory', async () => {
   place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   const identity = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
   for (const role of ['AUTHOR', 'COMMITTER'])
@@ -50,11 +50,11 @@ test('the packaged server merges a branch and lists workflows in the project dir
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name)).toEqual([
       ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
-      'workflows_list',
+      'dev_routines_list',
     ]);
     // > The instructions reach every session. A tool they name must exist.
-    const named = client.getInstructions()?.match(/\b(?:deliver|workflows)_[a-z]+\b/g);
-    expect(named).toEqual(['workflows_list', 'deliver_status']);
+    const named = client.getInstructions()?.match(/\b(?:deliver|dev_routines)_[a-z]+\b/g);
+    expect(named).toEqual(['dev_routines_list', 'deliver_status']);
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
 
     const head = git('rev-parse', 'HEAD');
@@ -63,7 +63,7 @@ test('the packaged server merges a branch and lists workflows in the project dir
     expect(git('rev-parse', 'main^2')).toBe(head);
 
     writeFileSync(path.join(place, 'package.json'), '{ "scripts": { "simmer": "x" } }');
-    const list = await client.callTool({ name: 'workflows_list', arguments: {} });
+    const list = await client.callTool({ name: 'dev_routines_list', arguments: {} });
     expect(list.content).toEqual([{ type: 'text', text: expect.stringContaining('\n    simmer') }]);
   } finally {
     await client.close();

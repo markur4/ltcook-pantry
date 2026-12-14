@@ -19,7 +19,7 @@ everything reusable follows a standard that other harnesses read too.
 - **Purpose:** Keep using the best of LTCook while Claude Code is the main harness.
 - **Priorities:** Useful in daily work first, portable second, small always.
 - **Included now:** The Design, Plan and Goal methods as skills, five Deliver
-  tools, a list of the repository's dev workflows, and one plugin that packages
+  tools, a list of the repository's dev routines, and one plugin that packages
   them.
 - **Excluded now:** Changes to LTCook or to the dotfiles skills, and a release.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
@@ -45,9 +45,9 @@ everything reusable follows a standard that other harnesses read too.
   staged in the meantime.
 - The packaged server works on a repository in WSL when Windows starts it, and
   finds there the programs that the user's terminal finds.
-- A session in a repository with dev workflows has their list in its context from
-  the first turn. A repository without workflows adds nothing.
-- Listing workflows runs no code of the repository.
+- A session in a repository with dev routines has their list in its context from
+  the first turn. A repository without dev routines adds nothing.
+- Listing dev routines runs no code of the repository.
 
 ## Architecture
 
@@ -56,7 +56,7 @@ plugin/                      What a harness installs
 ├── plugin.json              Agent Plugins 1.0 manifest
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
-├── hooks/hooks.json         Claude Code hook that prints the workflow list
+├── hooks/hooks.json         Claude Code hook that prints the dev routine list
 ├── server/pantry.mjs        MCP server and hook command, built from src/
 └── skills/                  Agent Skills, shared by both
 src/
@@ -67,9 +67,9 @@ src/
 │   ├── engine.ts            The five actions
 │   ├── checkout.ts          Local Git facts and commits
 │   └── github.ts            Pull requests through the GitHub CLI
-├── workflows/
-│   ├── list.ts              Reads the workflow sources and writes the list
-│   └── tool.ts              The `workflows_list` tool
+├── dev-routines/
+│   ├── list.ts              Reads the dev routine sources and writes the list
+│   └── tool.ts              The `dev_routines_list` tool
 └── mcp/
     ├── main.ts              Starts the server, or prints the list for a hook
     ├── server.ts            Offers tools over MCP
@@ -201,14 +201,14 @@ The engine has three duties that the seam cannot check, so engine tests must:
   found in WSL. After it, `gh`, `just`, `rg` and `jq` are found too, and
   `deliver_status` shows the pull request.
 
-### Show the repository's dev workflows unasked
+### Show the repository's dev routines unasked
 
 - **Context:** An agent has no memory of earlier sessions. It writes a new script
   for a job that a `just` recipe already does, unless something shows it the
   recipes. A tool alone does not help, because calling it is the step agents skip.
-- **Decision:** `workflows_list` returns the list, and a session-start hook prints
-  the same list into the context when a session starts, resumes, is cleared or is
-  compacted. The server instructions carry only fixed guidance.
+- **Decision:** `dev_routines_list` returns the list, and a session-start hook
+  prints the same list into the context when a session starts, resumes, is cleared
+  or is compacted. The server instructions carry only fixed guidance.
 - **Sources:** `just` recipes, the `scripts` of `package.json` in the root and in
   the folders of `just` modules, and the files in `agents/dev/`.
 - **Rationale for the hook:** Its limit of 10,000 characters and its firing after
@@ -218,7 +218,19 @@ The engine has three duties that the seam cannot check, so engine tests must:
   start and compaction. Measuring whether that pays for itself is the next step.
 - **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
   without a shell and received the list for a repository in WSL. From Windows the
-  command takes about 0.7 s for LTCook and 0.1 s for a folder without workflows.
+  command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
+
+### Call them dev routines
+
+- **Context:** The list first called its entries dev workflows. "Workflow" also
+  names how agents work, Claude Code's Workflow scripts and GitHub Actions.
+- **Decision:** A `just` recipe, a package script or a script in `agents/dev/` is
+  a dev routine, and the tool is `dev_routines_list`. A routine is a fixed sequence
+  that is run again and again, and in programming something called by name.
+- **Alternatives:** Task, which already means assigned work. Recipe, which belongs
+  to `just` alone. Command, script and runbook.
+- **Trade-off:** No tool calls its entries routines, so the word is new to a
+  reader. The list explains it by showing recipes and scripts under the heading.
 
 ### Format `just --list` and parse no justfile
 
@@ -284,7 +296,7 @@ work. The next steps are:
 
 1. 📏 Measure sessions with and without the plugin
    ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The first
-   question is whether the workflow list makes agents reuse recipes.
+   question is whether the dev routine list makes agents reuse recipes.
 2. 🚚 Compare Deliver with plain Git on real work, and drop actions that do not
    help ([issue 9](https://github.com/markur4/ltcook-pantry/issues/9)).
 3. 🔎 Compare LTCook's file outline, Trace, Locate and semantic search with Claude
@@ -295,7 +307,7 @@ work. The next steps are:
 
 ## Open questions
 
-- **Does the workflow list change what an agent does?** The hook delivers the
+- **Does the dev routine list change what an agent does?** The hook delivers the
   list, and Claude Code adds a session-start hook's output to the context. Asked
   which command runs the checks, a fresh session answered from the list. It did so
   in one turn and without calling a tool

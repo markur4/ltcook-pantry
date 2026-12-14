@@ -1,37 +1,37 @@
-/** The dev workflows of a repository as compact text for an agent's context. */
+/** The dev routines of a repository as compact text for an agent's context. */
 import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import * as z from 'zod';
 import { excerpt, hostPath, type Place, type Run } from '../place/run.js';
 
-export interface WorkflowList {
+export interface DevRoutineList {
   text: string;
   /** Comments or parameters were left out to stay within the budget. */
   shortened: boolean;
 }
 
-/** One line of a source. A module's workflows stand one level deeper than its heading. */
+/** One line of a source. A module's dev routines stand one level deeper than its heading. */
 type Entry =
   | { kind: 'group' | 'module'; depth: number; text: string }
-  | { kind: 'workflow'; depth: number; name: string; signature: string; comment?: string };
+  | { kind: 'devRoutine'; depth: number; name: string; signature: string; comment?: string };
 
 interface Source {
-  /** Where the workflows are defined, such as `justfile`. */
+  /** Where the dev routines are defined, such as `justfile`. */
   title: string;
   /** How to run one, such as `just <recipe>`. */
   runWith?: string;
   entries: Entry[];
-  /** The workflows have nothing but a name, so they always share one line. */
+  /** The dev routines have nothing but a name, so they always share one line. */
   namesOnly?: boolean;
-  /** Why the source could not be read. Its workflows are unknown then, not absent. */
+  /** Why the source could not be read. Its dev routines are unknown then, not absent. */
   problem?: string;
 }
 
 const levels = ['full', 'signatures', 'names'] as const;
 type Level = (typeof levels)[number];
 
-/** The list for one checkout, or undefined when it defines no workflows. */
-export async function listWorkflows({
+/** The list for one checkout, or undefined when it defines no dev routines. */
+export async function listDevRoutines({
   run,
   place,
   signal,
@@ -41,11 +41,11 @@ export async function listWorkflows({
   run: Run;
   place: Place;
   signal: AbortSignal;
-  /** Keeps the workflows whose line, group, module or source contains this text. */
+  /** Keeps the dev routines whose line, group, module or source contains this text. */
   filter?: string;
   /** The most characters the text may have. */
   budget?: number;
-}): Promise<WorkflowList | undefined> {
+}): Promise<DevRoutineList | undefined> {
   const files = await readdir(hostPath(place)).catch(() => [] as string[]);
   // > `just` also finds a justfile in a folder above. That one belongs to another project.
   const justfile = files.find((name) => /^\.?justfile$/i.test(name));
@@ -71,11 +71,11 @@ export async function listWorkflows({
     )
     .filter(({ entries, problem }) => entries.length > 0 || problem !== undefined);
   if (sources.length === 0)
-    return wanted ? { text: `No workflow matches "${filter}".`, shortened: false } : undefined;
+    return wanted ? { text: `No dev routine matches "${filter}".`, shortened: false } : undefined;
 
   const there = await run.commandLine(place, '<command>');
   const opening = [
-    'Dev workflows in this repository. Check here before you write a script.',
+    'Dev routines in this repository. Check here before you write a script.',
     ...(place.distro
       ? [`The repository is inside WSL. From this session, run a command there with: ${there}`]
       : []),
@@ -145,7 +145,7 @@ function parseJustList(list: string): Entry[] {
       const [signature = '', ...comment] = text.split(/\s+# /);
       const described = comment.join(' # ') || above;
       const name = signature.split(/\s/)[0]!;
-      entries.push({ kind: 'workflow', depth, name, signature, comment: described });
+      entries.push({ kind: 'devRoutine', depth, name, signature, comment: described });
       above = undefined;
     }
   }
@@ -182,7 +182,7 @@ async function packageSource(
     title,
     runWith: `${program} run <script>${folder ? `, in ${folder}/` : ''}`,
     namesOnly: true,
-    entries: names.map((name) => ({ kind: 'workflow', depth: 1, name, signature: name })),
+    entries: names.map((name) => ({ kind: 'devRoutine', depth: 1, name, signature: name })),
   };
 }
 
@@ -203,7 +203,7 @@ async function agentSource(place: Place): Promise<Source | undefined> {
   const entries = await Promise.all(
     scripts.map(async (name): Promise<Entry> => {
       const comment = await firstComment(hostPath(place, 'agents/dev', name));
-      return { kind: 'workflow', depth: 1, name, signature: name, comment };
+      return { kind: 'devRoutine', depth: 1, name, signature: name, comment };
     }),
   );
   return { title, runWith: 'agents/dev/<file>', entries };
@@ -232,7 +232,7 @@ function isMissing(error: unknown): boolean {
 // ===============================================================
 // == Text
 
-/** The workflows that contain the text, or stand below a heading that does, with those headings. */
+/** The dev routines that contain the text, or stand below a heading that does, with those headings. */
 function select(entries: readonly Entry[], wanted: string): Entry[] {
   const kept = new Set<Entry>();
   // > The headings that apply to the current line.
@@ -247,7 +247,7 @@ function select(entries: readonly Entry[], wanted: string): Entry[] {
       if (holds) break;
       above.pop();
     }
-    if (entry.kind !== 'workflow') {
+    if (entry.kind !== 'devRoutine') {
       above.push(entry);
       continue;
     }
@@ -267,7 +267,7 @@ function render(source: Source, level: Level): string[] {
     return [
       head,
       ...entries.map((entry) => {
-        if (entry.kind !== 'workflow') return indent(entry.depth) + entry.text;
+        if (entry.kind !== 'devRoutine') return indent(entry.depth) + entry.text;
         const comment = level === 'full' && entry.comment ? `  # ${entry.comment}` : '';
         return indent(entry.depth) + entry.signature + comment;
       }),
@@ -277,7 +277,7 @@ function render(source: Source, level: Level): string[] {
   const lines: { depth: number; text: string; names: string[]; takes: number }[] = [];
   for (const entry of entries) {
     const last = lines.at(-1);
-    if (entry.kind !== 'workflow') {
+    if (entry.kind !== 'devRoutine') {
       const takes = entry.kind === 'module' ? entry.depth + 1 : entry.depth;
       lines.push({ depth: entry.depth, text: entry.text, names: [], takes });
     } else if (last?.takes === entry.depth) last.names.push(entry.name);
