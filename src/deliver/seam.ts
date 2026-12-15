@@ -1,5 +1,5 @@
 /**
- * The Deliver seam: the contract between the agent-facing `deliver_*` tools
+ * The Deliver seam: the contract between the agent-facing `git_deliver_*` tools
  * and the two parts that will change independently behind it.
  *
  * - The **engine** knows how to deliver: its actions, their inputs, Git and GitHub.
@@ -104,7 +104,7 @@ export function defineDeliverAction<Input extends z.ZodObject, Scope>(action: {
  * Join one engine and one host into the tools an agent sees, one per action.
  *
  * Harnesses such as Claude Code grant permission per tool. Separate tools let a
- * user allow `deliver_status` without also allowing `deliver_push`.
+ * user allow `git_deliver_status` without also allowing `git_deliver_push`.
  */
 export function createDeliverTools<Scope>({
   engine,
@@ -117,7 +117,7 @@ export function createDeliverTools<Scope>({
   onUnexpectedError?: (error: unknown) => void;
 }): Tool[] {
   return Object.entries(engine).map(([name, action]) => ({
-    name: `deliver_${name}`,
+    name: `git_deliver_${name}`,
     description:
       action.effect === 'read'
         ? action.description

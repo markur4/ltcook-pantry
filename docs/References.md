@@ -38,14 +38,14 @@ work. Update this page in the same change that closes an issue.
 | `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
 | Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session. | Measured together with `dev_routines_list`. |
 | Server instructions and tool descriptions | Pantry | Ready, [effect open](https://github.com/markur4/ltcook-pantry/issues/3) | Tell the model when to use the dev routine list and the Deliver tools, and that reading stays with plain Git. | Not measured. The sandbox of `claude plugin eval` blocks `git`, so the choice of tools cannot be measured yet ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). |
-| `deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request, checks, and the comments and reviews since the last push. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). |
-| `deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
-| `deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
-| `deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Not compared with plain Git. Title and body need no shell quoting, and no second pull request appears. |
-| `deliver_comment` | Pantry. LTCook has `publish-document` and `publish-index` | Ready | Writes a comment on the pull request under a name, or replaces the earlier one. | Not compared with `gh`. Nobody has to search for the earlier comment, and no second one appears ([decision](Design.md#read-and-write-pull-request-comments)). |
-| `deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | Not compared with plain Git. One call replaces the longest script of a delivery. |
-| `worktree_create` | Pantry. LTCook has a recipe and a command | Ready | Creates a branch in its own worktree, at one agreed place and from the newest target branch. | Not compared with plain Git. Git has no agreed place and does not fetch first. |
-| `worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
+| `git_deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request, checks, and the comments and reviews since the last push. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). |
+| `git_deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
+| `git_deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
+| `git_deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Not compared with plain Git. Title and body need no shell quoting, and no second pull request appears. |
+| `git_deliver_comment` | Pantry. LTCook has `publish-document` and `publish-index` | Ready | Writes a comment on the pull request under a name, or replaces the earlier one. | Not compared with `gh`. Nobody has to search for the earlier comment, and no second one appears ([decision](Design.md#read-and-write-pull-request-comments)). |
+| `git_deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | Not compared with plain Git. One call replaces the longest script of a delivery. |
+| `git_worktree_create` | Pantry. LTCook has a recipe and a command | Ready | Creates a branch in its own worktree, at one agreed place and from the newest target branch. | Not compared with plain Git. Git has no agreed place and does not fetch first. |
+| `git_worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
 | Worktree hook command | Pantry, for Claude Code settings | Ready | Gives Claude Code's own worktrees the rules of the two tools, when the user's settings name it. | Not compared. It is a second way to reach the two tools above. The plugin registers no hook, because a hook replaces Claude Code's way for everybody. |
 | `file_inspect` | Pantry. LTCook has `ltcook_explore_file` | Ready | Returns a small JSON, YAML, TOML or Markdown file whole and a large structured one as an overview, then one value, or one section of a long document. | Fewer characters than Read or Grep in 7 of 8 tasks on real files. Its heading map lost to a Grep for the headings and was removed ([decision](Design.md#read-structured-files-and-long-documents-with-file_inspect)). |
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Pantry. LTCook has `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Ready | Search through SearXNG, which the server starts in a container when no address is set, read pages as Markdown, read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
@@ -145,14 +145,14 @@ defaults to `main`.
 
 | Tool | Inputs | Changes something |
 | --- | --- | --- |
-| `deliver_status` | `checkout`, `target`, `commentsSince` with a time, which defaults to the last push | No |
-| `deliver_commit` | `paths`\*, `message`\*, `checkout`, `unsigned` | The local branch |
-| `deliver_push` | `checkout`, `target`, `via: "gh"` | The remote branch |
-| `deliver_pr` | `title` to open one, `body`, `draft`, `checkout`, `target` | The pull request |
-| `deliver_comment` | `name`\*, `body`\*, `pullRequest` with a number, which defaults to the branch's, `checkout` | The comment with that name |
-| `deliver_merge` | `head`\*, the full ID of the verified commit, `message`, `checkout`, `target` | The target branch, then the merged branch is removed |
-| `worktree_create` | `branch`\* as `<type>/<words-with-hyphens>`, `base`, `checkout`, `via: "gh"` | A new branch and folder |
-| `worktree_remove` | `checkout`\*, `target`, `discard` with the ignored files that may go | The folder and its local branch |
+| `git_deliver_status` | `checkout`, `target`, `commentsSince` with a time, which defaults to the last push | No |
+| `git_deliver_commit` | `paths`\*, `message`\*, `checkout`, `unsigned` | The local branch |
+| `git_deliver_push` | `checkout`, `target`, `via: "gh"` | The remote branch |
+| `git_deliver_pr` | `title` to open one, `body`, `draft`, `checkout`, `target` | The pull request |
+| `git_deliver_comment` | `name`\*, `body`\*, `pullRequest` with a number, which defaults to the branch's, `checkout` | The comment with that name |
+| `git_deliver_merge` | `head`\*, the full ID of the verified commit, `message`, `checkout`, `target` | The target branch, then the merged branch is removed |
+| `git_worktree_create` | `branch`\* as `<type>/<words-with-hyphens>`, `base`, `checkout`, `via: "gh"` | A new branch and folder |
+| `git_worktree_remove` | `checkout`\*, `target`, `discard` with the ignored files that may go | The folder and its local branch |
 | `dev_routines_list` | `checkout`, `filter` | No |
 | `file_inspect` | `file`\*, and `path` for JSON, YAML and TOML or `section` for Markdown | No |
 | `web_search` | `queries`\*, one to four, `language`, which defaults to `en`, `results` per query, 8 by default and 20 at most | No. The first call can start a container. |
@@ -168,8 +168,8 @@ After `partial` or `unknown`, look at the current state before you repeat the ca
 ## Permission names
 
 Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for example
-`mcp__plugin_pantry_pantry__deliver_merge`. An allow rule can end with `*`, as in
-`mcp__plugin_pantry_pantry__deliver_*`. The
+`mcp__plugin_pantry_pantry__git_deliver_merge`. An allow rule can end with `*`, as in
+`mcp__plugin_pantry_pantry__git_deliver_*`. The
 [settings example](EXAMPLES.md#claude-code-settings-for-everyday-use) uses them.
 
 ## Environment variables
@@ -193,8 +193,8 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 
 | What | Limit |
 | --- | --- |
-| Comments in `deliver_status` | The newest 100 comments, the newest 100 reviews and the first 100 line comments of each review are read. The newest 20 since the last push are shown, with 2,000 characters each. `moreNew` counts the other new ones, and `notRead` counts those beyond the 100. |
-| Text for `deliver_comment` | 65,000 characters |
+| Comments in `git_deliver_status` | The newest 100 comments, the newest 100 reviews and the first 100 line comments of each review are read. The newest 20 since the last push are shown, with 2,000 characters each. `moreNew` counts the other new ones, and `notRead` counts those beyond the 100. |
+| Text for `git_deliver_comment` | 65,000 characters |
 | Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
 | `file_inspect`, whole file | Under 4,000 characters |
 | `file_inspect`, overview | About 2,000 characters and a header line |

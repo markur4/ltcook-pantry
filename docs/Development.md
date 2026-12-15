@@ -118,7 +118,7 @@ src/
 │   ├── remote.ts            The way to the remote, and why it does not answer
 │   └── github.ts            Pull requests through the GitHub CLI
 ├── worktree/
-│   ├── tools.ts             The `worktree_create` and `worktree_remove` tools
+│   ├── tools.ts             The `git_worktree_create` and `git_worktree_remove` tools
 │   └── hook.ts              The command for Claude Code's two worktree hooks
 ├── dev-routines/
 │   ├── list.ts              Reads the dev routine sources and writes the list
@@ -152,8 +152,10 @@ package.json                 Its `pi` entry points Pi at plugin/skills
 A model chooses a tool by its name and description. A tool that only says what it
 does stays unused next to the built-in route the model already knows.
 
-- **Name a tool `<area>_<action>`**, as in `deliver_status` and `dev_routines_list`.
-  One job per tool. No acronyms and no `ltcook_` prefix.
+- **Name a tool `<area>_<action>`**, as in `git_deliver_status` and `dev_routines_list`.
+  One job per tool. No acronyms and no `ltcook_` prefix. A tool that works on Git starts
+  with `git_`, and its area follows
+  ([why](Design.md#start-the-names-of-git-tools-with-git_)).
 - **Say "dev routine"** for a `just` recipe, a package script or a script in
   `agents/dev/` that a repository keeps for a recurring job. Always use both words,
   and never call it a workflow: that word already names how agents work, Claude

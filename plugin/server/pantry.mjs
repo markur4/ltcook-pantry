@@ -109124,7 +109124,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.16.0",
+  version: "0.17.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -109902,7 +109902,7 @@ function createDeliverTools({
   onUnexpectedError
 }) {
   return Object.entries(engine).map(([name, action]) => ({
-    name: `deliver_${name}`,
+    name: `git_deliver_${name}`,
     description: action.effect === "read" ? action.description : `${action.description} After "unknown" or "partial", inspect the current state before retrying.`,
     inputSchema: action.inputSchema,
     readOnly: action.effect === "read",
@@ -110439,7 +110439,7 @@ async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutat
   const user = await checkout.checkoutOf(branch);
   if (user) {
     data.branchKeptAt = user.place.directory;
-    data.next = "Once no session works in that worktree, remove it and its branch with `worktree_remove`.";
+    data.next = "Once no session works in that worktree, remove it and its branch with `git_worktree_remove`.";
     return;
   }
   await beforeMutation("delete the local branch");
@@ -112189,7 +112189,7 @@ function createWorktreeTools({
 }) {
   return [
     {
-      name: "worktree_create",
+      name: "git_worktree_create",
       description: "Create a branch in its own worktree, so that work on it leaves the current checkout alone. Use it in place of `git worktree add`: without a `base` it fetches and starts from the newest target branch, and every worktree lies at `~/_WORKTREES/<repository>/<branch>`, or below `$AGENT_WORKTREES` when that is set. Returns the folder, the base and the commit. It installs no dependencies. For a branch that exists already, use plain git.",
       inputSchema: schema(creation),
       readOnly: false,
@@ -112203,7 +112203,7 @@ function createWorktreeTools({
       }
     },
     {
-      name: "worktree_remove",
+      name: "git_worktree_remove",
       description: "Remove a finished worktree and its local branch. Use it in place of `git worktree remove` and `git branch -D`: it refuses while the branch is not merged, a file is uncommitted, or this session runs there, and it names ignored files such as `.env`, which git deletes without a word. Returns what was removed and where the branch was merged. To drop work that is not merged, ask the user and use plain git.",
       inputSchema: schema(removal),
       readOnly: false,
@@ -113121,10 +113121,10 @@ ${text}`;
 var instructions = [
   "Pantry tools for the repository of this session.",
   "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
-  "- To commit, push, open a pull request, comment on it or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
-  "- For a new branch in its own worktree, use worktree_create. Once it is merged, worktree_remove removes it and refuses when something would be lost.",
+  "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
+  "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
   "- For a JSON, YAML, TOML or Markdown file, file_inspect returns a small file whole, a large structured one as an overview, then one value, and one section of a long document.",
-  "- deliver_status answers branch, changes, pull request, checks and new comments in one call."
+  "- git_deliver_status answers branch, changes, pull request, checks and new comments in one call."
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages.";
