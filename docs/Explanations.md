@@ -207,7 +207,7 @@ by fixed rules. Each action is one tool, because Claude Code grants permission p
 
 | Tool | The rule it keeps |
 | --- | --- |
-| `git_deliver_status` | Changes nothing. Shows the branch and its changes with the pull request, its checks, its [new comments](#pull-request-comments) and whether it merges. Or any other pull request by its number or address. |
+| `git_deliver_status` | Changes nothing. Shows the branch and its changes with the pull request, its checks, its [new comments](#pull-request-comments) and whether it merges. Given a number or address, it shows that pull request instead, with its text. |
 | `git_deliver_commit` | Only the named paths. Unsigned only when the caller asks for it or the signer is known to be broken, never by itself after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
 | `git_deliver_push` | Never forces, refuses the target branch, and confirms what arrived. Uses the GitHub CLI's login only when the caller asks for it. |
 | `git_deliver_pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |

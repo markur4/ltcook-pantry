@@ -15,16 +15,19 @@ was the first choice. In all others it was `gh`.
 | Variant | Haiku 5.5 | Opus 5.5 |
 | --- | --- | --- |
 | Version 0.18.0 | 0 of 12 | 0 of 9 |
-| Any pull request, and instructions that name `gh pr view` | 6 of 12 | 9 of 9 |
-| The same, with the description in view from the start | 12 of 12 | 9 of 9 |
+| First draft: any pull request, and instructions that name `gh pr view` | 6 of 12 | 9 of 9 |
+| First draft, with the description in view from the start | 12 of 12 | 9 of 9 |
+| Version 0.19.0: clearer instructions, and the text of every comment | 10 of 12 | 9 of 9 |
 
 - **How:** headless sessions without the user's settings. They were allowed the status tool
   and five read-only forms of `gh pr`. `gh` worked, so both ways were open.
-- **Found by the test:** For the comments, every run of Opus 5.5 also needed `gh`, because the
-  status hid the text of comments that the pantry had written. It now shows them when the
-  call names the pull request. Three more runs then needed the tool alone.
+- **Found by the test:** For the comments, every run of Opus 5.5 with the first draft also
+  needed `gh`, because the status hid the text of comments that the pantry had written. It
+  now shows them when the call names the pull request. With version 0.19.0, every run that
+  chose the tool needed nothing else.
 - **Limits:** The questions name the pull request and ask for nothing else. In real sessions
-  a lookup is often one line of a longer script.
+  a lookup is often one line of a longer script. With 12 runs, 6 and 10 may also differ by
+  chance.
 
 **Reading a file.** Four questions: one section of a document with 30 sections, one entry of
 a lock file with 220 packages, a small CI file, and a short guide.

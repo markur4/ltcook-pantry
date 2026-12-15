@@ -71,8 +71,9 @@
   `readComments` from `ltcook-pantry/deliver/comments`, without a checkout.
   ([#57](https://github.com/markur4/ltcook-pantry/issues/57))
 - `git_deliver_status` shows any pull request when the call names it with `pullRequest`: a
-  number, `owner/repository#12` or an address. The last two need no checkout. Every answer
-  also says whether the pull request merges without a conflict.
+  number, `owner/repository#12` or an address. The last two need no checkout. An open pull
+  request also says whether it merges without a conflict, or `null` while GitHub has not
+  worked that out yet.
   ([#65](https://github.com/markur4/ltcook-pantry/issues/65))
 - A Claude Code session that starts in a Git checkout also gets the state of its
   repository: how far the branch and the local `main` are from the remote, the eight
@@ -129,7 +130,7 @@
 
 - **Breaking:** 💥 The `file_inspect` tool, which read JSON, YAML, TOML and Markdown files in
   parts. Agents did not call it in real sessions. In a test they answered as well without
-  it, and for no more. Remove it from your permission rules.
+  it, and it made no answer cheaper. Remove it from your permission rules.
   ([#65](https://github.com/markur4/ltcook-pantry/issues/65))
 - `docs/Components.md`. Its tables are now in
   [References](docs/References.md#components).

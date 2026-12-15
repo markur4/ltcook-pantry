@@ -102745,9 +102745,13 @@ class GitHub {
   async mergeable(pr) {
     if (typeof pr.mergeable === "boolean")
       return pr.mergeable;
-    for (const wait of [0, 1500]) {
+    for (const wait of pr.mergeable === null ? [1500] : [0, 1500]) {
       await setTimeout2(wait, undefined, { signal: this.caller.signal });
-      const { mergeable } = await this.reload(pr);
+      const current = await this.reload(pr).catch(() => {
+        this.caller.signal.throwIfAborted();
+        return;
+      });
+      const mergeable = current?.mergeable;
       if (typeof mergeable === "boolean")
         return mergeable;
     }
@@ -103208,6 +103212,10 @@ async function anyPullRequest(github, number, commentsSince) {
   const { pullRequest, ...rest } = await details(github, pr, {
     since: commentsSince,
     ownText: true
+  }).catch(() => {
+    github.caller.signal.throwIfAborted();
+    const name = `${github.repository}#${number}`;
+    stop("failure", "GITHUB_UNAVAILABLE", `GitHub did not answer every request for ${name}.`);
   });
   const text = shorten(pr.body?.trim() ?? "", shownText);
   return {
@@ -105083,7 +105091,7 @@ var instructions = [
   "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
   "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
-  "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. It answers state, text, checks, new comments and whether it can be merged, for this branch or for any pull request by its number or address."
+  "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text."
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages.";

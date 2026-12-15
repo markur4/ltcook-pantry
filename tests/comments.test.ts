@@ -187,6 +187,20 @@ test('status says whether the pull request merges, or that GitHub does not know 
   expect(await mergeable(null)).toBe(null);
 });
 
+test('a failed request hides no more of a pull request than it has to', async () => {
+  const { deliver, change } = await served();
+  const unavailable = { status: 'failure', code: 'GITHUB_UNAVAILABLE' };
+  change({ refuse: 'pull' });
+  expect((await deliver('status')).data).toMatchObject({
+    ...{ pullRequest: { number: 1, state: 'open', mergeable: null }, checks: { total: 2 } },
+  });
+  expect(await deliver('status', { pullRequest: 1 })).toMatchObject(unavailable);
+  change({ refuse: 'checks' });
+  expect(await deliver('status', { pullRequest: 1 })).toMatchObject({
+    ...{ ...unavailable, message: expect.stringContaining('cook/menu#1') },
+  });
+});
+
 // == Writing
 
 test('writes a named comment once, then updates it and leaves others alone', async () => {

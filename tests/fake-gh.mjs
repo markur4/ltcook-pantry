@@ -21,6 +21,12 @@ const view = (pr) => ({
   head: { ref: pr.head, sha: pr.merged_at || pr.state === 'closed' ? pr.sha : tip(pr.head) },
   base: { ref: pr.base },
 });
+// > A list never says whether a pull request merges. Only a request for one pull request does.
+const listed = (pr) => {
+  const shown = view(pr);
+  delete shown.mergeable;
+  return shown;
+};
 
 const args = process.argv.slice(2);
 if (args.join(' ') === 'auth git-credential get') {
@@ -85,6 +91,7 @@ if (args[0] === 'pr' && args[1] === 'ready') {
     ({ number }) => number === Number(/^pulls\/(\d+)/.exec(endpoint)?.[1]),
   );
   if (endpoint.startsWith('commits/')) {
+    if (state.refuse === 'checks') fail(502, 'Bad gateway');
     reply = {
       total_count: 2,
       check_runs: [
@@ -141,8 +148,8 @@ if (args[0] === 'pr' && args[1] === 'ready') {
       console.error('connection reset');
       process.exit(1);
     }
-  } else if (pr)
-    reply = { mergeable: true, ...view(pr) }; // < A list never says this.
+  } else if (state.refuse === 'pull' && endpoint.startsWith('pulls/')) fail(502, 'Bad gateway');
+  else if (pr) reply = { mergeable: true, ...view(pr) };
   else if (/^pulls\/\d+$/.test(endpoint)) fail(404, 'Not Found');
   else if (endpoint.startsWith('pulls?state=open&sort=updated&direction=desc&')) {
     const limit = Number(new URL(url, 'https://x').searchParams.get('per_page'));
@@ -150,12 +157,12 @@ if (args[0] === 'pr' && args[1] === 'ready') {
       .filter(({ state }) => state === 'open')
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
       .slice(0, limit)
-      .map(view);
+      .map(listed);
   } else {
     const branch = new URL(url, 'https://x').searchParams.get('head');
     reply = state.pulls
       .filter(({ head }) => `cook:${head}` === branch)
-      .map(view)
+      .map(listed)
       .reverse();
   }
 }

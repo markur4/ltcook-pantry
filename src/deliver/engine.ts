@@ -284,6 +284,10 @@ async function anyPullRequest(
   const { pullRequest, ...rest } = await details(github, pr, {
     since: commentsSince,
     ownText: true,
+  }).catch(() => {
+    github.caller.signal.throwIfAborted();
+    const name = `${github.repository}#${number}`;
+    stop('failure', 'GITHUB_UNAVAILABLE', `GitHub did not answer every request for ${name}.`);
   });
   const text = shorten(pr.body?.trim() ?? '', shownText);
   return {

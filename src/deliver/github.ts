@@ -154,9 +154,15 @@ export class GitHub {
   /** Whether an open pull request merges without a conflict, or null when GitHub does not say. */
   async mergeable(pr: PullRequest): Promise<boolean | null> {
     if (typeof pr.mergeable === 'boolean') return pr.mergeable;
-    for (const wait of [0, 1500]) {
+    // > Only a list leaves the answer out. `null` means that GitHub was asked and starts to work it out.
+    for (const wait of pr.mergeable === null ? [1500] : [0, 1500]) {
       await setTimeout(wait, undefined, { signal: this.caller.signal });
-      const { mergeable } = await this.reload(pr);
+      // > A failed request must not hide the checks and the comments. A cancelled one still stops.
+      const current = await this.reload(pr).catch(() => {
+        this.caller.signal.throwIfAborted();
+        return undefined;
+      });
+      const mergeable = current?.mergeable;
       if (typeof mergeable === 'boolean') return mergeable;
     }
     return null;

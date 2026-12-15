@@ -156,10 +156,10 @@ place in the pantry are in the
   that it does not know. The tool asks again after a moment. `null` means that GitHub still
   did not know.
 - **Result:** On three questions about pull requests, Opus 5.5 chose the tool first in 9 of 9
-  runs and Haiku 5.5 in 6 of 12. Before, both always chose `gh` ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)).
-- **Not loaded from the start:** With its description in view from the start, Haiku 5.5
-  chose the tool in 12 of 12 runs. That costs context in every session, and Opus 5.5 did not
-  need it.
+  runs and Haiku 5.5 in 10 of 12. Before, both always chose `gh` ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)).
+- **Not loaded from the start:** Claude Code can show the description of a tool from the
+  start. With a first draft, that raised Haiku 5.5 from 6 to 12 of 12 runs. It costs context
+  in every session, and the final text came close without it.
 - **Alternative:** A separate tool for other pull requests. It would be one more name to
   know, with nearly the same answer.
 - **Open:** Real sessions mix such a lookup with other commands in one script.
@@ -490,8 +490,9 @@ place in the pantry are in the
 - **The test:** Claude Code shows only the name of an MCP tool until the model asks for
   more. A variant of the plugin showed the description from the start and named `cat`,
   `sed -n` and Read as what the tool replaces. Opus 5.5 then used it in 10 of 12 reading
-  tasks, and Haiku 5.5 in none of 20. Every answer was right with and without the tool, and
-  no model worked for less ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)).
+  tasks, and Haiku 5.5 in none of 20. Every answer was right with and without the tool. The
+  tool made nothing cheaper: Opus 5.5 spent 9.9 ct per task with the description in view, and
+  7.8 ct without the tool ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)).
 - **Why fewer characters did not help:** Without the tool, Opus 5.5 answered with one to
   three calls of Read or Grep. There was little left to save.
 - **What goes with it:** the parsers for YAML and TOML, about 8,300 of the 115,000 lines of

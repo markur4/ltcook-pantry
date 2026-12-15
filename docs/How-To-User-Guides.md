@@ -75,7 +75,8 @@ These steps are for Claude Code:
 3. Ask the session which command runs the checks. It can answer from the list of
    dev routines that the plugin put into its context, without calling a tool.
 4. Ask which pantry tools it has. It names the six `git_deliver_*` tools, the two
-   `git_worktree_*` tools and `dev_routines_list`. The four `web_*` tools appear only where their [requirements](References.md#requirements) are met.
+   `git_worktree_*` tools and `dev_routines_list`. The four `web_*` tools appear only where
+   their [requirements](References.md#requirements) are met.
 
 ## Update it
 
