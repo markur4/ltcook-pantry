@@ -113,8 +113,8 @@ work.
 
 ### Ported and replaced features
 
-A port, a rewrite or a replacement removes every feature that the new version lacks.
-The user often assumes that a port keeps everything, so say plainly what happens.
+When you port, rewrite or replace code, every feature that the new version lacks counts
+as removed. The user often assumes that a port keeps everything, so say plainly what happens.
 
 1. Read the old code and its tests, also when they live in another repository.
 2. Say whether the Plan copies and adapts the old code or rewrites it. Copy by default.
@@ -127,9 +127,8 @@ The user often assumes that a port keeps everything, so say plainly what happens
 5. Plan to run the old tests against the new version, and name each test that is left
    out.
 
-A feature that the work removes without a replacement belongs in the same table. A
-comparison that the old version lost is a reason to advise its removal, and the user
-decides.
+A feature that the work removes without a replacement belongs in the same table. When it
+lost a comparison, that is a reason to advise its removal. The user decides.
 
 ### Tasks & Delegation
 
