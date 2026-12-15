@@ -46,15 +46,19 @@ A reader finds each decision in one of them and never has to compare the two.
 Planning and implementation can both bring up a new decision or show that an
 earlier one was wrong. Whatever the reason, update the Design first, then the
 parts of the Plan that depend on it, and only then continue the affected work.
-Raise the Plan's revision whenever its content changes. Because every change
-reaches both documents, they describe at the end what was actually built and how.
-Keep their final text where a reader finds it later, for example in the
-repository's documentation or in the pull request.
+Raise the Plan's revision whenever its content changes. At the end, the two
+documents describe what was actually built and how.
 
 A material change to the Design, the change scope or the authorization needs the
 user's approval again. Report a smaller change in your next message and continue.
 Keep the revision that the user approved retrievable, for example in a commit or
 a posted comment, and name that place in the Plan.
+
+Both documents outlive the work. Before their working copies leave the branch,
+put the Design's decisions where the repository keeps its decisions, for example
+in `docs/Design.md`, and the final Plan in the pull request. When the repository
+has no such place, the final Design goes into the pull request too. Whoever
+assembles the candidate checks that both texts are there.
 
 ## Investigate the repository
 
