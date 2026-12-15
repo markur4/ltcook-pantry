@@ -14186,7 +14186,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.9.0",
+  version: "0.9.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -15243,6 +15243,7 @@ async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutat
   const user = await checkout.checkoutOf(branch);
   if (user) {
     data.branchKeptAt = user.place.directory;
+    data.next = "Once no session works in that worktree, remove it and its branch with `worktree_remove`.";
     return;
   }
   await beforeMutation("delete the local branch");
@@ -15562,7 +15563,7 @@ function createDevRoutinesTool(run) {
 }
 
 // src/worktree/tools.ts
-import { lstat } from "node:fs/promises";
+import { lstat, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path4 from "node:path";
 var creation = strictObject({
@@ -15757,7 +15758,11 @@ async function remove(run, place, session, { target, discard }, signal) {
       message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ""}. ${problem}`
     };
   }
-  const data = { removed: directory, branch: branch ?? null, mergedIn: merged.by };
+  const emptied = await removeEmptyParents(home, directory);
+  const data = {
+    ...{ removed: directory, branch: branch ?? null, mergedIn: merged.by },
+    ...emptied.length ? { alsoRemoved: emptied } : {}
+  };
   if (!branch || branch === into)
     return { status: "success", data };
   const unmoved = await home.commit(`refs/heads/${branch}`) === head;
@@ -15766,6 +15771,27 @@ async function remove(run, place, session, { target, discard }, signal) {
     return { status: "success", data };
   const message = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : "It moved in the meantime."}`;
   return { status: "partial", code: "BRANCH_LEFT", message, data };
+}
+async function removeEmptyParents(checkout, directory) {
+  const { place } = checkout;
+  const { join, basename, dirname, relative } = rules(place);
+  const worktrees = await checkout.worktrees().catch(() => {
+    return;
+  });
+  const root = await worktreesRoot(checkout).catch(() => {
+    return;
+  });
+  if (!worktrees || !root)
+    return [];
+  const repository = join(root, basename(worktrees[0].directory));
+  const removed = [];
+  for (let folder = dirname(directory);relative(repository, folder) && within(place, folder, repository); folder = dirname(folder)) {
+    const gone = await rmdir(hostPath({ ...place, directory: folder })).then(() => true, () => false);
+    if (!gone)
+      break;
+    removed.push(folder);
+  }
+  return removed;
 }
 async function unsaved(checkout) {
   const list = async (args) => {
