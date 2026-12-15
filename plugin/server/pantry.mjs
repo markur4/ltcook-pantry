@@ -103197,7 +103197,7 @@ async function pullRequestState(checkout, remote, branch, commentsSince) {
     const pr = await github?.pullRequest(branch);
     if (!github || !pr)
       return { pullRequest: null };
-    return await details(github, pr, commentsSince);
+    return await details(github, pr, { since: commentsSince, ownText: false });
   } catch (error) {
     checkout.signal.throwIfAborted();
     return { pullRequest: error instanceof Stop ? error.result.code : "GITHUB_UNAVAILABLE" };
@@ -103205,7 +103205,10 @@ async function pullRequestState(checkout, remote, branch, commentsSince) {
 }
 async function anyPullRequest(github, number, commentsSince) {
   const pr = await github.numbered(number);
-  const { pullRequest, ...rest } = await details(github, pr, commentsSince);
+  const { pullRequest, ...rest } = await details(github, pr, {
+    since: commentsSince,
+    ownText: true
+  });
   const text = shorten(pr.body?.trim() ?? "", shownText);
   return {
     status: "success",
@@ -103216,10 +103219,10 @@ async function anyPullRequest(github, number, commentsSince) {
     }
   };
 }
-async function details(github, pr, commentsSince) {
+async function details(github, pr, choice) {
   const [checks, comments, mergeable] = await Promise.all([
     github.checks(pr.head.sha),
-    commentState(github, pr.number, commentsSince),
+    commentState(github, pr.number, choice),
     pr.state === "open" ? github.mergeable(pr) : undefined
   ]);
   return {
@@ -103240,7 +103243,7 @@ function shorten(text, limit) {
   const more = text.length - limit;
   return more > 0 ? `${text.slice(0, limit)}… (${more} more characters)` : text;
 }
-async function commentState({ caller, repository }, number, named) {
+async function commentState({ caller, repository }, number, { since: named, ownText }) {
   try {
     const found = await readComments({ ...caller, repository, number });
     const { pushedAt, comments, notRead } = found;
@@ -103251,7 +103254,7 @@ async function commentState({ caller, repository }, number, named) {
     const latest = earlier.at(-1);
     return {
       lastPush: pushedAt ?? null,
-      new: recent.slice(-shownComments).map(show),
+      new: recent.slice(-shownComments).map((comment) => show(comment, ownText)),
       ...recent.length > shownComments && { moreNew: recent.length - shownComments },
       earlier: earlier.length,
       ...latest && {
@@ -103264,14 +103267,12 @@ async function commentState({ caller, repository }, number, named) {
     return "GITHUB_UNAVAILABLE";
   }
 }
-function show({ author, sameAccount, name, text, code: _, ...comment }) {
+function show({ author, sameAccount, name, text, code: _, ...comment }, ownText) {
   return {
     ...comment,
     author: author ?? null,
-    ...name === undefined ? {
-      ...sameAccount && { sameAccount },
-      text: shorten(text, shownComment)
-    } : { writtenByPantry: name }
+    ...name !== undefined ? { writtenByPantry: name } : sameAccount && { sameAccount },
+    ...(name === undefined || ownText) && { text: shorten(text, shownComment) }
   };
 }
 function describe2(pr) {

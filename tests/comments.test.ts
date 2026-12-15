@@ -211,6 +211,10 @@ test('writes a named comment once, then updates it and leaves others alone', asy
   const { comments } = (await deliver('status')).data as any;
   expect(comments.new).toMatchObject([{ writtenByPantry: 'report' }, { writtenByPantry: 'plan' }]);
   expect(comments.new[0]).not.toHaveProperty('text');
+  // > Whoever asks for a pull request by its number may not have written the report.
+  expect((await deliver('status', { pullRequest: 1 })).data).toMatchObject({
+    comments: { new: [{ writtenByPantry: 'report', text: 'Second\n\nwith more' }, {}] },
+  });
 });
 
 test('does not take a copied marker for its own comment', async () => {

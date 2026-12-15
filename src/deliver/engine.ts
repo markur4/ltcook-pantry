@@ -267,7 +267,7 @@ async function pullRequestState(
     const github = await GitHub.of(checkout, remote);
     const pr = await github?.pullRequest(branch);
     if (!github || !pr) return { pullRequest: null };
-    return await details(github, pr, commentsSince);
+    return await details(github, pr, { since: commentsSince, ownText: false });
   } catch (error) {
     checkout.signal.throwIfAborted();
     return { pullRequest: error instanceof Stop ? error.result.code : 'GITHUB_UNAVAILABLE' };
@@ -281,7 +281,10 @@ async function anyPullRequest(
   commentsSince?: string,
 ): Promise<DeliverResult> {
   const pr = await github.numbered(number);
-  const { pullRequest, ...rest } = await details(github, pr, commentsSince);
+  const { pullRequest, ...rest } = await details(github, pr, {
+    since: commentsSince,
+    ownText: true,
+  });
   const text = shorten(pr.body?.trim() ?? '', shownText);
   return {
     status: 'success',
@@ -293,10 +296,16 @@ async function anyPullRequest(
   };
 }
 
-async function details(github: GitHub, pr: PullRequest, commentsSince?: string) {
+interface CommentChoice {
+  since?: string;
+  /** Show also the text of what the pantry wrote. An agent knows it on its own branch only. */
+  ownText: boolean;
+}
+
+async function details(github: GitHub, pr: PullRequest, choice: CommentChoice) {
   const [checks, comments, mergeable] = await Promise.all([
     github.checks(pr.head.sha),
-    commentState(github, pr.number, commentsSince),
+    commentState(github, pr.number, choice),
     pr.state === 'open' ? github.mergeable(pr) : undefined,
   ]);
   return {
@@ -322,7 +331,11 @@ function shorten(text: string, limit: number): string {
 }
 
 /** The pull request and its checks stay useful when the comments cannot be read. */
-async function commentState({ caller, repository }: GitHub, number: number, named?: string) {
+async function commentState(
+  { caller, repository }: GitHub,
+  number: number,
+  { since: named, ownText }: CommentChoice,
+) {
   try {
     const found = await readComments({ ...caller, repository, number });
     const { pushedAt, comments, notRead } = found;
@@ -334,7 +347,7 @@ async function commentState({ caller, repository }: GitHub, number: number, name
     const latest = earlier.at(-1);
     return {
       lastPush: pushedAt ?? null,
-      new: recent.slice(-shownComments).map(show),
+      new: recent.slice(-shownComments).map((comment) => show(comment, ownText)),
       ...(recent.length > shownComments && { moreNew: recent.length - shownComments }),
       earlier: earlier.length,
       ...(latest && {
@@ -348,17 +361,15 @@ async function commentState({ caller, repository }: GitHub, number: number, name
   }
 }
 
-function show({ author, sameAccount, name, text, code: _, ...comment }: PullRequestComment) {
+function show(
+  { author, sameAccount, name, text, code: _, ...comment }: PullRequestComment,
+  ownText: boolean,
+) {
   return {
     ...comment,
     author: author ?? null,
-    // > The agent knows what it wrote through the pantry, so the name is enough.
-    ...(name === undefined
-      ? {
-          ...(sameAccount && { sameAccount }),
-          text: shorten(text, shownComment),
-        }
-      : { writtenByPantry: name }),
+    ...(name !== undefined ? { writtenByPantry: name } : sameAccount && { sameAccount }),
+    ...((name === undefined || ownText) && { text: shorten(text, shownComment) }),
   };
 }
 
