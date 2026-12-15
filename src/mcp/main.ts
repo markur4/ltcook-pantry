@@ -1,7 +1,8 @@
 /**
  * The pantry's entry point. Without an argument it is the MCP server, which the harness
  * starts over standard input and output. With `session-start` it prints the dev routines
- * for a session-start hook.
+ * for a session-start hook. With `worktree-hook create` or `worktree-hook remove` it answers
+ * Claude Code's WorktreeCreate or WorktreeRemove hook.
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { createDevRoutinesTool } from '../dev-routines/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
+import { worktreeHook } from '../worktree/hook.js';
 import { createWorktreeTools } from '../worktree/tools.js';
 import { instructions } from './instructions.js';
 import { createPantryServer } from './server.js';
@@ -29,6 +31,7 @@ const onUnexpectedError = (error: unknown) => {
 const run = createRun();
 
 if (process.argv[2] === 'session-start') await printDevRoutines();
+else if (process.argv[2] === 'worktree-hook') await answerWorktreeHook(process.argv[3]);
 else {
   // > The packaged server runs from plugin/server/, and the plugin ships its icon in plugin/assets/.
   const icon = readFileSync(new URL('../assets/icon-128.png', import.meta.url));
@@ -85,4 +88,14 @@ async function printDevRoutines(): Promise<void> {
   } catch {
     // > The session starts without the list.
   }
+}
+
+/** Creates or removes a worktree for Claude Code's WorktreeCreate or WorktreeRemove hook. */
+async function answerWorktreeHook(event: string | undefined): Promise<void> {
+  let input = '';
+  for await (const text of process.stdin.setEncoding('utf8')) input += text;
+  const { code, stdout, stderr } = await worktreeHook(run, event, input);
+  process.stderr.write(stderr);
+  process.stdout.write(stdout);
+  process.exitCode = code;
 }

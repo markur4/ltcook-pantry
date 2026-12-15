@@ -21,6 +21,7 @@ work. Update this page in the same change that closes an issue.
 | `deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | Not compared with plain Git. One call replaces the longest script of a delivery. |
 | `worktree_create` | Pantry. LTCook has a recipe and a command | Ready | Creates a branch in its own worktree, at one agreed place and from the newest target branch. | Not compared with plain Git. Git has no agreed place and does not fetch first. |
 | `worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
+| Worktree hook command | Pantry, for Claude Code settings | Ready | Gives Claude Code's own worktrees the rules of the two tools, when the user's settings name it. | Not compared. The plugin registers no hook, because a hook replaces Claude Code's way for everybody. |
 
 LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's five tools cover
 its status, commit, push and pr actions, and, through merge, its integrate, cleanup
