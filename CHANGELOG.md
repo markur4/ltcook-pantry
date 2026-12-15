@@ -101,6 +101,11 @@
   a subfolder of a Git checkout gets the list of its own folder and of the root. It
   got only its own folder's, and often nothing.
   ([#24](https://github.com/markur4/ltcook-pantry/issues/24))
+- **Breaking:** 💥 A program that uses the pantry as a library imports it by four names:
+  `ltcook-pantry/deliver/engine`, `ltcook-pantry/deliver/seam`,
+  `ltcook-pantry/dev-routines/tool` and `ltcook-pantry/place/run`. Paths into `src/` no
+  longer resolve. A test uses the four names as such a program does.
+  ([#60](https://github.com/markur4/ltcook-pantry/issues/60))
 
 ### 🗑️ Deprecated
 
