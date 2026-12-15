@@ -38,8 +38,8 @@ work. Update this page in the same change that closes an issue.
 | `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
 | Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session, and the repository state after it. | The list is measured together with `dev_routines_list`. |
 | Repository state | Pantry. LTCook has a part of it in `ltcook_ried` | Ready | Tells a session how far its branch is from the remote, and which worktrees, pull requests and other agents are active. | Not measured, because the sandbox of `claude plugin eval` blocks `git`. In 21 of 38 recorded sessions, agents edited without a step that can reveal an outdated checkout ([decision](Design.md#show-the-state-of-the-repository-at-session-start)). |
-| Server instructions and tool descriptions | Pantry | Ready, [two tools unused](https://github.com/markur4/ltcook-pantry/issues/65) | Tell the model when to use each tool, and that reading history stays with plain Git. | Not compared with sessions without these texts. With them, agents chose the Git tools in 130 of 143 cases, but `git_deliver_status` in 3 of 40 and `file_inspect` in 0 of 145 ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)). |
-| `git_deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request, checks, and the comments and reviews since the last push. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). Agents chose it in 3 of 40 cases ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)). |
+| Server instructions and tool descriptions | Pantry | Ready | Tell the model when to use each tool, and that reading history stays with plain Git. | With a text that names `gh pr view`, and with what agents had asked `gh` for, Opus 5.5 chose `git_deliver_status` first in 9 of 9 runs instead of 0 of 9, and Haiku 5.5 in 6 of 12 instead of 0 of 12 ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)). In real sessions agents chose the other Git tools in 130 of 143 cases ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)). |
+| `git_deliver_status` | Both, separate code | Ready, [to be counted again](https://github.com/markur4/ltcook-pantry/issues/65) | Shows the branch, its changes and its pull request with checks, new comments and whether it merges, or any pull request by its number or address. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). In real sessions agents chose it in 3 of 40 cases, before it could show any pull request ([decision](Design.md#show-any-pull-request-in-the-status)). |
 | `git_deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
 | `git_deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
 | `git_deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Not compared with plain Git. Title and body need no shell quoting, and no second pull request appears. |
@@ -48,7 +48,6 @@ work. Update this page in the same change that closes an issue.
 | `git_worktree_create` | Pantry. LTCook has a recipe and a command | Ready | Creates a branch in its own worktree, at one agreed place and from the newest target branch. | Not compared with plain Git. Git has no agreed place and does not fetch first. |
 | `git_worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
 | Worktree hook command | Pantry, for Claude Code settings | Ready | Gives Claude Code's own worktrees the rules of the two tools, when the user's settings name it. | Not compared. It is a second way to reach the two tools above. The plugin registers no hook, because a hook replaces Claude Code's way for everybody. |
-| `file_inspect` | Pantry. LTCook has `ltcook_explore_file` | Ready | Returns a small JSON, YAML, TOML or Markdown file whole and a large structured one as an overview, then one value, or one section of a long document. | Fewer characters than Read or Grep in 7 of 8 tasks on real files. Its heading map lost to a Grep for the headings and was removed ([decision](Design.md#read-structured-files-and-long-documents-with-file_inspect)). Agents chose it in 0 of 145 cases ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)). |
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Pantry. LTCook has `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Ready | Search through SearXNG, which the server starts in a container when no address is set, read pages as Markdown, read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
 | `web-researcher` subagent | Pantry, Claude Code only. LTCook has none | Ready | Researches a question with the four web tools and answers with each fact's address and a quote that `web_verify` found in the page. | Answered 9 of 9 questions, as Claude Code's general-purpose subagent with WebFetch did, for 7.5 instead of 17.9 ct on Haiku 5.5, one run each ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)). |
 
@@ -147,7 +146,7 @@ defaults to `main`.
 
 | Tool | Inputs | Changes something |
 | --- | --- | --- |
-| `git_deliver_status` | `checkout`, `target`, `commentsSince` with a time, which defaults to the last push | No |
+| `git_deliver_status` | `checkout`, `target`, `pullRequest` with a number, `owner/repository#12` or an address, which defaults to the branch's, `commentsSince` with a time, which defaults to the last push | No |
 | `git_deliver_commit` | `paths`\*, `message`\*, `checkout`, `unsigned` | The local branch |
 | `git_deliver_push` | `checkout`, `target`, `via: "gh"` | The remote branch |
 | `git_deliver_pr` | `title` to open one, `body`, `draft`, `checkout`, `target` | The pull request |
@@ -156,7 +155,6 @@ defaults to `main`.
 | `git_worktree_create` | `branch`\* as `<type>/<words-with-hyphens>`, `base`, `checkout`, `via: "gh"` | A new branch and folder |
 | `git_worktree_remove` | `checkout`\*, `target`, `discard` with the ignored files that may go | The folder and its local branch |
 | `dev_routines_list` | `checkout`, `filter` | No |
-| `file_inspect` | `file`\*, and `path` for JSON, YAML and TOML or `section` for Markdown | No |
 | `web_search` | `queries`\*, one to four, `language`, which defaults to `en`, `results` per query, 8 by default and 20 at most | No. The first call can start a container. |
 | `web_fetch` | `url`\*, `find` with up to five texts | No |
 | `web_content` | `id`\* such as `s1` or `p2`, `offset`, `limit`, `find` | No |
@@ -196,13 +194,10 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | What | Limit |
 | --- | --- |
 | Comments in `git_deliver_status` | The newest 100 comments, the newest 100 reviews and the first 100 line comments of each review are read. The newest 20 since the last push are shown, with 2,000 characters each. `moreNew` counts the other new ones, and `notRead` counts those beyond the 100. |
+| Text of a pull request in `git_deliver_status` | 6,000 characters, shown when the call names `pullRequest` |
 | Text for `git_deliver_comment` | 65,000 characters |
 | Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
 | Repository state | The 8 worktrees that changed last, 3 pull requests and 6 busy sessions. Further worktrees and sessions are counted. A name or title is cut at 90 characters. The fetch may take 6 seconds, and everything together 9. |
-| `file_inspect`, whole file | Under 4,000 characters |
-| `file_inspect`, overview | About 2,000 characters and a header line |
-| `file_inspect`, one value or section | 8,000 characters. A longer section is cut at a line and names the offset and limit for Read to go on. |
-| `file_inspect`, largest file | 20 MiB |
 | Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 40,000. |
 | Matches of `find` | About 8,000 characters |
 | Stored web answers | The newest 50, until the server stops |

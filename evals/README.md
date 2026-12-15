@@ -39,12 +39,6 @@ reading the script. A correct file therefore shows that the agent used the routi
 output. An agent that reads the script can copy its format, so the `ran-the-dev-routine`
 grader is needed as well: it shows that the routine ran.
 
-## Count characters without a model
-
-`bun evals/file-inspect/compare.ts <LTCook checkout>` compares `file_inspect` with
-Read and Grep on eight tasks over real files. It rebuilds what Read and Grep return and
-counts the characters of each route, so it costs nothing and needs no sandbox.
-
 ## Count what agents choose
 
 ```shell
@@ -100,5 +94,8 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
   Deliver tools run outside the sandbox, so a comparison with plain Git is not
   possible yet. [Counting choices](#count-what-agents-choose) shows at least which of
   the two agents use.
+- **No shell at all beside some Docker setups.** When `~/.docker` holds a symbolic link, the
+  sandbox cannot protect Docker's login and refuses every case that allows Bash. Cases
+  without Bash still run.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

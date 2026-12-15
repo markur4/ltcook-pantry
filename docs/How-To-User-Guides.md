@@ -17,7 +17,6 @@
   - [Give Claude Code's own worktrees the same rules](#give-claude-codes-own-worktrees-the-same-rules)
 - [Find and read](#find-and-read)
   - [See the repository's dev routines](#see-the-repositorys-dev-routines)
-  - [Read a large structured file or document](#read-a-large-structured-file-or-document)
   - [Search and read the web](#search-and-read-the-web)
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
   - [Add a language server for common names](#add-a-language-server-for-common-names)
@@ -76,8 +75,7 @@ These steps are for Claude Code:
 3. Ask the session which command runs the checks. It can answer from the list of
    dev routines that the plugin put into its context, without calling a tool.
 4. Ask which pantry tools it has. It names the six `git_deliver_*` tools, the two
-   `git_worktree_*` tools, `dev_routines_list` and `file_inspect`. The four `web_*` tools
-   appear only where their [requirements](References.md#requirements) are met.
+   `git_worktree_*` tools and `dev_routines_list`. The four `web_*` tools appear only where their [requirements](References.md#requirements) are met.
 
 ## Update it
 
@@ -348,38 +346,6 @@ Refresh or filter this list with the dev_routines_list tool.
 
 A repository without dev routines has no such list. In a Git checkout, the
 [repository state](Explanations.md#repository-state) follows in either case.
-
-## Read a large structured file or document
-
-`file_inspect` reads JSON, YAML, TOML and Markdown files with fewer characters than
-Read. A file under 4,000 characters comes back whole, without line numbers. A larger
-JSON, YAML or TOML file comes back as an overview, then the agent fetches what it needs.
-Such an overview starts like this:
-
-```text
-uv.lock: TOML, 563 lines, 68,358 characters. Read one value with path, written like the keys below: a.b[0], ["a.b"], list[name=value].
-version: 1
-revision: 3
-requires-python: ">=3.13"
-package: [36 items]
-  [0]:
-    name: "annotated-doc"
-    version: "0.0.6"
-    source:
-      registry: "https://pypi.org/simple"
-    …
-```
-
-- **`path`** reads one value: `scripts.build`, `jobs.test.steps[0]`,
-  `packages["node_modules/yaml"].version`, an item of a list by a field, as in
-  `package[name=pydantic].version`, or every key with `*`, as in `jobs.*.runs-on`.
-  A larger value comes back as an overview of its own.
-- **`section`** reads one Markdown section by its heading. A long document without it gets
-  no heading map, because a Grep for `^#` lists the headings in fewer characters.
-- **Editing** still needs Read first, as Claude Code requires.
-- **Measured:** fewer characters than Read or Grep in 7 of 8 tasks on real files
-  ([results](../evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). It only reads, so
-  you can allow it with `mcp__plugin_pantry_pantry__file_inspect`.
 
 ## Search and read the web
 

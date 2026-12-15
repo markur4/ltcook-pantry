@@ -14,7 +14,6 @@
   - [Repository state](#repository-state)
   - [Deliver](#deliver)
   - [Worktrees](#worktrees)
-  - [File inspection](#file-inspection)
   - [Web tools and research](#web-tools-and-research)
 
 This page defines the terms of the pantry and explains what each part does and
@@ -208,7 +207,7 @@ by fixed rules. Each action is one tool, because Claude Code grants permission p
 
 | Tool | The rule it keeps |
 | --- | --- |
-| `git_deliver_status` | Branch, changes, pull request, checks and [new comments](#pull-request-comments) in one answer |
+| `git_deliver_status` | Changes nothing. Shows the branch and its changes with the pull request, its checks, its [new comments](#pull-request-comments) and whether it merges. Or any other pull request by its number or address. |
 | `git_deliver_commit` | Only the named paths. Unsigned only when the caller asks for it or the signer is known to be broken, never by itself after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
 | `git_deliver_push` | Never forces, refuses the target branch, and confirms what arrived. Uses the GitHub CLI's login only when the caller asks for it. |
 | `git_deliver_pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |
@@ -228,6 +227,10 @@ each with its author. Three rules help to read them:
   with `commentsSince` and the time from which it wants to read.
 - **The pantry recognizes its own comments**, also when the agent and its user share one
   account. `writtenByPantry` holds the name that `git_deliver_comment` gave them.
+
+An agent can also ask for a pull request by its number or address, for example one of another
+repository. The answer then holds the pull request's own text too, and the text of the
+comments that the pantry wrote, because another agent may have written them.
 
 The Design explains [how the pantry finds the time of the push and its own
 comments](Design.md#read-and-write-pull-request-comments).
@@ -300,18 +303,6 @@ branch that a worktree still uses and names `git_worktree_remove` for the cleanu
 Code's own worktrees follow the same rules when your settings name the server's
 [worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules).
 The Design lists [every case in which a removal is refused](Design.md#create-and-remove-worktrees-with-two-tools).
-
-## File inspection
-
-`file_inspect` reads JSON, YAML, TOML and Markdown files with fewer characters than
-Read. A small file comes back whole. A larger JSON, YAML or TOML file comes back as an
-overview of its keys with sizes and short values, and the agent then fetches one value
-by its `path`. For a long Markdown document the agent names one `section`.
-
-The overview exists because an agent has to find out the keys before it can ask for one.
-Markdown gets no such overview: a Grep for `^#` lists the headings in fewer characters.
-The [comparison](Design.md#read-structured-files-and-long-documents-with-file_inspect)
-holds the measured sizes.
 
 ## Web tools and research
 

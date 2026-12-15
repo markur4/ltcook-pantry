@@ -126,9 +126,6 @@ src/
 ├── dev-routines/
 │   ├── list.ts              Reads the dev routine sources and writes the list
 │   └── tool.ts              The `dev_routines_list` tool
-├── files/
-│   ├── inspect.ts           Overviews and exact reads of structured files
-│   └── tool.ts              The `file_inspect` tool
 ├── web/
 │   ├── searxng.ts           Finds or starts SearXNG, and searches it
 │   ├── pages.ts             Reads pages as Markdown, and stores answers to read on
