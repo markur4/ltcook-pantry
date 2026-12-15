@@ -2,6 +2,59 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## One search for a name and its other words, 2026-12-15
+
+**`code_search` did not pass.** It finds files that a text search cannot find, but agents
+wrote equally good plans without it, at about the same cost. The tool returns two lists:
+every line with a name in any spelling, and the best place in each file that may belong to
+the name without using it. The second list joins keyword ranking with
+[ColGREP](https://github.com/lightonai/next-plaid), a local semantic search.
+
+**With an agent.** Three renames that really happened, in the state before their commit. The
+agent writes down every file that has to change, and five of the files are graded. `bridge`
+and `terra` have files that never contain the old name. In `control`, a search for one word
+of the name finds everything.
+
+| Case | Model | Runs per arm | Score with, without | ct per run with, without | Runs that used the tool |
+| --- | --- | --- | --- | --- | --- |
+| `bridge` | Haiku 5.5 | 5 | 0.63, 0.53 | 1.22, 1.20 | 0 of 5 |
+| `terra` | Haiku 5.5 | 5 | 1.00, 1.00 | 1.09, 0.96 | 5 of 5 |
+| `control` | Haiku 5.5 | 5 | 1.00, 0.93 | 0.54, 0.54 | 3 of 5 |
+| `bridge` | Opus 5.5 | 3 | 0.67, 0.72 | 39.4, 31.6 | 3 of 3 |
+| `terra` | Opus 5.5 | 3 | 1.00, 1.00 | 24.4, 24.3 | 3 of 3 |
+| `control` | Opus 5.5 | 3 | 1.00, 1.00 | 15.7, 17.2 | 3 of 3 |
+
+- **By the [rule](README.md#judge-a-component) it goes.** No score is 0.15 higher, and the
+  runs with the pantry are not 10 % cheaper. The 0.10 for Haiku in `bridge` cannot come from
+  the tool, because no run there used it.
+- **The agent saw the files and left them out.** In `bridge`, every plan of Opus missed the
+  same 14 of the 23 files that the commit changed. The second list had shown 5 to 8 of
+  these 14. The commit had renamed more than the task asks for, so leaving them out can be
+  right.
+- **Two rounds came before this one.** Their tasks ended with "also where the code calls it
+  something else". That gave both arms the hint that the second list is meant to give, so
+  the final wording leaves it out. The result was the same: no score differed by more than
+  0.06. The first round also had an older order of the second list.
+- **Limits:** Three renames, and no shell, because the sandbox
+  [refused it](README.md#known-limits) on this computer. The agents had Read, Grep and Glob.
+  The index of ColGREP was complete before each run.
+
+**Without an agent.** Ten real renames, asked with `bun evals/code-search/renames.ts`. In
+nine of them, the commit changed files that never contain the old name. The table shows how
+many of those the second list names, out of the twelve it has room for.
+
+| Question | Keyword ranking | With ColGREP too | The same, before the order changed |
+| --- | --- | --- | --- |
+| Only the name | 46 %, in 7 of 9 renames | 45 %, in 8 of 9 | 21 %, in 3 of 9 |
+| The name and one sentence on its meaning | 50 %, in 8 of 9 renames | 48 %, in 8 of 9 | 24 %, in 6 of 9 |
+
+- **The order matters most.** Showing one place per file, and files without the name first,
+  doubled what the list finds.
+- **ColGREP adds little on average.** It finds other files than keyword ranking does: for
+  `terra`, only ColGREP found one. But it takes places from keyword ranking in other cases.
+- **Limits:** The order was chosen on these ten renames, so new ones may do worse. The
+  sentences on the meaning were written for this test.
+
 ## Two unused tools, 2026-12-15
 
 **`git_deliver_status` is now chosen, and `file_inspect` is removed.** The count below had
