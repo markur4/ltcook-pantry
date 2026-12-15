@@ -31,12 +31,12 @@ complete `~/.claude/settings.json`. If you already have one, merge the entries i
   },
   "permissions": {
     "allow": [
-      "mcp__plugin_pantry_pantry__deliver_status",
-      "mcp__plugin_pantry_pantry__deliver_commit",
-      "mcp__plugin_pantry_pantry__deliver_push",
-      "mcp__plugin_pantry_pantry__deliver_pr",
-      "mcp__plugin_pantry_pantry__deliver_comment",
-      "mcp__plugin_pantry_pantry__worktree_create",
+      "mcp__plugin_pantry_pantry__git_deliver_status",
+      "mcp__plugin_pantry_pantry__git_deliver_commit",
+      "mcp__plugin_pantry_pantry__git_deliver_push",
+      "mcp__plugin_pantry_pantry__git_deliver_pr",
+      "mcp__plugin_pantry_pantry__git_deliver_comment",
+      "mcp__plugin_pantry_pantry__git_worktree_create",
       "mcp__plugin_pantry_pantry__dev_routines_list",
       "mcp__plugin_pantry_pantry__file_inspect",
       "mcp__plugin_pantry_pantry__web_search",
@@ -76,9 +76,9 @@ complete `~/.claude/settings.json`. If you already have one, merge the entries i
   `claude plugin install` write. The install commands also download the plugin, so run
   them as [described](How-To-User-Guides.md#install-it-in-claude-code) and leave these
   entries to them.
-- `deliver_merge` and `worktree_remove` are left out on purpose, so Claude Code still asks
-  before a merge and before a removal. Add them when your own instructions already say
-  when a merge is approved.
+- `git_deliver_merge` and `git_worktree_remove` are left out on purpose, so Claude Code
+  still asks before a merge and before a removal. Add them when your own instructions
+  already say when a merge is approved.
 - The hooks replace Claude Code's way to create worktrees completely. Read the
   [warning about `.worktreeinclude`](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules)
   first.
@@ -97,7 +97,7 @@ do not type them.
 **1. Create the branch in its own folder.**
 
 ```text
-worktree_create { "branch": "feat/add-pepper" }
+git_worktree_create { "branch": "feat/add-pepper" }
 → success: checkout ~/_WORKTREES/kitchen/feat/add-pepper, base main, commit 3408a8d
 ```
 
@@ -105,7 +105,7 @@ worktree_create { "branch": "feat/add-pepper" }
 folder also contains a file `notes.txt`, which stays out.
 
 ```text
-deliver_commit { "checkout": "…/feat/add-pepper", "paths": ["justfile"], "message": "feat: add a pepper recipe" }
+git_deliver_commit { "checkout": "…/feat/add-pepper", "paths": ["justfile"], "message": "feat: add a pepper recipe" }
 → success: commit 76937e7, signed false
 ```
 
@@ -113,28 +113,28 @@ deliver_commit { "checkout": "…/feat/add-pepper", "paths": ["justfile"], "mess
 shows up as untracked.
 
 ```text
-deliver_status { "checkout": "…/feat/add-pepper" }
+git_deliver_status { "checkout": "…/feat/add-pepper" }
 → success: head 76937e7, target main ahead 1 behind 0, changes ["?? notes.txt"]
 ```
 
-**4. Merge exactly the commit that was checked.** With a remote, `deliver_push` and
-`deliver_pr` come before this step, and the merge goes through the pull request. `head`
-takes the full commit ID.
+**4. Merge exactly the commit that was checked.** With a remote, `git_deliver_push` and
+`git_deliver_pr` come before this step, and the merge goes through the pull request.
+`head` takes the full commit ID.
 
 ```text
-deliver_merge { "checkout": "…/feat/add-pepper", "head": "76937e7…", "message": "Merge feat/add-pepper" }
+git_deliver_merge { "checkout": "…/feat/add-pepper", "head": "76937e7…", "message": "Merge feat/add-pepper" }
 → success: commit f407d74 on main, branch kept in its worktree
-  next: Once no session works in that worktree, remove it and its branch with `worktree_remove`.
+  next: Once no session works in that worktree, remove it and its branch with `git_worktree_remove`.
 ```
 
 **5. Remove the worktree.** The first attempt is refused, because `notes.txt` would be
 lost. After the file is moved away, the second one succeeds.
 
 ```text
-worktree_remove { "checkout": "…/feat/add-pepper" }
+git_worktree_remove { "checkout": "…/feat/add-pepper" }
 → blocked: UNCOMMITTED_CHANGES, notes.txt. Commit or move them first.
 
-worktree_remove { "checkout": "…/feat/add-pepper" }
+git_worktree_remove { "checkout": "…/feat/add-pepper" }
 → success: branch feat/add-pepper removed, merged in main, empty folder feat/ removed too
 ```
 

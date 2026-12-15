@@ -167,7 +167,7 @@ test('removes a merged worktree with its branch and everything that can be rebui
   put('node_modules/oven/index.js', '');
   put('src/pie.pyc', '');
   expect(await place.deliver('merge', { checkout: directory, head })).toMatchObject({
-    data: { branchKeptAt: directory, next: expect.stringContaining('`worktree_remove`') },
+    data: { branchKeptAt: directory, next: expect.stringContaining('`git_worktree_remove`') },
   });
   expect(await place.worktree('remove', { checkout: directory })).toEqual({
     status: 'success',

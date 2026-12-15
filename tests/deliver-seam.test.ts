@@ -78,7 +78,7 @@ function setup({
     signal = new AbortController().signal,
   ) =>
     tools
-      .find(({ name }) => name === `deliver_${action}`)!
+      .find(({ name }) => name === `git_deliver_${action}`)!
       .invoke(input, { workspace: '/checkout', signal });
   return { tools, invoke, requests, effects, errors };
 }
@@ -279,15 +279,15 @@ test('offers each action to an MCP client as its own tool', async () => {
   try {
     const { tools } = await client.listTools();
     expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([
-      ['deliver_status', true],
-      ['deliver_sneaky', true],
-      ['deliver_commit', false],
+      ['git_deliver_status', true],
+      ['git_deliver_sneaky', true],
+      ['git_deliver_commit', false],
     ]);
     expect(tools[2]?.inputSchema.required).toEqual(['message']);
     expect(
-      await client.callTool({ name: 'deliver_commit', arguments: commit.input }),
+      await client.callTool({ name: 'git_deliver_commit', arguments: commit.input }),
     ).toMatchObject({ content: [{ type: 'text', text: '{"status":"success"}' }] });
-    expect(await client.callTool({ name: 'deliver_commit', arguments: {} })).toMatchObject({
+    expect(await client.callTool({ name: 'git_deliver_commit', arguments: {} })).toMatchObject({
       isError: true,
       content: [{ text: expect.stringContaining('message') }],
     });

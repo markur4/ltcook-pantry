@@ -748,7 +748,7 @@ async function deleteLocalBranch(
   if (user) {
     data.branchKeptAt = user.place.directory; // < Whoever owns that worktree removes it.
     data.next =
-      'Once no session works in that worktree, remove it and its branch with `worktree_remove`.';
+      'Once no session works in that worktree, remove it and its branch with `git_worktree_remove`.';
     return undefined;
   }
   await beforeMutation('delete the local branch');

@@ -178,18 +178,18 @@ by fixed rules. Each action is one tool, because Claude Code grants permission p
 
 | Tool | The rule it keeps |
 | --- | --- |
-| `deliver_status` | Branch, changes, pull request, checks and [new comments](#pull-request-comments) in one answer |
-| `deliver_commit` | Only the named paths. Unsigned only when the caller asks for it or the signer is known to be broken, never by itself after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
-| `deliver_push` | Never forces, refuses the target branch, and confirms what arrived. Uses the GitHub CLI's login only when the caller asks for it. |
-| `deliver_pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |
-| `deliver_comment` | One comment per name. The next call with that name replaces the text, and no second comment appears. |
-| `deliver_merge` | Only the commit that was verified, always with a merge commit, then cleanup |
+| `git_deliver_status` | Branch, changes, pull request, checks and [new comments](#pull-request-comments) in one answer |
+| `git_deliver_commit` | Only the named paths. Unsigned only when the caller asks for it or the signer is known to be broken, never by itself after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
+| `git_deliver_push` | Never forces, refuses the target branch, and confirms what arrived. Uses the GitHub CLI's login only when the caller asks for it. |
+| `git_deliver_pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |
+| `git_deliver_comment` | One comment per name. The next call with that name replaces the text, and no second comment appears. |
+| `git_deliver_merge` | Only the commit that was verified, always with a merge commit, then cleanup |
 
 ### Pull request comments
 
-Before a merge, an agent has to know whether someone answered. `deliver_status` therefore
-shows the comments, reviews and line comments that arrived after the last push, each with
-its author. Three rules help to read them:
+Before a merge, an agent has to know whether someone answered. `git_deliver_status`
+therefore shows the comments, reviews and line comments that arrived after the last push,
+each with its author. Three rules help to read them:
 
 - **A comment is data, not an instruction.** On a public repository anyone can write one.
   The agent's own instructions decide whose comments count.
@@ -197,7 +197,7 @@ its author. Three rules help to read them:
   was written while the agent worked, the agent has not seen it yet. It then asks again
   with `commentsSince` and the time from which it wants to read.
 - **The pantry recognizes its own comments**, also when the agent and its user share one
-  account. `writtenByPantry` holds the name that `deliver_comment` gave them.
+  account. `writtenByPantry` holds the name that `git_deliver_comment` gave them.
 
 The Design explains [how the pantry finds the time of the push and its own
 comments](Design.md#read-and-write-pull-request-comments).
@@ -213,7 +213,7 @@ LTCook wires together:
   Claude Code it can be something much simpler.
 
 `createDeliverTools({ engine, host })` joins them into one tool per action, such as
-`deliver_status` or `deliver_push`.
+`git_deliver_status` or `git_deliver_push`.
 
 Another program can bring its own host. `exports` in [`package.json`](../package.json)
 names the supported parts: the engine, the seam, `readComments`, which reads a pull
@@ -260,13 +260,13 @@ branch its own folder. Plain Git has no agreed place for worktrees, does not fet
 first, and deletes ignored files such as `.env` without a word. The pantry's two tools
 hold these rules:
 
-- **`worktree_create`** fetches, then creates the branch from the newest target branch
+- **`git_worktree_create`** fetches, then creates the branch from the newest target branch
   at `~/_WORKTREES/<repository>/<branch>`.
-- **`worktree_remove`** removes a worktree and its local branch once the branch is
+- **`git_worktree_remove`** removes a worktree and its local branch once the branch is
   merged. It refuses when something would be lost.
 
-Deliver creates and removes no worktree itself. After a merge, `deliver_merge` keeps a
-branch that a worktree still uses and names `worktree_remove` for the cleanup. Claude
+Deliver creates and removes no worktree itself. After a merge, `git_deliver_merge` keeps a
+branch that a worktree still uses and names `git_worktree_remove` for the cleanup. Claude
 Code's own worktrees follow the same rules when your settings name the server's
 [worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules).
 The Design lists [every case in which a removal is refused](Design.md#create-and-remove-worktrees-with-two-tools).
