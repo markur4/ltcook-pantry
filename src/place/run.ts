@@ -1,6 +1,7 @@
 /** Runs programs where a repository lives, including WSL from Windows. */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { createWslHelper, taskkill, type WslHelper } from './wsl-helper.js';
 
 export interface Place {
   directory: string;
@@ -77,6 +78,7 @@ export function createRun(
   // !! setting it in `environment` would not help.
   if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1';
   const searchPaths = new Map<string, Promise<SearchPath>>();
+  const helpers = new Map<string, WslHelper>();
 
   /** Asked once per place, because start-up files can be slow. */
   function searchPath(place: Place): Promise<SearchPath> {
@@ -123,12 +125,14 @@ export function createRun(
     }
   }
 
-  function start(
+  /** With `helped`, a command inside WSL goes through the helper, which needs the PATH first. */
+  async function start(
     place: Place,
     command: string,
     args: readonly string[],
     { signal, timeoutSeconds, input = '', env, maxOutput = mostOutput }: RunOptions,
     path?: string,
+    helped = false,
   ): Promise<RunResult> {
     signal.throwIfAborted();
     const variables = {
@@ -142,21 +146,35 @@ export function createRun(
     // > A server started from a Git hook would otherwise act on that hook's repository.
     for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete inherited[name];
 
+    const inWsl = [
+      // > Linux keeps the time, so a command also ends when Windows loses track of it.
+      ...['timeout', '--kill-after=5s', `${timeoutSeconds}s`],
+      // > `wsl --cd` runs in `/` when a directory is missing. `env` refuses instead.
+      ...['env', `--chdir=${place.directory}`],
+      ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
+      command,
+      ...args,
+    ];
+    const ranOutOfTime = (code: number | null) => code === 124 || code === 137; // < As `timeout` says.
+    if (place.distro && helped) {
+      const { distro } = place;
+      let helper = helpers.get(distro);
+      if (!helper)
+        helpers.set(distro, (helper = createWslHelper({ distro, path, env: inherited })));
+      const answer = await helper(inWsl, { signal, timeoutSeconds, input, maxOutput });
+      signal.throwIfAborted();
+      if (answer?.overflow) throw new Error(`${command} produced too much output.`);
+      if (answer) {
+        const { code, stdout, stderr } = answer;
+        return { code, stdout, stderr, timedOut: ranOutOfTime(code) };
+      }
+    }
+
     const child = place.distro
-      ? spawn(
-          'wsl.exe',
-          [
-            ...['--distribution', place.distro, '--cd', '/', '--exec'],
-            // > Linux keeps the time, so a command also ends when Windows loses track of it.
-            ...['timeout', '--kill-after=5s', `${timeoutSeconds}s`],
-            // > `wsl --cd` runs in `/` when a directory is missing. `env` refuses instead.
-            ...['env', `--chdir=${place.directory}`],
-            ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
-            command,
-            ...args,
-          ],
-          { env: inherited, windowsHide: true },
-        )
+      ? spawn('wsl.exe', ['--distribution', place.distro, '--cd', '/', '--exec', ...inWsl], {
+          env: inherited,
+          windowsHide: true,
+        })
       : spawn(command, args, {
           cwd: place.directory,
           env: { ...inherited, ...variables },
@@ -177,8 +195,7 @@ export function createRun(
       };
       const stop = () => {
         if (!child.pid) return;
-        if (process.platform === 'win32')
-          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+        if (process.platform === 'win32') taskkill(child.pid);
         else {
           signalAll('SIGTERM'); // < Lets Git remove its lock files, as `timeout` does in WSL.
           insist ??= setTimeout(() => signalAll('SIGKILL'), 5000);
@@ -222,7 +239,7 @@ export function createRun(
           resolve({
             code: code ?? 1,
             ...output,
-            timedOut: timedOut || Boolean(place.distro && (code === 124 || code === 137)),
+            timedOut: timedOut || Boolean(place.distro && ranOutOfTime(code)),
           });
       });
     });
@@ -236,7 +253,7 @@ export function createRun(
   ): Promise<RunResult> => {
     options.signal.throwIfAborted();
     const found = await searchPath(place);
-    const result = await start(place, command, args, options, found.path);
+    const result = await start(place, command, args, options, found.path, true);
     return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
   };
   return Object.assign(run, {
