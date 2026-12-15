@@ -25,7 +25,7 @@ everything reusable follows a standard that other harnesses read too.
 - **Purpose:** Keep using the best of LTCook while Claude Code is the main harness.
 - **Priorities:** Useful in daily work first, portable second, small always.
 - **Included now:** The Design, Plan and Goal methods and their glossary as skills, tools
-  for delivery, worktrees, files and the web, a list of the repository's dev routines, a
+  for delivery, worktrees and the web, a list of the repository's dev routines, a
   research subagent, and one plugin that packages them.
 - **Excluded now:** Changes to LTCook or to the dotfiles skills, and a release.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
@@ -249,8 +249,20 @@ place in the pantry are in the
   others become `claude/<words>`. Creation fetches with the remote's own login and, when
   that fails, starts from the last fetch and says so: another login stays the caller's
   choice, and a hook has no caller to ask. Removal uses the rules of `git_worktree_remove`
-  and discards no ignored file. These rules come from the author's worktree script, which
-  the command replaces.
+  with one exception, and discards no ignored file. These rules come from the author's
+  worktree script, which the command replaces.
+- **The exception:** The hook does not refuse the folder in which it runs. Claude Code
+  2.1.332 starts it inside the worktree that the session is just leaving. Up to version
+  0.21.0 the command took this for a session that stays there. It refused every removal that
+  Claude Code asked for, and Claude Code shows no reason. The tool keeps the rule, because
+  its session does stay.
+- **An empty folder may stay:** Windows deletes no folder in which a program runs. When only
+  the empty folder is left, the removal counts as done, the branch is deleted too, and the
+  answer names the folder.
+- **Tried with Claude Code itself:** On Linux in WSL, `EnterWorktree` and `claude --worktree`
+  created worktrees at the agreed place, and `ExitWorktree` removed the clean ones and kept
+  one with an unsaved file. On Windows, `EnterWorktree` created one, and the hook's command
+  removed it from Git Bash and from PowerShell.
 - **Limits:** The tool knows the folder in which the session started, and not one that the
   session moved to later. It does not look for other programs that use the worktree. From
   Windows, it sees an `AGENT_WORKTREES` in WSL only when the variable is set for every
@@ -836,6 +848,29 @@ place in the pantry are in the
 - **Evidence:** In isolated homes, Codex 0.171 installed the plugin, listed the
   three skills in its rendered prompt and configured the server. Pi 1.3.0 installed
   a checkout and loaded exactly the three skills.
+
+### Work in the folder that Codex names
+
+- **Context:** The tools work on the checkout in which the session was opened. Claude Code
+  names it in a variable. Codex 0.171 starts a plugin's server in the plugin's own folder and
+  passes no such variable. `git_deliver_status` therefore answered that its folder is no
+  checkout, and `dev_routines_list` found nothing, unless the agent named `checkout`.
+- **Decision:** The server announces the capability `codex/sandbox-state-meta`. Codex then
+  sends the session's folder with every call, and the call works there. Without it, the
+  server works in the folder from Claude Code's variable, or else in its own.
+- **Rationale:** It is the only exact answer that Codex gives, and one function in
+  `src/mcp/server.ts` reads it. A call carries its own folder, so the Deliver engine takes it
+  from the call and no longer when it is created.
+- **Trade-offs:** The capability belongs to Codex and not to MCP, so it may change. The tools
+  would then ask for `checkout` again. Codex on Windows with a project in WSL may name a
+  Linux folder that the server cannot place. That was not tried, and the server then works as
+  without the capability.
+- **Alternatives:**
+  1. MCP roots, the standard's own way. Codex answered with an empty list.
+  2. The list of repositories that Codex sends without being asked. It can name several.
+  3. A `cwd` in the plugin's server configuration. It holds one fixed folder.
+  4. An instruction to name `checkout` in every call. An agent can forget it.
+- **Evidence:** In Codex 0.171 in WSL, both tools answered for the project without `checkout`.
 
 ### Own the text of the three methods
 

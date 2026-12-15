@@ -130,7 +130,7 @@ the `PATH` that Windows gives it.
 | Part | Claude Code | Codex | Pi |
 | --- | --- | --- | --- |
 | `design`, `plan`, `goal` and `glossary` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
-| Deliver, worktree, file and web tools, and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
+| Deliver, worktree and web tools, and `dev_routines_list` | Yes | Yes. Tried with `git_deliver_status` and `dev_routines_list` | No |
 | Dev routine list and repository state at session start | Yes | Not tested | No |
 | `web-researcher` subagent | Yes | No | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |

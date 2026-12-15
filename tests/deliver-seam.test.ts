@@ -297,6 +297,35 @@ test('offers each action to an MCP client as its own tool', async () => {
   }
 });
 
+test('takes the folder that Codex names with a call, and else its own', async () => {
+  const where = {
+    ...{ name: 'where', description: 'Says where it works.', readOnly: true },
+    inputSchema: { type: 'object' as const },
+    invoke: async (_: unknown, { workspace }: { workspace: string }) => workspace,
+  };
+  const server = createPantryServer({ tools: [where], workspace: '/checkout', version: '0.0.0' });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  const call = async (meta?: object) => {
+    const { content } = await client.callTool({
+      ...{ name: 'where', arguments: {} },
+      ...(meta && { _meta: { 'codex/sandbox-state-meta': meta } }),
+    });
+    return (content as { text: string }[])[0]!.text;
+  };
+  try {
+    // > Codex names the folder only for a server that announces this.
+    expect(client.getServerCapabilities()?.experimental).toHaveProperty('codex/sandbox-state-meta');
+    expect(await call({ sandboxCwd: 'file:///home/cook/my%20menu' })).toBe('/home/cook/my menu');
+    expect(await call()).toBe('/checkout');
+    expect(await call({})).toBe('/checkout');
+    expect(await call({ sandboxCwd: 'https://example.com/menu' })).toBe('/checkout');
+  } finally {
+    await client.close();
+  }
+});
+
 test('an MCP client does not see unexpected error text', async () => {
   const errors: unknown[] = [];
   const server = createPantryServer({

@@ -6,6 +6,7 @@
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import manifest from '../../package.json' with { type: 'json' };
 import { createTurns } from '../deliver/checkout.js';
 import { createDeliverEngine } from '../deliver/engine.js';
@@ -43,7 +44,7 @@ else {
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
-        engine: createDeliverEngine({ run, workspace, inTurn }),
+        engine: createDeliverEngine({ run, inTurn }),
         host: harness,
         onUnexpectedError,
       }),
@@ -107,8 +108,10 @@ async function printSessionStart(): Promise<void> {
 async function answerWorktreeHook(event: string | undefined): Promise<void> {
   let input = '';
   for await (const text of process.stdin.setEncoding('utf8')) input += text;
-  // > A removal refuses the folder that this process runs in, as git_worktree_remove refuses the session's.
-  const { code, stdout, stderr } = await worktreeHook(run, event, input, locate(process.cwd()));
+  // !! Claude Code starts this command in the worktree that it asks to remove. Windows deletes no
+  // !! folder in which a program runs.
+  if (event === 'remove') process.chdir(homedir());
+  const { code, stdout, stderr } = await worktreeHook(run, event, input);
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;

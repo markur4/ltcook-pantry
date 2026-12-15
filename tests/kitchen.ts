@@ -110,7 +110,7 @@ done`,
   const inTurn = createTurns();
   const tools = createDeliverTools({
     // > `false` keeps this PATH, so that the stand-in `gh` wins over a real one.
-    engine: createDeliverEngine({ run, workspace: repo, inTurn }),
+    engine: createDeliverEngine({ run, inTurn }),
     host: {
       authorize: async ({ mutation }) => {
         if (mutation && host.refuses) return { allowed: false, reason: 'Paused.' };

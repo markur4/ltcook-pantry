@@ -1,5 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -347,6 +355,20 @@ test('says when a removal stopped halfway', async () => {
   chmodSync(locked, 0o755);
   expect(result).toMatchObject({ status: 'partial', code: 'PARTLY_REMOVED' });
   expect(result.message).toContain('the branch feat/pie is still there');
+});
+
+test('finishes a removal when only the empty folder cannot be deleted', async () => {
+  const place = kitchen();
+  const { directory } = await station(place);
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
+  // > Stands in for Windows, which deletes no folder in which a program runs.
+  chmodSync(path.dirname(directory), 0o555);
+  const result = await place.worktree('remove', { checkout: directory });
+  chmodSync(path.dirname(directory), 0o755);
+  expect(result).toMatchObject({ status: 'success', data: { branch: 'feat/pie' } });
+  expect(result.message).toContain(`The empty folder ${directory} is still there.`);
+  expect(readdirSync(directory)).toEqual([]);
+  expect(place.git('branch', '--list', 'feat/pie')).toBe('');
 });
 
 test('never removes a worktree that contains another one', async () => {

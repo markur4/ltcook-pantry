@@ -164,7 +164,9 @@ codex plugin add pantry@ltcook-pantry
 ```
 
 These commands were tested with Codex 0.171 on Linux, including an update from 0.13.0 to
-0.14.0. A call to a pantry tool from Codex is not tested yet.
+0.14.0. The tools work on the project that the Codex session has open. This was tried with
+`git_deliver_status` and `dev_routines_list`, and not yet with a tool that changes
+something.
 
 ## Install it in Pi
 
@@ -295,9 +297,10 @@ with the other settings:
 - **Create:** the branch gets the worktree's name when it has the form `<type>/<words>`,
   and `claude/<words>` otherwise. It starts from the newest target branch. When the fetch
   fails, it starts from the last fetched state and says so.
-- **Remove:** the same rules as `git_worktree_remove`. When the hook refuses, it prints
-  the reason on standard error, and the worktree stays where it is. `ExitWorktree` cannot
-  check a worktree that a hook made, so it asks to discard changes before it removes one.
+- **Remove:** the same rules as `git_worktree_remove`. `ExitWorktree` cannot check a
+  worktree that a hook made, so it asks to discard changes before it removes one. The hook
+  still keeps a worktree with unsaved or unmerged work. Claude Code then says only that it
+  could not remove it. `git_worktree_remove` names the reason.
 - **Path:** the hooks call the server in the pantry's marketplace copy, because its path
   stays the same across versions. That path belongs to Claude Code and may change.
 - **Time:** the fetch waits at most 30 seconds, but Git may need longer for a large
