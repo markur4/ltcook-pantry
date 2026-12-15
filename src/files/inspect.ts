@@ -9,7 +9,10 @@ import { parseAllDocuments } from 'yaml';
 export const WHOLE = 4_000;
 /** An overview stays below about this many characters. */
 const OVERVIEW = 2_000;
-/** A value or section longer than this gets an overview of its own instead. */
+/**
+ * A longer container gets an overview of its own instead, and a longer string or Markdown
+ * section comes back cut at this length, with a note where to read on.
+ */
 const VALUE = 8_000;
 
 export type Format = 'json' | 'yaml' | 'toml' | 'markdown';
@@ -52,8 +55,9 @@ export function inspect(name: string, text: string, { path, section }: Query): s
     );
   if (format === 'markdown') {
     if (path !== undefined) return 'path reads JSON, YAML and TOML. For Markdown, give section.';
+    // > A Grep for the headings returned fewer characters than a map of them, so there is none.
     return section === undefined
-      ? headingMap(name, text, size)
+      ? `${name}: Markdown, ${size}. Read one section with section. ${headingSearch}`
       : markdownSection(name, text, section);
   }
   if (section !== undefined)
@@ -113,7 +117,7 @@ function children(value: Container): [label: string, child: unknown][] {
 
 /** A key as a path writes it: bare where that is unambiguous, otherwise quoted in brackets. */
 function member(key: string): string {
-  return /^[^.[\]"\s]+$/.test(key) ? key : `[${JSON.stringify(key)}]`;
+  return /^[^.[\]"\s]+$/.test(key) && key !== '*' ? key : `[${JSON.stringify(key)}]`;
 }
 
 /** A list of a few scalars, which reads best on one line. */
@@ -206,6 +210,15 @@ function tree(value: Container, depth: number, indent = ''): string[] {
 type Step =
   { key: string } | { index: number } | { field: string; equals: string } | { every: true };
 
+/** A quoted part of a path, read as JSON. A bad escape such as `\q` gives undefined. */
+function unquote(text: string): string | undefined {
+  try {
+    return JSON.parse(text) as string;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Splits a path such as `jobs.test.steps[0]`, `["a.b"]`, `package[name=yaml].version` or
  * `jobs.*.runs-on`, where `*` stands for every key or item.
@@ -214,7 +227,8 @@ function steps(path: string): Step[] | string {
   const token =
     /\.?([^.[\]"]+)|\[(\d+|\*)\]|\[("(?:[^"\\]|\\.)*")\]|\[([^=\]]+)=("(?:[^"\\]|\\.)*"|[^\]]*)\]/y;
   const found: Step[] = [];
-  let at = path.startsWith('$') ? 1 : 0;
+  // > `$` is the root only as `$`, `$.key` or `$[0]`. A key such as `$schema` is read as a key.
+  let at = /^\$(?=[.[]|$)/.test(path) ? 1 : 0;
   while (at < path.length) {
     token.lastIndex = at;
     const match = token.exec(path);
@@ -224,12 +238,15 @@ function steps(path: string): Step[] | string {
     else if (bare !== undefined) found.push({ key: bare });
     else if (index === '*') found.push({ every: true });
     else if (index !== undefined) found.push({ index: Number(index) });
-    else if (quoted !== undefined) found.push({ key: JSON.parse(quoted) as string });
-    else
-      found.push({
-        field: field!.trim(),
-        equals: equals!.startsWith('"') ? (JSON.parse(equals!) as string) : equals!.trim(),
-      });
+    else if (quoted !== undefined) {
+      const key = unquote(quoted);
+      if (key === undefined) return `The path cannot be read from "${path.slice(at)}" on.`;
+      found.push({ key });
+    } else {
+      const wanted = equals!.startsWith('"') ? unquote(equals!) : equals!.trim();
+      if (wanted === undefined) return `The path cannot be read from "${path.slice(at)}" on.`;
+      found.push({ field: field!.trim(), equals: wanted });
+    }
     at = token.lastIndex;
   }
   return found;
@@ -251,7 +268,11 @@ function valueAt(root: unknown, path: string): string {
         for (const [label, child] of children(value)) next.push([join(at, label), child]);
       else if ('field' in step && Array.isArray(value))
         value.forEach((item, index) => {
-          if (isTable(item) && String(item[step.field]) === step.equals)
+          if (
+            isTable(item) &&
+            Object.hasOwn(item, step.field) &&
+            String(item[step.field]) === step.equals
+          )
             next.push([`${at}[${index}]`, item]);
         });
     }
@@ -283,7 +304,10 @@ function missing(step: Step, reached: [string, unknown][]): string {
 
 /** One value: a string as it is, a small container as JSON, a large one as an overview. */
 function show(at: string, value: unknown): string {
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string')
+    return value.length <= VALUE
+      ? value
+      : `${value.slice(0, VALUE)}\n… and ${count(value.length - VALUE)} more characters. Read the file for the rest.`;
   if (!isContainer(value)) return json(value) ?? String(value);
   const text = json(value, 2);
   if (text.length <= VALUE) return text;
@@ -313,10 +337,13 @@ function headings(lines: string[]): Heading[] {
   }
   for (; index < lines.length; index++) {
     const line = lines[index]!;
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (marker) {
+    const run = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (run) {
+      const marker = run[1]!;
+      // > A closing fence has no info string after its marks.
       if (!fence) fence = marker;
-      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
+      else if (marker[0] === fence[0] && marker.length >= fence.length && run[2]!.trim() === '')
+        fence = undefined;
       continue;
     }
     if (fence) continue;
@@ -337,32 +364,6 @@ function headings(lines: string[]): Heading[] {
   return found;
 }
 
-function headingLines(found: Heading[], budget = OVERVIEW): string[] {
-  for (let deepest = 6; deepest >= 1; deepest--) {
-    const kept = found.filter((heading) => heading.level <= deepest);
-    const lines = kept.map(
-      (heading) => `${'#'.repeat(heading.level)} ${heading.text}  ${heading.start}–${heading.end}`,
-    );
-    if (characters(lines) <= budget || deepest === 1) {
-      const left = found.length - kept.length;
-      if (left > 0)
-        lines.push(`${count(left)} deeper headings are left out; a section shows its own.`);
-      return lines;
-    }
-  }
-  return [];
-}
-
-function headingMap(name: string, text: string, size: string): string {
-  const found = headings(linesOf(text));
-  if (found.length === 0)
-    return `${name}: Markdown, ${size}, without headings. Read it with Read and offset and limit.`;
-  const header =
-    `${name}: Markdown, ${size}. Its headings with their line ranges. ` +
-    'Read one with section, or with Read and offset and limit.';
-  return [header, ...headingLines(found)].join('\n');
-}
-
 function markdownSection(name: string, text: string, section: string): string {
   const lines = linesOf(text);
   const found = headings(lines);
@@ -370,10 +371,8 @@ function markdownSection(name: string, text: string, section: string): string {
   let matches = found.filter((heading) => normal(heading.text) === wanted);
   if (matches.length === 0)
     matches = found.filter((heading) => normal(heading.text).includes(wanted));
-  if (matches.length === 0) {
-    const map = headingLines(found);
-    return [`No heading of ${name} matches ${json(section)}. Its headings:`, ...map].join('\n');
-  }
+  if (matches.length === 0)
+    return `No heading of ${name} matches ${json(section)}. ${headingSearch}`;
   if (matches.length > 1) {
     const list = matches.map(
       (heading) => `${'#'.repeat(heading.level)} ${heading.text}  ${heading.start}–${heading.end}`,
@@ -383,13 +382,19 @@ function markdownSection(name: string, text: string, section: string): string {
   const { start, end } = matches[0]!;
   const body = lines.slice(start - 1, end).join('\n');
   if (body.length <= VALUE) return `${name}, lines ${start}–${end}:\n${body}`;
-  const inside = found.filter((heading) => heading.start > start && heading.end <= end);
-  return [
-    `The section has ${count(body.length)} characters, lines ${start}–${end}. ` +
-      'Its headings; read one with section, or with Read and offset and limit:',
-    ...headingLines(inside),
-  ].join('\n');
+  // > Cut at a line, so that Read can go on from the next one.
+  let last = start - 1;
+  let shown = 0;
+  while (last < end && shown + lines[last]!.length + 1 <= VALUE) shown += lines[last++]!.length + 1;
+  last = Math.max(last, start);
+  return (
+    `${name}, lines ${start}–${last} of the section's ${start}–${end}. ` +
+    `Read the rest with Read, offset ${last + 1} and limit ${end - last}, or name a subsection.\n` +
+    lines.slice(start - 1, last).join('\n')
+  );
 }
+
+const headingSearch = 'Grep with the pattern ^#{1,6} lists its headings with their lines.';
 
 /** A heading as a reader would type it: without marks, emphasis or case. */
 function normal(heading: string): string {

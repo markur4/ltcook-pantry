@@ -7,6 +7,6 @@ export const instructions = [
   '- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.',
   '- To commit, push, open a pull request or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.',
   '- For a new branch in its own worktree, use worktree_create. Once it is merged, worktree_remove removes it and refuses when something would be lost.',
-  '- For a JSON, YAML, TOML or Markdown file, file_inspect returns a small file whole and a large one as an overview, then one value or section.',
+  '- For a JSON, YAML, TOML or Markdown file, file_inspect returns a small file whole, a large structured one as an overview, then one value, and one section of a long document.',
   '- deliver_status answers branch, changes, pull request and checks in one call.',
 ].join('\n');

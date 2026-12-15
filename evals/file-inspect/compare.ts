@@ -83,7 +83,8 @@ interface Task {
   answer: string[];
   /** Each route is a list of calls, as an agent would make them. */
   builtIn: Record<string, (text: string) => string[]>;
-  inspect: (text: string, name: string) => string[];
+  /** Undefined where file_inspect offers no route and leaves the task to Grep. */
+  inspect: ((text: string, name: string) => string[]) | undefined;
   shell?: (file: string) => string | undefined;
 }
 
@@ -111,21 +112,21 @@ const references = topHeadings(readFileSync(at(ltcook, 'docs/References.md'), 'u
 const tasks: Task[] = [
   {
     file: at(ltcook, 'pyproject.toml'),
-    question: 'What does the small pyproject.toml configure?',
+    question: 'What does the small `pyproject.toml` configure?',
     answer: ['[project.scripts]', 'ltcook = "ltcook.main:main"'],
     builtIn: { 'Read the file': (text) => [read(text)] },
     inspect: (text, name) => [inspect(name, text, {})],
   },
   {
     file: at(pantry, 'package.json'),
-    question: "Which scripts and dependencies does the pantry's small package.json list?",
+    question: 'Which scripts and dependencies does a small `package.json` list?',
     answer: ['"build": "bun build.ts"', '"zod"'],
     builtIn: { 'Read the file': (text) => [read(text)] },
     inspect: (text, name) => [inspect(name, text, {})],
   },
   {
     file: at(ltcook, 'package-lock.json'),
-    question: 'Which version of the yaml package is locked?',
+    question: 'Which version of `yaml` is locked?',
     answer: [lock.packages['node_modules/yaml'].version],
     builtIn: {
       'Grep the entry with 3 lines after it': (text) => [
@@ -146,7 +147,7 @@ const tasks: Task[] = [
         const end = lineOf(text, /^ {4}"node_modules\//);
         return [grep(text, /^ {4}"node_modules\//, { max: 1 }), read(text, 1, end - 1)];
       },
-      'Grep the dependencies of the root with exact context': (text) => {
+      'Grep the block with exact context': (text) => {
         const start = lineOf(text, /^ {6}"devDependencies": \{$/);
         const end = lineOf(text, /^ {6}\},?$/, start);
         return [grep(text, /^ {6}"devDependencies": \{$/, { after: end - start, max: 1 })];
@@ -161,7 +162,7 @@ const tasks: Task[] = [
     answer: Object.entries(ci.jobs).flatMap(([job, { 'runs-on': runner }]) => [job, runner]),
     builtIn: {
       'Read the file': (text) => [read(text)],
-      'Grep two-space keys and runs-on': (text) => [grep(text, /^ {2}[\w-]+:\s*$|^\s+runs-on:/)],
+      'Grep two-space keys and `runs-on`': (text) => [grep(text, /^ {2}[\w-]+:\s*$|^\s+runs-on:/)],
     },
     inspect: (text, name) => [inspect(name, text, { path: 'jobs.*.runs-on' })],
     shell: (file) =>
@@ -169,7 +170,7 @@ const tasks: Task[] = [
   },
   {
     file: at(ltcook, 'uv.lock'),
-    question: 'Which version of pydantic is locked?',
+    question: 'Which version of `pydantic` is locked?',
     answer: [pydantic],
     builtIn: {
       'Grep the name with 1 line after it': (text) => [
@@ -180,14 +181,15 @@ const tasks: Task[] = [
   },
   {
     file: at(ltcook, 'docs/References.md'),
-    question: 'Which sections does the long References.md have, and where?',
+    question: 'Which sections does a long reference have, and where?',
     answer: references,
-    builtIn: { 'Grep the headings with line numbers': (text) => [grep(text, /^#{1,6} /)] },
-    inspect: (text, name) => [inspect(name, text, {})],
+    builtIn: { 'Grep the headings': (text) => [grep(text, /^#{1,6} /)] },
+    // > Its heading map lost this task, 1,016 characters to 802, and was removed. It points to Grep.
+    inspect: undefined,
   },
   {
     file: at(pantry, 'docs/Design.md'),
-    question: 'What does the Design say about creating and removing worktrees?',
+    question: 'What does the Design say about worktrees?',
     answer: ['### Create and remove worktrees with two tools'],
     builtIn: {
       'Grep the headings, Read the section': (text) => {
@@ -195,7 +197,7 @@ const tasks: Task[] = [
         const end = lineOf(text, /^#{1,3} /, start);
         return [grep(text, /^#{1,3} /), read(text, start, end - start)];
       },
-      'Grep the heading, Read exactly the section': (text) => {
+      'Grep the heading, Read the section': (text) => {
         const start = lineOf(text, /^### Create and remove worktrees/);
         const end = lineOf(text, /^#{1,3} /, start);
         return [grep(text, /^### Create and remove worktrees/), read(text, start, end - start)];
@@ -216,7 +218,7 @@ const rows: string[] = [];
 for (const task of tasks) {
   const text = readFileSync(task.file, 'utf8');
   if (task.answer.length === 0) throw new Error(`No answer to check: ${task.question}`);
-  const name = path.relative(task.file.startsWith(pantry) ? pantry : ltcook, task.file);
+  const name = path.basename(task.file);
   const answered = (outputs: string[]) =>
     task.answer.every((part) => outputs.some((output) => output.includes(part)));
   const size = (outputs: string[]) => outputs.reduce((sum, output) => sum + output.length, 0);
@@ -225,14 +227,17 @@ for (const task of tasks) {
     .filter(({ outputs }) => answered(outputs))
     .map(({ route, outputs }) => ({ route, characters: size(outputs), calls: outputs.length }))
     .sort((a, b) => a.characters - b.characters)[0];
-  const mine = task.inspect(text, name);
-  if (!answered(mine)) throw new Error(`file_inspect misses the answer to: ${task.question}`);
+  const mine = task.inspect?.(text, name);
+  if (mine && !answered(mine))
+    throw new Error(`file_inspect misses the answer to: ${task.question}`);
   if (!builtIn) throw new Error(`No built-in route answers: ${task.question}`);
   const shell = task.shell?.(task.file);
   const wins =
-    text.length < WHOLE ? size(mine) <= size([read(text)]) : size(mine) < builtIn.characters;
+    mine !== undefined &&
+    (text.length < WHOLE ? size(mine) <= size([read(text)]) : size(mine) < builtIn.characters);
+  const inspected = mine === undefined ? 'not offered' : `${count(size(mine))} in ${mine.length}`;
   rows.push(
-    `| ${task.question} | \`${name}\`, ${count(text.length)} | ${builtIn.route}: ${count(builtIn.characters)} in ${builtIn.calls} | ${count(size(mine))} in ${mine.length} | ${shell === undefined ? 'n/a' : count(shell.length)} | ${wins ? 'yes' : 'no'} |`,
+    `| ${task.question} | \`${name}\`, ${count(text.length)} | ${builtIn.route}: ${count(builtIn.characters)} in ${builtIn.calls} | ${inspected} | ${shell === undefined ? 'n/a' : count(shell.length)} | ${wins ? 'yes' : 'no'} |`,
   );
 }
 console.log(

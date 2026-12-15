@@ -223,7 +223,7 @@ A repository without dev routines adds nothing to the context.
 
 `file_inspect` reads JSON, YAML, TOML and Markdown files with fewer characters than
 Read. A file under 4,000 characters comes back whole, without line numbers. A larger
-one comes back as an overview, then the agent fetches what it needs:
+JSON, YAML or TOML file comes back as an overview, then the agent fetches what it needs:
 
 ```text
 uv.lock: TOML, 563 lines, 68,358 characters. Read one value with path, written like the keys below: a.b[0], ["a.b"], list[name=value].
@@ -243,8 +243,8 @@ package: [36 items]
   `packages["node_modules/yaml"].version`, an item of a list by a field, as in
   `package[name=pydantic].version`, or every key with `*`, as in `jobs.*.runs-on`.
   A larger value comes back as an overview of its own.
-- **`section`** reads one Markdown section by its heading. Without it, a long document
-  comes back as its headings with their line ranges.
+- **`section`** reads one Markdown section by its heading. A long document without it gets
+  no heading map, because a Grep for `^#` lists the headings in fewer characters.
 - **Editing** still needs Read first, as Claude Code requires.
 - **Measured:** fewer characters than Read or Grep in 7 of 8 tasks on real files
   ([results](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). It only reads, so

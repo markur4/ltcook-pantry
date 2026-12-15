@@ -112,29 +112,62 @@ test('YAML lists keep the shape of their first item, and a value can be a whole 
   expect(inspect('two.yaml', 'a: 1\n---\nb: 2\n', { path: '[1].b' })).toBe('2');
 });
 
-test('Markdown comes back as headings with line ranges, and a section exactly', () => {
+test('a long Markdown file points to Grep for its headings, and a section comes back exactly', () => {
   const part = (title: string) => `## ${title}\n\n${'The cook tastes the soup. '.repeat(60)}\n\n`;
   const markdown = [
     '---\ntitle: Kitchen\n---\n# Kitchen\n\n',
     part('Soup'),
-    '```sh\n# not a heading\n```\n\n',
+    // > A fence with an info string does not close the open fence, so the heading stays code.
+    '```sh\n# not a heading\n```js\n## Still code\n```\n\n',
     part('Bread'),
     '### Crust\n\nGolden.\n\n',
     part('Salt'),
   ].join('');
-  const map = inspect('kitchen.md', markdown, {});
-  expect(map).toContain('# Kitchen  4–');
-  expect(map).toContain('## Soup  6–13');
-  expect(map).not.toContain('not a heading');
+  const grep = 'Grep with the pattern ^#{1,6} lists its headings with their lines.';
+  expect(inspect('kitchen.md', markdown, {})).toMatch(
+    /^kitchen\.md: Markdown, 27 lines, [\d,]+ characters\. Read one section with section\. /,
+  );
+  expect(inspect('kitchen.md', markdown, {})).toEndWith(grep);
   expect(inspect('kitchen.md', markdown, { section: 'crust' })).toBe(
-    'kitchen.md, lines 18–21:\n### Crust\n\nGolden.\n',
+    'kitchen.md, lines 20–23:\n### Crust\n\nGolden.\n',
   );
   expect(inspect('kitchen.md', markdown, { section: 'Bread' })).toContain('\n### Crust\n');
-  expect(inspect('kitchen.md', markdown, { section: 'Pepper' })).toStartWith(
-    'No heading of kitchen.md matches "Pepper". Its headings:\n# Kitchen',
+  expect(inspect('kitchen.md', markdown, { section: 'Pepper' })).toBe(
+    `No heading of kitchen.md matches "Pepper". ${grep}`,
   );
+  expect(inspect('kitchen.md', markdown, { section: 'Still code' })).toStartWith('No heading');
   expect(inspect('kitchen.md', markdown, { path: 'a' })).toBe(
     'path reads JSON, YAML and TOML. For Markdown, give section.',
+  );
+
+  const lines = Array.from({ length: 300 }, (_, index) => `Line ${index} of the long recipe.`);
+  const long = inspect('big.md', `# Big\n\n${lines.join('\n')}\n`, { section: 'Big' });
+  const [, shown, offset, limit] =
+    /^big\.md, lines 1–(\d+) of the section's 1–302\. Read the rest with Read, offset (\d+) and limit (\d+)/
+      .exec(long)!
+      .map(Number);
+  expect(offset).toBe(shown! + 1);
+  expect(offset! + limit! - 1).toBe(302);
+  expect(long.length).toBeLessThan(8_200);
+  expect(long).toEndWith(lines[shown! - 3]!);
+});
+
+test('a path reads keys that look like path syntax, and a bad path is an answer, not a failure', () => {
+  const schema = '{ "$schema": "https://example.org/schema", "*": 1 }';
+  expect(inspect('schema.json', schema, { path: '$schema' })).toBe('https://example.org/schema');
+  expect(inspect('schema.json', schema, { path: '$.$schema' })).toBe('https://example.org/schema');
+  expect(inspect('schema.json', schema, { path: '["*"]' })).toBe('1');
+  expect(inspect('schema.json', schema, { path: 'salt' })).toBe(
+    'No key "salt" at the top. It holds {2 keys: $schema, ["*"]}',
+  );
+  expect(inspect('schema.json', schema, { path: '["a\\x"]' })).toStartWith(
+    'The path cannot be read from',
+  );
+  expect(
+    inspect('list.json', '[{ "name": "a" }, { "size": 1 }]', { path: '[name=undefined]' }),
+  ).toBe('No item with name = "undefined" at the top. It holds [2 items: 2 tables]');
+  expect(inspect('note.json', JSON.stringify({ note: 'x'.repeat(9_000) }), { path: 'note' })).toBe(
+    `${'x'.repeat(8_000)}\n… and 1,000 more characters. Read the file for the rest.`,
   );
 });
 

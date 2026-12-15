@@ -23564,7 +23564,7 @@ function inspect(name, text, { path, section }) {
   if (format === "markdown") {
     if (path !== undefined)
       return "path reads JSON, YAML and TOML. For Markdown, give section.";
-    return section === undefined ? headingMap(name, text, size) : markdownSection(name, text, section);
+    return section === undefined ? `${name}: Markdown, ${size}. Read one section with section. ${headingSearch}` : markdownSection(name, text, section);
   }
   if (section !== undefined)
     return "section reads Markdown. For JSON, YAML and TOML, give path to a value.";
@@ -23612,7 +23612,7 @@ function children(value) {
   return Object.entries(value).map(([key, child]) => [member(key), child]);
 }
 function member(key) {
-  return /^[^.[\]"\s]+$/.test(key) ? key : `[${JSON.stringify(key)}]`;
+  return /^[^.[\]"\s]+$/.test(key) && key !== "*" ? key : `[${JSON.stringify(key)}]`;
 }
 var inline = (value) => Array.isArray(value) && value.every((item) => !isContainer(item)) && json(value).length <= 80;
 var join = (base, label) => !base || label.startsWith("[") ? base + label : `${base}.${label}`;
@@ -23692,10 +23692,17 @@ function tree(value, depth, indent = "") {
     lines.push(`${indent}[1] to [${parts.length - 1}]: ${summary(value.slice(1))}`);
   return lines;
 }
+function unquote(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return;
+  }
+}
 function steps(path) {
   const token = /\.?([^.[\]"]+)|\[(\d+|\*)\]|\[("(?:[^"\\]|\\.)*")\]|\[([^=\]]+)=("(?:[^"\\]|\\.)*"|[^\]]*)\]/y;
   const found = [];
-  let at = path.startsWith("$") ? 1 : 0;
+  let at = /^\$(?=[.[]|$)/.test(path) ? 1 : 0;
   while (at < path.length) {
     token.lastIndex = at;
     const match = token.exec(path);
@@ -23710,13 +23717,17 @@ function steps(path) {
       found.push({ every: true });
     else if (index !== undefined)
       found.push({ index: Number(index) });
-    else if (quoted !== undefined)
-      found.push({ key: JSON.parse(quoted) });
-    else
-      found.push({
-        field: field.trim(),
-        equals: equals.startsWith('"') ? JSON.parse(equals) : equals.trim()
-      });
+    else if (quoted !== undefined) {
+      const key = unquote(quoted);
+      if (key === undefined)
+        return `The path cannot be read from "${path.slice(at)}" on.`;
+      found.push({ key });
+    } else {
+      const wanted = equals.startsWith('"') ? unquote(equals) : equals.trim();
+      if (wanted === undefined)
+        return `The path cannot be read from "${path.slice(at)}" on.`;
+      found.push({ field: field.trim(), equals: wanted });
+    }
     at = token.lastIndex;
   }
   return found;
@@ -23738,7 +23749,7 @@ function valueAt(root, path) {
           next.push([join(at, label), child]);
       else if ("field" in step && Array.isArray(value))
         value.forEach((item, index) => {
-          if (isTable(item) && String(item[step.field]) === step.equals)
+          if (isTable(item) && Object.hasOwn(item, step.field) && String(item[step.field]) === step.equals)
             next.push([`${at}[${index}]`, item]);
         });
     }
@@ -23763,7 +23774,8 @@ function missing(step, reached) {
 }
 function show(at, value) {
   if (typeof value === "string")
-    return value;
+    return value.length <= VALUE ? value : `${value.slice(0, VALUE)}
+… and ${count(value.length - VALUE)} more characters. Read the file for the rest.`;
   if (!isContainer(value))
     return json(value) ?? String(value);
   const text = json(value, 2);
@@ -23784,11 +23796,12 @@ function headings(lines) {
   }
   for (;index < lines.length; index++) {
     const line = lines[index];
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (marker) {
+    const run = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (run) {
+      const marker = run[1];
       if (!fence)
         fence = marker;
-      else if (marker[0] === fence[0] && marker.length >= fence.length)
+      else if (marker[0] === fence[0] && marker.length >= fence.length && run[2].trim() === "")
         fence = undefined;
       continue;
     }
@@ -23810,27 +23823,6 @@ function headings(lines) {
   }
   return found;
 }
-function headingLines(found, budget = OVERVIEW) {
-  for (let deepest = 6;deepest >= 1; deepest--) {
-    const kept = found.filter((heading) => heading.level <= deepest);
-    const lines = kept.map((heading) => `${"#".repeat(heading.level)} ${heading.text}  ${heading.start}–${heading.end}`);
-    if (characters(lines) <= budget || deepest === 1) {
-      const left = found.length - kept.length;
-      if (left > 0)
-        lines.push(`${count(left)} deeper headings are left out; a section shows its own.`);
-      return lines;
-    }
-  }
-  return [];
-}
-function headingMap(name, text, size) {
-  const found = headings(linesOf(text));
-  if (found.length === 0)
-    return `${name}: Markdown, ${size}, without headings. Read it with Read and offset and limit.`;
-  const header = `${name}: Markdown, ${size}. Its headings with their line ranges. ` + "Read one with section, or with Read and offset and limit.";
-  return [header, ...headingLines(found)].join(`
-`);
-}
 function markdownSection(name, text, section) {
   const lines = linesOf(text);
   const found = headings(lines);
@@ -23838,11 +23830,8 @@ function markdownSection(name, text, section) {
   let matches = found.filter((heading) => normal(heading.text) === wanted);
   if (matches.length === 0)
     matches = found.filter((heading) => normal(heading.text).includes(wanted));
-  if (matches.length === 0) {
-    const map = headingLines(found);
-    return [`No heading of ${name} matches ${json(section)}. Its headings:`, ...map].join(`
-`);
-  }
+  if (matches.length === 0)
+    return `No heading of ${name} matches ${json(section)}. ${headingSearch}`;
   if (matches.length > 1) {
     const list = matches.map((heading) => `${"#".repeat(heading.level)} ${heading.text}  ${heading.start}–${heading.end}`);
     return [`${count(matches.length)} headings match ${json(section)}:`, ...list].join(`
@@ -23854,13 +23843,16 @@ function markdownSection(name, text, section) {
   if (body.length <= VALUE)
     return `${name}, lines ${start}–${end}:
 ${body}`;
-  const inside = found.filter((heading) => heading.start > start && heading.end <= end);
-  return [
-    `The section has ${count(body.length)} characters, lines ${start}–${end}. ` + "Its headings; read one with section, or with Read and offset and limit:",
-    ...headingLines(inside)
-  ].join(`
+  let last = start - 1;
+  let shown = 0;
+  while (last < end && shown + lines[last].length + 1 <= VALUE)
+    shown += lines[last++].length + 1;
+  last = Math.max(last, start);
+  return `${name}, lines ${start}–${last} of the section's ${start}–${end}. ` + `Read the rest with Read, offset ${last + 1} and limit ${end - last}, or name a subsection.
+` + lines.slice(start - 1, last).join(`
 `);
 }
+var headingSearch = "Grep with the pattern ^#{1,6} lists its headings with their lines.";
 function normal(heading) {
   return heading.replace(/^#+\s*/, "").replace(/[*_`]/g, "").trim().toLowerCase();
 }
@@ -23891,7 +23883,7 @@ var input2 = strictObject({
 function createFileInspectTool() {
   return {
     name: "file_inspect",
-    description: "Reads a JSON, YAML, TOML or Markdown file with fewer characters than Read. A file under " + `${WHOLE.toLocaleString("en-US")} characters comes back whole, without line numbers. A ` + "larger one comes back as an overview: its keys with sizes and short values, or its " + "Markdown headings with line ranges. Then fetch exactly one value with `path`, also from " + "a list by a field or from every key with `*`, or one Markdown section with `section`. Use it for a large structured " + "file or document instead of reading it whole, and instead of jq or yq. To edit a file, " + "Read it first, as editing requires.",
+    description: "Reads a JSON, YAML, TOML or Markdown file with fewer characters than Read. A file under " + `${WHOLE.toLocaleString("en-US")} characters comes back whole, without line numbers. A ` + "larger JSON, YAML or TOML file comes back as an overview of its keys with sizes and short " + "values. Then fetch exactly one value with `path`, also from a list by a field or from " + "every key with `*`. From a larger Markdown file, fetch one section with `section`. Use it " + "for a large structured file or document instead of reading it whole, and instead of jq " + "or yq. To edit a file, Read it first, as editing requires.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace }) {
@@ -23910,7 +23902,13 @@ function createFileInspectTool() {
       }
       if (size > LARGEST)
         return `${file} has ${size.toLocaleString("en-US")} bytes, more than file_inspect parses. Search it with Grep, or read it with Read and offset and limit.`;
-      return inspect(file, await readFile3(where, "utf8"), { path, section });
+      let text;
+      try {
+        text = await readFile3(where, "utf8");
+      } catch {
+        return `${file} cannot be read.`;
+      }
+      return inspect(file, text, { path, section });
     }
   };
 }
@@ -24299,7 +24297,7 @@ var instructions = [
   "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
   "- To commit, push, open a pull request or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use worktree_create. Once it is merged, worktree_remove removes it and refuses when something would be lost.",
-  "- For a JSON, YAML, TOML or Markdown file, file_inspect returns a small file whole and a large one as an overview, then one value or section.",
+  "- For a JSON, YAML, TOML or Markdown file, file_inspect returns a small file whole, a large structured one as an overview, then one value, and one section of a long document.",
   "- deliver_status answers branch, changes, pull request and checks in one call."
 ].join(`
 `);

@@ -35,11 +35,11 @@ export function createFileInspectTool(): Tool {
     description:
       'Reads a JSON, YAML, TOML or Markdown file with fewer characters than Read. A file under ' +
       `${WHOLE.toLocaleString('en-US')} characters comes back whole, without line numbers. A ` +
-      'larger one comes back as an overview: its keys with sizes and short values, or its ' +
-      'Markdown headings with line ranges. Then fetch exactly one value with `path`, also from ' +
-      'a list by a field or from every key with `*`, or one Markdown section with `section`. Use it for a large structured ' +
-      'file or document instead of reading it whole, and instead of jq or yq. To edit a file, ' +
-      'Read it first, as editing requires.',
+      'larger JSON, YAML or TOML file comes back as an overview of its keys with sizes and short ' +
+      'values. Then fetch exactly one value with `path`, also from a list by a field or from ' +
+      'every key with `*`. From a larger Markdown file, fetch one section with `section`. Use it ' +
+      'for a large structured file or document instead of reading it whole, and instead of jq ' +
+      'or yq. To edit a file, Read it first, as editing requires.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
 
@@ -58,7 +58,13 @@ export function createFileInspectTool(): Tool {
       }
       if (size > LARGEST)
         return `${file} has ${size.toLocaleString('en-US')} bytes, more than file_inspect parses. Search it with Grep, or read it with Read and offset and limit.`;
-      return inspect(file, await readFile(where, 'utf8'), { path, section });
+      let text: string;
+      try {
+        text = await readFile(where, 'utf8');
+      } catch {
+        return `${file} cannot be read.`;
+      }
+      return inspect(file, text, { path, section });
     },
   };
 }

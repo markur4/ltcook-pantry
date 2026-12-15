@@ -26,7 +26,7 @@
   the call asks for it.
   ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
 - A `file_inspect` tool that returns a small JSON, YAML, TOML or Markdown file whole and
-  without line numbers, and a large one as an overview of its keys or headings. Then it
+  without line numbers, and a large structured one as an overview of its keys. Then it
   reads one value by path, also from a list by a field or from every key, or one Markdown
   section. It returned fewer characters than Read or Grep in 7 of 8 tasks on real files.
   ([#14](https://github.com/markur4/ltcook-pantry/issues/14))
