@@ -1,6 +1,6 @@
 # Provenance
 
-Copied from [LTCook](https://github.com/markur4/LTCook) (MIT) at revision
+Copied from [LTCook](https://github.com/markur4/LTCook-classic) (MIT) at revision
 `530b08378e26817a565d522e0684788bf2c0c139`.
 
 | Here | LTCook source | Changes |
