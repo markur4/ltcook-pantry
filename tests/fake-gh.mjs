@@ -1,9 +1,14 @@
 // A stand-in for the GitHub CLI. It keeps pull requests in a file and merges in a real bare repository.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 const { FAKE_GH_STATE: file, FAKE_GH_REPOSITORY: bare } = process.env;
 const state = JSON.parse(readFileSync(file, 'utf8'));
+// > Status reads this file from several calls at once, so none may find it half written.
+const save = () => {
+  writeFileSync(`${file}.${process.pid}`, JSON.stringify(state));
+  renameSync(`${file}.${process.pid}`, file);
+};
 const git = (...args) =>
   execFileSync('git', ['-C', bare, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();
 const fail = (status, message) => {
@@ -97,7 +102,7 @@ if (args[0] === 'pr' && args[1] === 'ready') {
     }
     reply = { html_url: `https://github.com/cook/menu/pull/${state.comments[id].pull}#${id}` };
     if (state.loseReply) {
-      writeFileSync(file, JSON.stringify(state));
+      save();
       console.error('connection reset');
       process.exit(1);
     }
@@ -131,7 +136,7 @@ if (args[0] === 'pr' && args[1] === 'ready') {
     });
     reply = { merged: true };
     if (state.loseReply) {
-      writeFileSync(file, JSON.stringify(state));
+      save();
       console.error('connection reset');
       process.exit(1);
     }
@@ -144,5 +149,5 @@ if (args[0] === 'pr' && args[1] === 'ready') {
       .reverse();
   }
 }
-writeFileSync(file, JSON.stringify(state));
+save();
 if (reply) console.log(JSON.stringify(reply));
