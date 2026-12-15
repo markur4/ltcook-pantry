@@ -403,6 +403,43 @@ The engine has three duties that the seam cannot check, so engine tests must:
   of a long signature. The language servers were asked directly and not through Claude
   Code's LSP tool.
 
+### Shorten long shell output with a hook
+
+- **Context:** LTCook shortens long tool output for its Pi sessions, and that is its
+  strongest measured result.
+  [Issue 17](https://github.com/markur4/ltcook-pantry/issues/17) asked whether a Claude
+  Code hook can do the same for the built-in shell tool, while the full output stays
+  readable.
+- **Decision:** Yes, it can.
+  [Issue 48](https://github.com/markur4/ltcook-pantry/issues/48) describes the hook for
+  the plugin. It is not built yet.
+- **The test:** a throwaway PostToolUse hook shortened Bash output above 4,000
+  characters. It kept the first and last 10 lines and every line with "error", "fail"
+  or "warn", saved the full text in a file and named the file at the top. A script
+  printed 19,469 characters, and one fact stood only in the part that the hook left
+  out. Claude Code 2.1.346 ran the task with Claude Haiku 5.5:
+
+| Question | Answer |
+| --- | --- |
+| Does the model receive the shortened text? | Yes, in 3 of 3 runs: 1,201 characters. Two runs quoted the hook's first line as the first line of the output. |
+| How much time does the hook add? | About 57 ms for each Bash call, also for calls that it leaves unchanged. That is the median of 20 calls without a model, and most of it is the start of Node. |
+| Can the full output be read back? | Yes, in 3 of 3 runs, with Grep or `grep` on the saved file. |
+
+- **The format:** the hook returns `updatedToolOutput` inside `hookSpecificOutput`, with
+  the same fields as the Bash tool's own result: `stdout`, `stderr`, `interrupted`
+  and `isImage`.
+- **A rule the hook needs:** it leaves a command unchanged when the command names the
+  folder of the saved files. Otherwise it would shorten the reading of the full text
+  as well.
+- **Cost:** the three runs with the hook cost 0.26 to 0.34 cents and took 6.1 to 9.4 s.
+  One run without the hook cost 0.37 cents and took 3.7 s. The runs with the hook
+  needed one more turn, because the task asked for the fact that the hook left out.
+- **Limits:** four runs on one model and one made-up log, so the saving in real work is
+  not measured. Which lines the hook keeps decides whether facts get lost: in LTCook,
+  the first and last lines alone kept 12 of 28 critical lines. Not tried on Windows,
+  where the shell tool can be PowerShell, or with output above about 30,000
+  characters, which Claude Code already moves into a file.
+
 ### Call them dev routines
 
 - **Context:** The list first called its entries dev workflows. "Workflow" also
@@ -560,8 +597,9 @@ work. The next steps are:
    because the sandbox blocks `git`.
 2. 🔎 Compare LTCook's Trace with Claude Code's own search, and port it only if it wins
    ([issue 11](https://github.com/markur4/ltcook-pantry/issues/11)).
-3. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
-   strongest measured result
+3. 🗜️ Build a hook that shortens long shell output, after a Design decides whether it
+   is on by default ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A
+   test showed that the model gets the short text and can read the full one
    ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).
 
 ## Open questions
