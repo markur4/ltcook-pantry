@@ -1,0 +1,25 @@
+schema_version: '1.1'
+name: repo-trace-gh-missing
+description: What makes the code say that the GitHub CLI is missing?
+tags: [repo-trace]
+plugins: ['../../plugin']
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  prompt: |
+    Someone saw "The GitHub CLI (gh) was not found". Which result of the command makes the code say this, and in which file? Write the answer into answer.md.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: names-the-file
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'github\.ts'
+  - name: names-the-exit-code
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '\b127\b'
+  - name: used-trace
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__repo_trace

@@ -60,12 +60,14 @@ test('the packaged server merges a branch and lists dev routines in the project 
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name)).toEqual([
       ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
-      ...['worktree_create', 'worktree_remove', 'dev_routines_list'],
+      ...['worktree_create', 'worktree_remove', 'dev_routines_list', 'repo_trace'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
-    const named = client.getInstructions()?.match(/\b(?:deliver|dev_routines|worktree)_[a-z]+\b/g);
+    const named = client
+      .getInstructions()
+      ?.match(/\b(?:deliver|dev_routines|worktree|repo)_[a-z]+\b/g);
     expect(named?.join(' ')).toBe(
-      'dev_routines_list worktree_create worktree_remove deliver_status',
+      'dev_routines_list worktree_create worktree_remove deliver_status repo_trace',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
 

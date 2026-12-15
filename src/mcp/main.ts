@@ -12,6 +12,7 @@ import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { createDevRoutinesTool } from '../dev-routines/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
+import { createRepoTraceTool } from '../repository/trace.js';
 import { createWorktreeTools } from '../worktree/tools.js';
 import { instructions } from './instructions.js';
 import { createPantryServer } from './server.js';
@@ -42,6 +43,7 @@ else {
       }),
       ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
+      createRepoTraceTool(run),
     ],
     workspace,
     version: manifest.version,

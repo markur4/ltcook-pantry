@@ -1,0 +1,25 @@
+schema_version: '1.1'
+name: repo-trace-credentials
+description: Where are credentials removed from command output?
+tags: [repo-trace]
+plugins: ['../../plugin']
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  prompt: |
+    Error messages from Git can contain tokens or passwords. Where does the code remove them before an agent sees the message? Write the answer, with the file and the function, into answer.md.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: names-the-file
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'place/run\.ts'
+  - name: names-the-function
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '\bexcerpt\b'
+  - name: used-trace
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__repo_trace
