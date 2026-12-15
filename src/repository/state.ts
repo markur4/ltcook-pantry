@@ -12,7 +12,10 @@ import { busyAgents, type SessionFolder, sessionFolders } from './agents.js';
 /** Keeps the text short, because every session pays for it. */
 const most = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
 
-/** The state as text, or undefined outside a Git checkout. A part that fails is left out. */
+/**
+ * The state as text, or undefined outside a Git checkout or when no part has anything to say.
+ * A part that fails is left out.
+ */
 export async function repositoryState({
   run,
   place,
@@ -40,10 +43,12 @@ export async function repositoryState({
       agentLines(checkout, now, session, folders),
     ].map((part) => part.catch(() => [])),
   );
+  const lines = parts.flat();
+  if (!lines.length) return undefined; // < A header alone would tell the session nothing.
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   return [
     `State of this repository at ${time}. Others may be working in it too, so check again before you rely on it.`,
-    ...parts.flat(),
+    ...lines,
   ].join('\n');
 }
 
@@ -86,7 +91,7 @@ async function refresh(checkout: Checkout, remote: string): Promise<boolean> {
   if (!github) return false;
   const login = await github.login(remote);
   // > Another agent may be between its own `git fetch` and `git merge FETCH_HEAD`.
-  const quietly = ['--quiet', '--no-write-fetch-head', '--no-auto-maintenance'];
+  const quietly = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance'];
   const fetched = await checkout.git([...login, 'fetch', ...quietly, '--', remote], {
     timeoutSeconds: 6,
   });

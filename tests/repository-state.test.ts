@@ -27,7 +27,8 @@ function pushElsewhere({ at, git }: ReturnType<typeof kitchen>) {
   const clone = (...args: string[]) => git('-C', at('elsewhere'), ...args);
   git('clone', '--quiet', at('remote.git'), at('elsewhere'));
   clone('commit', '--quiet', '--allow-empty', '-m', 'salt');
-  clone('push', '--quiet', 'origin', 'main');
+  clone('tag', 'v1');
+  clone('push', '--quiet', 'origin', 'main', 'v1');
 }
 
 test('fetches first, so that a stale main is named', async () => {
@@ -37,6 +38,7 @@ test('fetches first, so that a stale main is named', async () => {
   expect((await stateOf(place))[0]).toBe('main is 1 commit behind origin/main.');
   // > Another agent may be about to merge what it fetched itself.
   expect(existsSync(path.join(place.repo, '.git/FETCH_HEAD'))).toBe(false);
+  expect(place.git('tag')).toBe('');
 });
 
 test('a session on a branch also learns that the local main is stale', async () => {
@@ -156,4 +158,12 @@ test('a new repository without a commit and a plain folder break nothing', async
   place.git('init', '--quiet', '-b', 'main', place.at('new'));
   expect(await stateOf(place, { place: { directory: place.at('new') } })).toEqual([]);
   expect(await stateOf(place, { place: { directory: place.at('bin') } })).toEqual([]);
+  // > Nothing to say is no text, not a heading alone.
+  const text = await repositoryState({
+    run: place.run,
+    place: { directory: place.at('new') },
+    signal: new AbortController().signal,
+    folders: [],
+  });
+  expect(text).toBeUndefined();
 });

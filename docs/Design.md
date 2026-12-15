@@ -346,8 +346,11 @@ place in the pantry are in the
   alone, because another agent may be about to merge it.
 - **Busy agents:** Claude Code keeps a file per open session with its name, folder and
   status. No documentation of these files was found, so a new version can end this part, and
-  only this part. All busy sessions are listed, because the folder misleads: each of 13
-  open sessions named the same repository, and several of them worked in another.
+  only this part. Busy sessions are listed, up to six, because the folder misleads: each of
+  13 open sessions named the same repository, and several of them worked in another. The
+  WSL side is read only when the repository or the hook runs in WSL, so a Windows session
+  in a Windows repository does not list WSL sessions. Covering that case needs a way to
+  find the WSL distribution from Windows, which is not built.
 - **Titles from outside:** Anyone can open a pull request in a public repository. Its title
   would enter every session without being asked for, so it is shown only for owners,
   members and collaborators.

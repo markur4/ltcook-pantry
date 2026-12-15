@@ -157,11 +157,11 @@ instead of writing a new script. You do not have to do anything for it.
 
 ## Show where the repository stands
 
-Every Claude Code session also starts with the
-[state of the repository](docs/Explanations.md#repository-state): how far `main` is behind
-the remote, which worktrees and pull requests are open, and which other Claude Code
-sessions are busy. The agent then does not build on an outdated checkout or repeat what
-another one is doing. [See an example](docs/EXAMPLES.md#the-repository-state-at-session-start)
+A Claude Code session that starts in a Git checkout also gets the
+[state of the repository](docs/Explanations.md#repository-state): how far the branch is
+from the remote, which worktrees and pull requests are open, and which other Claude Code
+sessions are busy. The agent can then see that its checkout is outdated or that another
+agent is working on the same thing. [See an example](docs/EXAMPLES.md#the-repository-state-at-session-start)
 
 ## Ask a question with sources
 

@@ -49,7 +49,7 @@ test('Claude Code, Codex and Pi read the skills from the same folder', async () 
     expect(existsSync(path.join(root, shared, skill, 'SKILL.md'))).toBe(true);
 });
 
-test('the session-start hook prints the dev routines and the repository of the session', async () => {
+test('the session-start hook prints the dev routines and the repository state', async () => {
   const [{ command, args }] = (await json('hooks/hooks.json')).hooks.SessionStart[0].hooks;
   const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   try {

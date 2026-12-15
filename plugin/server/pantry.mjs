@@ -112562,10 +112562,13 @@ async function repositoryState({
     pullRequestLines(checkout, now),
     agentLines(checkout, now, session, folders)
   ].map((part) => part.catch(() => [])));
+  const lines = parts.flat();
+  if (!lines.length)
+    return;
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   return [
     `State of this repository at ${time}. Others may be working in it too, so check again before you rely on it.`,
-    ...parts.flat()
+    ...lines
   ].join(`
 `);
 }
@@ -112594,7 +112597,7 @@ async function refresh(checkout, remote) {
   if (!github)
     return false;
   const login = await github.login(remote);
-  const quietly = ["--quiet", "--no-write-fetch-head", "--no-auto-maintenance"];
+  const quietly = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
   const fetched = await checkout.git([...login, "fetch", ...quietly, "--", remote], {
     timeoutSeconds: 6
   });

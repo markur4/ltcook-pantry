@@ -182,19 +182,21 @@ is compacted:
 | Part | What it says | Where it comes from |
 | --- | --- | --- |
 | Branch | How many commits the branch is ahead of and behind the remote's target branch and its own upstream. On another branch also whether the local `main` is behind. | Git, after a fetch |
-| Worktrees | Each worktree's branch and last commit, how many files are not committed, and when one of them last changed | Git and the file dates |
+| Worktrees | The eight worktrees that changed last, each with its branch, last commit, how many files are not committed, and when one of them last changed | Git and the file dates |
 | Pull requests | The three open ones that were updated last, drafts included | GitHub CLI |
-| Busy agents | The name of every other Claude Code session that is working, since when, and where it was started | The files that Claude Code keeps per session |
+| Busy agents | Up to six other busy Claude Code sessions, since when, and where each was started | The files that Claude Code keeps per session |
 
 - **It changes while you work.** The text carries its time and asks the agent to check
   again. `git_deliver_status` gives the newest facts about one branch.
 - **A session's folder does not say where it works.** A session that was started in one
-  repository often works in another. The list therefore names every busy session on the
-  computer, those of this repository first. The worktrees show where files change.
+  repository often works in another. The list therefore names the busy sessions that the
+  hook can find, those of this repository first. It finds the sessions on the other side of
+  WSL only when the repository or the hook runs in WSL. The worktrees show where files change.
 - **Only Claude Code sessions have a name here.** Codex, Pi and people leave their trace in
   the dates of the worktrees.
-- **A part that fails is left out.** Without the GitHub CLI's login there is no fetch and
-  no pull request, and the text says that the counts are as of the last fetch.
+- **A part that fails is left out.** Without the GitHub CLI's login there are no pull
+  requests, and a private GitHub remote is not fetched. The text then says that the counts
+  are as of the last fetch.
 
 The [example](EXAMPLES.md#the-repository-state-at-session-start) shows the text, and the
 [Design](Design.md#show-the-state-of-the-repository-at-session-start) has the reasons.
