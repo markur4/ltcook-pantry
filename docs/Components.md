@@ -37,9 +37,7 @@ against it.
 | --- | --- | --- | --- | --- |
 | Worktree tools | LTCook has recipes and a command | Planned, [18](https://github.com/markur4/ltcook-pantry/issues/18) | Create a worktree by one naming rule, and remove it only when nothing is lost. | Not measured. Every delivery of the [trial](Design.md#keep-all-five-deliver-tools) still needed a script for this. |
 | Warning before a new script | Nowhere yet | Planned, [7](https://github.com/markur4/ltcook-pantry/issues/7) | Points an agent to an existing dev routine when it writes a script. | Little room is left: with the list, agents ran the routine in nearly every measured run. |
-| File outline | LTCook: `ltcook_ried` | To compare, [10](https://github.com/markur4/ltcook-pantry/issues/10) | Returns the signatures in a file without the bodies. | Unknown until it is compared with Claude Code's LSP tool. |
 | Trace | LTCook: `ltcook_repo_locate` | Planned, [11](https://github.com/markur4/ltcook-pantry/issues/11) | Collects the deciding lines for several leads in one call. | One good run so far. |
-| Locate | LTCook: `ltcook_repo_locate` | To decide, [12](https://github.com/markur4/ltcook-pantry/issues/12) | Finds a symbol and labels definitions and references. | Probably not: the LSP tool knows real references. |
 | Semantic search | LTCook: `ltcook_repo_search` | Deferred, [13](https://github.com/markur4/ltcook-pantry/issues/13) | Finds code by meaning. | Not yet: it found the right file for three of six questions. |
 | Structured-file explorer | LTCook: `ltcook_explore_file` | Planned, [14](https://github.com/markur4/ltcook-pantry/issues/14) | Shows the shape of a large JSON, YAML, TOML or Markdown file and fetches exact parts. | Large files: overviews of about 1,900 to 2,700 characters for files of 10,800 to 398,000 characters. In LTCook's task test it solved 7 of 12 tasks against 6 for plain reading, at 85 % more tokens at the median. A small file is cheaper to read whole. |
 | Web search and fetch | LTCook: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Planned, [15](https://github.com/markur4/ltcook-pantry/issues/15) | Search through your own SearXNG, and read stored pages in parts. | Undecided: each side won one of two test questions. |
@@ -51,6 +49,8 @@ against it.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
+| File outline | LTCook: `ltcook_ried` | Not planned: plain search returns less and adds line numbers | Returns the signatures in a file without the bodies. | In none of seven files ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)). |
+| Locate | LTCook: `ltcook_repo_locate` | Not planned: for distinctive names, plain search finds the same places | Finds a symbol and labels definitions and references. | Not expected. Its labels come from a text search, which finds mostly wrong places for a common name ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)). |
 | BugHunter | LTCook: a background service, not a tool | Not planned: the author dropped it for the pantry | Investigates failures in LTCook and can propose or run repairs. | No evidence. |
 | Summarize | LTCook: `ltcook_summarize` | Not planned: slower and no replacement for reading | Summarizes a text with a small local model. | In LTCook's measurement it took about 10 s longer, and a source read was still needed. |
 | Session memory summaries | Nowhere: removed in LTCook | Not planned | Summarized a session continuously. LTCook still records the conversation, which the next row searches. | No evidence. |
