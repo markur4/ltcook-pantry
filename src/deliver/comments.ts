@@ -31,10 +31,13 @@ export interface PullRequestComment {
 export interface PullRequestComments {
   /** When the last commit reached GitHub. Missing when GitHub does not say. */
   pushedAt?: string;
-  /** Oldest first, with at most the newest 100 comments and the newest 100 reviews. */
+  /**
+   * Oldest first. At most the newest 100 comments, the newest 100 reviews and the first 100 line
+   * comments of each review.
+   */
   comments: PullRequestComment[];
-  /** Comments and reviews before those. */
-  older: number;
+  /** How many comments, reviews and line comments exist beyond those. */
+  notRead: number;
 }
 
 const author = z.object({ login: z.string() }).nullable(); // < Null for a deleted account.
@@ -56,6 +59,7 @@ const review = z.object({
   lastEditedAt: z.string().nullable(),
   url: z.string(),
   comments: z.object({
+    totalCount: z.number(),
     nodes: z.array(
       z.object({
         path: z.string(),
@@ -95,7 +99,7 @@ export async function readComments({
       comments(last: 100) { totalCount nodes { ${commentFields} } }
       reviews(last: 100) { totalCount nodes {
         author { login } viewerDidAuthor state body submittedAt lastEditedAt url
-        comments(first: 100) { nodes { path line body diffHunk lastEditedAt url } }
+        comments(first: 100) { totalCount nodes { path line body diffHunk lastEditedAt url } }
       } }`,
     ),
   );
@@ -103,11 +107,13 @@ export async function readComments({
     ...found.comments.nodes.map(fromComment),
     ...found.reviews.nodes.flatMap(fromReview),
   ].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
-  const older = [found.comments, found.reviews].reduce(
-    (sum, { totalCount, nodes }) => sum + totalCount - nodes.length,
-    0,
-  );
-  return { pushedAt: await pushTime(caller, found), comments, older };
+  const lists = [
+    found.comments,
+    found.reviews,
+    ...found.reviews.nodes.map((each) => each.comments),
+  ];
+  const notRead = lists.reduce((sum, { totalCount, nodes }) => sum + totalCount - nodes.length, 0);
+  return { pushedAt: await pushTime(caller, found), comments, notRead };
 }
 
 function fromComment(node: z.infer<typeof comment>): PullRequestComment {

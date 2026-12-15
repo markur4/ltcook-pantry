@@ -40,7 +40,10 @@ if (args[3] === 'graphql') {
     .filter(({ pull }) => pull === pr.number);
   const reviews = (state.reviews ?? []).map(({ comments = [], ...node }, index) => ({
     ...written(node, `review${index}`),
-    comments: { nodes: comments.map((line) => ({ url: '', lastEditedAt: null, ...line })) },
+    comments: {
+      totalCount: comments.length,
+      nodes: comments.slice(0, 100).map((line) => ({ url: '', lastEditedAt: null, ...line })),
+    },
   }));
   const end = Number(/before: "(\d+)"/.exec(query)?.[1] ?? comments.length);
   const start = Math.max(0, end - 100);

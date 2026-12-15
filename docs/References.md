@@ -193,7 +193,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 
 | What | Limit |
 | --- | --- |
-| Comments in `deliver_status` | The newest 100 comments and 100 reviews are read. The newest 20 since the last push are shown, with 2,000 characters each. The answer counts the rest. |
+| Comments in `deliver_status` | The newest 100 comments, the newest 100 reviews and the first 100 line comments of each review are read. The newest 20 since the last push are shown, with 2,000 characters each. `moreNew` counts the other new ones, and `notRead` counts those beyond the 100. |
 | Text for `deliver_comment` | 65,000 characters |
 | Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
 | `file_inspect`, whole file | Under 4,000 characters |

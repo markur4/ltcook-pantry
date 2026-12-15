@@ -159,9 +159,10 @@ place in the pantry are in the
 - **Alternatives:** A separate tool for reading would be one more call before every merge,
   and an agent can forget it. `gh pr comment --edit-last` changes the newest comment of the
   account, whatever it contains.
-- **Limits:** The status reads the newest 100 comments and the newest 100 reviews. When a
-  person edits a named comment on GitHub, it still counts as the pantry's, and the next
-  call replaces the edit.
+- **Limits:** The status reads the newest 100 comments, the newest 100 reviews and the first
+  100 line comments of each review. It counts what it did not read, but cannot say whether
+  that is new. When a person edits a named comment on GitHub, it still counts as the
+  pantry's, and the next call replaces the edit.
 
 ### Create and remove worktrees with two tools
 

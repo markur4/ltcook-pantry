@@ -89,7 +89,7 @@ test('a program reads the comments on a pull request without a checkout', async 
     comments: [
       { kind: 'comment', author: 'cook', sameAccount: true, name: 'report', text: 'Baked' },
     ],
-    older: 0,
+    notRead: 0,
   });
 });
 

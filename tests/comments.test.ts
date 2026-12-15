@@ -28,6 +28,7 @@ test('status shows what was written since the last push, oldest first and with i
   change({
     comments: [
       note('waiter', '11:00', 'Early'),
+      note('chef', '10:00', 'Earlier still'),
       note(null, '12:30', 'From a deleted account'),
       { ...note('guest', '09:00', 'Now with cream'), lastEditedAt: at('15:00') },
     ],
@@ -48,7 +49,7 @@ test('status shows what was written since the last push, oldest first and with i
   const { comments } = (await deliver('status')).data as any;
   expect(comments).toMatchObject({
     lastPush: at('12:00'),
-    earlier: 1,
+    earlier: 2,
     latestEarlier: { author: 'waiter', at: at('11:00') },
   });
   expect(comments.new.map(({ url, ...comment }: { url: string }) => comment)).toEqual([
@@ -84,9 +85,17 @@ test('status shortens long comments and says how many it leaves out', async () =
   change({ comments: [...many, note('waiter', '14:00', 'x'.repeat(2500))] });
   const { comments } = (await deliver('status')).data as any;
   // > 100 comments are read, and 20 of them are shown. The other 21 have no known date.
-  expect(comments).toMatchObject({ moreNew: 80, earlier: 0, oldestNotRead: 21 });
+  expect(comments).toMatchObject({ moreNew: 80, earlier: 0, notRead: 21 });
   expect(comments.new).toHaveLength(20);
   expect(comments.new.at(-1).text).toEndWith('x… (500 more characters)');
+});
+
+test('status counts the line comments of a long review that it does not read', async () => {
+  const { deliver, change } = await served();
+  const line = { path: 'pie.md', line: 1, body: 'Salt', diffHunk: '@@' };
+  const review = { pull: 1, login: 'chef', state: 'COMMENTED', body: '', submittedAt: at('13:00') };
+  change({ reviews: [{ ...review, comments: Array.from({ length: 103 }, () => line) }] });
+  expect((await deliver('status')).data).toMatchObject({ comments: { moreNew: 80, notRead: 3 } });
 });
 
 test('status keeps the pull request and its checks when the comments cannot be read', async () => {
