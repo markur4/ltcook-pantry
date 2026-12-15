@@ -42,7 +42,8 @@ export interface Query {
 /** Answers a query about the text of a file. `name` only labels the answer. */
 export function inspect(name: string, text: string, { path, section }: Query): string {
   const format = formatOf(name);
-  const size = `${count(lineCount(text))} lines, ${count(text.length)} characters`;
+  const lineTotal = lineCount(text);
+  const size = `${count(lineTotal)} line${lineTotal === 1 ? '' : 's'}, ${count(text.length)} characters`;
   if (path !== undefined && section !== undefined) return 'Give path or section, not both.';
   if (path === undefined && section === undefined) {
     if (text.length === 0) return `${name} is empty.`;
@@ -55,10 +56,12 @@ export function inspect(name: string, text: string, { path, section }: Query): s
     );
   if (format === 'markdown') {
     if (path !== undefined) return 'path reads JSON, YAML and TOML. For Markdown, give section.';
+    if (section !== undefined) return markdownSection(name, text, section);
     // > A Grep for the headings returned fewer characters than a map of them, so there is none.
-    return section === undefined
-      ? `${name}: Markdown, ${size}. Read one section with section. ${headingSearch}`
-      : markdownSection(name, text, section);
+    // > Without any heading, a section cannot be named, so the answer reads by line instead.
+    if (headings(linesOf(text)).length === 0)
+      return `${name}: Markdown, ${size}, without headings. Read it with Read and offset and limit.`;
+    return `${name}: Markdown, ${size}. Read one section with section. ${headingSearch}`;
   }
   if (section !== undefined)
     return 'section reads Markdown. For JSON, YAML and TOML, give path to a value.';
@@ -117,7 +120,8 @@ function children(value: Container): [label: string, child: unknown][] {
 
 /** A key as a path writes it: bare where that is unambiguous, otherwise quoted in brackets. */
 function member(key: string): string {
-  return /^[^.[\]"\s]+$/.test(key) && key !== '*' ? key : `[${JSON.stringify(key)}]`;
+  // > Alone, `*` means every key and `$` the top of a path, so as keys they are quoted.
+  return /^[^.[\]"\s]+$/.test(key) && key !== '*' && key !== '$' ? key : `[${JSON.stringify(key)}]`;
 }
 
 /** A list of a few scalars, which reads best on one line. */

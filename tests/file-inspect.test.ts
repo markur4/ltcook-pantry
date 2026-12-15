@@ -128,6 +128,9 @@ test('a long Markdown file points to Grep for its headings, and a section comes 
     /^kitchen\.md: Markdown, 27 lines, [\d,]+ characters\. Read one section with section\. /,
   );
   expect(inspect('kitchen.md', markdown, {})).toEndWith(grep);
+  expect(inspect('plain.md', `${'The cook tastes the soup. '.repeat(400)}\n`, {})).toMatch(
+    /^plain\.md: Markdown, 1 line, [\d,]+ characters, without headings\. Read it with Read and offset and limit\.$/,
+  );
   expect(inspect('kitchen.md', markdown, { section: 'crust' })).toBe(
     'kitchen.md, lines 20–23:\n### Crust\n\nGolden.\n',
   );
@@ -153,12 +156,13 @@ test('a long Markdown file points to Grep for its headings, and a section comes 
 });
 
 test('a path reads keys that look like path syntax, and a bad path is an answer, not a failure', () => {
-  const schema = '{ "$schema": "https://example.org/schema", "*": 1 }';
+  const schema = '{ "$schema": "https://example.org/schema", "*": 1, "$": 2 }';
   expect(inspect('schema.json', schema, { path: '$schema' })).toBe('https://example.org/schema');
   expect(inspect('schema.json', schema, { path: '$.$schema' })).toBe('https://example.org/schema');
   expect(inspect('schema.json', schema, { path: '["*"]' })).toBe('1');
+  expect(inspect('schema.json', schema, { path: '["$"]' })).toBe('2');
   expect(inspect('schema.json', schema, { path: 'salt' })).toBe(
-    'No key "salt" at the top. It holds {2 keys: $schema, ["*"]}',
+    'No key "salt" at the top. It holds {3 keys: $schema, ["*"], ["$"]}',
   );
   expect(inspect('schema.json', schema, { path: '["a\\x"]' })).toStartWith(
     'The path cannot be read from',

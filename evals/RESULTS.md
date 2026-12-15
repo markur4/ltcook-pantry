@@ -18,7 +18,7 @@ of tool output, with the answer checked by text in each.
 | Which jobs does CI run, and on which runners? | `ci.yml`, 10,814 | Grep two-space keys and `runs-on`: 359 | 224 | 144 | yes |
 | Which version of `pydantic` is locked? | `uv.lock`, 68,358 | Grep the name with 1 line after it: 44 | 6 | | yes |
 | Which sections does a long reference have, and where? | `References.md`, 71,204 | Grep the headings: 802 | 1,016, removed | | no |
-| What does the Design say about worktrees? | `Design.md`, 44,912 | Grep the heading, Read the section: 4,590 in 2 calls | 4,188 | | yes |
+| What does the Design say about worktrees? | `Design.md`, 44,951 | Grep the heading, Read the section: 4,590 in 2 calls | 4,188 | | yes |
 
 - **Small files** come back whole and without line numbers, so they cost 21 to 25 % less
   than with Read.

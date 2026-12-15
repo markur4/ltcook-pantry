@@ -5,9 +5,9 @@
  *   bun evals/file-inspect/compare.ts <LTCook checkout>
  *
  * Read and Grep are rebuilt from the file: Read prefixes each line with its number, as Claude
- * Code shows it, and Grep prints `line:text` for a match and `line-text` for context. Where a
- * route must guess how many lines to read, it gets the exact number, so the built-in side is a
- * lower bound. jq and yq run for real where they are installed; they are not part of the rule,
+ * Code shows it, and Grep prints `line:text` for a match and `line-text` for context. Both
+ * sides know exactly what to ask for: Read and Grep the lines and patterns, file_inspect the
+ * keys and headings. jq and yq run for real where they are installed; they are not part of the rule,
  * because Windows lacks them.
  */
 import { spawnSync } from 'node:child_process';

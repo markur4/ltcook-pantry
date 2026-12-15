@@ -23550,7 +23550,8 @@ function formatOf(file) {
 }
 function inspect(name, text, { path, section }) {
   const format = formatOf(name);
-  const size = `${count(lineCount(text))} lines, ${count(text.length)} characters`;
+  const lineTotal = lineCount(text);
+  const size = `${count(lineTotal)} line${lineTotal === 1 ? "" : "s"}, ${count(text.length)} characters`;
   if (path !== undefined && section !== undefined)
     return "Give path or section, not both.";
   if (path === undefined && section === undefined) {
@@ -23564,7 +23565,11 @@ function inspect(name, text, { path, section }) {
   if (format === "markdown") {
     if (path !== undefined)
       return "path reads JSON, YAML and TOML. For Markdown, give section.";
-    return section === undefined ? `${name}: Markdown, ${size}. Read one section with section. ${headingSearch}` : markdownSection(name, text, section);
+    if (section !== undefined)
+      return markdownSection(name, text, section);
+    if (headings(linesOf(text)).length === 0)
+      return `${name}: Markdown, ${size}, without headings. Read it with Read and offset and limit.`;
+    return `${name}: Markdown, ${size}. Read one section with section. ${headingSearch}`;
   }
   if (section !== undefined)
     return "section reads Markdown. For JSON, YAML and TOML, give path to a value.";
@@ -23612,7 +23617,7 @@ function children(value) {
   return Object.entries(value).map(([key, child]) => [member(key), child]);
 }
 function member(key) {
-  return /^[^.[\]"\s]+$/.test(key) && key !== "*" ? key : `[${JSON.stringify(key)}]`;
+  return /^[^.[\]"\s]+$/.test(key) && key !== "*" && key !== "$" ? key : `[${JSON.stringify(key)}]`;
 }
 var inline = (value) => Array.isArray(value) && value.every((item) => !isContainer(item)) && json(value).length <= 80;
 var join = (base, label) => !base || label.startsWith("[") ? base + label : `${base}.${label}`;

@@ -480,9 +480,10 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Changed during the comparison:** the first version had no `*`. The runner of every CI
   job then took a 2,079-character overview against 359 for Grep. `jobs.*.runs-on` takes 224.
 - **Limits:** both sides knew exactly what to ask for: Read and Grep the lines and patterns,
-  `file_inspect` the keys and headings. An agent has to find those out first. The `*` came
-  from the same tasks that it then won, so the count is not from tasks held out. The savings are small in absolute
-  terms, and Claude Code loads MCP tools on demand, which cost a turn in the Trace runs.
+  `file_inspect` the keys and headings. An agent has to find those out first. The `*` went
+  in after the CI task lost without it, and the count was then taken again on the same
+  tasks: no tasks were held out. The savings are small in absolute terms, and Claude Code
+  loads MCP tools on demand, which cost a turn in the Trace runs.
   Whether the tool saves cost in a session stays open until sessions are measured
   ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). Where installed, `jq` and
   `yq` were as short or shorter. To edit a file, Claude Code still needs Read.
