@@ -2,13 +2,56 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Two unused tools, 2026-12-15
+
+**`git_deliver_status` is now chosen, and `file_inspect` is removed.** The count below had
+shown that agents ignored both. Each was then tested in variants of the plugin.
+
+**Looking at a pull request.** Three questions about public pull requests of this
+repository: whether one was merged and into which commit, what people wrote on another, and
+whether a third merges without a conflict. The table shows in how many runs the status tool
+was the first choice. In all others it was `gh`.
+
+| Variant | Haiku 5.5 | Opus 5.5 |
+| --- | --- | --- |
+| Version 0.18.0 | 0 of 12 | 0 of 9 |
+| First draft: any pull request, and instructions that name `gh pr view` | 6 of 12 | 9 of 9 |
+| First draft, with the description in view from the start | 12 of 12 | 9 of 9 |
+| Version 0.19.0: clearer instructions, and the text of every comment | 10 of 12 | 9 of 9 |
+
+- **How:** headless sessions without the user's settings. They were allowed the status tool
+  and five read-only forms of `gh pr`. `gh` worked, so both ways were open.
+- **Found by the test:** For the comments, every run of Opus 5.5 with the first draft also
+  needed `gh`, because the status hid the text of comments that the pantry had written. It
+  now shows them when the call names the pull request. With version 0.19.0, every run that
+  chose the tool needed nothing else.
+- **Limits:** The questions name the pull request and ask for nothing else. In real sessions
+  a lookup is often one line of a longer script. With 12 runs, 6 and 10 may also differ by
+  chance.
+
+**Reading a file.** Four questions: one section of a document with 30 sections, one entry of
+a lock file with 220 packages, a small CI file, and a short guide.
+
+| Variant | Used it, Haiku 5.5 | Used it, Opus 5.5 | ct per task, Haiku 5.5 | ct per task, Opus 5.5 |
+| --- | --- | --- | --- | --- |
+| Version 0.18.0 | 0 of 20 | 1 of 12 | 0.23 | 8.3 |
+| Description in view from the start, naming `cat`, `sed -n` and Read | 0 of 20 | 10 of 12 | 0.23 | 9.9 |
+| Without the tool | – | – | 0.23 | 7.8 |
+
+- **Every answer was right**, 20 of 20 and 12 of 12 in each variant. By the rule for
+  [judging a component](README.md#judge-a-component), the tool goes.
+- **How:** `claude plugin eval` without the arm that lacks the plugin, and without Bash,
+  because the sandbox [refused it](README.md#known-limits) on this computer. The agents had
+  Read, Grep and Glob.
+- **Limits:** The costs are list prices and vary with the prompt cache, so the difference for
+  Opus 5.5 is no measure of the tool's price. They show only that it saved nothing.
+
 ## Choice of tools in real sessions, 2026-12-15
 
 **Agents use most of the Git tools, and they ignore two tools.** In 10 sessions with the
 pantry, agents chose the tools for commits, pushes, pull requests, merges and worktrees in
 130 of 143 cases. They chose `deliver_status` in 3 of 40 and `file_inspect` in 0 of 145.
-[Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) decides what happens to
-these two.
+[What became of these two](#two-unused-tools-2026-12-15) is above.
 
 | Job | Tool | In the pantry's repository | Elsewhere | By hand without the tool |
 | --- | --- | --- | --- | --- |
@@ -43,6 +86,8 @@ existed, and from subagents that do not get its tools.
 - **Long shell output** ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)):
   163 of 1,774 results had more than 10,000 characters, and they hold 46 % of all characters.
   Only 2 of the 163 came from checks.
+- **Counted differently since:** The tool now also shows the text of a pull request, so
+  reading that counts as a lookup too. By this rule it was chosen in 3 of 47 cases.
 - **Checked by eye:** every case by hand of the Git tools, and in the sessions with the pantry
   every other text that names one of these jobs. They showed no missing case. This
   corrected the rules for quoted commands, labels and tags before this count.
@@ -100,6 +145,9 @@ now with `WebSearch`. They need SearXNG, like the web tools.
 
 ## File explorer on real files, 2026-12-15
 
+> [!NOTE]
+> The tool was [removed later the same day](#two-unused-tools-2026-12-15).
+
 **`file_inspect` ships, without a heading map.** It returned fewer characters than the
 cheapest Read or Grep route in 7 of 8 tasks. Only the heading map of a long document lost,
 to a Grep for its headings, so the map was removed. No model ran: the counts are characters
@@ -132,7 +180,7 @@ of tool output, with the answer checked by text in each.
   MCP tools on demand, and loading costs a turn.
 
 The files are LTCook's at `60ea417` and the pantry's own `package.json` and
-`docs/Design.md`. `bun evals/file-inspect/compare.ts <LTCook checkout>` repeats the count.
+`docs/Design.md`. The script was `evals/file-inspect/compare.ts`, last at `da41d07`.
 
 ## Trace on Haiku 5.5, 2026-12-15
 

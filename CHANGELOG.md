@@ -28,11 +28,6 @@
   password manager such as 1Password does not answer. Neither is used unless the call asks
   for it, except that `git_deliver_commit` commits unsigned when Git reports its signer as
   broken. ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
-- A `file_inspect` tool that returns a small JSON, YAML, TOML or Markdown file whole and
-  without line numbers, and a large structured one as an overview of its keys. Then it
-  reads one value by path, also from a list by a field or from every key, or one Markdown
-  section. It returned fewer characters than Read or Grep in 7 of 8 tasks on real files.
-  ([#14](https://github.com/markur4/ltcook-pantry/issues/14))
 - `web_search`, `web_fetch` and `web_content` search through SearXNG and read pages as
   Markdown. A search takes up to four queries and names the engines that failed. Every
   answer is stored and can be read on in parts or searched for words. Without an address
@@ -75,6 +70,11 @@
   name, and replaces it on the next call. Other programs can read the comments with
   `readComments` from `ltcook-pantry/deliver/comments`, without a checkout.
   ([#57](https://github.com/markur4/ltcook-pantry/issues/57))
+- `git_deliver_status` shows any pull request when the call names it with `pullRequest`: a
+  number, `owner/repository#12` or an address. The last two need no checkout. An open pull
+  request also says whether it merges without a conflict, or `null` while GitHub has not
+  worked that out yet.
+  ([#65](https://github.com/markur4/ltcook-pantry/issues/65))
 - A Claude Code session that starts in a Git checkout also gets the state of its
   repository: how far the branch and the local `main` are from the remote, the eight
   worktrees that changed last with their last commit and uncommitted files, the three open
@@ -128,6 +128,10 @@
 
 ### 🔥 Removed
 
+- **Breaking:** 💥 The `file_inspect` tool, which read JSON, YAML, TOML and Markdown files in
+  parts. Agents did not call it in real sessions. In a test they answered as well without
+  it, and it made no answer cheaper. Remove it from your permission rules.
+  ([#65](https://github.com/markur4/ltcook-pantry/issues/65))
 - `docs/Components.md`. Its tables are now in
   [References](docs/References.md#components).
 

@@ -140,6 +140,32 @@ place in the pantry are in the
   [comments](#read-and-write-pull-request-comments). For comments on issues, `gh` is
   enough.
 
+### Show any pull request in the status
+
+- **Context:** In real sessions, agents chose `git_deliver_status` in 3 of 40 cases. In the
+  other cases they ran `gh pr view` or `gh pr checks`. The session logs show why: 63 of 66
+  such commands named the repository, and they asked mostly for the text, the head, the
+  state, the comments and whether the pull request merges. The tool knew only the branch of
+  a checkout, and gave neither the text nor whether it merges.
+- **Decision:** `pullRequest` names any pull request by a number, by `owner/repository#12` or
+  by its address. The last two need no checkout. The answer then has the pull request's
+  title, text and branch. Every answer says whether an open pull request merges, and names
+  the merge commit of a merged one. The server instructions name the commands that the tool
+  replaces.
+- **Whether it merges:** GitHub works this out only when someone asks, and first answers
+  that it does not know. The tool asks again after a moment. `null` means that GitHub still
+  did not know.
+- **Result:** On three questions about pull requests, Opus 5.5 chose the tool first in 9 of 9
+  runs and Haiku 5.5 in 10 of 12. Before, both always chose `gh` ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)).
+- **Not loaded from the start:** Claude Code can show the description of a tool from the
+  start. With a first draft, that raised Haiku 5.5 from 6 to 12 of 12 runs. It costs context
+  in every session, and the final text came close without it.
+- **Alternative:** A separate tool for other pull requests. It would be one more name to
+  know, with nearly the same answer.
+- **Open:** Real sessions mix such a lookup with other commands in one script.
+  [Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) stays open until
+  `just tool-choice` has counted sessions with this version.
+
 ### Read and write pull request comments
 
 - **Context:** The trial above noted twice that `git_deliver_status` did not show
@@ -452,45 +478,27 @@ place in the pantry are in the
   files, and only Haiku 5.5 was asked. Trace may still help in a large repository or
   with a model that prefers it; that would need a new comparison.
 
-### Read structured files and long documents with `file_inspect`
+### Leave reading files to the built-in tools
 
 - **Context:** Lock files, CI definitions and long documents are expensive to read whole,
-  and `jq` and `yq` are missing on Windows. LTCook's `ltcook_explore_file` gives overviews
-  and exact reads, but it costs more than Read for a small file
-  ([issue 14](https://github.com/markur4/ltcook-pantry/issues/14)).
-- **Decision:** Ship `file_inspect` for JSON, YAML, TOML and Markdown. A file under 4,000
-  characters comes back whole, without line numbers. A larger JSON, YAML or TOML file comes
-  back as an overview of its keys with sizes and short values: about 2,000 characters and a
-  header line. `path` reads one value, also from a list by a field, as in
-  `package[name=pydantic].version`, or from every key, as in `jobs.*.runs-on`. `section`
-  reads one Markdown section. A larger Markdown file without `section` gets a pointer to a
-  Grep for its headings, not a map of them. A key that is not there comes back as text that
-  says where the path stopped and what is there instead.
-- **Why not port LTCook's engine:** it answers in JSON, with paging, CSV, XML and
-  statistics, in about 2,800 lines. Its overview of a 2,680-character `pyproject.toml` took
-  2,347 characters. Plain text answers are shorter, and the tasks below needed none of the
-  rest.
-- **The rule:** ship each part when it returns fewer characters than the cheapest Read or
-  Grep route to the same answer for a large file, and no more than Read for a small one.
-- **Result:** it won 7 of 8 tasks on real files
-  ([results](../evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). Small files cost
-  21 to 25 % less than with Read, which numbers every line. Exact values took 5 to 224
-  characters against 44 to 359 for Grep, and a section 4,188 against 4,590 for Grep and
-  Read. The heading map lost, with 1,016 characters against 802 for a Grep for `^#`,
-  because it added the last line of each section and a header. So the map was removed,
-  and the tool names that Grep instead. A section longer than 8,000 characters comes back
-  cut at a line, with the offset and limit for Read to go on.
-- **Changed during the comparison:** the first version had no `*`. The runner of every CI
-  job then took a 2,079-character overview against 359 for Grep. `jobs.*.runs-on` takes 224.
-- **Limits:** both sides knew exactly what to ask for: Read and Grep the lines and patterns,
-  `file_inspect` the keys and headings. An agent has to find those out first. The `*` went
-  in after the CI task lost without it, and the count was then taken again on the same
-  tasks: no tasks were held out. The savings are small in absolute terms, and Claude Code
-  loads MCP tools on demand, which cost a turn in the Trace runs.
-  Where installed, `jq` and `yq` were as short or shorter.
-- **Not used so far:** in the first count of real sessions, agents never called it in 145
-  cases ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)).
-  [Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) decides whether it stays. To edit a file, Claude Code still needs Read.
+  and `jq` and `yq` are missing on Windows. From version 0.11.0 on, the pantry therefore had
+  a tool `file_inspect` for JSON, YAML, TOML and Markdown. On real files it returned fewer
+  characters than Read or Grep in 7 of 8 tasks
+  ([results](../evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). In real
+  sessions, agents never called it in 145 cases.
+- **Decision:** It is removed. Agents read files with Read, Grep and the shell.
+- **The test:** Claude Code shows only the name of an MCP tool until the model asks for
+  more. A variant of the plugin showed the description from the start and named `cat`,
+  `sed -n` and Read as what the tool replaces. Opus 5.5 then used it in 10 of 12 reading
+  tasks, and Haiku 5.5 in none of 20. Every answer was right with and without the tool. The
+  tool made nothing cheaper: Opus 5.5 spent 9.9 ct per task with the description in view, and
+  7.8 ct without the tool ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)).
+- **Why fewer characters did not help:** Without the tool, Opus 5.5 answered with one to
+  three calls of Read or Grep. There was little left to save.
+- **What goes with it:** the parsers for YAML and TOML, about 8,300 of the 115,000 lines of
+  the packaged server.
+- **Limits:** The test ran without a shell, so it compares with Read and Grep only. The
+  tasks were four, in one small repository, and their cost varies with the prompt cache.
 
 ### Search the web through a SearXNG container that the server starts
 
@@ -680,8 +688,8 @@ place in the pantry are in the
 - **Result:** Agents chose the tools for commits, pushes, pull requests, merges and
   worktrees in 130 of 143 cases, `git_deliver_status` in 3 of 40 and `file_inspect` in
   0 of 145 ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)).
-  [Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) follows up on
-  the last two.
+  The status then [learned what agents had asked `gh` for](#show-any-pull-request-in-the-status),
+  and `file_inspect` was [removed](#leave-reading-files-to-the-built-in-tools).
 - **Only for this repository:** The count is no part of the plugin. It serves whoever
   changes the tools, and the format of the logs is Claude Code's own and not documented.
 - **Privacy:** Session logs hold private text. The count prints numbers, dates, model
@@ -877,10 +885,9 @@ work. The next steps are:
    [guide](How-To-User-Guides.md#run-a-session-inside-wsl) for such sessions is written.
 2. 🍎 Run the checks once on macOS
    ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
-3. 🧭 Make `git_deliver_status` and `file_inspect` the choice of agents, or remove them
-   ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In
-   [real sessions](#count-tool-choices-in-session-logs), agents used the other Git tools
-   and ignored these two.
+3. 🧭 Count in real sessions whether agents now choose `git_deliver_status`
+   ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In a
+   [test](#show-any-pull-request-in-the-status) they did.
 
 Deferred is a hook that shortens long shell output
 ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A test showed that the

@@ -1,4 +1,5 @@
 /** The GitHub calls Deliver needs, made through the GitHub CLI and its login. */
+import { setTimeout } from 'node:timers/promises';
 import * as z from 'zod';
 import { type Checkout, stop } from './checkout.js';
 import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
@@ -11,6 +12,9 @@ const pullRequest = z.object({
   draft: z.boolean(),
   merged_at: z.string().nullable(),
   merge_commit_sha: z.string().nullable(),
+  body: z.string().nullish(),
+  /** Missing in a list. Null until GitHub has worked it out, which a request for it starts. */
+  mergeable: z.boolean().nullish(),
   head: z.object({ sha: z.string(), ref: z.string() }),
   base: z.object({ ref: z.string() }),
 });
@@ -55,8 +59,9 @@ export async function gh(
 }
 
 export class GitHub {
-  private constructor(
-    private readonly checkout: Checkout,
+  /** A repository by its name, such as `owner/name`. It needs no checkout. */
+  constructor(
+    readonly caller: GitHubCaller,
     readonly repository: string,
   ) {}
 
@@ -77,7 +82,7 @@ export class GitHub {
   }
 
   private gh(args: readonly string[], input?: string): Promise<RunResult> {
-    return gh(this.checkout, args, input);
+    return gh(this.caller, args, input);
   }
 
   /** Stop with a clear message when the GitHub CLI is missing or not logged in. */
@@ -89,10 +94,10 @@ export class GitHub {
    * Git options that reach this repository over HTTPS with the GitHub CLI's login, in place
    * of the remote's own address and key. They hold for one command and change no setting.
    */
-  async login(remote: string): Promise<string[]> {
+  async login(checkout: Checkout, remote: string): Promise<string[]> {
     const https = `https://github.com/${this.repository}.git`;
     // > The complete address is the longest possible match, so it wins over the user's shortcuts.
-    const address = await this.checkout.read(['config', `remote.${remote}.url`]);
+    const address = await checkout.read(['config', `remote.${remote}.url`]);
     return [
       `url.${https}.insteadOf=${address}`,
       `url.${https}.pushInsteadOf=${address}`,
@@ -129,8 +134,38 @@ export class GitHub {
     return z.array(openPullRequest).parse(await this.get(`pulls?${newest}`));
   }
 
-  async reload({ number }: PullRequest): Promise<PullRequest> {
+  async reload({ number }: Pick<PullRequest, 'number'>): Promise<PullRequest> {
     return pullRequest.parse(await this.get(`pulls/${number}`));
+  }
+
+  /** A pull request by its number. Stops when there is none or GitHub cannot be asked. */
+  async numbered(number: number): Promise<PullRequest> {
+    const found = await this.request(`pulls/${number}`);
+    if (found.code === 0) return pullRequest.parse(JSON.parse(found.stdout));
+    if (/HTTP 404/.test(found.stderr))
+      stop(
+        'blocked',
+        'NO_PULL_REQUEST',
+        `${this.repository} has no pull request ${number}, or this login cannot see it.`,
+      );
+    stop('failure', 'GITHUB_UNAVAILABLE', excerpt(found));
+  }
+
+  /** Whether an open pull request merges without a conflict, or null when GitHub does not say. */
+  async mergeable(pr: PullRequest): Promise<boolean | null> {
+    if (typeof pr.mergeable === 'boolean') return pr.mergeable;
+    // > Only a list leaves the answer out. `null` means that GitHub was asked and starts to work it out.
+    for (const wait of pr.mergeable === null ? [1500] : [0, 1500]) {
+      await setTimeout(wait, undefined, { signal: this.caller.signal });
+      // > A failed request must not hide the checks and the comments. A cancelled one still stops.
+      const current = await this.reload(pr).catch(() => {
+        this.caller.signal.throwIfAborted();
+        return undefined;
+      });
+      const mergeable = current?.mergeable;
+      if (typeof mergeable === 'boolean') return mergeable;
+    }
+    return null;
   }
 
   async checks(commit: string) {

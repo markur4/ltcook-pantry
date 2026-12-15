@@ -112,7 +112,11 @@ export class Checkout {
       stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, '');
     if (found.code !== 0 || !directory)
-      stop('blocked', 'NOT_A_CHECKOUT', `No Git checkout was found at ${place.directory}.`);
+      stop(
+        'blocked',
+        'NOT_A_CHECKOUT',
+        `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`,
+      );
     return new Checkout(run, { ...place, directory }, signal);
   }
 

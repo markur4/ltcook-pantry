@@ -33,11 +33,11 @@ branch names for Claude Code's worktrees, and the start from the last fetch when
 remote does not answer. The script accepted only the author's own branch types. The
 command accepts any lowercase type, as `git_worktree_create` does.
 
-`src/files/` is new code. The idea of an overview that shows where to look next and exact
-reads by path come from LTCook's
-`runtime/src/tools/inspect.ts` and `runtime/src/repository/inspect/`. No code is copied:
-LTCook answers in JSON with paging, and the pantry answers in short text and returns a
-small file whole.
+The `file_inspect` tool, which `src/files/` held, was removed in 0.19.0. It was new code.
+The idea of an overview that shows where to look next and exact reads by path came from
+LTCook's `runtime/src/tools/inspect.ts` and `runtime/src/repository/inspect/`. No code was
+copied: LTCook answers in JSON with paging, and the pantry answered in short text and
+returned a small file whole.
 
 `src/web/` is new code. The tool names, the limit of four queries and the stored answers
 that later calls read in parts come from LTCook's `runtime/src/tools/web.ts`, and the

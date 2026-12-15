@@ -123,6 +123,84 @@ test('status keeps the pull request and its checks when the comments cannot be r
   });
 });
 
+// == Any pull request
+
+test('status shows any pull request by its number, with its text and what it became', async () => {
+  const { deliver, change, cook, git, head } = await served();
+  await deliver('merge', { head });
+  cook('soup');
+  await deliver('push');
+  await deliver('pr', { title: 'Soup', body: `Hot.${' '.repeat(6000)}Very hot.` });
+  change({
+    comments: [note('chef', '13:00', 'More salt'), { ...note('chef', '13:00', 'x'), pull: 2 }],
+  });
+  expect(await deliver('status', { pullRequest: 1 })).toEqual({
+    status: 'success',
+    data: {
+      repository: 'cook/menu',
+      pullRequest: {
+        ...{ number: 1, url: 'https://github.com/cook/menu/pull/1', title: 'Pie', branch: 'pie' },
+        ...{ state: 'merged', draft: false, head, target: 'main', text: '' },
+        mergeCommit: git('rev-parse', 'origin/main'),
+      },
+      checks: { total: 2, pending: 0, failed: ['test'] },
+      comments: {
+        ...{ lastPush: at('12:00'), earlier: 0 },
+        new: [expect.objectContaining({ author: 'chef', text: 'More salt' })],
+      },
+    },
+  });
+  const { pullRequest } = (await deliver('status', { pullRequest: '#2' })).data as any;
+  expect(pullRequest).toMatchObject({ number: 2, state: 'open', mergeable: true });
+  expect(pullRequest.text).toEndWith('… (13 more characters)');
+});
+
+test('status needs no checkout for a pull request named with its repository', async () => {
+  const { deliver, at } = await served();
+  const outside = { checkout: at('bin') };
+  expect(await deliver('status', outside)).toMatchObject({ code: 'NOT_A_CHECKOUT' });
+  for (const pullRequest of [
+    'cook/menu#1',
+    'https://github.com/cook/menu/pull/1',
+    'https://github.com/cook/menu/pull/1/files#diff-1',
+  ])
+    expect(await deliver('status', { ...outside, pullRequest })).toMatchObject({
+      data: { repository: 'cook/menu', pullRequest: { number: 1, title: 'Pie' } },
+    });
+  for (const pullRequest of ['cook/menu#7', 'cook/secret#1'])
+    expect(await deliver('status', { ...outside, pullRequest })).toMatchObject({
+      ...{ status: 'blocked', code: 'NO_PULL_REQUEST' },
+      message: expect.stringContaining(pullRequest.split('#')[0]!),
+    });
+  for (const pullRequest of ['pie', 0, 1.5, 'https://example.com/cook/menu/pull/1'])
+    await expect(deliver('status', { pullRequest })).rejects.toThrow('address of a pull request');
+});
+
+test('status says whether the pull request merges, or that GitHub does not know yet', async () => {
+  const { deliver, change, github } = await served();
+  const [pull] = github().pulls;
+  const mergeable = async (value: boolean | null) => {
+    change({ pulls: [{ ...pull, mergeable: value }] });
+    return ((await deliver('status')).data as any).pullRequest.mergeable;
+  };
+  expect(await mergeable(false)).toBe(false);
+  expect(await mergeable(null)).toBe(null);
+});
+
+test('a failed request hides no more of a pull request than it has to', async () => {
+  const { deliver, change } = await served();
+  const unavailable = { status: 'failure', code: 'GITHUB_UNAVAILABLE' };
+  change({ refuse: 'pull' });
+  expect((await deliver('status')).data).toMatchObject({
+    ...{ pullRequest: { number: 1, state: 'open', mergeable: null }, checks: { total: 2 } },
+  });
+  expect(await deliver('status', { pullRequest: 1 })).toMatchObject(unavailable);
+  change({ refuse: 'checks' });
+  expect(await deliver('status', { pullRequest: 1 })).toMatchObject({
+    ...{ ...unavailable, message: expect.stringContaining('cook/menu#1') },
+  });
+});
+
 // == Writing
 
 test('writes a named comment once, then updates it and leaves others alone', async () => {
@@ -147,6 +225,10 @@ test('writes a named comment once, then updates it and leaves others alone', asy
   const { comments } = (await deliver('status')).data as any;
   expect(comments.new).toMatchObject([{ writtenByPantry: 'report' }, { writtenByPantry: 'plan' }]);
   expect(comments.new[0]).not.toHaveProperty('text');
+  // > Whoever asks for a pull request by its number may not have written the report.
+  expect((await deliver('status', { pullRequest: 1 })).data).toMatchObject({
+    comments: { new: [{ writtenByPantry: 'report', text: 'Second\n\nwith more' }, {}] },
+  });
 });
 
 test('does not take a copied marker for its own comment', async () => {

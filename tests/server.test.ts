@@ -63,7 +63,7 @@ test('the packaged server merges a branch and lists dev routines in the project 
       ...['status', 'commit', 'push', 'pr', 'comment', 'merge'].map(
         (action) => `git_deliver_${action}`,
       ),
-      ...['git_worktree_create', 'git_worktree_remove', 'dev_routines_list', 'file_inspect'],
+      ...['git_worktree_create', 'git_worktree_remove', 'dev_routines_list'],
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
@@ -72,7 +72,7 @@ test('the packaged server merges a branch and lists dev routines in the project 
       .getInstructions()
       ?.match(/\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|file|web)_[a-z]+\b/g);
     expect(named?.join(' ')).toBe(
-      'dev_routines_list git_worktree_create git_worktree_remove file_inspect git_deliver_status ' +
+      'dev_routines_list git_worktree_create git_worktree_remove git_deliver_status ' +
         'web_search web_fetch web_content web_verify',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
@@ -99,12 +99,6 @@ test('the packaged server merges a branch and lists dev routines in the project 
     writeFileSync(path.join(place, 'package.json'), '{ "scripts": { "simmer": "x" } }');
     const list = await client.callTool({ name: 'dev_routines_list', arguments: {} });
     expect(list.content).toEqual([{ type: 'text', text: expect.stringContaining('\n    simmer') }]);
-    // > A relative file is read from the project directory, and a small one comes back whole.
-    const read = await client.callTool({
-      name: 'file_inspect',
-      arguments: { file: 'package.json' },
-    });
-    expect(read.content).toEqual([{ type: 'text', text: '{ "scripts": { "simmer": "x" } }' }]);
   } finally {
     await client.close();
   }

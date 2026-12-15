@@ -78,7 +78,8 @@ const jobs: Job[] = [
     tool: 'git_deliver_status',
     shell: command(
       pullRequest(
-        `checks|status|view(?=${rest}(?:state|mergeable|headRef|[cC]heck|comments|reviews))`,
+        // > Without `--json`, `view` prints the state and the text.
+        `checks|status|view(?!${rest}--json)|view(?=${rest}(?:state|title|body|isDraft|merge|headRef|baseRef|[cC]heck|comments|reviews))`,
       ),
     ),
   },
@@ -94,15 +95,6 @@ const jobs: Job[] = [
   },
   { name: 'Search the web', tool: 'web_search', builtIn: ({ tool }) => tool === 'WebSearch' },
   { name: 'Read a web page', tool: 'web_fetch', builtIn: ({ tool }) => tool === 'WebFetch' },
-  {
-    name: 'Read a JSON, YAML, TOML or Markdown file',
-    tool: 'file_inspect',
-    shell: command(
-      String.raw`(?:cat|head|tail|jq|yq|sed\s+-n)\s[^\n;&|<>]*\.(?:json|ya?ml|toml|md)`,
-    ),
-    builtIn: ({ tool, input }) =>
-      tool === 'Read' && /\.(?:json|ya?ml|toml|md)$/i.test(textOf(input.file_path)),
-  },
 ];
 
 const devRoutine = new RegExp(
