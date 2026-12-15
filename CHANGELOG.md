@@ -59,6 +59,9 @@
   the logo, a small composer icon and the brand color from the portable manifest.
   The Claude Code manifest names the icon for Anthropic's plugin directory, and the
   MCP server announces the small icon when a harness connects.
+- One [glossary](plugin/skills/design/references/glossary.md) defines Design, Plan,
+  Pass-Preparation, Pass, Task, Step and Action for the three methods. Other
+  instructions can point to it instead of keeping a copy.
 
 ### 🛠️ Changed
 
@@ -72,6 +75,18 @@
   It asks before an extensive experiment that the user does not expect.
 - The Design and Plan templates mark each section as required or conditional. The
   Plan template has one block per Pass in place of five fixed phases.
+- The `plan` skill keeps Design and Plan in sync. Every decision that outlasts the
+  work goes into the Design, also when planning or implementing brings it up. An
+  approved Plan can now change: its revision rises, and a material change needs a new
+  approval. The sections for deferred and settled questions are gone when a Plan is
+  presented. Before the working copies leave the branch, the decisions go where the
+  repository keeps its decisions, or into the pull request when it has no such place.
+  The final Plan goes into the pull request.
+- Each Task in a Plan names the classes, functions and commands it adds and uses. A
+  core pattern that several Tasks share appears as a checked code example. The Plan
+  always says which documentation changes.
+- The `design` skill reads the repository's glossary before it names anything, and
+  adds new terms to it.
 - On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
   shell and find the same programs as a terminal.
 - `deliver_pr` and `deliver_merge` reach GitHub only with the GitHub CLI's login,

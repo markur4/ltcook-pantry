@@ -43,6 +43,9 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
   change that closes an issue.
 - **Never depend on LTCook.** LTCook may depend on this repository.
 - **Keep skills self-contained.** Link only to files inside `plugin/`.
+- **Define a work term once**, in the
+  [glossary](plugin/skills/design/references/glossary.md). Skills and documents link
+  to it and never repeat a definition.
 - **Record copied material** in [PROVENANCE.md](PROVENANCE.md). The build writes the
   licenses of bundled packages itself, and it stops for a package without a license text.
 - **Use invented paths.** The repository is public, so an example names

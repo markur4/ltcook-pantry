@@ -8,9 +8,10 @@ description: Pursue an explicitly requested objective until its agreed success e
 Use this method when the user explicitly wants an objective pursued through its
 agreed stopping conditions. Record the objective, pursuit strategy,
 constraints, success evidence, and stopping conditions in `GOAL.md` using the
-[Goal template](references/goal-template.md). Passes and Tasks are defined in the
-[Plan method](../plan/SKILL.md). Ask about consequential
-ambiguity and reuse decisions the user has already made.
+[Goal template](references/goal-template.md). The
+[glossary](../design/references/glossary.md) defines Pass, Task and the other work
+terms. Ask about consequential ambiguity and reuse decisions the user has already
+made.
 
 1. Choose the simplest pursuit strategy the objective requires.
    - **Sequential** work advances as its approved prerequisites finish.

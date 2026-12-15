@@ -6,12 +6,14 @@ Delete this block from the finished Plan.
 when their condition applies. Omit a field that has nothing to record.
 Under Integration & Delivery, write `Repository default` with a link where the
 repository's contribution rules already decide the item.
-Progress and evidence go in `TODO.md` after approval, not in this Plan.
+After approval, keep the content in sync with the Design and raise the revision.
+Progress and evidence go in `TODO.md`, not in this Plan.
 -->
 
 - **Design:** <Authoritative Design reference and revision>
-- **Revision:** <Exact Plan revision presented for approval>
-- **Status:** <Draft / Presented for approval>
+- **Revision:** <Exact revision of this text>
+- **Status:** <Draft / Presented for approval / Approved>
+- **Approved revision:** <After approval: the revision, and the commit or comment that keeps it>
 
 ## Overview
 
@@ -23,6 +25,7 @@ Progress and evidence go in `TODO.md` after approval, not in this Plan.
 - **Excluded:** <Deferred functionality and protected behavior>
 - **Repositories:** <Affected repositories and coordinated changes>
 - **Boundaries:** <Affected components, protected files, external services, and data>
+- **Documentation:** <README, guides, reference pages, changelog and glossary entries to update, each with its Pass. Always keep this field: write `None` and the reason when nothing changes>
 
 ### Implementation (conditional: there is something to record)
 
@@ -31,9 +34,9 @@ Progress and evidence go in `TODO.md` after approval, not in this Plan.
 - **Cleanup:** <Obsolete code and dependencies to remove>
 - **Constraints:** <Time limits, environment limitations, and other restrictions>
 
-### Settled Questions (conditional: the Design deferred questions or Planning raised some)
+### Settled Questions (draft only: move each answer to its place and delete this section before presenting the Plan)
 
-- <Question, its answer, and the source: evidence, user, or inferred default>
+- <Question, its answer, the source (evidence, user, or inferred default), and where the answer belongs: the Design or a field of this Plan>
 
 ### Verification & Validation (required)
 
@@ -52,6 +55,11 @@ Progress and evidence go in `TODO.md` after approval, not in this Plan.
 - **Release:** <Versioning, changelog, migration, and deployment decisions>
 - **User Availability:** <Required approvals, signing, and expected interaction>
 
+## Completion (required)
+
+- <Required delivery and cleanup completed for every included Pass>
+- <All included Passes and required Tasks complete before reporting Done>
+
 ## Planned Agents (conditional: more than one agent takes part)
 
 - **Main:** <Responsibilities>
@@ -69,27 +77,39 @@ List the Passes in dependency order and repeat this block for each one.
 - **Goal:** <What this Pass delivers>
 - **Repository & target:** <Repository, checkout, and integration target>
 - **Depends on:** <Earlier Passes or external prerequisites>
-- **Acceptance:** <Expected functionality and the checks that must pass>
+- **Acceptance:** <Expected functionality, the documentation that describes it, and the checks that must pass>
 - **Review & delivery:** <Required review, merge route, and cleanup for this Pass>
 
-#### Tasks
+#### P1 Tasks
 
 List only the Tasks this Pass needs, in order. Keep this order where the Tasks
 exist:
 
-- Candidate assembly combines the implementation scopes and retires tracked
-  planning artifacts before the final review.
+- Candidate assembly combines the implementation scopes. Before the final review,
+  it puts the final Design and Plan in their lasting place, and the evidence from
+  `TODO.md` in the pull request. Then it removes the tracked working copies of the
+  three files. Later Tasks record their evidence in the pull request.
 - Final verification runs after the review and its fixes.
 - Cleanup follows confirmed target integration and preserved records.
 
 1. **P1-T1 — <Task title>**
    - Agent: <Agent>
    - Work: <What the Task does>
+   - Adds: <New classes, functions and commands that code outside the Task uses, each with its file>
+   - Uses: <Existing classes, functions and commands it builds on, linked to their file>
    - Dependencies: <Prerequisite Tasks>
    - Parallel with: <Tasks that can run at the same time>
    - Done when: <Expected result>
 
-## Completion (required)
+   <!-- (conditional: several Tasks build on the pattern, or its API is new to the repository) -->
 
-- <Required delivery and cleanup completed for every included Pass>
-- <All included Passes and required Tasks complete before reporting Done>
+   <details>
+   <summary>Core pattern: [name]</summary>
+
+   Checked with `<command>` at `<revision>`: <result>
+
+   ```text
+   <Code example>
+   ```
+
+   </details>

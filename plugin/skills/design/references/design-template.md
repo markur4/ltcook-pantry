@@ -59,7 +59,8 @@ when their condition applies. Omit a field that has nothing to record.
 
 ### Naming Schemes
 
-- **Terminology:** <Relevant established terms>
+- **Terminology:** <Relevant established terms, with a link to the repository's glossary>
+- **New or Changed Terms:** <Each term with its definition, to be added to the repository's glossary>
 - **Existing Conventions:** <Naming conventions to preserve>
 - **New Conventions:** <New naming schemes, if necessary>
 
@@ -87,10 +88,10 @@ when their condition applies. Omit a field that has nothing to record.
 - **Trade-offs:** <Advantages, disadvantages, and limitations>
 - **Evidence:** <Relevant research, experiments, or validation results>
 
-## Expected File Changes (conditional: the Design prepares an implementation)
+## Expected File Changes (conditional: the Design prepares an implementation; the Plan takes the tree over and deletes this section)
 
 <Agreed tree from the change scope checklist, with estimates and totals>
 
-## Questions Deferred to Planning (conditional: there are any)
+## Questions Deferred to Planning (conditional: there are any; Planning answers them and deletes this section)
 
 - <Question, and why no answer to it would change this Design>

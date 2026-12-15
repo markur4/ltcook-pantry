@@ -10,7 +10,7 @@ work. Update this page in the same change that closes an issue.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
-| `design`, `plan`, `goal` | Both, separate texts | Ready | Skills that guide an agent from an idea to an approved plan, or toward a goal. | Not measured. They bring fixed templates and approval rules. |
+| `design`, `plan`, `goal` | Both, separate texts | Ready | Skills that guide an agent from an idea to an approved plan, or toward a goal. They share one [glossary](../plugin/skills/design/references/glossary.md) of work terms. | Not measured. They bring fixed templates and approval rules. |
 | `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
 | Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session. | Measured together with `dev_routines_list`. |
 | Server instructions and tool descriptions | Pantry | Ready, [effect open](https://github.com/markur4/ltcook-pantry/issues/3) | Tell the model when to use the dev routine list and the Deliver tools, and that reading stays with plain Git. | Not measured. The sandbox of `claude plugin eval` blocks `git`, so the choice of tools cannot be measured yet ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). |

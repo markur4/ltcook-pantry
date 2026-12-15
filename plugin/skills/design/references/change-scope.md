@@ -7,8 +7,9 @@ direct Plan entry, register the minimum necessary Design and complete this
 checkpoint before drafting the complete implementation plan.
 
 Include every anticipated changed file: code, tests, configuration, and
-documentation. Use repository-relative paths, qualified by repository when more
-than one is involved.
+documentation such as the README and the repository's glossary. Use
+repository-relative paths, qualified by repository when more than one is
+involved.
 
 Show only affected files with enough parent directories to locate them. Use a
 plain-text code block without colors or ANSI escapes. Keep each file's rough

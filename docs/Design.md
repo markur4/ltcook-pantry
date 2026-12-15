@@ -754,6 +754,50 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Rationale:** Requirement 4 lets LTCook depend on the pantry and never the
   reverse, so only the pantry can be the source.
 
+### Define the work terms in one glossary
+
+- **Context:** Pass and Task were defined in the plan skill, in LTCook and in the
+  author's personal instructions. The wording had drifted: only the plan skill left
+  out that a Pass is authorized and autonomous.
+- **Decision:** The [glossary](../plugin/skills/design/references/glossary.md) is the
+  only definition of the seven work terms, from Design to Action. The three methods
+  link to it. Instructions outside the pantry should name it and keep no copy.
+- **Alternatives:** A link to LTCook's glossary would break requirement 4. A separate
+  `glossary` skill could be called by name, but its description would enter every
+  session, and it would first have to earn its place (requirement 2).
+- **Trade-off:** An agent sees the definitions only when it opens the file.
+  Instructions that are always loaded and point to the glossary no longer carry them.
+
+### Keep every lasting decision in the Design
+
+- **Context:** The Plan template collected answers under Settled Questions, and no rule
+  sent them back to the Design. In one real pair of documents, a data format was
+  decided only in the Plan, and the Design still listed an answered question as open.
+- **Decision:** A decision that still matters to a reader of the merged code belongs in
+  `DESIGN.md`, whenever it is made. `PLAN.md` holds what stops mattering after delivery.
+  A discovery updates the Design first and then the Plan. The sections for deferred and
+  settled questions exist only until the Plan is presented, and the file tree moves from
+  the Design to the Plan. At delivery, the decisions go where the repository keeps its
+  decisions, or into the pull request when it has no such place. The final Plan goes
+  into the pull request.
+- **Alternative:** Keeping the question sections until the approval shows each question
+  with its source while the user decides. The Plan would then change right after it was
+  approved. Without them, the user approves exactly the text that stays.
+- **Trade-off:** An approved Plan can change. Its revision number rises, the approved
+  revision stays retrievable, and a material change needs a new approval.
+- **Evidence:** Not measured with an eval. The two documents above are the only case.
+
+### Name code in every Task, and show only core patterns
+
+- **Context:** A Task said what it does, but not which classes and functions it adds or
+  uses. Names were first seen in the finished code.
+- **Decision:** Each Task lists the names that other code will use and the existing ones
+  it builds on. A code example appears only for a pattern that several Tasks share or an
+  API that is new to the repository, and it is checked before the Plan is presented.
+- **Alternatives:** An example in every Task makes the Plan long, and it goes stale
+  during the work.
+- **Trade-off:** Planning takes longer, because names and patterns are settled earlier.
+
 ## What comes next
 
 The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the open

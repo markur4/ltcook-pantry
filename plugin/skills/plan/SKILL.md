@@ -9,8 +9,8 @@ Use Plan to decide how to implement the Design autonomously. A complete Plan
 anticipates foreseeable issues and is clear enough to execute. It does not try
 to predict _all_ possible issues or prescribe every Action.
 
-A **Pass** is a unit of changes that can be integrated on its own. A **Task** is
-one assigned piece of work inside a Pass. A Plan contains one or more Passes.
+The [glossary](../design/references/glossary.md) defines the work terms that this
+method uses.
 
 ## Size the Plan to the change
 
@@ -31,6 +31,35 @@ Design document is present, create the minimum necessary Design first.
 
 Settle the questions that the Design deferred to Planning together with the
 gaps you find below.
+
+## Keep the Design and the Plan in sync
+
+`DESIGN.md` says what was decided and why. `PLAN.md` says how it is implemented.
+A reader finds each decision in one of them and never has to compare the two.
+
+- **In the Design:** every decision that still matters to someone who reads the
+  code after the merge, whenever it was made. Examples are a data format, an
+  interface, a name, a dependency or a security rule.
+- **In the Plan:** everything that stops mattering once the work is delivered.
+  Examples are the order of work, branches, one-time moves and who does what.
+
+Planning and implementation can both bring up a new decision or show that an
+earlier one was wrong. Whatever the reason, update the Design first, then the
+parts of the Plan that depend on it, and only then continue the affected work.
+Raise the Plan's revision whenever its content changes. The final text of the two
+documents then describes what was actually built and how.
+
+A material change to the Design, the change scope or the authorization needs the
+user's approval again. Report a smaller change in your next message and continue.
+Keep the revision that the user approved retrievable, for example in a commit or
+a posted comment, and name that place in the Plan.
+
+Both documents outlive the work. Before their working copies leave the branch,
+put the Design's decisions where the repository keeps its decisions, for example
+in `docs/Design.md`, and the final Plan in the pull request. When the repository
+has no such place, the final Design goes into the pull request too. If the branch
+has no pull request yet, open the one that the Plan describes. Whoever assembles
+the candidate checks that both texts are there.
 
 ## Investigate the repository
 
@@ -59,7 +88,7 @@ separate Decision.
 5. _Verification & Validation_: Formatting, type-checking, tests, integration tests, real-world use cases, and how to check acceptance criteria.
 6. _Integration & Delivery_: Branches, worktrees, commits, PRs, pushing, merging, releasing, deployment, and rollback when necessary.
 
-(1) and (2) are primarily addressed by the `design` skill; the rest is addressed here. Fill remaining gaps in (1) and (2) while planning.
+(1) and (2) are primarily addressed by the `design` skill; the rest is addressed here. Fill remaining gaps in (1) and (2) while planning, and record the answers in the Design.
 
 ## Change Scope
 
@@ -92,7 +121,34 @@ work.
 6. Which Tasks should be delegated to workers?
 7. What responsibilities and boundaries should each worker have?
 8. How will independently implemented Tasks be integrated?
-9. What cleanup or documentation updates are necessary?
+9. What cleanup is necessary?
+10. Which documentation does the change make wrong or incomplete? Check the README, guides, reference pages, changelog and glossary. Plan each update in the Pass that causes it.
+
+### Names
+
+Name the code that each Task adds and uses, so that a reader can follow the names
+from the Plan into the code.
+
+- **Adds:** the new classes, functions and commands that code outside the Task
+  will use, each with its file.
+- **Uses:** the existing ones that the Task builds on, linked to their file. Give
+  the name and no line number, because line numbers go stale.
+
+Take the names from the Design's naming schemes and the repository's glossary. A
+name that needs a new term is a Design decision. The names under Adds are binding.
+Whoever implements the Task chooses the names that only the Task itself uses.
+
+### Core patterns
+
+Show a core pattern as a code example when several Tasks build on it, or when it
+uses an API that is new to the repository. Leave out examples of routine code,
+because they make the Plan long and go stale.
+
+Put the example in a `<details>` block in the Task that introduces the pattern,
+and let later Tasks refer to it. Run or type-check it against the real code before
+you present the Plan. State the command, the revision and the result above the
+example. Do not present an example that you could not check; name the pattern in
+the Task's Work field instead.
 
 ### Validate the Plan
 
@@ -121,10 +177,10 @@ deployment only where relevant.
 ## Draft and present the Plan
 
 Use one [Plan template](references/plan-template.md) for the proposed independently
-integrable Passes. Link the Design and include the agreed file tree near the
-outcome and scope. Give each Pass its own heading and list its Tasks under it,
-with IDs that name the Pass, such as `P1-T3`. Manage a Task within its existing
-Pass and checkout.
+integrable Passes. Link the Design, and move the agreed file tree from the Design
+to the Plan, near the outcome and scope. Give each Pass its own heading and list
+its Tasks under it, with IDs that name the Pass, such as `P1-T3`. Manage a Task
+within its existing Pass and checkout.
 
 If the proposed scope changes materially before presentation, update the tree
 and resolve the changed scope. Explain minor estimate adjustments with the
@@ -133,13 +189,21 @@ work against the agreed outcomes and acceptance criteria.
 
 A Plan that is presented for approval has no open questions. Ask them before you
 present it. Do not ask the user to confirm an inferred default, because approving
-the Plan covers it. When an answer depends on a result of the implementation,
-plan a Task that obtains it and say what each outcome changes.
+the Plan covers it. Mark it as an inferred default where it stands, so that the
+user can object. When an answer depends on a result of the implementation, plan a
+Task that obtains it and say what each outcome changes.
+
+Settled Questions is a working section of the draft. Before you present the Plan,
+move each answer to the Design or to the Plan field that it affects, by the rule
+[above](#keep-the-design-and-the-plan-in-sync). Then delete the section, and delete
+Questions Deferred to Planning from the Design. The user then approves exactly the
+text that stays.
 
 Present the complete revision for approval of the included Passes. Present a
-fresh revision if the contents, scope or binding change before approval. The
-approved revision stays unchanged, so track progress and evidence in the active
-checklist (`TODO.md`). Use the accepted scope to advance eligible work.
+fresh revision if the contents, scope or binding change before approval. After
+approval, keep the Plan in sync with the Design, and track progress and evidence
+in the active checklist (`TODO.md`). Use the accepted scope to advance eligible
+work.
 
 Use the harness's own plan approval when it has one. Drafting a Plan grants no
 permission to implement it.

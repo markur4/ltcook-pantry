@@ -5,11 +5,12 @@ Copied from [LTCook](https://github.com/markur4/LTCook-classic) (MIT) at revisio
 
 | Here | LTCook source | Changes |
 | --- | --- | --- |
-| `plugin/skills/design/SKILL.md` | `modules/modes/ltcook-design/skills/design.md` | Skill header added. Managed-session and Paseo directions replaced. Rules for questions and experiments rewritten. |
-| `plugin/skills/design/references/design-template.md` | `modules/modes/ltcook-design/templates/DESIGN.md` | Sections marked as required or conditional. Summary, simpler-Design check, decision status, scope and deferred questions added. |
+| `plugin/skills/design/SKILL.md` | `modules/modes/ltcook-design/skills/design.md` | Skill header added. Managed-session and Paseo directions replaced. Rules for questions and experiments rewritten. Glossary link, term rules and the sync pointer added. |
+| `plugin/skills/design/references/design-template.md` | `modules/modes/ltcook-design/templates/DESIGN.md` | Sections marked as required or conditional. Summary, simpler-Design check, decision status, scope and deferred questions added. Terminology and new-terms rows added. |
+| `plugin/skills/design/references/glossary.md` | `docs/Explanations.md` | The seven work terms from the table under Domain terminology. Terms that only LTCook uses left out. |
 | `plugin/skills/design/references/change-scope.md` | `runtime/resources/modes/scope.md` | The tree follows the settled architecture. |
-| `plugin/skills/plan/SKILL.md` | `modules/modes/ltcook-plan/skills/plan.md` | Skill header and the Pass and Task definitions added. Managed-session directions replaced. Sizing added. Rules for questions and experiments rewritten. |
-| `plugin/skills/plan/references/plan-template.md` | `modules/modes/ltcook-plan/templates/PLAN.md` | Sections marked as required or conditional. One block per Pass in place of five phases. Settled questions added. Status after approval removed. |
+| `plugin/skills/plan/SKILL.md` | `modules/modes/ltcook-plan/skills/plan.md` | Skill header added. Managed-session directions replaced. Sizing, the sync with the Design, names and core patterns added. Rules for questions and experiments rewritten. |
+| `plugin/skills/plan/references/plan-template.md` | `modules/modes/ltcook-plan/templates/PLAN.md` | Sections marked as required or conditional. One block per Pass in place of five phases. Settled questions in the draft, the approved revision, documentation, names, core patterns and the lasting place of both documents added. Status during execution removed. |
 | `plugin/skills/goal/SKILL.md` | `modules/modes/ltcook-goal/skills/goal.md` | Skill header added. Managed-session directions replaced. |
 | `plugin/skills/goal/references/goal-template.md` | `modules/modes/ltcook-goal/templates/GOAL.md` | Two references to managed records replaced. |
 | `plugin/assets/icon.png` | `assets/LTCook-Icon-Final.png` | Scaled from 1024 to 512 pixels. Metadata removed. |
