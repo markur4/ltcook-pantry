@@ -109124,11 +109124,17 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.14.0",
+  version: "0.14.1",
   private: true,
   type: "module",
   license: "MIT",
   packageManager: "bun@1.4.4",
+  exports: {
+    "./deliver/engine": "./src/deliver/engine.ts",
+    "./deliver/seam": "./src/deliver/seam.ts",
+    "./dev-routines/tool": "./src/dev-routines/tool.ts",
+    "./place/run": "./src/place/run.ts"
+  },
   scripts: {
     check: "prettier --check . && tsc --noEmit",
     format: "prettier --write .",
