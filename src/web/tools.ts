@@ -70,9 +70,9 @@ export function createWebTools(searxng: Searxng, store: WebStore = createWebStor
         'not answer. Results are in English unless `language` says otherwise. The answer is ' +
         'stored as an id such as s1, which web_content reads again. Read a source with ' +
         `web_fetch. Without ${ADDRESS_VARIABLE}, the first search starts a local SearXNG ` +
-        'container, which takes up to a minute. Unlike a built-in web search, it returns the ' +
-        'sources themselves, runs several queries in one call and is not limited to the United States. If it ' +
-        'says that SearXNG cannot start, use the built-in search.',
+        'container, which takes up to a minute. It runs several queries in one call and lists ' +
+        'each source with its address and snippet. If SearXNG cannot start or does not answer, ' +
+        'use the built-in search.',
       inputSchema: schema(searchInput),
       readOnly: true,
 
@@ -96,8 +96,8 @@ export function createWebTools(searxng: Searxng, store: WebStore = createWebStor
         `and markup, ${PAGE.toLocaleString('en-US')} characters at a time. Text files come back ` +
         'as they are. With `find` it returns only the lines that hold the text, with their ' +
         'surroundings. The page is stored as an id such as p2: web_content reads on or finds ' +
-        'more in it. Unlike a built-in fetch, it returns the words of the page, not a summary, so ' +
-        'they can be quoted. Pages that need JavaScript or a login stay empty: use another source.',
+        'more in it. It returns the words of the page, not a summary, so they can be quoted. ' +
+        'Pages that need JavaScript or a login give no text: use another source.',
       inputSchema: schema(fetchInput),
       readOnly: true,
 
