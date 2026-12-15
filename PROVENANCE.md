@@ -27,7 +27,10 @@ deleting a remote branch only while it still ends there.
 
 `src/worktree/` is new code. Its place, its naming scheme and most of its refusals come
 from a personal worktree script of the author. The question about ignored files and the
-look at GitHub for a merge are new.
+look at GitHub for a merge are new. The hook command takes over the script's hooks: their
+branch names for Claude Code's worktrees, and the start from the last fetch when the
+remote does not answer. The script accepted only the author's own branch types. The
+command accepts any lowercase type, as `worktree_create` does.
 
 `plugin/server/pantry.mjs` contains npm packages. `bun run build` takes the list of
 packages from the bundler and their license texts from `node_modules/`, and writes both

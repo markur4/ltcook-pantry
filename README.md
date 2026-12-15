@@ -122,8 +122,55 @@ branch its own folder. The pantry has two tools for this:
   and so does a type folder such as `feat/` that the removal leaves empty.
 
 `worktree_create` does not move the session. Claude Code's `EnterWorktree` can switch to the
-new folder and asks you first. How Claude Code creates its own worktrees, for example for
-`claude --worktree`, does not change.
+new folder and asks you first.
+
+Claude Code makes its own worktrees, for `claude --worktree` and for `EnterWorktree`, below
+`.claude/worktrees/` in the repository. The plugin leaves that alone. To give them the same
+place and rules, add these two hooks to `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/plugins/marketplaces/ltcook-pantry/plugin/server/pantry.mjs\" worktree-hook create",
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/plugins/marketplaces/ltcook-pantry/plugin/server/pantry.mjs\" worktree-hook remove",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- **Create:** the branch gets the worktree's name when it has the form `<type>/<words>`,
+  and `claude/<words>` otherwise. It starts from the newest target branch. When the fetch
+  fails, it starts from the last fetched state and says so.
+- **Remove:** the same rules as `worktree_remove`. When the hook refuses, it prints the
+  reason on standard error, and the worktree stays where it is. `ExitWorktree` cannot check
+  a worktree that a hook made, so it asks to discard changes before it removes one.
+- **Path:** the hooks call the server in the pantry's marketplace copy, because its path
+  stays the same across versions. That path belongs to Claude Code and may change.
+- **Time:** the fetch waits at most 30 seconds, but Git may need longer for a large
+  checkout. The timeouts above leave room for that.
+
+> [!WARNING]
+> With these hooks, Claude Code no longer copies the files that `.worktreeinclude` names,
+> because a hook replaces Claude Code's own way completely.
 
 ### See the repository's dev routines
 
