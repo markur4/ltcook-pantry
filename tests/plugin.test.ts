@@ -34,7 +34,7 @@ test('every icon that a manifest names ships inside the plugin as a square PNG',
   }
 });
 
-test('Claude Code, Codex and Pi read the three methods from the same folder', async () => {
+test('Claude Code, Codex and Pi read the skills from the same folder', async () => {
   const root = path.join(import.meta.dir, '..');
   const read = (file: string) => Bun.file(path.join(root, file)).json();
   const [{ pi }, { plugins }] = await Promise.all([
@@ -45,8 +45,8 @@ test('Claude Code, Codex and Pi read the three methods from the same folder', as
   // > the `pi` key of package.json.
   const shared = path.join(plugins[0].source, 'skills');
   expect(pi.skills.map((folder: string) => path.normalize(folder))).toEqual([shared]);
-  for (const method of ['design', 'plan', 'goal'])
-    expect(existsSync(path.join(root, shared, method, 'SKILL.md'))).toBe(true);
+  for (const skill of ['design', 'plan', 'goal', 'glossary'])
+    expect(existsSync(path.join(root, shared, skill, 'SKILL.md'))).toBe(true);
 });
 
 test('the session-start hook prints the dev routines of the session directory', async () => {

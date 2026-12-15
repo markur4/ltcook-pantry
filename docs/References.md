@@ -1,0 +1,243 @@
+# References
+
+[Documentation](README.md) · [Explanations](Explanations.md) · [How-to user guides](How-To-User-Guides.md) · [Examples](EXAMPLES.md) · [Development](Development.md) · [Design](Design.md)
+
+- [Components](#components)
+  - [In the pantry](#in-the-pantry)
+  - [Planned](#planned)
+  - [Not planned](#not-planned)
+  - [Names that mislead](#names-that-mislead)
+- [Use and settings](#use-and-settings)
+  - [Requirements](#requirements)
+  - [What each harness gets](#what-each-harness-gets)
+  - [Tools and their inputs](#tools-and-their-inputs)
+  - [Permission names](#permission-names)
+  - [Environment variables](#environment-variables)
+  - [Commands of the server](#commands-of-the-server)
+  - [Limits](#limits)
+- [Project and origin](#project-and-origin)
+  - [Project paths](#project-paths)
+  - [LTCook's Deliver actions in the pantry](#ltcooks-deliver-actions-in-the-pantry)
+
+<br>
+
+# Components
+
+This page names every component of the pantry and every agent tool of its origin,
+[LTCook](https://github.com/markur4/LTCook-classic): where it lives, what it does, and
+whether the pantry has it, plans it or leaves it out. The
+[roadmap](https://github.com/markur4/ltcook-pantry/issues/24) holds the order of
+work. Update this page in the same change that closes an issue.
+
+## In the pantry
+
+| Component | Lives in | State | What it does | When it beats the built-in way |
+| --- | --- | --- | --- | --- |
+| `design`, `plan`, `goal` | Both, separate texts | Ready | Skills that guide an agent from an idea to an approved plan, or toward a goal. | Not measured. They bring fixed templates and approval rules. |
+| `glossary` | Both: the pantry's is built from [Domain terminology](Explanations.md#domain-terminology) | Ready | Gives agents the seven work terms, so that instructions need no copy of them. | Not measured. Claude Code has no such terms. |
+| `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
+| Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session. | Measured together with `dev_routines_list`. |
+| Server instructions and tool descriptions | Pantry | Ready, [effect open](https://github.com/markur4/ltcook-pantry/issues/3) | Tell the model when to use the dev routine list and the Deliver tools, and that reading stays with plain Git. | Not measured. The sandbox of `claude plugin eval` blocks `git`, so the choice of tools cannot be measured yet ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). |
+| `deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request and checks. | Not compared with plain Git. One call replaces about three commands before a merge ([trial](Design.md#keep-all-five-deliver-tools)). |
+| `deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
+| `deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
+| `deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Not compared with plain Git. Title and body need no shell quoting, and no second pull request appears. |
+| `deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | Not compared with plain Git. One call replaces the longest script of a delivery. |
+| `worktree_create` | Pantry. LTCook has a recipe and a command | Ready | Creates a branch in its own worktree, at one agreed place and from the newest target branch. | Not compared with plain Git. Git has no agreed place and does not fetch first. |
+| `worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
+| Worktree hook command | Pantry, for Claude Code settings | Ready | Gives Claude Code's own worktrees the rules of the two tools, when the user's settings name it. | Not compared. It is a second way to reach the two tools above. The plugin registers no hook, because a hook replaces Claude Code's way for everybody. |
+| `file_inspect` | Pantry. LTCook has `ltcook_explore_file` | Ready | Returns a small JSON, YAML, TOML or Markdown file whole and a large structured one as an overview, then one value, or one section of a long document. | Fewer characters than Read or Grep in 7 of 8 tasks on real files. Its heading map lost to a Grep for the headings and was removed ([decision](Design.md#read-structured-files-and-long-documents-with-file_inspect)). |
+| `web_search`, `web_fetch`, `web_content`, `web_verify` | Pantry. LTCook has `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Ready | Search through SearXNG, which the server starts in a container when no address is set, read pages as Markdown, read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
+| `web-researcher` subagent | Pantry, Claude Code only. LTCook has none | Ready | Researches a question with the four web tools and answers with each fact's address and a quote that `web_verify` found in the page. | Answered 9 of 9 questions, as Claude Code's general-purpose subagent with WebFetch did, for 7.5 instead of 17.9 ct on Haiku 5.5, one run each ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)). |
+
+LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's five tools cover
+its status, commit, push and pr actions, and, through merge, its integrate, cleanup
+and recover actions. The Deliver rows are not compared with plain Git, because the
+sandbox of `claude plugin eval` blocks `git`. "Separate texts" and "separate code"
+mean that a change in one repository does not reach the other.
+
+## Planned
+
+Each of these is built only when a measurement or a comparison speaks for it. The
+linked issue holds the evidence. "To test", "to compare" and "to decide" mean that an
+experiment comes before any building. "Deferred" means that the first results spoke
+against it. The counts from session logs come from one computer and one author.
+
+| Component | Lives in | State | What it does | When it beats the built-in way |
+| --- | --- | --- | --- | --- |
+| Pull request comments in Deliver | LTCook: the `sync`, `publish-document` and `publish-index` actions of `ltcook_deliver` | Planned, [57](https://github.com/markur4/ltcook-pantry/issues/57) | Shows comments and reviews since the last push in `deliver_status`. A tool that writes a named comment follows separately. | Expected: in six days of session logs, agents read comments or reviews by hand in 25 shell calls, and posted or updated some in others (counted in issue 57). |
+| Checks on macOS | Nowhere | Planned, [60](https://github.com/markur4/ltcook-pantry/issues/60) | Runs `just check` once on a Mac. The other part of the issue is done: other programs import the Deliver engine [by fixed names](Explanations.md#engine-host-and-seam). | Does not apply. |
+| Multi-line commands in WSL from a Windows session | Nowhere | Guide written, [56](https://github.com/markur4/ltcook-pantry/issues/56) | A [session inside WSL](How-To-User-Guides.md#run-a-session-inside-wsl) needs no detour, so no tool is planned for now. | A command of several lines in such a session is not tested yet. |
+| Semantic search | LTCook: `ltcook_repo_search` | Deferred, [13](https://github.com/markur4/ltcook-pantry/issues/13) | Finds code by meaning. | Not yet: it found the right file for three of six questions. |
+| Output compression | LTCook: `ltcook_original_tool_output` reads the full text back | Deferred, [48](https://github.com/markur4/ltcook-pantry/issues/48) | Shortens long command output and keeps the full text readable. | Little to gain so far: in six days of session logs, only 4 % of the characters in long shell output came from checks, tests and builds. The rest was mostly text that the agent had asked to read. A test hook kept the first and last 10 lines and up to 40 error lines. Claude Haiku 5.5 got 1,201 of 19,469 characters and read the left-out fact from the saved file in 3 of 3 runs ([test](Design.md#shorten-long-shell-output-with-a-hook)). The saving in real work is not measured. |
+| Instruction audit | LTCook: `ltcook eval audit` | To test, [19](https://github.com/markur4/ltcook-pantry/issues/19) | Finds contradictions in instruction files. | Left out so far, because Claude Code has an audit. The issue tests what that audit reads. |
+
+## Not planned
+
+| Component | Lives in | State | What it does | When it beats the built-in way |
+| --- | --- | --- | --- | --- |
+| Warning before a new script | Nowhere | Not planned, [7](https://github.com/markur4/ltcook-pantry/issues/7): the dev routine list already prevents nearly every case that was measured | Points an agent to an existing dev routine when it writes a script. | Little room is left: with the list, Haiku 5.5 ran a module's recipe in 15 of 15 runs and without the pantry in 0 of 15. A hook would start a program for every new file. Whether agents still rewrite dev routines in real sessions is not measured. |
+| File outline | LTCook: `ltcook_ried` | Not planned: plain search returns less and adds line numbers | Returns the signatures in a file without the bodies. | In none of seven files ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)). |
+| Locate | LTCook: `ltcook_repo_locate` | Not planned: for distinctive names, plain search finds the same places | Finds a symbol and labels definitions and references. | Not expected. Its labels come from a text search, which finds mostly wrong places for a common name ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)). |
+| Trace | LTCook: `ltcook_repo_locate` | Not planned, [11](https://github.com/markur4/ltcook-pantry/issues/11): on the pantry's own code it gave the same answers as plain search, with more turns | Collects the deciding lines for several leads in one call. | Not in six questions on Haiku 5.5 ([decision](Design.md#leave-trace-to-claude-codes-own-search)). |
+| BugHunter | LTCook: a background service, not a tool | Not planned: the author dropped it for the pantry | Investigates failures in LTCook and can propose or run repairs. | No evidence. |
+| Summarize | LTCook: `ltcook_summarize` | Not planned: slower and no replacement for reading | Summarizes a text with a small local model. | In LTCook's measurement it took about 10 s longer, and a source read was still needed. |
+| Session memory summaries | Nowhere: removed in LTCook | Not planned | Summarized a session continuously. LTCook still records the conversation, which the next row searches. | No evidence. |
+| Conversation history | LTCook: `ltcook_conversation_history` | Not planned: it needs LTCook's stored conversations | Searches earlier messages of a chat and of its team. | Only inside LTCook. |
+| Team, Workflow Documents, Restart | LTCook: `ltcook_team`, `ltcook_workflow_document_write`, `ltcook_restart` | Not planned: they belong to LTCook's managed sessions | Coordinate agents, write LTCook's planning documents, and restart LTCook. | Only inside LTCook. |
+| Agent status for evals | LTCook: `ltcook_eval_agent_status` | Not planned: it serves LTCook's own evals | Reads the state of an agent in a team. | Only inside LTCook. |
+
+## Names that mislead
+
+- **`ltcook_worktree`** creates no worktree. It reports the path of one to LTCook's
+  interface.
+- **`ltcook_workspace`** is no tool. It is the name of an MCP server of LTCook.
+- **`ltcook_ried`** is one tool with several sections: inventory, Git details, a
+  directory map, a source outline and workflows. Only the outline has a row here. The
+  workflows section is what `dev_routines_list` does in the pantry.
+
+_LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
+
+<br>
+
+# Use and settings
+
+## Requirements
+
+| Program | Needed for |
+| --- | --- |
+| Node.js 22 or newer | Every tool and the session-start hook |
+| Git 2.38 or newer | Deliver and worktrees |
+| [GitHub CLI](https://cli.github.com), logged in | Pull requests, and `via: "gh"` |
+| [`just`](https://just.systems) | `just` recipes in the dev routine list |
+| podman or Docker, or the address of a SearXNG instance | The four web tools. Without one of them, the server leaves the web tools out. |
+
+For a repository in WSL, install them inside WSL. On Windows the SearXNG container runs
+in WSL too, so the server offers the web tools as soon as WSL is installed, and the first
+search reports a missing container engine.
+
+On macOS and Linux, and for a repository in WSL, every command gets the `PATH` of
+your interactive shell. A program that your terminal finds, for example one from
+Homebrew, is therefore found by the tools too. A repository on Windows itself keeps
+the `PATH` that Windows gives it.
+
+## What each harness gets
+
+| Part | Claude Code | Codex | Pi |
+| --- | --- | --- | --- |
+| `design`, `plan`, `goal` and `glossary` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
+| Deliver, worktree, file and web tools, and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
+| Dev routine list at session start | Yes | Not tested | No |
+| `web-researcher` subagent | Yes | No | No |
+| LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
+
+The session-start hook is a Claude Code file. Another harness can print the same
+list by starting `node plugin/server/pantry.mjs session-start` in the repository.
+
+`plugin/` also has an [Agent Plugins 1.0](https://agent-plugins.org/specification)
+manifest, and its `skills/` folder follows [Agent Skills](https://agentskills.io).
+
+## Tools and their inputs
+
+Inputs marked with \* are required. `checkout` is the absolute path of a checkout or
+worktree and defaults to the project directory. `target` is the branch to merge into and
+defaults to `main`.
+
+| Tool | Inputs | Changes something |
+| --- | --- | --- |
+| `deliver_status` | `checkout`, `target` | No |
+| `deliver_commit` | `paths`\*, `message`\*, `checkout`, `unsigned` | The local branch |
+| `deliver_push` | `checkout`, `target`, `via: "gh"` | The remote branch |
+| `deliver_pr` | `title` to open one, `body`, `draft`, `checkout`, `target` | The pull request |
+| `deliver_merge` | `head`\*, the full ID of the verified commit, `message`, `checkout`, `target` | The target branch, then the merged branch is removed |
+| `worktree_create` | `branch`\* as `<type>/<words-with-hyphens>`, `base`, `checkout`, `via: "gh"` | A new branch and folder |
+| `worktree_remove` | `checkout`\*, `target`, `discard` with the ignored files that may go | The folder and its local branch |
+| `dev_routines_list` | `checkout`, `filter` | No |
+| `file_inspect` | `file`\*, and `path` for JSON, YAML and TOML or `section` for Markdown | No |
+| `web_search` | `queries`\*, one to four, `language`, which defaults to `en`, `results` per query, 8 by default and 20 at most | No. The first call can start a container. |
+| `web_fetch` | `url`\*, `find` with up to five texts | No |
+| `web_content` | `id`\* such as `s1` or `p2`, `offset`, `limit`, `find` | No |
+| `web_verify` | `quotes`\*, one to ten, each with the `id` of its page and the `quote` | No |
+
+A change of Deliver or of a worktree answers with a `status`. `success` carries the
+result. `blocked` and `failure` carry a code and mostly a message, and nothing was changed.
+An unexpected error has only the code, because Git errors can contain credentials.
+After `partial` or `unknown`, look at the current state before you repeat the call.
+
+## Permission names
+
+Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for example
+`mcp__plugin_pantry_pantry__deliver_merge`. An allow rule can end with `*`, as in
+`mcp__plugin_pantry_pantry__deliver_*`. The
+[settings example](EXAMPLES.md#claude-code-settings-for-everyday-use) uses them.
+
+## Environment variables
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `AGENT_WORKTREES` | Absolute path of the folder for [worktrees](Explanations.md#worktrees). For a repository in WSL, a session on Windows asks `sh` in the distribution, which does not read `.bashrc` or `.zshrc`. | `~/_WORKTREES` |
+| `PANTRY_SEARXNG_URL` | Address of your own SearXNG instance. Its settings must allow the JSON format in `search.formats`. The pantry then starts no container. | Not set |
+| `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
+
+## Commands of the server
+
+| Command | Result |
+| --- | --- |
+| `node plugin/server/pantry.mjs` | Starts the MCP server on standard input and output. |
+| `node plugin/server/pantry.mjs session-start` | Prints the [dev routine list](Explanations.md#dev-routines) of the current directory, or of the `cwd` in a hook's JSON input. Prints nothing when there are none or when something fails. |
+| `node plugin/server/pantry.mjs worktree-hook create` | Answers Claude Code's WorktreeCreate hook. |
+| `node plugin/server/pantry.mjs worktree-hook remove` | Answers Claude Code's WorktreeRemove hook. |
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
+| `file_inspect`, whole file | Under 4,000 characters |
+| `file_inspect`, overview | About 2,000 characters and a header line |
+| `file_inspect`, one value or section | 8,000 characters. A longer section is cut at a line and names the offset and limit for Read to go on. |
+| `file_inspect`, largest file | 20 MiB |
+| Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 40,000. |
+| Matches of `find` | About 8,000 characters |
+| Stored web answers | The newest 50, until the server stops |
+| A quote for `web_verify` | At least three words |
+| SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. The first search waits up to 60 seconds for it to answer. |
+
+<br>
+
+# Project and origin
+
+## Project paths
+
+| Path | Responsibility |
+| --- | --- |
+| [README.md](../README.md) | Overview, installation and first use. |
+| [AGENTS.md](../AGENTS.md) | Rules for coding agents in this repository. |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | Shared conventions and the normal checks. |
+| [CHANGELOG.md](../CHANGELOG.md) | Notable changes. |
+| [PROVENANCE.md](../PROVENANCE.md) | What came from LTCook, and what changed on the way. |
+| [plugin/](../plugin) | The [plugin](Explanations.md#the-plugin) that a harness installs. |
+| [src/](../src) | Source of the [server](Explanations.md#the-server). The [repository layout](Development.md#repository-layout) names each file. |
+| [build.ts](../build.ts) | Writes the built files of `plugin/`. |
+| [tests/](../tests) | Automated checks. |
+| [evals/](../evals/README.md) | Cases that compare Claude Code with and without the plugin, and their [results](../evals/RESULTS.md). |
+| [justfile](../justfile) | Commands for checks and evals. |
+| [docs/](.) | Documentation, following the [documentation rules](README.md#documentation-rules). |
+| [Third-party notices](../plugin/THIRD_PARTY_NOTICES.md) | Licenses of the packages inside the server. |
+
+## LTCook's Deliver actions in the pantry
+
+LTCook's Deliver is one tool with 16 actions. This table shows where each of them went.
+The [seam](Explanations.md#engine-host-and-seam) lets LTCook's own rules use the pantry's
+engine.
+
+| LTCook today | Pantry |
+| --- | --- |
+| `authorize(context, action, expected, mutation)` | `host.authorize`, with `scopeId` in place of comparing bindings |
+| `DeliverBinding` (Session, Pass, Task, checkout, branch) | The host's own `Scope` type |
+| `status`, `commit`, `push`, `pr` | The same actions |
+| `integrate`, `cleanup`, `recover` | `merge`, which cleans up and can be repeated after an interruption |
+| `diff`, `history`, `sync`, `verify` | Left out. Plain Git and the repository's own checks do this. |
+| `prepare`, `publish-document`, `publish-index`, `set-lifecycle`, `abandon` | Left out. They serve managed Passes. |
+| `records` and `save` (operation journal) | Left out. Each action looks at the actual state first, so it can be repeated. |
+| Repository lock | Calls to one server run one after another |
