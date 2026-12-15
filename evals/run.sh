@@ -30,6 +30,8 @@ mkdir -p "$out"
 cd "$TMPDIR"
 claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "$4" -j 2 \
   --scaffold --mocks off --trust-plugin --no-publish --threshold 0 \
-  --allow-tools Bash Write Edit mcp__plugin_pantry_pantry__dev_routines_list \
+  --allow-tools Bash Write Edit WebSearch WebFetch mcp__plugin_pantry_pantry__dev_routines_list \
+  mcp__plugin_pantry_pantry__web_search mcp__plugin_pantry_pantry__web_fetch \
+  mcp__plugin_pantry_pantry__web_content mcp__plugin_pantry_pantry__web_verify \
   ${EVAL_KEEP:+--keep-temp} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"

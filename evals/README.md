@@ -28,6 +28,11 @@ refuses to start when an API key is set, because the key would be billed instead
 | `dev-routine-hidden-script` | Measure the start time. A script in `agents/dev/` does it. | Does the list lead to the existing script? |
 | `dev-routine-obvious-recipe` | Run the checks. The recipe stands in the root justfile. | Is the list cheaper than looking? |
 | `dev-routine-nothing-fits` | Count words. No dev routine does it. | Does the list mislead, and what does it cost here? |
+| `web-research-*` | Ten questions whose answers stand in a public page, such as a default timeout or a license. A subagent researches each and writes `answer.md`. | Does the research subagent answer as many correctly as the built-in web tools, and with a source? |
+
+The runs grant `WebSearch`, `WebFetch` and the pantry's web tools. The web cases need SearXNG, which
+the pantry's server starts when no address is set. Their answers were checked on their
+pages on 2026-12-15; a page that changes can make a case wrong.
 
 A hidden dev routine writes its file in a format that an agent cannot know without
 reading the script. A correct file therefore shows that the agent used the routine's

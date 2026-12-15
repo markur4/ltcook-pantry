@@ -6,6 +6,7 @@ import type { Place, Run, RunResult } from '../src/place/run.js';
 import { createWebStore } from '../src/web/pages.js';
 import { CONTAINER, createSearxng, IMAGE, PORT, webAvailable } from '../src/web/searxng.js';
 import { createWebTools } from '../src/web/tools.js';
+import { verifyQuote } from '../src/web/verify.js';
 
 const servers: { stop(force?: boolean): unknown }[] = [];
 const places: string[] = [];
@@ -317,4 +318,57 @@ test('a malformed SearXNG address is reported as text', async () => {
   expect(await search!.invoke({ queries: ['soup'] }, context)).toStartWith(
     '## soup\nSearXNG at searx local did not answer: ',
   );
+});
+
+test('web_verify finds quotes word for word and shows the longest part of one that is not there', async () => {
+  const base = serve(
+    () =>
+      new Response(
+        '<!doctype html><html><head><title>Hooks</title></head><body><article><h1>Hooks</h1>' +
+          '<p>The <a href="/context">additionalContext</a> field passes a string from your hook ' +
+          'into Claude’s context window.</p><p>Plain stdout is measured whole.</p></article></body></html>',
+        { headers: { 'content-type': 'text/html' } },
+      ),
+  );
+  const searxng = createSearxng({ run: noCommand, environment: { PANTRY_SEARXNG_URL: base } });
+  const [, read, , verify] = createWebTools(searxng);
+  expect(await read!.invoke({ url: `${base}/hooks` }, context)).toContain(
+    `[additionalContext](${base}/context)`,
+  );
+  const quotes = [
+    // > Case, punctuation, the link's address and the kind of apostrophe do not count.
+    "the additionalContext field passes a string from your hook into Claude's context window",
+    'The additionalContext field passes a number from your hook',
+    'context window',
+    'bananas grow on tall trees',
+  ].map((quote) => ({ id: 'p1', quote }));
+  quotes.push({ id: 'p9', quote: 'plain stdout is measured' });
+  const lines = ((await verify!.invoke({ quotes }, context)) as string).split('\n');
+  expect(lines[0]).toBe('1 of 5 quotes found.');
+  expect(lines[1]).toMatch(
+    /^1\. Found in p1 at character \d+: "The \[additionalContext\]\(http:\/\/127\.0\.0\.1:\d+\/context\) field passes a string from your hook into Claude’s context window"$/,
+  );
+  expect(lines[2]).toMatch(
+    /^2\. Not found in p1\. Its longest part there, 5 of 9 words, at character \d+: "The \[additionalContext\]\(\S+\) field passes a"$/,
+  );
+  expect(lines.slice(3)).toEqual([
+    '3. Too short: quote at least 3 words of p1.',
+    '4. Not found in p1. No 3 of its words stand together there.',
+    '5. There is no stored page p9. Fetch the source with web_fetch.',
+  ]);
+  // > A search answer holds snippets of other pages, so it proves no quote.
+  expect(
+    verify!.invoke({ quotes: [{ id: 's1', quote: 'plain stdout is' }] }, context),
+  ).rejects.toThrow();
+});
+
+test('a lone < in a page hides none of the words after it', () => {
+  // > Found in the hooks reference of Claude Code: a tag pattern ran from this < to a > far below.
+  const page = [
+    "Claude receives the string with that tag's `<` replaced by `&lt;`.",
+    '| SessionStart | Context only | No blocking or decision control |',
+    'A <span class="note">tag</span> and an arrow -> stay apart.',
+  ].join('\n');
+  expect(verifyQuote(page, 'No blocking or decision control')).toMatchObject({ found: true });
+  expect(verifyQuote(page, 'A tag and an arrow')).toMatchObject({ found: true });
 });

@@ -19,7 +19,8 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 🌳 [`worktree_*`](#give-a-branch-its-own-worktree): create a worktree at one agreed place, and remove it only when nothing is lost | Ready, not compared with plain Git |
 | 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 | 🔬 [`file_inspect`](#read-a-large-structured-file-or-document): read one value or section of a large JSON, YAML, TOML or Markdown file | Ready, [fewer characters than Read or Grep in 7 of 8 tasks](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15) |
-| 🌐 [`web_search`, `web_fetch`, `web_content`](#search-and-read-the-web): search through your own SearXNG and read pages as Markdown | Ready, not compared with Claude Code's web tools |
+| 🌐 [`web_search`, `web_fetch`, `web_content`, `web_verify`](#search-and-read-the-web): search through your own SearXNG, read pages as Markdown and check quotes | Ready, compared only through the research subagent |
+| 🔎 [`web-researcher`](#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as the built-in tools in 9 questions, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
@@ -286,8 +287,23 @@ Engines that did not answer: duckduckgo (CAPTCHA)
   the JSON format in `search.formats`.
 - **Some sites turn programs away**, for example with HTTP 403. The answer says so, and
   another source from the search helps.
-- All three only read, so you can allow them, for example with
+- **`web_verify`** checks up to ten quotes against stored pages, word for word. It ignores
+  case, punctuation, Markdown and line breaks. A quote that is not there shows its longest
+  part that is.
+- All four only read, so you can allow them, for example with
   `mcp__plugin_pantry_pantry__web_search`.
+
+### Research a question with checked quotes
+
+The subagent `pantry:web-researcher` answers a question from the web. It searches, reads
+the pages, checks every quote with `web_verify`, and answers with each fact's address and
+its quote. It leaves out what it could not check. Claude Code starts it when a question
+needs sources, or when you ask for it.
+
+- **Measured:** on Haiku 5.5 it answered 9 of 9 questions, as Claude Code's
+  general-purpose subagent did, for 7.5 instead of 17.9 ct
+  ([results](evals/RESULTS.md#web-research-subagent-2026-12-15)).
+- It runs on Haiku and uses only the four web tools, so it needs SearXNG like they do.
 
 ### Add a language server for common names
 
@@ -355,6 +371,7 @@ The update command also ran.
 | `design`, `plan` and `goal` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | Deliver, worktree, file and web tools, and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
 | Dev routine list at session start | Yes | Not tested | No |
+| `web-researcher` subagent | Yes | No | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
 
 The session-start hook is a Claude Code file. Another harness can print the same

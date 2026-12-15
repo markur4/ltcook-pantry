@@ -37,6 +37,12 @@
   or Docker, inside WSL on Windows. The server lists the tools only where one of these is
   available.
   ([#15](https://github.com/markur4/ltcook-pantry/issues/15))
+- `web_verify` checks quotes word for word against pages that `web_fetch` stored, and
+  shows the longest part of a quote it does not find. The Claude Code subagent
+  `web-researcher` answers a question with each fact's address and a checked quote. On
+  Haiku 5.5 it answered 9 of 9 test questions, as the built-in tools did, for less than
+  half their cost.
+  ([#16](https://github.com/markur4/ltcook-pantry/issues/16))
 - The plugin ships the license texts of the packages inside its server, and its own
   license. `bun run build` writes them.
   ([#22](https://github.com/markur4/ltcook-pantry/issues/22))
