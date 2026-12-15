@@ -346,7 +346,8 @@ Refresh or filter this list with the dev_routines_list tool.
   `filter`. It only reads, so you can allow it with
   `mcp__plugin_pantry_pantry__dev_routines_list`.
 
-A repository without dev routines adds nothing to the context.
+A repository without dev routines has no such list. In a Git checkout, the
+[repository state](Explanations.md#repository-state) follows in either case.
 
 ## Read a large structured file or document
 

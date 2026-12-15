@@ -155,6 +155,14 @@ package scripts and scripts in `agents/dev/`. The agent then runs an existing co
 instead of writing a new script. You do not have to do anything for it.
 [See a list](docs/How-To-User-Guides.md#see-the-repositorys-dev-routines)
 
+## Show where the repository stands
+
+Every Claude Code session also starts with the
+[state of the repository](docs/Explanations.md#repository-state): how far `main` is behind
+the remote, which worktrees and pull requests are open, and which other Claude Code
+sessions are busy. The agent then does not build on an outdated checkout or repeat what
+another one is doing. [See an example](docs/EXAMPLES.md#the-repository-state-at-session-start)
+
 ## Ask a question with sources
 
 Ask Claude Code a question that needs sources. The subagent `pantry:web-researcher`

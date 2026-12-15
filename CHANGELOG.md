@@ -72,6 +72,10 @@
   name, and replaces it on the next call. Other programs can read the comments with
   `readComments` from `ltcook-pantry/deliver/comments`, without a checkout.
   ([#57](https://github.com/markur4/ltcook-pantry/issues/57))
+- Every Claude Code session starts with the state of its repository: how far the branch
+  and the local `main` are from the remote, every worktree with its last commit and its
+  uncommitted files, the three open pull requests that were updated last, and the other
+  Claude Code sessions that are busy. The hook fetches first, with the GitHub CLI's login.
 
 ### 🛠️ Changed
 

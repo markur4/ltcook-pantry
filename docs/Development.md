@@ -89,7 +89,7 @@ claude --plugin-dir ./plugin
 ```
 
 Without Claude Code, `node plugin/server/pantry.mjs session-start` prints the dev routine
-list, as in [this example](EXAMPLES.md#the-dev-routine-list-without-claude-code).
+list and the repository state, as in [this example](EXAMPLES.md#the-dev-routine-list-without-claude-code).
 
 ## Repository layout
 
@@ -98,7 +98,7 @@ plugin/                      What a harness installs
 ├── plugin.json              Agent Plugins 1.0 manifest
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
-├── hooks/hooks.json         Claude Code hook that prints the dev routine list
+├── hooks/hooks.json         Claude Code hook that prints the dev routines and the state
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
@@ -120,6 +120,9 @@ src/
 ├── worktree/
 │   ├── tools.ts             The `git_worktree_create` and `git_worktree_remove` tools
 │   └── hook.ts              The command for Claude Code's two worktree hooks
+├── repository/
+│   ├── state.ts             Writes the repository state for the session-start hook
+│   └── agents.ts            Finds the busy Claude Code sessions of this computer
 ├── dev-routines/
 │   ├── list.ts              Reads the dev routine sources and writes the list
 │   └── tool.ts              The `dev_routines_list` tool

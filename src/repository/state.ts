@@ -9,7 +9,7 @@ import { hostPath, type Place, type Run } from '../place/run.js';
 import { within } from '../worktree/tools.js';
 import { busyAgents, type SessionFolder, sessionFolders } from './agents.js';
 
-/** Keeps the text near 3,000 characters, because every session pays for it. */
+/** Keeps the text short, because every session pays for it. */
 const most = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
 
 /** The state as text, or undefined outside a Git checkout. A part that fails is left out. */
