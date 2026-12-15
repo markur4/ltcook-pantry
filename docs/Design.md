@@ -422,6 +422,33 @@ The engine has three duties that the seam cannot check, so engine tests must:
   of a long signature. The language servers were asked directly and not through Claude
   Code's LSP tool.
 
+### Leave Trace to Claude Code's own search
+
+- **Context:** LTCook's Locate collects the deciding lines for several leads in one call
+  ([issue 11](https://github.com/markur4/ltcook-pantry/issues/11)). The question was
+  whether such a tool saves an agent turns or cost against `grep` and Read.
+- **Decision:** Do not port it. A version for the pantry, `repo_trace`, lost the
+  comparison whose rule was set before the runs. Its code and the cases are in the
+  history at commit `b10e163` and not in `main`.
+- **What was tried:** `repo_trace` took up to five leads (an exact name, literal text or
+  a pattern) and searched them with `git grep` where the repository lives. It put
+  definitions and code outside the tests first, listed generated and lock files only,
+  and returned the lines around the best hits with their ranges, in at most 10,000
+  characters.
+- **The rule:** ship it when the arm with the pantry answers at least as many questions
+  correctly and has a lower median cost or fewer turns.
+- **Result:** both arms answered all six questions. With the pantry, the median was 7.5
+  turns and 0.75 ct, without it 6.5 turns and 0.68 ct
+  ([results](../evals/RESULTS.md#trace-on-haiku-55-2026-12-15)). Haiku 5.5 called Trace in
+  2 of 6 runs, and these two saved no turn: Claude Code loads MCP tools on demand, so
+  each spent a turn on loading it first. In the other runs, plain search took one to
+  seven Bash calls and found the file each time.
+- **Limits:** Only 6 of 10 questions ran, because a run cost about 0.7 ct and the budget
+  was 10 ct, and each ran once per arm. The arm with the pantry also carries the other
+  pantry tools, so part of its extra cost is theirs. The fixture has 22 source and test
+  files, and only Haiku 5.5 was asked. Trace may still help in a large repository or
+  with a model that prefers it; that would need a new comparison.
+
 ### Shorten long shell output with a hook
 
 - **Context:** LTCook has two studies of output compression. Its qualification uses
@@ -628,9 +655,7 @@ work. The next steps are:
    routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
    stays. Deliver and the choice of tools are not,
    because the sandbox blocks `git`.
-2. 🔎 Compare LTCook's Trace with Claude Code's own search, and port it only if it wins
-   ([issue 11](https://github.com/markur4/ltcook-pantry/issues/11)).
-3. 🗜️ Build a hook that shortens long shell output, after a Design decides whether it
+2. 🗜️ Build a hook that shortens long shell output, after a Design decides whether it
    is on by default ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A
    test showed that the model gets the short text and can read the full one
    ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).
