@@ -59,9 +59,11 @@ blocks, and before and after a change to a tool's description.
 
 - **By hand counts only while the agent had the tool.** The logs record when a tool was
   added to a session. Work from before that has its own column.
-- **Only the same job counts.** Left out are amended commits, forced pushes, pushes to
-  `main`, squash merges, label changes, detached worktrees, and repositories that a command
-  creates for a test.
+- **Only the same job counts.** Left out is what the tools do not offer, such as amended
+  commits, forced pushes, pushes to `main`, squash merges, label changes and detached
+  worktrees. Repositories that a command creates for a test do not count either.
+- **Two cases look alike.** A commit that concludes a merge counts as a commit by hand,
+  although the tool cannot do it. So does work by hand after a pantry tool refused.
 - **It prints no command, path, title or message from a log.** Session logs hold private
   text. Publish the counts, and leave out the table by session, which shows session IDs.
 - **It shows the choice, not the benefit.** Read the cases by hand before you conclude why

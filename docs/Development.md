@@ -237,7 +237,7 @@ issues of this repository link to sections of the [Design](Design.md).
 | A part that `exports` in `package.json` names | The same. Other programs depend on it, so a failure in `tests/library.test.ts` means that they break too. |
 | Skills, manifests or hooks | [Run checks](#run-checks) and [check the packaging](#check-the-packaging) |
 | Documentation | `bun test`, and the changed examples |
-| A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. Some days later, `just tool-choice --since <date>` [counts](../evals/README.md#count-what-agents-choose) whether agents choose the tool. |
+| A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. Later, `just tool-choice --since <date>` [counts](../evals/README.md#count-what-agents-choose) whether agents choose the tool. |
 
 The repository has no hosted CI, so run the checks locally before a merge. The tests run
 on Linux. Behavior on Windows, such as a repository in WSL, has to be tried by hand. A run

@@ -334,14 +334,7 @@ export function report(calls: Call[], long = 10_000): string {
     `${calls.length} calls in ${sessions.length} sessions, ${calls[0]?.at.slice(0, 10)} to ${calls.at(-1)?.at.slice(0, 10)}. The pantry was connected in ${had.size} of them.`,
     '## Pantry tool or by hand, while the agent had the tool',
     table(
-      [
-        'Job',
-        'Tool',
-        'In the pantry',
-        'Elsewhere',
-        'Refused or failed',
-        'By hand without the tool',
-      ],
+      ['Job', 'Tool', 'In the pantry', 'Elsewhere', 'Not completed', 'By hand without the tool'],
       jobs.map(({ name, tool }) => [
         name,
         `\`${tool}\``,
