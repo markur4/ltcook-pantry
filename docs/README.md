@@ -57,9 +57,9 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [Glossary skill](Explanations.md#the-three-methods) | `plugin/skills/glossary/SKILL.md` | The built skill that gives agents the work terms. |
 | [Dev routine](Explanations.md#dev-routines) | `just` recipe, package script, or script in `agents/dev/` | A command that a repository keeps for a recurring job. |
 | [Session-start hook](Explanations.md#dev-routines) | `plugin/hooks/hooks.json` | Puts the list of dev routines into the context of a Claude Code session. |
-| [Deliver](Explanations.md#deliver) | The six `deliver_*` tools in `src/deliver/` | Commit, push, pull request, comment and merge by fixed rules. |
+| [Deliver](Explanations.md#deliver) | The six `git_deliver_*` tools in `src/deliver/` | Commit, push, pull request, comment and merge by fixed rules. |
 | [Seam, engine and host](Explanations.md#engine-host-and-seam) | `src/deliver/seam.ts`, `src/deliver/engine.ts` | The contract of Deliver, the part that delivers, and the part that says who may. |
-| [Worktree tools](Explanations.md#worktrees) | `worktree_create` and `worktree_remove` in `src/worktree/` | Create and remove a branch's own folder without losing work. |
+| [Worktree tools](Explanations.md#worktrees) | `git_worktree_create` and `git_worktree_remove` in `src/worktree/` | Create and remove a branch's own folder without losing work. |
 | [Worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules) | `pantry.mjs worktree-hook` | Gives Claude Code's own worktrees the rules of the two tools. |
 | [`file_inspect`](Explanations.md#file-inspection) | `src/files/` | Reads small files whole and large structured files in parts. |
 | [Web tools](Explanations.md#web-tools-and-research) | The four `web_*` tools in `src/web/` | Search, read pages, read on, and check quotes. |

@@ -33,7 +33,7 @@ export function hookBranch(name: string): string {
   return `claude/${words}`;
 }
 
-/** `session` is the folder where this process runs. A removal refuses to take that folder, as `worktree_remove` does. */
+/** `session` is the folder where this process runs. A removal refuses to take that folder, as `git_worktree_remove` does. */
 export async function worktreeHook(
   run: Run,
   event: string | undefined,

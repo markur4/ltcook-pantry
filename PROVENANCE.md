@@ -31,7 +31,7 @@ from a personal worktree script of the author. The question about ignored files 
 look at GitHub for a merge are new. The hook command takes over the script's hooks: their
 branch names for Claude Code's worktrees, and the start from the last fetch when the
 remote does not answer. The script accepted only the author's own branch types. The
-command accepts any lowercase type, as `worktree_create` does.
+command accepts any lowercase type, as `git_worktree_create` does.
 
 `src/files/` is new code. The idea of an overview that shows where to look next and exact
 reads by path come from LTCook's

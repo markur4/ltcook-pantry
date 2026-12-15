@@ -61,17 +61,18 @@ test('the packaged server merges a branch and lists dev routines in the project 
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name)).toEqual([
       ...['status', 'commit', 'push', 'pr', 'comment', 'merge'].map(
-        (action) => `deliver_${action}`,
+        (action) => `git_deliver_${action}`,
       ),
-      ...['worktree_create', 'worktree_remove', 'dev_routines_list', 'file_inspect'],
+      ...['git_worktree_create', 'git_worktree_remove', 'dev_routines_list', 'file_inspect'],
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
+    // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
     const named = client
       .getInstructions()
-      ?.match(/\b(?:deliver|dev_routines|worktree|file|web)_[a-z]+\b/g);
+      ?.match(/\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|file|web)_[a-z]+\b/g);
     expect(named?.join(' ')).toBe(
-      'dev_routines_list worktree_create worktree_remove file_inspect deliver_status ' +
+      'dev_routines_list git_worktree_create git_worktree_remove file_inspect git_deliver_status ' +
         'web_search web_fetch web_content web_verify',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
@@ -91,7 +92,7 @@ test('the packaged server merges a branch and lists dev routines in the project 
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
 
     const head = git('rev-parse', 'HEAD');
-    const reply = await client.callTool({ name: 'deliver_merge', arguments: { head } });
+    const reply = await client.callTool({ name: 'git_deliver_merge', arguments: { head } });
     expect(JSON.stringify(reply)).toContain('success');
     expect(git('rev-parse', 'main^2')).toBe(head);
 

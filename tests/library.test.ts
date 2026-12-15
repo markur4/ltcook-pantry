@@ -46,7 +46,7 @@ test('a program delivers one branch through its own host, and merges nothing', a
   });
   const deliver = (action: string, input: object = {}) =>
     tools
-      .find(({ name }) => name === `deliver_${action}`)!
+      .find(({ name }) => name === `git_deliver_${action}`)!
       .invoke(input, { workspace: repo, signal }) as Promise<DeliverResult>;
   const main = git('rev-parse', 'main');
   const pie = { paths: ['pie.md'], message: 'add pie' };

@@ -1,4 +1,4 @@
-/** The `worktree_create` and `worktree_remove` tools. */
+/** The `git_worktree_create` and `git_worktree_remove` tools. */
 import { lstat, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -52,7 +52,7 @@ export function createWorktreeTools({
 }): Tool[] {
   return [
     {
-      name: 'worktree_create',
+      name: 'git_worktree_create',
       description:
         'Create a branch in its own worktree, so that work on it leaves the current checkout alone. Use it in place of `git worktree add`: without a `base` it fetches and starts from the newest target branch, and every worktree lies at `~/_WORKTREES/<repository>/<branch>`, or below `$AGENT_WORKTREES` when that is set. Returns the folder, the base and the commit. It installs no dependencies. For a branch that exists already, use plain git.',
       inputSchema: schema(creation),
@@ -67,7 +67,7 @@ export function createWorktreeTools({
       },
     },
     {
-      name: 'worktree_remove',
+      name: 'git_worktree_remove',
       description:
         'Remove a finished worktree and its local branch. Use it in place of `git worktree remove` and `git branch -D`: it refuses while the branch is not merged, a file is uncommitted, or this session runs there, and it names ignored files such as `.env`, which git deletes without a word. Returns what was removed and where the branch was merged. To drop work that is not merged, ask the user and use plain git.',
       inputSchema: schema(removal),

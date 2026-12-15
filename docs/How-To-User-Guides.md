@@ -75,8 +75,8 @@ These steps are for Claude Code:
    session that was already open has the plugin once it is resumed.
 3. Ask the session which command runs the checks. It can answer from the list of
    dev routines that the plugin put into its context, without calling a tool.
-4. Ask which pantry tools it has. It names the six `deliver_*` tools, the two
-   `worktree_*` tools, `dev_routines_list` and `file_inspect`. The four `web_*` tools
+4. Ask which pantry tools it has. It names the six `git_deliver_*` tools, the two
+   `git_worktree_*` tools, `dev_routines_list` and `file_inspect`. The four `web_*` tools
    appear only where their [requirements](References.md#requirements) are met.
 
 ## Update it
@@ -131,7 +131,8 @@ installed it:
 | `git`, `gh`, `node` and `just` | Found inside the distribution |
 
 **Not tested:** a command of several lines, a session opened directly in a repository, and
-`deliver_commit`, `deliver_push`, `deliver_pr` and `deliver_merge` from such a session.
+`git_deliver_commit`, `git_deliver_push`, `git_deliver_pr` and `git_deliver_merge` from
+such a session.
 
 A session that runs on Windows works as well. The pantry's tools then start Git inside
 the distribution themselves, and the [dev routine list](#see-the-repositorys-dev-routines)
@@ -196,10 +197,10 @@ Claude Code decides whether a Deliver tool may run. To allow all of them, add th
 rule to `permissions.allow` in your Claude Code settings:
 
 ```json
-"mcp__plugin_pantry_pantry__deliver_*"
+"mcp__plugin_pantry_pantry__git_deliver_*"
 ```
 
-Name a single tool instead, such as `mcp__plugin_pantry_pantry__deliver_merge`, to
+Name a single tool instead, such as `mcp__plugin_pantry_pantry__git_deliver_merge`, to
 allow only that one.
 
 ## Deliver while your SSH key or signer does not answer
@@ -207,15 +208,15 @@ allow only that one.
 A key agent such as 1Password can wait for an approval that nobody sees. Deliver
 then stops with a message that says so, and the agent can choose another way:
 
-- `deliver_push` with `via: "gh"` pushes to GitHub with the login of the GitHub CLI.
-- `deliver_commit` with `unsigned: true` commits without a signature.
+- `git_deliver_push` with `via: "gh"` pushes to GitHub with the login of the GitHub CLI.
+- `git_deliver_commit` with `unsigned: true` commits without a signature.
 
 Deliver uses neither unless the call asks for it, with one exception for the signature.
 When Git reports its signer as broken, for example with `connection refused` or `no such
-file or directory`, `deliver_commit` commits without a signature, and the result names the
-signing failure. A signer that waits for an approval times out instead, and the call stops
-with a message. The remote keeps its address, and Git keeps its own login settings. For a
-pull request and its comments, the tools always use the GitHub CLI's login.
+file or directory`, `git_deliver_commit` commits without a signature, and the result names
+the signing failure. A signer that waits for an approval times out instead, and the call
+stops with a message. The remote keeps its address, and Git keeps its own login settings.
+For a pull request and its comments, the tools always use the GitHub CLI's login.
 
 ## Keep a report in one comment
 
@@ -224,30 +225,30 @@ it in a comment with a name, for example:
 
 > Post the test results as the comment "report" and update it after each run.
 
-The agent calls `deliver_comment` with that name. The first call writes the comment, and each
-later call replaces its text. GitHub does not display the name. After a merge the branch is
-gone, so the agent names the number of the pull request.
+The agent calls `git_deliver_comment` with that name. The first call writes the comment,
+and each later call replaces its text. GitHub does not display the name. After a merge the
+branch is gone, so the agent names the number of the pull request.
 
-Do not edit such a comment on GitHub, because the next call replaces it. Write a comment of
-your own instead. `deliver_status` shows it to the agent until the next push, also when you
-and the agent use the same account.
+Do not edit such a comment on GitHub, because the next call replaces it. Write a comment
+of your own instead. `git_deliver_status` shows it to the agent until the next push, also
+when you and the agent use the same account.
 
 ## Give a branch its own worktree
 
 Two agents that share a checkout change files under each other. A worktree gives a
 branch its own folder. The pantry has two tools for this:
 
-- `worktree_create` fetches, then creates the branch from the newest target branch. The
-  worktree lies at `~/_WORKTREES/<repository>/<branch>`. To use another root, set
+- `git_worktree_create` fetches, then creates the branch from the newest target branch.
+  The worktree lies at `~/_WORKTREES/<repository>/<branch>`. To use another root, set
   `AGENT_WORKTREES` to an absolute path.
-- `worktree_remove` removes a worktree and its local branch once the branch is merged. It
-  refuses when a file is uncommitted or when the session runs there. Git would delete
+- `git_worktree_remove` removes a worktree and its local branch once the branch is merged.
+  It refuses when a file is uncommitted or when the session runs there. Git would delete
   ignored files such as `.env` without a word. The tool names them and waits for a call
-  that names them too. What can be rebuilt, such as `node_modules`, goes without a question,
-  and so does a type folder such as `feat/` that the removal leaves empty.
+  that names them too. What can be rebuilt, such as `node_modules`, goes without a
+  question, and so does a type folder such as `feat/` that the removal leaves empty.
 
-`worktree_create` does not move the session. Claude Code's `EnterWorktree` can switch to the
-new folder and asks you first.
+`git_worktree_create` does not move the session. Claude Code's `EnterWorktree` can switch
+to the new folder and asks you first.
 
 ## Give Claude Code's own worktrees the same rules
 
@@ -289,9 +290,9 @@ with the other settings:
 - **Create:** the branch gets the worktree's name when it has the form `<type>/<words>`,
   and `claude/<words>` otherwise. It starts from the newest target branch. When the fetch
   fails, it starts from the last fetched state and says so.
-- **Remove:** the same rules as `worktree_remove`. When the hook refuses, it prints the
-  reason on standard error, and the worktree stays where it is. `ExitWorktree` cannot check
-  a worktree that a hook made, so it asks to discard changes before it removes one.
+- **Remove:** the same rules as `git_worktree_remove`. When the hook refuses, it prints
+  the reason on standard error, and the worktree stays where it is. `ExitWorktree` cannot
+  check a worktree that a hook made, so it asks to discard changes before it removes one.
 - **Path:** the hooks call the server in the pantry's marketplace copy, because its path
   stays the same across versions. That path belongs to Claude Code and may change.
 - **Time:** the fetch waits at most 30 seconds, but Git may need longer for a large
