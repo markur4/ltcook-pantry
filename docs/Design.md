@@ -405,40 +405,50 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 ### Shorten long shell output with a hook
 
-- **Context:** LTCook shortens long tool output for its Pi sessions, and that is its
-  strongest measured result.
-  [Issue 17](https://github.com/markur4/ltcook-pantry/issues/17) asked whether a Claude
-  Code hook can do the same for the built-in shell tool, while the full output stays
+- **Context:** LTCook's code shortens long tool output by default for the writable
+  members of its managed Pi sessions. A matched run on a small local model found 7 of 7
+  facts with it and 5 of 7 without
+  ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)). LTCook's own study
+  of hosted compression still deferred automatic compression. Every routed band in it
+  missed at least one screening threshold. Issue 17 asked whether a Claude Code hook
+  can shorten the output of the built-in shell tool, while the full output stays
   readable.
-- **Decision:** Yes, it can.
+- **Decision:** The mechanism works: the model gets the short text and can read the
+  rest. The rule of the test hook does not yet meet the requirement, because it hid a
+  line that the task needed, and the model had to read the saved file.
   [Issue 48](https://github.com/markur4/ltcook-pantry/issues/48) describes the hook for
-  the plugin. It is not built yet.
+  the plugin, which a Design has to settle first. It is not built yet.
 - **The test:** a throwaway PostToolUse hook shortened Bash output above 4,000
-  characters. It kept the first and last 10 lines and every line with "error", "fail"
-  or "warn", saved the full text in a file and named the file at the top. A script
-  printed 19,469 characters, and one fact stood only in the part that the hook left
-  out. Claude Code 2.1.346 ran the task with Claude Haiku 5.5:
+  characters. It kept the first and last 10 lines and up to 40 lines with "error",
+  "fail" or "warn", saved the full text in a file and named the file at the top. A
+  script printed 19,469 characters, and one fact stood only in the part that the hook
+  left out. Claude Code 2.1.346 ran the task with Claude Haiku 5.5:
 
 | Question | Answer |
 | --- | --- |
 | Does the model receive the shortened text? | Yes, in 3 of 3 runs: 1,201 characters. Two runs quoted the hook's first line as the first line of the output. |
-| How much time does the hook add? | About 57 ms for each Bash call, also for calls that it leaves unchanged. That is the median of 20 calls without a model, and most of it is the start of Node. |
+| How much time does the hook add? | 57.6 ms for a call that it shortens and 56.6 ms for one that it leaves unchanged, as medians of 20 calls without a model. The work itself adds about 1 ms, so nearly all of it is the start of Node, for every Bash call. |
 | Can the full output be read back? | Yes, in 3 of 3 runs, with Grep or `grep` on the saved file. |
 
-- **The format:** the hook returns `updatedToolOutput` inside `hookSpecificOutput`, with
-  the same fields as the Bash tool's own result: `stdout`, `stderr`, `interrupted`
-  and `isImage`.
+- **The format:** the hook returns `updatedToolOutput` inside `hookSpecificOutput`. It
+  copies the Bash tool's own result and replaces only `stdout`, as the
+  [hooks reference](https://code.claude.com/docs/en/hooks.md) asks for.
 - **A rule the hook needs:** it leaves a command unchanged when the command names the
   folder of the saved files. Otherwise it would shorten the reading of the full text
   as well.
-- **Cost:** the three runs with the hook cost 0.26 to 0.34 cents and took 6.1 to 9.4 s.
-  One run without the hook cost 0.37 cents and took 3.7 s. The runs with the hook
-  needed one more turn, because the task asked for the fact that the hook left out.
+- **A side effect:** the test hook wrote the full text into a folder inside the opened
+  project and never removed it.
+- **Time and cost:** the runs with the hook needed one more turn, because the task asked
+  for the fact that the hook left out. They took 5.3 to 6.6 s by Claude Code's own
+  count, and the run without the hook 3.0 s. The costs were 0.26 to 0.34 cents with the
+  hook and 0.37 cents without it. One run without the hook allows no conclusion about
+  cost.
 - **Limits:** four runs on one model and one made-up log, so the saving in real work is
   not measured. Which lines the hook keeps decides whether facts get lost: in LTCook,
-  the first and last lines alone kept 12 of 28 critical lines. Not tried on Windows,
-  where the shell tool can be PowerShell, or with output above about 30,000
-  characters, which Claude Code already moves into a file.
+  the first and last lines alone kept 12 of 28 critical lines. The first run with the
+  hook also had a connector to Claude's documentation and 8 more tools, which the other
+  runs lacked. Not tried on Windows, where the shell tool can be PowerShell, or with
+  output above 30,000 characters, which Claude Code handles in its own way.
 
 ### Call them dev routines
 
