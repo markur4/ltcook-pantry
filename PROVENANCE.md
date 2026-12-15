@@ -5,8 +5,8 @@ Copied from [LTCook](https://github.com/markur4/LTCook) (MIT) at revision
 
 | Here | LTCook source | Changes |
 | --- | --- | --- |
-| `plugin/skills/design/SKILL.md` | `modules/modes/ltcook-design/skills/design.md` | Skill header added. Managed-session and Paseo directions replaced. Rules for questions and experiments rewritten. |
-| `plugin/skills/design/references/design-template.md` | `modules/modes/ltcook-design/templates/DESIGN.md` | Sections marked as required or conditional. Summary, simpler-Design check, decision status, scope and deferred questions added. |
+| `plugin/skills/design/SKILL.md` | `modules/modes/ltcook-design/skills/design.md` | Skill header added. Managed-session and Paseo directions replaced. Rules for questions and experiments rewritten. Glossary link, term rules and the sync pointer added. |
+| `plugin/skills/design/references/design-template.md` | `modules/modes/ltcook-design/templates/DESIGN.md` | Sections marked as required or conditional. Summary, simpler-Design check, decision status, scope and deferred questions added. Terminology and new-terms rows added. |
 | `plugin/skills/design/references/glossary.md` | `docs/Explanations.md` | The seven work terms from the table under Domain terminology. Terms that only LTCook uses left out. |
 | `plugin/skills/design/references/change-scope.md` | `runtime/resources/modes/scope.md` | The tree follows the settled architecture. |
 | `plugin/skills/plan/SKILL.md` | `modules/modes/ltcook-plan/skills/plan.md` | Skill header added. Managed-session directions replaced. Sizing, the sync with the Design, names and core patterns added. Rules for questions and experiments rewritten. |

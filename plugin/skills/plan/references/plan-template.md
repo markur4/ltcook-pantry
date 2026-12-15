@@ -85,8 +85,9 @@ List the Passes in dependency order and repeat this block for each one.
 List only the Tasks this Pass needs, in order. Keep this order where the Tasks
 exist:
 
-- Candidate assembly combines the implementation scopes and retires tracked
-  planning artifacts before the final review.
+- Candidate assembly combines the implementation scopes. Before the final review,
+  it removes tracked planning documents from the branch, once their final text is
+  kept elsewhere.
 - Final verification runs after the review and its fixes.
 - Cleanup follows confirmed target integration and preserved records.
 

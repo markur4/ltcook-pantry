@@ -9,8 +9,8 @@ Use Plan to decide how to implement the Design autonomously. A complete Plan
 anticipates foreseeable issues and is clear enough to execute. It does not try
 to predict _all_ possible issues or prescribe every Action.
 
-A Plan contains one or more Passes, and a Pass contains Tasks. The
-[glossary](../design/references/glossary.md) defines these terms.
+The [glossary](../design/references/glossary.md) defines the work terms that this
+method uses.
 
 ## Size the Plan to the change
 
@@ -46,8 +46,10 @@ A reader finds each decision in one of them and never has to compare the two.
 Planning and implementation can both bring up a new decision or show that an
 earlier one was wrong. Whatever the reason, update the Design first, then the
 parts of the Plan that depend on it, and only then continue the affected work.
-Raise the Plan's revision whenever its content changes. After delivery, the Plan
-therefore describes what was actually done.
+Raise the Plan's revision whenever its content changes. Because every change
+reaches both documents, they describe at the end what was actually built and how.
+Keep their final text where a reader finds it later, for example in the
+repository's documentation or in the pull request.
 
 A material change to the Design, the change scope or the authorization needs the
 user's approval again. Report a smaller change in your next message and continue.
@@ -140,7 +142,8 @@ because they make the Plan long and go stale.
 Put the example in a `<details>` block in the Task that introduces the pattern,
 and let later Tasks refer to it. Run or type-check it against the real code before
 you present the Plan. State the command, the revision and the result above the
-example. If you could not check it, write `Not checked` and the reason instead.
+example. Do not present an example that you could not check; name the pattern in
+the Task's Work field instead.
 
 ### Validate the Plan
 

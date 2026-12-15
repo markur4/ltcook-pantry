@@ -133,7 +133,7 @@ their rationale.
 - Keep one authoritative `DESIGN.md`. Use the location the repository prescribes for working documents. When there is none, choose one and say where it is. In a read-only mode, present the document in chat and report that it is unsaved.
     - It summarizes Requirements, Specifications where needed, Architecture, Design Decisions and their rationale.
     - Update it when meaningful information changes; avoid duplicating the same information in several places.
-    - It records every decision about what is built, also one that comes up while planning or implementing. `PLAN.md` says how it is implemented. The [Plan method](../plan/SKILL.md#keep-the-design-and-the-plan-in-sync) says which decision belongs where.
+    - It records every decision that still matters after the merge, also one that comes up while planning or implementing. `PLAN.md` says how it is implemented. The [Plan method](../plan/SKILL.md#keep-the-design-and-the-plan-in-sync) says which decision belongs where.
 - Always provide a concise _Design Summary_:
     - The Design Summary is a summary of what was discussed and decided, not an implementation mini-Plan.
     - The full Design can grow over multiple discussions and may later inform multiple Plans.
