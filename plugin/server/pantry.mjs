@@ -102182,7 +102182,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.20.0",
+  version: "0.21.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -103483,7 +103483,9 @@ function describe2(pr) {
 async function commit(checkout, { paths: requested, message, unsigned }, beforeMutation) {
   const paths = requested.map((path) => {
     const clean = (process.platform === "win32" ? path.replaceAll("\\", "/") : path).replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
-    if (!clean || clean === "." || /^(?:\/|[a-z]:)/i.test(clean) || clean.split("/").includes(".."))
+    if (clean === "." || !clean && path.startsWith("."))
+      stop("blocked", "INVALID_PATH", `Name each file or folder that belongs to the commit. "${path}" would take every change in the checkout.`);
+    if (!clean || /^(?:\/|[a-z]:)/i.test(clean) || clean.split("/").includes(".."))
       stop("blocked", "INVALID_PATH", `Name files or directories inside the checkout, not ${path}.`);
     return clean;
   });
@@ -103659,6 +103661,7 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
     }
   }
   const into = pr.base.ref;
+  const tracking = `refs/remotes/${remote}/${into}`;
   const data = { commit: pr.merge_commit_sha, target: into, pullRequest: describe2(pr) };
   const left = await cleanUp(async (attempt) => {
     await attempt("delete the remote branch", async () => {
@@ -103679,16 +103682,20 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
     });
     await attempt(`update local ${into}`, async () => {
       await beforeMutation("fetch");
-      const tracking = `refs/remotes/${remote}/${into}`;
       const fetched = await checkout.git([...login, "fetch", "--no-tags", "--", remote, `+refs/heads/${into}:${tracking}`], { timeoutSeconds: 180 });
       if (fetched.code !== 0)
         return excerpt(fetched);
-      const place = await checkoutFor(checkout, into, tracking, beforeMutation);
+      const other = await checkout.checkoutOf(into);
+      await other?.requireIdle();
+      const place = other ?? await checkoutFor(checkout, into, tracking, beforeMutation);
       await beforeMutation(`update local ${into}`);
-      const updated = await place.git(["merge", "--ff-only", "--quiet", tracking]);
+      const updated = await place.git([
+        ...["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "--quiet"],
+        tracking
+      ]);
       return updated.code === 0 ? undefined : excerpt(updated);
     });
-    await attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation));
+    await attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking));
   });
   return merged(data, left);
 }
@@ -103763,16 +103770,20 @@ async function checkoutFor(checkout, into, start, beforeMutation) {
     stop("failure", "SWITCH_FAILED", excerpt(switched));
   return checkout;
 }
-async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutation) {
+async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking) {
   const tip = await checkout.commit(`refs/heads/${branch}`);
   if (!tip)
     return;
   if (tip !== head)
     return "It has newer commits.";
-  if (!await checkout.isAncestor(head, `refs/heads/${into}`))
+  const contained = await checkout.isAncestor(head, `refs/heads/${into}`) || tracking !== undefined && await checkout.isAncestor(head, tracking);
+  if (!contained)
     return `${into} does not have it.`;
   const user = await checkout.checkoutOf(branch);
   if (user) {
+    const [main] = await checkout.worktrees();
+    if (user.place.directory === main.directory)
+      return "The main checkout is still on it.";
     data.branchKeptAt = user.place.directory;
     data.next = "Once no session works in that worktree, remove it and its branch with `git_worktree_remove`.";
     return;
@@ -104097,7 +104108,7 @@ function createDevRoutinesTool(run) {
 import { stat } from "node:fs/promises";
 
 // src/worktree/tools.ts
-import { lstat, rmdir } from "node:fs/promises";
+import { lstat, readdir as readdir2, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path4 from "node:path";
 var creation = strictObject({
@@ -104327,6 +104338,19 @@ async function removeEmptyParents(checkout, directory) {
   }
   return removed;
 }
+async function isEmpty(file) {
+  try {
+    const found = await lstat(file);
+    if (!found.isDirectory())
+      return found.isFile() && found.size === 0;
+    for (const name of await readdir2(file))
+      if (!await isEmpty(path4.join(file, name)))
+        return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 async function unsaved(checkout) {
   const list = async (args) => {
     const result = await checkout.git(args, { timeoutSeconds: 120 });
@@ -104341,11 +104365,11 @@ async function unsaved(checkout) {
   const files = (ignored) => entries.filter((entry) => entry.startsWith("!!") === ignored).map((entry) => entry.slice(3));
   const sparse = await checkout.find(["config", "--type=bool", "core.sparseCheckout"]) === "true";
   const flagged = (await list(["ls-files", "-v", "-z"])).filter((entry) => (sparse ? /^[a-z]/ : /^[a-zS]/).test(entry));
-  return {
-    changed: files(false),
-    overlooked: flagged.map((entry) => entry.slice(2)),
-    ignored: files(true).filter((file) => !canBeRebuilt(file))
-  };
+  const ignored = [];
+  for (const file of files(true))
+    if (!canBeRebuilt(file) && !await isEmpty(hostPath(checkout.place, file.replace(/\/$/, ""))))
+      ignored.push(file);
+  return { changed: files(false), overlooked: flagged.map((entry) => entry.slice(2)), ignored };
 }
 async function requireMerged(checkout, named) {
   const branch = await checkout.branch();
@@ -104394,7 +104418,7 @@ function some(files) {
 }
 
 // src/repository/agents.ts
-import { readdir as readdir2, readFile as readFile3 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import path5 from "node:path";
 var sessionFile = object({
@@ -104418,7 +104442,7 @@ async function sessionFolders(run, place, signal) {
       });
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
-    for (const user of await readdir2(users).catch(() => []))
+    for (const user of await readdir3(users).catch(() => []))
       folders.push({ directory: path5.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
@@ -104432,7 +104456,7 @@ async function busyAgents(folders, ownSession) {
   }));
 }
 async function busyIn({ directory, local }) {
-  const files = (await readdir2(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
+  const files = (await readdir3(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
       return sessionFile.parse(JSON.parse(await readFile3(path5.join(directory, name), "utf8")));

@@ -1,5 +1,5 @@
 /** The `git_worktree_create` and `git_worktree_remove` tools. */
-import { lstat, rmdir } from 'node:fs/promises';
+import { lstat, readdir, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
@@ -359,9 +359,22 @@ async function removeEmptyParents(checkout: Checkout, directory: string): Promis
   return removed;
 }
 
+/** Whether a file has no content, or a folder holds only such files. A doubt means no. */
+async function isEmpty(file: string): Promise<boolean> {
+  try {
+    const found = await lstat(file);
+    if (!found.isDirectory()) return found.isFile() && found.size === 0;
+    for (const name of await readdir(file))
+      if (!(await isEmpty(path.join(file, name)))) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Files that may exist only here: changed or untracked ones, those whose changes Git was told
- * to overlook, and ignored ones that nothing makes again.
+ * to overlook, and ignored ones with content that nothing makes again.
  */
 async function unsaved(checkout: Checkout) {
   const list = async (args: string[]) => {
@@ -383,11 +396,12 @@ async function unsaved(checkout: Checkout) {
   const flagged = (await list(['ls-files', '-v', '-z'])).filter((entry) =>
     (sparse ? /^[a-z]/ : /^[a-zS]/).test(entry),
   );
-  return {
-    changed: files(false),
-    overlooked: flagged.map((entry) => entry.slice(2)),
-    ignored: files(true).filter((file) => !canBeRebuilt(file)),
-  };
+  // > Claude Code leaves empty files such as `.env` behind. Nothing is lost with them.
+  const ignored: string[] = [];
+  for (const file of files(true))
+    if (!canBeRebuilt(file) && !(await isEmpty(hostPath(checkout.place, file.replace(/\/$/, '')))))
+      ignored.push(file);
+  return { changed: files(false), overlooked: flagged.map((entry) => entry.slice(2)), ignored };
 }
 
 /** Stop unless the target has the worktree's commit, here or through a merged pull request. */
