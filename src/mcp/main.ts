@@ -1,7 +1,7 @@
 /**
  * The pantry's entry point. Without an argument it is the MCP server, which the harness
- * starts over standard input and output. With `session-start` it prints the dev routines
- * for a session-start hook. With `worktree-hook create` or `worktree-hook remove` it answers
+ * starts over standard input and output. With `session-start` it prints the dev routines and
+ * the state of the repository for a session-start hook. With `worktree-hook create` or `worktree-hook remove` it answers
  * Claude Code's WorktreeCreate or WorktreeRemove hook.
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -14,6 +14,7 @@ import { listDevRoutines } from '../dev-routines/list.js';
 import { createDevRoutinesTool } from '../dev-routines/tool.js';
 import { createFileInspectTool } from '../files/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
+import { repositoryState } from '../repository/state.js';
 import { worktreeHook } from '../worktree/hook.js';
 import { createSearxng, webAvailable } from '../web/searxng.js';
 import { createWebTools } from '../web/tools.js';
@@ -33,7 +34,7 @@ const onUnexpectedError = (error: unknown) => {
 };
 const run = createRun();
 
-if (process.argv[2] === 'session-start') await printDevRoutines();
+if (process.argv[2] === 'session-start') await printSessionStart();
 else if (process.argv[2] === 'worktree-hook') await answerWorktreeHook(process.argv[3]);
 else {
   // > The packaged server runs from plugin/server/, and the plugin ships its icon in plugin/assets/.
@@ -69,31 +70,38 @@ else {
 }
 
 /**
- * Prints the dev routines of the directory that the hook names on standard input.
- * A hook must not hold up or fail a session, so every problem ends in silence.
+ * Prints the dev routines and the repository's state for the directory that the hook names on
+ * standard input. A hook must not hold up or fail a session, so every problem ends in silence.
  */
-async function printDevRoutines(): Promise<void> {
+async function printSessionStart(): Promise<void> {
   setTimeout(() => process.exit(0), 12_000).unref();
   try {
     let input = '';
     if (!process.stdin.isTTY)
       for await (const text of process.stdin.setEncoding('utf8')) input += text;
     let directory = workspace;
+    let session: string | undefined;
     try {
-      const { cwd } = JSON.parse(input) as { cwd?: unknown };
+      const { cwd, session_id } = JSON.parse(input) as { cwd?: unknown; session_id?: unknown };
       if (typeof cwd === 'string' && cwd) directory = cwd;
+      if (typeof session_id === 'string') session = session_id;
     } catch {
       // > Started by hand, without the hook's input.
     }
+    const place = locate(directory);
+    // > The state waits for the network, so it gets less time and comes second.
+    const state = repositoryState({ run, place, session, signal: AbortSignal.timeout(9_000) });
+    state.catch(() => {}); // < It may fail while the list is still being read.
     const list = await listDevRoutines({
-      run,
-      place: locate(directory),
+      ...{ run, place },
       signal: AbortSignal.timeout(12_000),
-    });
+    }).catch(() => undefined);
     if (list)
       console.log(`${list.text}\nRefresh or filter this list with the dev_routines_list tool.`);
+    const text = await state;
+    if (text) console.log(list ? `\n${text}` : text);
   } catch {
-    // > The session starts without the list.
+    // > The session starts without what is missing.
   }
 }
 

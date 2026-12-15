@@ -49,7 +49,7 @@ test('Claude Code, Codex and Pi read the skills from the same folder', async () 
     expect(existsSync(path.join(root, shared, skill, 'SKILL.md'))).toBe(true);
 });
 
-test('the session-start hook prints the dev routines of the session directory', async () => {
+test('the session-start hook prints the dev routines and the repository of the session', async () => {
   const [{ command, args }] = (await json('hooks/hooks.json')).hooks.SessionStart[0].hooks;
   const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   try {
@@ -70,6 +70,14 @@ test('the session-start hook prints the dev routines of the session directory', 
       '',
     ]);
     expect(start(path.join(place, 'missing'))).toMatchObject({ status: 0, stdout: '', stderr: '' });
+
+    spawnSync('git', ['init', '--quiet', '-b', 'main'], { cwd: place });
+    const identity = ['-c', 'user.name=Cook', '-c', 'user.email=cook@example.com'];
+    const commit = ['commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'start'];
+    spawnSync('git', [...identity, ...commit], { cwd: place });
+    const [list, state] = start(place).stdout.split('\n\n');
+    expect(`${list}\n`).toBe(shown.stdout);
+    expect(state).toContain('- main (this session): last commit less than a minute ago, 1 unc');
   } finally {
     rmSync(place, { recursive: true, force: true });
   }

@@ -136,7 +136,14 @@ if (args[0] === 'pr' && args[1] === 'ready') {
       process.exit(1);
     }
   } else if (pr) reply = view(pr);
-  else {
+  else if (endpoint.startsWith('pulls?state=open&sort=updated&direction=desc&')) {
+    const limit = Number(new URL(url, 'https://x').searchParams.get('per_page'));
+    reply = state.pulls
+      .filter(({ state }) => state === 'open')
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .slice(0, limit)
+      .map(view);
+  } else {
     const branch = new URL(url, 'https://x').searchParams.get('head');
     reply = state.pulls
       .filter(({ head }) => `cook:${head}` === branch)

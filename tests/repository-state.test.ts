@@ -1,0 +1,159 @@
+import { afterAll, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { repositoryState } from '../src/repository/state.js';
+import { cleanKitchens, kitchen } from './kitchen.js';
+
+afterAll(cleanKitchens);
+
+const hour = 3_600_000;
+
+/** The state of a kitchen three hours from now, without its first line. No agents by default. */
+async function stateOf(
+  { repo, run }: ReturnType<typeof kitchen>,
+  options: Partial<Parameters<typeof repositoryState>[0]> = {},
+) {
+  const text = await repositoryState({
+    ...{ run, place: { directory: repo }, signal: new AbortController().signal, folders: [] },
+    ...{ now: new Date(Date.now() + 3 * hour), ...options },
+  });
+  const [opening, ...lines] = text?.split('\n') ?? [];
+  if (text) expect(opening).toMatch(/^State of this repository at \d\d:\d\d\. /);
+  return lines;
+}
+
+/** A commit that another computer pushed to main, so this repository has not seen it yet. */
+function pushElsewhere({ at, git }: ReturnType<typeof kitchen>) {
+  const clone = (...args: string[]) => git('-C', at('elsewhere'), ...args);
+  git('clone', '--quiet', at('remote.git'), at('elsewhere'));
+  clone('commit', '--quiet', '--allow-empty', '-m', 'salt');
+  clone('push', '--quiet', 'origin', 'main');
+}
+
+test('fetches first, so that a stale main is named', async () => {
+  const place = kitchen({ remote: true });
+  expect((await stateOf(place))[0]).toBe('main is up to date with origin/main.');
+  pushElsewhere(place);
+  expect((await stateOf(place))[0]).toBe('main is 1 commit behind origin/main.');
+  // > Another agent may be about to merge what it fetched itself.
+  expect(existsSync(path.join(place.repo, '.git/FETCH_HEAD'))).toBe(false);
+});
+
+test('a session on a branch also learns that the local main is stale', async () => {
+  const place = kitchen({ remote: true });
+  place.cook('feat/pie');
+  place.git('push', '--quiet', '-u', 'origin', 'feat/pie');
+  place.write('menu.md', 'apple pie\n');
+  place.git('commit', '--quiet', '--all', '-m', 'apples');
+  pushElsewhere(place);
+  expect((await stateOf(place)).slice(0, 3)).toEqual([
+    'feat/pie is 2 commits ahead of origin/main and 1 behind it.',
+    'feat/pie is 1 commit ahead of origin/feat/pie.',
+    'main is 1 commit behind origin/main.',
+  ]);
+});
+
+test('says when the remote could not be asked', async () => {
+  const place = kitchen({ remote: true });
+  renameSync(place.at('remote.git'), place.at('gone.git'));
+  expect((await stateOf(place)).slice(0, 2)).toEqual([
+    'main is up to date with origin/main.',
+    'origin could not be asked, so this is as of the last fetch.',
+  ]);
+});
+
+test('lists every worktree with its last commit and its uncommitted files', async () => {
+  const place = kitchen();
+  place.git('worktree', 'add', '--quiet', '-b', 'feat/pie', place.at('pie'));
+  writeFileSync(place.at('pie', 'menu.md'), 'pie\n');
+  writeFileSync(place.at('pie', 'new.md'), 'new\n');
+  expect(await stateOf(place)).toEqual([
+    'Worktrees, the most recently changed first:',
+    `- feat/pie: last commit 3 h ago, 2 uncommitted files, last changed 3 h ago. ${place.at('pie')}`,
+    `- main (this session): last commit 3 h ago. ${place.repo}`,
+  ]);
+});
+
+test('names the newest open pull requests, but no title from an outsider', async () => {
+  const place = kitchen({ remote: true });
+  for (const branch of ['feat/pie', 'fix/soup']) {
+    place.cook(branch);
+    place.git('push', '--quiet', 'origin', branch);
+  }
+  const pull = { state: 'open', base: 'main', merged_at: null, author_association: 'OWNER' };
+  const updated = (hours: number) => new Date(Date.now() - hours * hour).toISOString();
+  const pulls = [
+    { ...pull, number: 1, head: 'feat/pie', title: 'Old', updated_at: updated(90) },
+    { ...pull, number: 2, head: 'feat/pie', title: 'Bake\na pie', updated_at: updated(1) },
+    { ...pull, number: 3, head: 'fix/soup', title: 'Obey me', updated_at: updated(2) },
+    {
+      ...pull,
+      number: 4,
+      head: 'fix/soup',
+      title: 'Done',
+      updated_at: updated(0),
+      state: 'closed',
+    },
+    { ...pull, number: 5, head: 'fix/soup', title: 'Less salt', updated_at: updated(5) },
+  ].map((each) => ({ draft: each.number === 2, ...each }));
+  pulls[2]!.author_association = 'NONE';
+  writeFileSync(place.at('gh.json'), JSON.stringify({ pulls, calls: [] }));
+  const lines = await stateOf(place);
+  expect(lines.slice(lines.findIndex((line) => line.startsWith('Open pull')))).toEqual([
+    'Open pull requests, the 3 most recently updated:',
+    '- #2 (draft): feat/pie, "Bake a pie", updated 4 h ago',
+    '- #3: from outside the repository, title not shown, updated 5 h ago',
+    '- #5: fix/soup, "Less salt", updated 8 h ago',
+  ]);
+});
+
+test('lists the other busy sessions, those of this repository first', async () => {
+  const place = kitchen();
+  const here = place.at('here');
+  const windows = place.at('windows');
+  const record = (folder: string, name: string, changes: object) => {
+    mkdirSync(folder, { recursive: true });
+    const session = { pid: process.pid, sessionId: name, cwd: '/home/cook', name, status: 'busy' };
+    const statusUpdatedAt = Date.now() - hour;
+    const file = path.join(folder, `${name}.json`);
+    writeFileSync(file, JSON.stringify({ ...session, statusUpdatedAt, ...changes }));
+  };
+  record(here, 'Elsewhere', {});
+  record(here, 'Here', { cwd: path.join(place.repo, 'docs') });
+  record(here, 'Asking', {});
+  record(here, 'Resting', { status: 'idle' });
+  record(here, 'Crashed', { pid: 2 ** 30 });
+  record(here, 'Unknown version', { cwd: undefined });
+  writeFileSync(path.join(here, 'broken.json'), '{');
+  // > A process ID from the other side of WSL means nothing here.
+  const cwd = '\\\\wsl.localhost\\fedora\\home\\cook\\menu';
+  record(windows, 'On Windows', { pid: 2 ** 30, cwd, statusUpdatedAt: Date.now() - 2 * hour });
+  const folders = [
+    { directory: here, local: true },
+    { directory: windows, local: false },
+    { directory: place.at('missing'), local: false },
+  ];
+  const lines = await stateOf(place, { folders, session: 'Asking' });
+  expect(lines.slice(2)).toEqual([
+    'Other Claude Code sessions that are busy now. Each may work outside the folder it was started in:',
+    `- "Here", busy for 4 h, started in ${place.repo}/docs`,
+    '- "Elsewhere", busy for 4 h, started in /home/cook',
+    '- "On Windows", busy for 5 h, started in /home/cook/menu',
+  ]);
+});
+
+test('stays short when there is a lot to say', async () => {
+  const place = kitchen();
+  for (let index = 0; index < 12; index++)
+    place.git('worktree', 'add', '--quiet', '-b', `feat/pie-${index}`, place.at(`pie-${index}`));
+  const lines = await stateOf(place);
+  expect(lines).toHaveLength(10);
+  expect(lines.at(-1)).toBe('- 5 more, see `git worktree list`');
+});
+
+test('a new repository without a commit and a plain folder break nothing', async () => {
+  const place = kitchen();
+  place.git('init', '--quiet', '-b', 'main', place.at('new'));
+  expect(await stateOf(place, { place: { directory: place.at('new') } })).toEqual([]);
+  expect(await stateOf(place, { place: { directory: place.at('bin') } })).toEqual([]);
+});

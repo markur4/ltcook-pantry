@@ -16,6 +16,12 @@ const pullRequest = z.object({
 });
 export type PullRequest = z.infer<typeof pullRequest>;
 
+const openPullRequest = pullRequest.pick({ number: true, title: true, draft: true }).extend({
+  head: z.object({ ref: z.string() }),
+  updated_at: z.string(),
+  author_association: z.string(),
+});
+
 const checkRuns = z.object({
   total_count: z.number(),
   check_runs: z.array(
@@ -115,6 +121,12 @@ export class GitHub {
       .parse(await this.get(`pulls?head=${head}&state=all&per_page=100`))
       .filter((pr) => pr.head.ref === branch);
     return found.find(({ state }) => state === 'open') ?? found[0];
+  }
+
+  /** The open pull requests that changed last, drafts included. */
+  async newestOpen(limit: number): Promise<z.infer<typeof openPullRequest>[]> {
+    const newest = `state=open&sort=updated&direction=desc&per_page=${limit}`;
+    return z.array(openPullRequest).parse(await this.get(`pulls?${newest}`));
   }
 
   async reload({ number }: PullRequest): Promise<PullRequest> {
