@@ -11,6 +11,7 @@
 - [What the parts do](#what-the-parts-do)
   - [The three methods](#the-three-methods)
   - [Dev routines](#dev-routines)
+  - [Repository state](#repository-state)
   - [Deliver](#deliver)
   - [Worktrees](#worktrees)
   - [File inspection](#file-inspection)
@@ -94,7 +95,7 @@ finds the skills through the `pi` entry of `package.json`.
   input and output, offers the pantry's tools, and tells the model in a few lines when
   to use each tool family.
 - **Session start:** With `session-start` it prints the list of
-  [dev routines](#dev-routines) and ends.
+  [dev routines](#dev-routines) and the [repository state](#repository-state), and ends.
 - **Worktree hooks:** With `worktree-hook create` or `worktree-hook remove` it answers
   Claude Code's two worktree hooks with the rules of the [worktree tools](#worktrees).
 
@@ -170,6 +171,35 @@ Listing runs no recipe and leaves `.env` unread. The list names the command that
 each entry, and the agent runs it with its ordinary shell tool. The
 [guide](How-To-User-Guides.md#see-the-repositorys-dev-routines) shows a list, and the
 Design explains [why it comes unasked](Design.md#show-the-repositorys-dev-routines-unasked).
+
+## Repository state
+
+An agent sees the files in front of it, but not that they are outdated or that another
+agent is changing the same repository. The session-start hook therefore prints the
+repository state after the dev routine list, when a session starts, resumes, is cleared or
+is compacted:
+
+| Part | What it says | Where it comes from |
+| --- | --- | --- |
+| Branch | How many commits the branch is ahead of and behind the remote's target branch and its own upstream. On another branch also whether the local `main` is behind. | Git, after a fetch |
+| Worktrees | The eight worktrees that changed last, each with its branch, last commit, how many files are not committed, and when one of them last changed | Git and the file dates |
+| Pull requests | The three open ones that were updated last, drafts included | GitHub CLI |
+| Busy agents | Up to six other busy Claude Code sessions, since when, and where each was started | The files that Claude Code keeps per session |
+
+- **It changes while you work.** The text carries its time and asks the agent to check
+  again. `git_deliver_status` gives the newest facts about one branch.
+- **A session's folder does not say where it works.** A session that was started in one
+  repository often works in another. The list therefore names the busy sessions that the
+  hook can find, those of this repository first. It finds the sessions on the other side of
+  WSL only when the repository or the hook runs in WSL. The worktrees show where files change.
+- **Only Claude Code sessions have a name here.** Codex, Pi and people leave their trace in
+  the dates of the worktrees.
+- **A part that fails is left out.** Without the GitHub CLI's login there are no pull
+  requests, and a private GitHub remote is not fetched. The text then says that the counts
+  are as of the last fetch.
+
+The [example](EXAMPLES.md#the-repository-state-at-session-start) shows the text, and the
+[Design](Design.md#show-the-state-of-the-repository-at-session-start) has the reasons.
 
 ## Deliver
 

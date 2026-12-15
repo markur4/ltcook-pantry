@@ -109124,7 +109124,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.17.0",
+  version: "0.18.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -109478,6 +109478,14 @@ class Checkout {
   async isAncestor(ancestor, descendant) {
     return (await this.git(["merge-base", "--is-ancestor", ancestor, descendant])).code === 0;
   }
+  async distance(from, to) {
+    const known = await Promise.all([this.commit(from), this.commit(to)]);
+    if (known.includes(undefined))
+      return;
+    const counts = await this.read(["rev-list", "--left-right", "--count", `${from}...${to}`]);
+    const [ahead, behind] = counts.split("\t").map(Number);
+    return { ahead, behind };
+  }
   async remote(branch) {
     const names = (await this.read(["remote"])).split(`
 `).filter(Boolean);
@@ -109522,10 +109530,12 @@ class Checkout {
     const entries = listed.split("\x00\x00").filter(Boolean);
     return entries.map((entry) => {
       const fields = entry.split("\x00");
-      const branch = fields.find((field) => field.startsWith("branch "));
+      const value = (name) => fields.find((field) => field.startsWith(`${name} `))?.slice(name.length + 1);
+      const commit = value("HEAD");
       return {
         directory: fields[0].slice("worktree ".length),
-        branch: branch?.slice("branch refs/heads/".length)
+        branch: value("branch")?.slice("refs/heads/".length),
+        commit: /^0+$/.test(commit ?? "") ? undefined : commit
       };
     });
   }
@@ -109588,6 +109598,11 @@ var pullRequest = object({
   merge_commit_sha: string2().nullable(),
   head: object({ sha: string2(), ref: string2() }),
   base: object({ ref: string2() })
+});
+var openPullRequest = pullRequest.pick({ number: true, title: true, draft: true }).extend({
+  head: object({ ref: string2() }),
+  updated_at: string2(),
+  author_association: string2()
 });
 var checkRuns = object({
   total_count: number2(),
@@ -109652,6 +109667,10 @@ class GitHub {
     const head = encodeURIComponent(`${this.repository.split("/")[0]}:${branch}`);
     const found = array(pullRequest).parse(await this.get(`pulls?head=${head}&state=all&per_page=100`)).filter((pr) => pr.head.ref === branch);
     return found.find(({ state }) => state === "open") ?? found[0];
+  }
+  async newestOpen(limit) {
+    const newest = `state=open&sort=updated&direction=desc&per_page=${limit}`;
+    return array(openPullRequest).parse(await this.get(`pulls?${newest}`));
   }
   async reload({ number }) {
     return pullRequest.parse(await this.get(`pulls/${number}`));
@@ -110027,7 +110046,7 @@ function createDeliverEngine({
         body: string2().optional().describe("Replaces the existing body when given."),
         draft: boolean2().default(false).describe("Applies when opening.")
       }),
-      run: (input, operation) => act((checkout, beforeMutation) => openPullRequest(checkout, input, beforeMutation), input.checkout, operation)
+      run: (input, operation) => act((checkout, beforeMutation) => openPullRequest2(checkout, input, beforeMutation), input.checkout, operation)
     }),
     comment: defineDeliverAction({
       description: "Write a comment on the pull request under a name, or replace the one you wrote under that name before. Use it in place of `gh pr comment` for text that changes while the work goes on, such as a report or a checklist: no second comment appears. Readers on GitHub do not see the name. For a reply to a line comment, a review or a comment on an issue, use `gh`.",
@@ -110060,11 +110079,8 @@ async function status(checkout, { target: named, commentsSince }) {
   const head = await checkout.commit("HEAD");
   const changes = await checkout.changes();
   const distance = async (other) => {
-    if (!head || !await checkout.commit(other))
-      return;
-    const counts = await checkout.read(["rev-list", "--left-right", "--count", `HEAD...${other}`]);
-    const [ahead, behind] = counts.split("\t").map(Number);
-    return { name: other, ahead, behind };
+    const counts = await checkout.distance("HEAD", other);
+    return counts && { name: other, ...counts };
   };
   const upstream = branch && await checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"]);
   return {
@@ -110216,7 +110232,7 @@ async function push(checkout, { target: named, via: via2 }, beforeMutation) {
     message: pushed.timedOut ? unreachable(route, pushed).message : excerpt(pushed)
   };
 }
-async function openPullRequest(checkout, input, beforeMutation) {
+async function openPullRequest2(checkout, input, beforeMutation) {
   const branch = await checkout.requireBranch();
   const { remote, login, github } = await requireGitHub(checkout, branch);
   const into = input.target ?? await checkout.target(remote);
@@ -112168,6 +112184,9 @@ function createFileInspectTool() {
   };
 }
 
+// src/repository/state.ts
+import { stat as stat2 } from "node:fs/promises";
+
 // src/worktree/tools.ts
 import { lstat, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -112465,6 +112484,233 @@ function some(files) {
   return files.slice(0, 20).join(", ") + more;
 }
 
+// src/repository/agents.ts
+import { readdir as readdir2, readFile as readFile4 } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import path5 from "node:path";
+var sessionFile = object({
+  pid: number2().int().positive(),
+  sessionId: string2(),
+  cwd: string2(),
+  name: string2(),
+  status: literal("busy"),
+  statusUpdatedAt: number2()
+});
+async function sessionFolders(run, place, signal) {
+  const own = process.env.CLAUDE_CONFIG_DIR || path5.join(homedir2(), ".claude");
+  const folders = [{ directory: path5.join(own, "sessions"), local: true }];
+  if (place.distro) {
+    const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
+    const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
+    if (told.code === 0)
+      folders.push({
+        directory: hostPath({ ...place, directory: told.stdout }, "sessions"),
+        local: false
+      });
+  } else if (process.env.WSL_DISTRO_NAME) {
+    const users = "/mnt/c/Users";
+    for (const user of await readdir2(users).catch(() => []))
+      folders.push({ directory: path5.join(users, user, ".claude", "sessions"), local: false });
+  }
+  return folders;
+}
+async function busyAgents(folders, ownSession) {
+  const found = await Promise.all(folders.map(busyIn));
+  return found.flat().filter(({ sessionId }) => sessionId !== ownSession).sort((a, b) => b.statusUpdatedAt - a.statusUpdatedAt).map(({ name, cwd, statusUpdatedAt }) => ({
+    name,
+    directory: locate(cwd, undefined, "win32").directory,
+    since: new Date(statusUpdatedAt)
+  }));
+}
+async function busyIn({ directory, local }) {
+  const files = (await readdir2(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
+  const sessions = await Promise.all(files.map(async (name) => {
+    try {
+      return sessionFile.parse(JSON.parse(await readFile4(path5.join(directory, name), "utf8")));
+    } catch {
+      return;
+    }
+  }));
+  return sessions.filter((session) => session !== undefined).filter(({ pid }) => !local || isRunning(pid));
+}
+function isRunning(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+// src/repository/state.ts
+var most = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
+async function repositoryState({
+  run,
+  place,
+  signal,
+  session,
+  folders,
+  now = new Date
+}) {
+  const checkout = await Checkout.open(run, place, signal).catch(() => {
+    return;
+  });
+  if (!checkout)
+    return;
+  const parts = await Promise.all([
+    distances(checkout),
+    worktreeLines(checkout, now),
+    pullRequestLines(checkout, now),
+    agentLines(checkout, now, session, folders)
+  ].map((part) => part.catch(() => [])));
+  const lines = parts.flat();
+  if (!lines.length)
+    return;
+  const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
+  return [
+    `State of this repository at ${time}. Others may be working in it too, so check again before you rely on it.`,
+    ...lines
+  ].join(`
+`);
+}
+async function distances(checkout) {
+  const branch = await checkout.branch();
+  const remote = await checkout.remote(branch);
+  const [target, upstream, fetched] = await Promise.all([
+    checkout.target(remote),
+    branch && checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"]),
+    remote !== undefined && refresh(checkout, remote).catch(() => false)
+  ]);
+  const main = remote ? `${remote}/${target}` : target;
+  const own = branch ?? "The detached HEAD";
+  const lines = await Promise.all([
+    distance(checkout, own, "HEAD", main),
+    upstream && upstream !== main ? distance(checkout, own, "HEAD", `refs/remotes/${upstream}`, upstream) : undefined,
+    remote && branch !== target ? distance(checkout, target, `refs/heads/${target}`, main) : undefined
+  ]);
+  const known = lines.filter((line) => line !== undefined);
+  if (remote && !fetched && known.length)
+    known.push(`${remote} could not be asked, so this is as of the last fetch.`);
+  return known;
+}
+async function refresh(checkout, remote) {
+  const github = await GitHub.of(checkout, remote);
+  if (!github)
+    return false;
+  const login = await github.login(remote);
+  const quietly = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
+  const fetched = await checkout.git([...login, "fetch", ...quietly, "--", remote], {
+    timeoutSeconds: 6
+  });
+  return fetched.code === 0;
+}
+async function distance(checkout, name, from, to, toName = to) {
+  const counts = name === toName ? undefined : await checkout.distance(from, to);
+  if (!counts)
+    return;
+  const { ahead, behind } = counts;
+  if (!ahead && !behind)
+    return `${name} is up to date with ${toName}.`;
+  if (!ahead)
+    return `${name} is ${count2(behind, "commit")} behind ${toName}.`;
+  if (!behind)
+    return `${name} is ${count2(ahead, "commit")} ahead of ${toName}.`;
+  return `${name} is ${count2(ahead, "commit")} ahead of ${toName} and ${behind} behind it.`;
+}
+async function worktreeLines(checkout, now) {
+  const listed = (await checkout.worktrees()).filter(({ commit }) => commit !== undefined);
+  const commits = [...new Set(listed.map(({ commit }) => commit))];
+  const log = await checkout.read(["log", "--no-walk=unsorted", "--format=%H %ct", ...commits]);
+  const dates = new Map(log.split(`
+`).map((line) => {
+    const [commit, seconds] = line.split(" ");
+    return [commit, new Date(Number(seconds) * 1000)];
+  }));
+  const found = await Promise.all(listed.map(async ({ directory, branch, commit }) => {
+    const changed = await uncommitted(checkout, directory).catch(() => {
+      return;
+    });
+    const committed = dates.get(commit) ?? new Date(0);
+    const active = Math.max(committed.getTime(), changed?.newest?.getTime() ?? 0);
+    return { directory, branch, committed, changed, active };
+  }));
+  const worktrees = found.sort((a, b) => b.active - a.active);
+  return [
+    "Worktrees, the most recently changed first:",
+    ...worktrees.slice(0, most.worktrees).map(({ directory, branch, committed, changed }) => {
+      const files = changed?.files ? `, ${count2(changed.files, "uncommitted file")}` + (changed.newest ? `, last changed ${ago(changed.newest, now)}` : "") : "";
+      const here = directory === checkout.place.directory ? " (this session)" : "";
+      return `- ${branch ?? "detached HEAD"}${here}: last commit ${ago(committed, now)}${files}. ${directory}`;
+    }),
+    ...rest(worktrees.length - most.worktrees, "git worktree list")
+  ];
+}
+async function uncommitted(checkout, directory) {
+  const { place } = checkout;
+  const files = await (await checkout.at(directory)).changes();
+  const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
+    const found = await stat2(hostPath({ ...place, directory }, path)).catch(() => {
+      return;
+    });
+    return found?.mtimeMs ?? 0;
+  }));
+  const newest = Math.max(0, ...times);
+  return { files: files.length, newest: newest ? new Date(newest) : undefined };
+}
+async function pullRequestLines(checkout, now) {
+  const remote = await checkout.remote(await checkout.branch());
+  const github = remote && await GitHub.of(checkout, remote);
+  if (!github)
+    return [];
+  const open = await github.newestOpen(most.pullRequests);
+  if (!open.length)
+    return ["Open pull requests: none."];
+  return [
+    `Open pull requests, the ${most.pullRequests} most recently updated:`,
+    ...open.map(({ number, title, draft, head, updated_at, author_association }) => {
+      const known = ["OWNER", "MEMBER", "COLLABORATOR"].includes(author_association);
+      const about = known ? `${oneLine(head.ref)}, "${oneLine(title)}"` : "from outside the repository, title not shown";
+      return `- #${number}${draft ? " (draft)" : ""}: ${about}, updated ${ago(new Date(updated_at), now)}`;
+    })
+  ];
+}
+async function agentLines(checkout, now, session, folders) {
+  const { run, place, signal } = checkout;
+  const [agents, worktrees] = await Promise.all([
+    busyAgents(folders ?? await sessionFolders(run, place, signal), session),
+    checkout.worktrees()
+  ]);
+  if (!agents.length)
+    return [];
+  const isHere = (directory) => worktrees.some((worktree) => within(place, directory, worktree.directory));
+  const sorted = [
+    ...agents.filter(({ directory }) => isHere(directory)),
+    ...agents.filter(({ directory }) => !isHere(directory))
+  ];
+  return [
+    "Other Claude Code sessions that are busy now. Each may work outside the folder it was started in:",
+    ...sorted.slice(0, most.agents).map(({ name, directory, since }) => `- "${oneLine(name)}", busy for ${duration2(since, now)}, started in ${directory}`),
+    ...rest(agents.length - most.agents)
+  ];
+}
+var two = (value) => String(value).padStart(2, "0");
+var count2 = (amount, noun) => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
+var rest = (amount, command) => amount > 0 ? [`- ${amount} more${command ? `, see \`${command}\`` : ""}`] : [];
+function oneLine(text) {
+  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return line.length > most.characters ? `${line.slice(0, most.characters - 1)}…` : line;
+}
+function duration2(since, now) {
+  const minutes = Math.floor((now.getTime() - since.getTime()) / 60000);
+  if (minutes < 1)
+    return "less than a minute";
+  if (minutes < 60)
+    return `${minutes} min`;
+  if (minutes < 48 * 60)
+    return `${Math.floor(minutes / 60)} h`;
+  return `${Math.floor(minutes / (24 * 60))} days`;
+}
+var ago = (then, now) => `${duration2(then, now)} ago`;
+
 // src/worktree/hook.ts
 var creation2 = object({ name: string2().min(1), cwd: string2().min(1) });
 var removal2 = object({ worktree_path: string2().min(1) });
@@ -112549,7 +112795,7 @@ function failed(message) {
 // src/web/searxng.ts
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import path5 from "node:path";
+import path6 from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
@@ -112561,9 +112807,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync(path5.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path5.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync(path5.join(folder, name))));
+    return existsSync(path6.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path6.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync(path6.join(folder, name))));
 }
 var startLimit = 20 * 60000;
 function createSearxng({
@@ -112701,9 +112947,9 @@ async function search(base, query, { language, results }, signal) {
       continue;
     seen.add(key);
     found.sources.push({
-      title: oneLine(item.title).slice(0, 200) || item.url,
+      title: oneLine2(item.title).slice(0, 200) || item.url,
       url: item.url,
-      snippet: oneLine(item.content).slice(0, 300)
+      snippet: oneLine2(item.content).slice(0, 300)
     });
     if (found.sources.length >= results)
       break;
@@ -112711,12 +112957,12 @@ async function search(base, query, { language, results }, signal) {
   for (const answer of data.answers ?? []) {
     const text = typeof answer === "string" ? answer : answer?.answer;
     if (typeof text === "string" && text.trim())
-      found.answers.push(oneLine(text).slice(0, 300));
+      found.answers.push(oneLine2(text).slice(0, 300));
   }
   for (const entry of data.unresponsive_engines ?? []) {
     if (!Array.isArray(entry) || typeof entry[0] !== "string")
       continue;
-    found.failed.push(typeof entry[1] === "string" ? `${entry[0]} (${oneLine(entry[1])})` : entry[0]);
+    found.failed.push(typeof entry[1] === "string" ? `${entry[0]} (${oneLine2(entry[1])})` : entry[0]);
   }
   return found;
 }
@@ -112742,7 +112988,7 @@ function formatSearch(all) {
 
 `);
 }
-function oneLine(value) {
+function oneLine2(value) {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
 }
 
@@ -112858,14 +113104,14 @@ function createWebStore(limit = 50) {
     get: (id) => items.get(id.trim())
   };
 }
-var count2 = (value) => value.toLocaleString("en-US");
+var count3 = (value) => value.toLocaleString("en-US");
 var label = ({ id, title, url }) => `${id}: ${title}${url && url !== title ? ` (${url})` : ""}`;
 function pageOf(item, offset = 0, limit = PAGE) {
   const total = item.text.length;
   if (total === 0)
     return `${label(item)} is empty.`;
   if (offset >= total)
-    return `${label(item)} has ${count2(total)} characters, so offset ${offset} is past its end.`;
+    return `${label(item)} has ${count3(total)} characters, so offset ${offset} is past its end.`;
   let end = Math.min(total, offset + limit);
   if (end < total) {
     const lineBreak = item.text.lastIndexOf(`
@@ -112905,7 +113151,7 @@ function findIn(item, terms, around = 2) {
   const named = terms.map((term) => JSON.stringify(term)).join(", ");
   if (hits.length === 0)
     return `${label(item)}
-None of ${named} occurs in its ${count2(item.text.length)} characters.`;
+None of ${named} occurs in its ${count3(item.text.length)} characters.`;
   const excerpts = [];
   for (const hit of hits) {
     const from = Math.max(0, hit - around);
@@ -112917,14 +113163,14 @@ None of ${named} occurs in its ${count2(item.text.length)} characters.`;
       excerpts.push([from, to]);
   }
   const matched = new Set(hits);
-  const tally = terms.map((term, which) => `${JSON.stringify(term)} in ${count2(counts[which])} line${counts[which] === 1 ? "" : "s"}`);
+  const tally = terms.map((term, which) => `${JSON.stringify(term)} in ${count3(counts[which])} line${counts[which] === 1 ? "" : "s"}`);
   const parts = [];
   let size = 0;
   for (const [shown, [from, to]] of excerpts.entries()) {
     const text = lines.slice(from, to + 1).map((line, offset) => clip(line, matched.has(from + offset) ? wanted : [])).join(`
 `);
     if (size + text.length > FOUND && parts.length > 0) {
-      parts.push(`… and ${count2(excerpts.length - shown)} more excerpts. Name a narrower text.`);
+      parts.push(`… and ${count3(excerpts.length - shown)} more excerpts. Name a narrower text.`);
       break;
     }
     parts.push(`-- from character ${starts[from]}:
@@ -112993,7 +113239,7 @@ function verifyQuote(text, quote) {
     longest: { words: best.words, start: page.starts[first], end: page.ends[best.last] }
   };
 }
-var count3 = (value) => value.toLocaleString("en-US");
+var count4 = (value) => value.toLocaleString("en-US");
 function passage(text, start, end, room = 300) {
   const span = text.slice(start, end).replace(/\s+/g, " ");
   if (span.length <= room)
@@ -113013,12 +113259,12 @@ function formatChecks(checks, get) {
     const verdict = verifyQuote(item.text, quote);
     if (verdict.found) {
       found++;
-      return `${number} Found in ${id} at character ${count3(verdict.start)}: ${passage(item.text, verdict.start, verdict.end)}`;
+      return `${number} Found in ${id} at character ${count4(verdict.start)}: ${passage(item.text, verdict.start, verdict.end)}`;
     }
     if (!verdict.longest)
       return `${number} Not found in ${id}. No ${MIN_WORDS} of its words stand together there.`;
     const { words, start, end } = verdict.longest;
-    return `${number} Not found in ${id}. Its longest part there, ${words} of ${verdict.words} words, ` + `at character ${count3(start)}: ${passage(item.text, start, end)}`;
+    return `${number} Not found in ${id}. Its longest part there, ${words} of ${verdict.words} words, ` + `at character ${count4(start)}: ${passage(item.text, start, end)}`;
   });
   return [`${found} of ${checks.length} quotes found.`, ...lines].join(`
 `);
@@ -114611,7 +114857,7 @@ var onUnexpectedError = (error) => {
 };
 var run = createRun();
 if (process.argv[2] === "session-start")
-  await printDevRoutines();
+  await printSessionStart();
 else if (process.argv[2] === "worktree-hook")
   await answerWorktreeHook(process.argv[3]);
 else {
@@ -114645,7 +114891,7 @@ ${webInstructions}` : instructions,
   });
   await server.connect(new StdioServerTransport);
 }
-async function printDevRoutines() {
+async function printSessionStart() {
   setTimeout(() => process.exit(0), 12000).unref();
   try {
     let input = "";
@@ -114653,19 +114899,30 @@ async function printDevRoutines() {
       for await (const text of process.stdin.setEncoding("utf8"))
         input += text;
     let directory = workspace;
+    let session;
     try {
-      const { cwd } = JSON.parse(input);
+      const { cwd, session_id } = JSON.parse(input);
       if (typeof cwd === "string" && cwd)
         directory = cwd;
+      if (typeof session_id === "string")
+        session = session_id;
     } catch {}
+    const place = locate(directory);
+    const state = repositoryState({ run, place, session, signal: AbortSignal.timeout(9000) });
+    state.catch(() => {});
     const list = await listDevRoutines({
-      run,
-      place: locate(directory),
+      ...{ run, place },
       signal: AbortSignal.timeout(12000)
+    }).catch(() => {
+      return;
     });
     if (list)
       console.log(`${list.text}
 Refresh or filter this list with the dev_routines_list tool.`);
+    const text = await state;
+    if (text)
+      console.log(list ? `
+${text}` : text);
   } catch {}
 }
 async function answerWorktreeHook(event) {

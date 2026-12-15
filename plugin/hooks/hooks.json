@@ -1,5 +1,5 @@
 {
-  "description": "Shows the repository's dev routines when a session starts, resumes, is cleared or is compacted.",
+  "description": "Shows the repository's dev routines and its state when a session starts, resumes, is cleared or is compacted.",
   "hooks": {
     "SessionStart": [
       {

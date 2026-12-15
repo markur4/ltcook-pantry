@@ -204,10 +204,8 @@ async function status(
   const changes = await checkout.changes();
 
   const distance = async (other: string) => {
-    if (!head || !(await checkout.commit(other))) return undefined;
-    const counts = await checkout.read(['rev-list', '--left-right', '--count', `HEAD...${other}`]);
-    const [ahead, behind] = counts.split('\t').map(Number);
-    return { name: other, ahead, behind };
+    const counts = await checkout.distance('HEAD', other);
+    return counts && { name: other, ...counts };
   };
   const upstream = branch && (await checkout.find(['rev-parse', '--abbrev-ref', '@{upstream}']));
 

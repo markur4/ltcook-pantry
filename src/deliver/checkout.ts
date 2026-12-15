@@ -190,6 +190,15 @@ export class Checkout {
     return (await this.git(['merge-base', '--is-ancestor', ancestor, descendant])).code === 0;
   }
 
+  /** How many commits each side has that the other lacks, or undefined when one is missing. */
+  async distance(from: string, to: string): Promise<{ ahead: number; behind: number } | undefined> {
+    const known = await Promise.all([this.commit(from), this.commit(to)]);
+    if (known.includes(undefined)) return undefined;
+    const counts = await this.read(['rev-list', '--left-right', '--count', `${from}...${to}`]);
+    const [ahead, behind] = counts.split('\t').map(Number);
+    return { ahead: ahead!, behind: behind! };
+  }
+
   /** The remote this branch uses, else `origin`, else the only one. */
   async remote(branch?: string): Promise<string | undefined> {
     const names = (await this.read(['remote'])).split('\n').filter(Boolean);
@@ -239,15 +248,18 @@ export class Checkout {
   }
 
   /** Every checkout of the repository. The first one is the main checkout. */
-  async worktrees(): Promise<{ directory: string; branch?: string }[]> {
+  async worktrees(): Promise<{ directory: string; branch?: string; commit?: string }[]> {
     const listed = await this.read(['worktree', 'list', '--porcelain', '-z']);
     const entries = listed.split('\0\0').filter(Boolean);
     return entries.map((entry) => {
       const fields = entry.split('\0');
-      const branch = fields.find((field) => field.startsWith('branch '));
+      const value = (name: string) =>
+        fields.find((field) => field.startsWith(`${name} `))?.slice(name.length + 1);
+      const commit = value('HEAD');
       return {
         directory: fields[0]!.slice('worktree '.length),
-        branch: branch?.slice('branch refs/heads/'.length),
+        branch: value('branch')?.slice('refs/heads/'.length),
+        commit: /^0+$/.test(commit ?? '') ? undefined : commit, // < A branch without commits.
       };
     });
   }
