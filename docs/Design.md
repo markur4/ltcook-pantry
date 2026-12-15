@@ -112,18 +112,21 @@ place in the pantry are in the
 
 | Tool | Calls | The rule it keeps | Decision |
 | --- | --- | --- | --- |
-| `deliver_status` | 8 | One call before a merge shows that the head, the files, the upstream and the pull request are still the reviewed ones. By hand these are three commands. | Keep |
-| `deliver_commit` | 21 | Committed only the named files. When the signer did not answer, it said so and made no unsigned commit until the call asked for one. | Keep, changed |
-| `deliver_push` | 22 | Every success was confirmed on the remote. When the SSH key did not answer, it said so and pushed another way only on request. | Keep, changed |
-| `deliver_pr` | 15 | Title and body are parameters, so a Windows session needs no quoting to reach WSL. It opened no second pull request. | Keep, changed |
-| `deliver_merge` | 7 | One call in place of the longest script: ready, merge of exactly the verified commit, cleanup, and the updated local `main`. | Keep |
+| `git_deliver_status` | 8 | One call before a merge shows that the head, the files, the upstream and the pull request are still the reviewed ones. By hand these are three commands. | Keep |
+| `git_deliver_commit` | 21 | Committed only the named files. When the signer did not answer, it said so and made no unsigned commit until the call asked for one. | Keep, changed |
+| `git_deliver_push` | 22 | Every success was confirmed on the remote. When the SSH key did not answer, it said so and pushed another way only on request. | Keep, changed |
+| `git_deliver_pr` | 15 | Title and body are parameters, so a Windows session needs no quoting to reach WSL. It opened no second pull request. | Keep, changed |
+| `git_deliver_merge` | 7 | One call in place of the longest script: ready, merge of exactly the verified commit, cleanup, and the updated local `main`. | Keep |
 
 - **Exception to requirement 2:** No measured comparison with plain Git exists, because
   the sandbox of `claude plugin eval` blocks `git`. The trial stands in for it.
+- **Names:** The tools were called `deliver_*` during the trial. This page uses
+  [today's names](#start-the-names-of-git-tools-with-git_).
 - **Counted:** The calls of the first nine deliveries. The tenth delivers this decision.
-  Two of the nine could not be finished with the tools, because the SSH key did not answer. That led to the changes
-  of `deliver_commit` and `deliver_push` in version 0.6.0. `deliver_pr` once advised to
-  push a merged branch again, which version 0.2.1 corrected.
+  Two of the nine could not be finished with the tools, because the SSH key did not
+  answer. That led to the changes of `git_deliver_commit` and `git_deliver_push` in
+  version 0.6.0. `git_deliver_pr` once advised to push a merged branch again, which
+  version 0.2.1 corrected.
 - **Cost:** The five definitions take about 5,000 characters. The desktop app loads them
   when a session needs them. Tokens for a whole delivery are not measured.
 - **Limits:** The same author's agents made all deliveries, and all but one were in this
@@ -137,12 +140,12 @@ place in the pantry are in the
 
 ### Read and write pull request comments
 
-- **Context:** The trial above noted twice that `deliver_status` did not show comments. In
-  six days of session logs, agents then read comments or reviews by hand in 25 shell
-  calls, and posted or updated comments in 23
+- **Context:** The trial above noted twice that `git_deliver_status` did not show
+  comments. In six days of session logs, agents then read comments or reviews by hand in
+  25 shell calls, and posted or updated comments in 23
   ([issue 57](https://github.com/markur4/ltcook-pantry/issues/57)).
-- **Decision:** `deliver_status` shows what was written since the last push.
-  `deliver_comment` writes a comment under a name and replaces it on the next call.
+- **Decision:** `git_deliver_status` shows what was written since the last push.
+  `git_deliver_comment` writes a comment under a name and replaces it on the next call.
 - **Time of the push:** A commit says when it was made. A comment written between the
   commit and its push would wrongly count as new, so the time comes from GitHub's log of
   the branch. When GitHub does not give it, every comment is shown.
@@ -170,8 +173,8 @@ place in the pantry are in the
   worktree ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)). The script
   holds rules that plain Git does not have: one place and one naming scheme for all
   worktrees, a fresh start from the target branch, and no removal of unfinished work.
-- **Decision:** `worktree_create` and `worktree_remove` hold these rules. Deliver itself
-  creates and removes no worktree.
+- **Decision:** `git_worktree_create` and `git_worktree_remove` hold these rules. Deliver
+  itself creates and removes no worktree.
 - **Place and name:** `$AGENT_WORKTREES/<repository>/<branch>`, or `~/_WORKTREES` without
   the variable. A branch is named `<type>/<words-with-hyphens>`. The tool accepts every
   type, because a list of types is a matter of the repository.
@@ -193,10 +196,10 @@ place in the pantry are in the
 - **Empty folders:** After a removal, the folders between the worktree and the
   repository's folder, such as `feat/`, go when they are empty. The repository's folder
   stays.
-- **After a merge:** `deliver_merge` keeps a branch that a worktree uses, because Git
-  deletes no branch that a worktree has checked out. Its result names `worktree_remove`
-  for the cleanup. The merge does not remove the worktree itself, because this session or
-  another one may still work in it.
+- **After a merge:** `git_deliver_merge` keeps a branch that a worktree uses, because Git
+  deletes no branch that a worktree has checked out. Its result names
+  `git_worktree_remove` for the cleanup. The merge does not remove the worktree itself,
+  because this session or another one may still work in it.
 - **No force:** Dropping unmerged work stays with plain Git and the user.
 - **Hooks in the settings, not in the plugin:** Claude Code can ask a hook to create and
   remove its worktrees. A hook cannot hand that back to Claude Code, and when the plugin and
@@ -206,17 +209,19 @@ place in the pantry are in the
   whoever wants the rules for Claude Code's own worktrees names that command in their
   settings, through the marketplace copy, whose path stays the same across versions.
 - **What the hooks do:** A worktree name of the form `<type>/<words>` becomes the branch,
-  others become `claude/<words>`. Creation fetches with the remote's own login and, when that
-  fails, starts from the last fetch and says so: another login stays the caller's choice, and
-  a hook has no caller to ask. Removal uses the rules of `worktree_remove` and discards no
-  ignored file. These rules come from the author's worktree script, which the command replaces.
+  others become `claude/<words>`. Creation fetches with the remote's own login and, when
+  that fails, starts from the last fetch and says so: another login stays the caller's
+  choice, and a hook has no caller to ask. Removal uses the rules of `git_worktree_remove`
+  and discards no ignored file. These rules come from the author's worktree script, which
+  the command replaces.
 - **Limits:** The tool knows the folder in which the session started, and not one that the
   session moved to later. It does not look for other programs that use the worktree. From
   Windows, it sees an `AGENT_WORKTREES` in WSL only when the variable is set for every
   program there, and not only in a start-up file of the interactive shell.
-- **Alternatives:** A worktree made by `deliver_commit`, which would hide a second effect
-  in one call. Claude Code's `EnterWorktree` alone, which places new worktrees inside the
-  repository, names branches `worktree-<name>` and does not exist in other harnesses.
+- **Alternatives:** A worktree made by `git_deliver_commit`, which would hide a second
+  effect in one call. Claude Code's `EnterWorktree` alone, which places new worktrees
+  inside the repository, names branches `worktree-<name>` and does not exist in other
+  harnesses.
 
 ### Keep delivering when the SSH key or the signer does not answer
 
@@ -230,8 +235,8 @@ place in the pantry are in the
   because silence can be a person's answer too. Both inputs are visible in a
   permission prompt.
 - **A broken signer is different:** Git can report that the signer is missing, stopped or
-  unreachable. No person was asked then, so `deliver_commit` commits without a signature
-  and the result names the failure. Any other signing error stops the commit.
+  unreachable. No person was asked then, so `git_deliver_commit` commits without a
+  signature and the result names the failure. Any other signing error stops the commit.
 - **Pull requests:** `pr` and `merge` need the GitHub CLI's login anyway, so their
   Git commands use it as well, and an SSH key is not involved.
 - **One command only:** The login is passed as options of a single Git command, which
@@ -278,7 +283,7 @@ place in the pantry are in the
   keeps the inherited `PATH` and says so when a program is missing.
 - **Evidence:** From Windows the lookup takes about 0.5 s. Before it, only `git` was
   found in WSL. After it, `gh`, `just`, `rg` and `jq` are found too, and
-  `deliver_status` shows the pull request.
+  `git_deliver_status` shows the pull request.
 
 ### Never start a program from the opened repository
 
@@ -297,8 +302,8 @@ place in the pantry are in the
   Where it looks for `node` is decided before the server runs.
 - **Evidence:** Tried on Windows with a harmless `just.exe` and `git.exe` in a folder and
   the variable removed from the environment. Version 0.8.0 started the first at session
-  start and the second for `deliver_status`. This version starts neither. The test suite
-  runs on Linux and cannot cover this.
+  start and the second for `git_deliver_status`. This version starts neither. The test
+  suite runs on Linux and cannot cover this.
 
 ### Show the repository's dev routines unasked
 
@@ -660,6 +665,21 @@ place in the pantry are in the
 - **Trade-off:** The instructions and descriptions cost context in every session.
   They stay short, and a test checks that the instructions name only tools that
   exist.
+
+### Start the names of Git tools with `git_`
+
+- **Context:** A harness often shows a model only the names of the tools until it loads
+  them. The name `deliver_commit` did not say that the tool works on Git.
+- **Decision:** The Deliver tools are called `git_deliver_<action>` and the worktree tools
+  `git_worktree_<action>`. The old names are gone, without an alias. The words Deliver and
+  worktree stay the names of the two families, and the `worktree-hook` command keeps its
+  name, because it stands in people's settings.
+- **Alternative:** `git_commit` and `git_merge` without `deliver`. They are shorter, but
+  they read like the plain Git commands, while these tools keep stricter rules.
+- **Consequence:** An allow rule for `git_*` would also cover merging and removing a
+  worktree. Name a family or a single tool in such a rule.
+- **Limit:** No eval has measured whether models choose the tools more often by the new
+  names.
 
 ### Let Claude Code's permission prompts approve deliveries
 

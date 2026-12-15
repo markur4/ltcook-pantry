@@ -23,12 +23,11 @@
   goal skills. The README shows how Codex installs the plugin from the same
   marketplace as Claude Code, and what each harness gets.
   ([#34](https://github.com/markur4/ltcook-pantry/issues/34))
-- `deliver_push` takes `via: "gh"` to push to GitHub with the GitHub CLI's login,
-  and `deliver_commit` takes `unsigned: true` to skip the signature. Both help when
-  a password manager such as 1Password does not answer. Neither is used unless the call
-  asks for it, except that `deliver_commit` commits unsigned when Git reports its signer
-  as broken.
-  ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
+- `git_deliver_push` takes `via: "gh"` to push to GitHub with the GitHub CLI's login, and
+  `git_deliver_commit` takes `unsigned: true` to skip the signature. Both help when a
+  password manager such as 1Password does not answer. Neither is used unless the call asks
+  for it, except that `git_deliver_commit` commits unsigned when Git reports its signer as
+  broken. ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
 - A `file_inspect` tool that returns a small JSON, YAML, TOML or Markdown file whole and
   without line numbers, and a large structured one as an overview of its keys. Then it
   reads one value by path, also from a list by a field or from every key, or one Markdown
@@ -50,9 +49,9 @@
 - The plugin ships the license texts of the packages inside its server, and its own
   license. `bun run build` writes them.
   ([#22](https://github.com/markur4/ltcook-pantry/issues/22))
-- `worktree_create` gives a branch its own worktree at one agreed place, from the newest
-  target branch. `worktree_remove` removes a merged one with its branch. It refuses when
-  work would be lost, and names ignored files such as `.env` first.
+- `git_worktree_create` gives a branch its own worktree at one agreed place, from the
+  newest target branch. `git_worktree_remove` removes a merged one with its branch. It
+  refuses when work would be lost, and names ignored files such as `.env` first.
   ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
 - `pantry.mjs worktree-hook create` and `… remove` answer Claude Code's WorktreeCreate
   and WorktreeRemove hooks with the same rules, so that `claude --worktree` and
@@ -71,10 +70,10 @@
   guides, references, examples, development and the Design, with an overview. New are a
   guide to sessions inside WSL, complete examples, and tables of every tool input,
   setting and limit.
-- `deliver_status` shows the comments, reviews and line comments since the last push, each
-  with its author. `deliver_comment` writes a comment on the pull request under a name, and
-  replaces it on the next call. Other programs can read the comments with `readComments` from
-  `ltcook-pantry/deliver/comments`, without a checkout.
+- `git_deliver_status` shows the comments, reviews and line comments since the last push,
+  each with its author. `git_deliver_comment` writes a comment on the pull request under a
+  name, and replaces it on the next call. Other programs can read the comments with
+  `readComments` from `ltcook-pantry/deliver/comments`, without a checkout.
   ([#57](https://github.com/markur4/ltcook-pantry/issues/57))
 
 ### 🛠️ Changed
@@ -82,6 +81,11 @@
 - **Breaking:** 💥 `workflows_list` is now `dev_routines_list`, without an alias.
   The list and the documents say "dev routines" in place of "dev workflows". A
   permission rule that names the old tool needs the new name.
+- **Breaking:** 💥 The Git tools now start with `git_`, without an alias. `deliver_status`,
+  `deliver_commit`, `deliver_push`, `deliver_pr`, `deliver_comment` and `deliver_merge`
+  are now `git_deliver_status` and so on. `worktree_create` and `worktree_remove` are now
+  `git_worktree_create` and `git_worktree_remove`. A permission rule that names an old
+  tool needs the new name. The `worktree-hook` command keeps its name.
 - The `design` skill settles questions while the Design is written. A finished
   Design lists only questions deferred to planning, and a Plan presented for
   approval has none.
@@ -103,7 +107,7 @@
   adds new terms to it.
 - On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
   shell and find the same programs as a terminal.
-- `deliver_pr` and `deliver_merge` reach GitHub only with the GitHub CLI's login,
+- `git_deliver_pr` and `git_deliver_merge` reach GitHub only with the GitHub CLI's login,
   which they already needed. They no longer use the SSH key.
 - The dev routine list names the file that defines each `just` module. A session in
   a subfolder of a Git checkout gets the list of its own folder and of the root. It
@@ -132,7 +136,7 @@
   ([#2](https://github.com/markur4/ltcook-pantry/issues/2))
 - A missing GitHub CLI is reported as not found, with the `PATH` that was
   searched. The message claimed that it was not installed.
-- `deliver_pr` says that a pull request is merged when its branch still ends at
+- `git_deliver_pr` says that a pull request is merged when its branch still ends at
   the merged commit, and names `gh pr edit` for its title and body. It asked for a
   push, which would have brought the merged branch back.
 - A push that gets no answer says so and names the SSH key as the likely reason. It
@@ -143,10 +147,10 @@
   no checkout.
 - A command that the pantry stops on macOS or Linux can clean up first. Git left its
   lock file behind, and the next commit failed.
-- `worktree_remove` also removes the folder of the branch type, such as `feat/`, when
+- `git_worktree_remove` also removes the folder of the branch type, such as `feat/`, when
   the removed worktree was the last one in it. It left the empty folder behind.
-- When `deliver_merge` keeps a branch because a worktree uses it, its result now says
-  to remove that worktree with `worktree_remove`.
+- When `git_deliver_merge` keeps a branch because a worktree uses it, its result now says
+  to remove that worktree with `git_worktree_remove`.
   ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
 
 ### 🔒 Security

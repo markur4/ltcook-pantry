@@ -123,14 +123,14 @@ done`,
   });
   const deliver = (action: string, input: object = {}, signal = new AbortController().signal) =>
     tools
-      .find(({ name }) => name === `deliver_${action}`)!
+      .find(({ name }) => name === `git_deliver_${action}`)!
       .invoke(input, {
         workspace: repo,
         signal,
       }) as Promise<DeliverResult>;
   const worktree = (action: string, input: object, workspace = repo) =>
     createWorktreeTools({ run, inTurn })
-      .find(({ name }) => name === `worktree_${action}`)!
+      .find(({ name }) => name === `git_worktree_${action}`)!
       .invoke(input, { workspace, signal: new AbortController().signal }) as Promise<DeliverResult>;
   /** A branch with one committed change. Returns its commit. */
   const cook = (branch: string, dish = branch) => {
