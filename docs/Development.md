@@ -102,6 +102,7 @@ plugin/                      What a harness installs
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
+├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
 ├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
 ├── LICENSE                  Copy of the repository's license, built too
 └── skills/                  Agent Skills, shared by all harnesses
@@ -128,6 +129,9 @@ src/
 ├── dev-routines/
 │   ├── list.ts              Reads the dev routine sources and writes the list
 │   └── tool.ts              The `dev_routines_list` tool
+├── files/
+│   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
+│   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
 ├── web/
 │   ├── searxng.ts           Finds or starts SearXNG, and searches it
 │   ├── pages.ts             Reads pages as Markdown, and stores answers to read on

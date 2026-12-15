@@ -14,6 +14,7 @@
   - [Repository state](#repository-state)
   - [Deliver](#deliver)
   - [Worktrees](#worktrees)
+  - [File inspection](#file-inspection)
   - [Web tools and research](#web-tools-and-research)
 
 This page defines the terms of the pantry and explains what each part does and
@@ -305,6 +306,26 @@ branch that a worktree still uses and names `git_worktree_remove` for the cleanu
 Code's own worktrees follow the same rules when your settings name the server's
 [worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules).
 The Design lists [every case in which a removal is refused](Design.md#create-and-remove-worktrees-with-two-tools).
+
+## File inspection
+
+`file_inspect` answers questions about a structured file without putting the file into the
+context. It reads JSON, JSONL, YAML, TOML, XML, CSV and Markdown, also files of several hundred
+megabytes.
+
+An agent first has to learn how a file is built, so a call with only the file name gives an
+overview: the fields, how often each occurs, and the paths that read them. With those paths
+the agent reads exact values, filters rows or lets the tool count. Each value comes with the
+lines it stands in, so the agent can continue with Read where it has to edit. A small file
+comes back whole, because an overview of it can be longer.
+
+An answer says whether it is complete. `queryComplete` is about the search, and
+`outputOmitted` says that more was found than fits. A `cursor` then continues. When something
+cannot be answered, `diagnostics` says why, for example at which key a path stopped.
+
+The explorer comes from LTCook. The
+[Design](Design.md#explore-structured-files-with-ltcooks-file-explorer) lists what the pantry
+changed and how a parser is kept from harming the server.
 
 ## Web tools and research
 

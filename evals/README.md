@@ -39,6 +39,17 @@ reading the script. A correct file therefore shows that the agent used the routi
 output. An agent that reads the script can copy its format, so the `ran-the-dev-routine`
 grader is needed as well: it shows that the routine ran.
 
+## Measure the file explorer without a model
+
+Both scripts call no model and cost nothing. They start the parser that `bun run build` writes.
+
+- `bun evals/file-inspect/measure.ts 20` makes a file of 20 MiB for each format and measures
+  the time and the memory of three requests. Name formats after the size to measure only those.
+  It shows whether the [limits](../docs/References.md#limits) still hold.
+- `bun evals/file-inspect/compare.ts <LTCook Classic checkout>` compares `file_inspect` with
+  Read and Grep on eight tasks over real files. It rebuilds what Read and Grep return and counts
+  the characters of each route.
+
 ## Count what agents choose
 
 ```shell

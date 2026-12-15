@@ -540,27 +540,53 @@ place in the pantry are in the
   files, and only Haiku 5.5 was asked. Trace may still help in a large repository or
   with a model that prefers it; that would need a new comparison.
 
-### Leave reading files to the built-in tools
+### Explore structured files with LTCook's file explorer
 
-- **Context:** Lock files, CI definitions and long documents are expensive to read whole,
-  and `jq` and `yq` are missing on Windows. From version 0.11.0 on, the pantry therefore had
-  a tool `file_inspect` for JSON, YAML, TOML and Markdown. On real files it returned fewer
-  characters than Read or Grep in 7 of 8 tasks
-  ([results](../evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). In real
-  sessions, agents never called it in 145 cases.
-- **Decision:** It is removed. Agents read files with Read, Grep and the shell.
-- **The test:** Claude Code shows only the name of an MCP tool until the model asks for
-  more. A variant of the plugin showed the description from the start and named `cat`,
-  `sed -n` and Read as what the tool replaces. Opus 5.5 then used it in 10 of 12 reading
-  tasks, and Haiku 5.5 in none of 20. Every answer was right with and without the tool. The
-  tool made nothing cheaper: Opus 5.5 spent 9.9 ct per task with the description in view, and
-  7.8 ct without the tool ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)).
-- **Why fewer characters did not help:** Without the tool, Opus 5.5 answered with one to
-  three calls of Read or Grep. There was little left to save.
-- **What goes with it:** the parsers for YAML and TOML, about 8,300 of the 115,000 lines of
-  the packaged server.
-- **Limits:** The test ran without a shell, so it compares with Read and Grep only. The
-  tasks were four, in one small repository, and their cost varies with the prompt cache.
+- **Context:** An agent that meets a data export of 200 MB, a lock file or a long document
+  cannot read it whole. Grep finds a word, but it does not show how the file is built, and
+  it cannot filter, count or follow a path. `jq` and `yq` are missing on Windows. LTCook has
+  an explorer for this in `ltcook_explore_file`, with about 2,800 lines and its own tests.
+- **Decision:** `file_inspect` is LTCook's explorer, copied and adapted. It reads JSON, YAML,
+  TOML, XML, CSV and Markdown, and JSONL is new. It shows the structure, reads exact values and
+  sections, searches, filters, profiles columns and aggregates numbers. Answers are JSON with
+  the path and the source lines of each value, and a `cursor` continues a long one.
+- **What the pantry changes:**
+  - A file under 4,000 characters comes back whole when the call names only the file. An
+    overview of it can be longer than the file.
+  - A path may be short, as in `packages["node_modules/yaml"].version` or
+    `package[name=pydantic].version`. `section` reads a Markdown section by its heading.
+  - A path that leads nowhere is answered with the place where it stopped and the keys there.
+    A file that cannot be parsed is answered with the line.
+  - The size limits are higher. LTCook's explorer reads JSON up to 16 MiB and every other format
+    up to 2 MiB, and a CSV file up to 10,000 rows.
+  - A CSV query that compares or adds numbers says that the values of such a file are text, and
+    how to treat a column as numbers. Without that, it found nothing and gave no reason.
+  - XML may have a DOCTYPE. Nothing that it names is loaded or expanded.
+- **What it loses:** LTCook opens only files of its project. `file_inspect` opens any file that
+  the user can read, as Read does, because a data export often lies elsewhere. The owner
+  agreed to this loss.
+- **Protection:** Each file is parsed in a process of its own, which gets the text and no path,
+  none of the user's variables, and a limit for its time and its memory. A file that a parser
+  cannot handle therefore ends that process and not the server. Large files wait for each
+  other, because agents call tools in parallel.
+- **Measured limits:** On files made of many small values, JSON, JSONL and CSV of 200 MiB took 5 to 9
+  seconds and up to 4.1 GB of memory, and XML of 100 MiB 14 seconds and 3.5 GB. YAML, TOML and
+  Markdown of 20 MiB took 3 to 8 seconds and up to 4.6 GB
+  ([results](../evals/RESULTS.md#file-explorer-from-ltcook-2026-12-15)). The limits follow
+  from this. `bun evals/file-inspect/measure.ts` repeats the measurement.
+- **Trade-off:** For one known value, a JSON answer has more characters than Grep with the right
+  pattern: 312 to 968 against 44 to 359 in four tasks. The difference buys the path, the lines
+  and whether the answer is complete. The built parser adds 620 KB to the plugin.
+- **Alternatives:** Plain text answers are shorter. The pantry's earlier version gave them, and
+  they had no line numbers, no paging and no sign of completeness. `jq` and `yq` give short
+  answers too, but they need an installation, and an agent has to know the structure first.
+- **History:** From version 0.11.0 to 0.18.0 the pantry had a smaller `file_inspect`, written
+  from scratch for JSON, YAML, TOML and Markdown. Agents never called it in 145 cases, and in a
+  test on four questions they answered as well and as cheaply without it
+  ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)). Version 0.19.0 removed it without
+  the owner's consent ([what followed](#list-every-lost-feature-before-a-port)).
+- **Open:** Whether agents now choose it. The instructions name what it replaces. No session has
+  been counted yet, and that test had neither huge files, XML nor CSV.
 
 ### Search the web through a SearXNG container that the server starts
 
@@ -751,7 +777,8 @@ place in the pantry are in the
   worktrees in 130 of 143 cases, `git_deliver_status` in 3 of 40 and `file_inspect` in
   0 of 145 ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)).
   The status then [learned what agents had asked `gh` for](#show-any-pull-request-in-the-status),
-  and `file_inspect` was [removed](#leave-reading-files-to-the-built-in-tools).
+  and `file_inspect` was first removed and then
+  [replaced by LTCook's explorer](#explore-structured-files-with-ltcooks-file-explorer).
 - **Only for this repository:** The count is no part of the plugin. It serves whoever
   changes the tools, and the format of the logs is Claude Code's own and not documented.
 - **Privacy:** Session logs hold private text. The count prints numbers, dates, model
@@ -955,7 +982,8 @@ place in the pantry are in the
   which also had XML, CSV, search, filters, statistics and paging. The approved Plan
   listed the formats that the tool would read and not what it left out. The owner assumed
   a port. A later comparison of four reading questions on files of mixed sizes then led to
-  its removal in version 0.19.0, without the owner's consent. The web tools also lack
+  its removal in version 0.19.0, without the owner's consent. Version 0.24.0 brought LTCook's
+  explorer [back as a port](#explore-structured-files-with-ltcooks-file-explorer). The web tools also lack
   features of their original, such as filters by date and website, that the Plan did not
   name.
 - **Decision:** A Plan that ports, rewrites, replaces or removes existing code has a table
@@ -987,9 +1015,9 @@ work. The next steps are:
 
 1. 🍎 Run the checks once on macOS
    ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
-2. 🧭 Count in real sessions whether agents now choose `git_deliver_status`
+2. 🧭 Count in real sessions whether agents now choose `git_deliver_status` and `file_inspect`
    ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In a
-   [test](#show-any-pull-request-in-the-status) they did.
+   [test](#show-any-pull-request-in-the-status) they chose the first.
 
 Deferred is a hook that shortens long shell output
 ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A test showed that the
