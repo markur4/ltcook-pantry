@@ -15,8 +15,10 @@ import { createDevRoutinesTool } from '../dev-routines/tool.js';
 import { createFileInspectTool } from '../files/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
 import { worktreeHook } from '../worktree/hook.js';
+import { createSearxng, webAvailable } from '../web/searxng.js';
+import { createWebTools } from '../web/tools.js';
 import { createWorktreeTools } from '../worktree/tools.js';
-import { instructions } from './instructions.js';
+import { instructions, webInstructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 
 // > The harness decides before it calls a tool, so a call that arrives is already permitted.
@@ -37,6 +39,7 @@ else {
   // > The packaged server runs from plugin/server/, and the plugin ships its icon in plugin/assets/.
   const icon = readFileSync(new URL('../assets/icon-128.png', import.meta.url));
   const inTurn = createTurns();
+  const web = webAvailable();
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
@@ -47,6 +50,8 @@ else {
       ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
       createFileInspectTool(),
+      // > Without an address or a container engine, the web tools would fail in every session.
+      ...(web ? createWebTools(createSearxng({ run })) : []),
     ],
     workspace,
     version: manifest.version,
@@ -57,7 +62,7 @@ else {
         sizes: ['128x128'],
       },
     ],
-    instructions,
+    instructions: web ? `${instructions}\n${webInstructions}` : instructions,
     onUnexpectedError,
   });
   await server.connect(new StdioServerTransport());

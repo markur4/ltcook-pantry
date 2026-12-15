@@ -30,6 +30,13 @@
   reads one value by path, also from a list by a field or from every key, or one Markdown
   section. It returned fewer characters than Read or Grep in 7 of 8 tasks on real files.
   ([#14](https://github.com/markur4/ltcook-pantry/issues/14))
+- `web_search`, `web_fetch` and `web_content` search through SearXNG and read pages as
+  Markdown. A search takes up to four queries and names the engines that failed. Every
+  answer is stored and can be read on in parts or searched for words. Without an address
+  in `PANTRY_SEARXNG_URL`, the first search starts a local SearXNG container with podman
+  or Docker, inside WSL on Windows. The server lists the tools only where one of these is
+  available.
+  ([#15](https://github.com/markur4/ltcook-pantry/issues/15))
 - The plugin ships the license texts of the packages inside its server, and its own
   license. `bun run build` writes them.
   ([#22](https://github.com/markur4/ltcook-pantry/issues/22))

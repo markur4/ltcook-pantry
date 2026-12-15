@@ -38,6 +38,11 @@ reads by path come from LTCook's
 LTCook answers in JSON with paging, and the pantry answers in short text and returns a
 small file whole.
 
+`src/web/` is new code. The tool names, the limit of four queries and the stored answers
+that later calls read in parts come from LTCook's `runtime/src/tools/web.ts`, and the
+pinned SearXNG image from its `containers/compose.yaml`. LTCook reaches SearXNG through a
+separate web service. The pantry calls it directly and starts it itself.
+
 `plugin/server/pantry.mjs` contains npm packages. `bun run build` takes the list of
 packages from the bundler and their license texts from `node_modules/`, and writes both
 to `plugin/THIRD_PARTY_NOTICES.md`.

@@ -83,8 +83,10 @@ test('no tracked file names the home folder of a real person', async () => {
   const found: string[] = [];
   for (const file of files) {
     const text = await Bun.file(path.join(root, file)).text();
-    // > The invented cook is the only person in the examples.
-    for (const [home, name] of text.matchAll(/(?:\/|\\)(?:home|Users)[/\\]+(\w[\w.-]*)/g))
+    // > The invented cook is the only person in the examples. A web address such as
+    // > substack.com/home/post, also escaped in a pattern, names no home folder.
+    const homes = /(?<!\.(?:com|org|net|io|dev)\\?)(?:\/|\\)(?:home|Users)[/\\]+(\w[\w.-]*)/g;
+    for (const [home, name] of text.matchAll(homes))
       if (name !== 'cook') found.push(`${file}: ${home}`);
   }
   expect(found).toEqual([]);

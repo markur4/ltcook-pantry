@@ -19,10 +19,13 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 🌳 [`worktree_*`](#give-a-branch-its-own-worktree): create a worktree at one agreed place, and remove it only when nothing is lost | Ready, not compared with plain Git |
 | 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 | 🔬 [`file_inspect`](#read-a-large-structured-file-or-document): read one value or section of a large JSON, YAML, TOML or Markdown file | Ready, [fewer characters than Read or Grep in 7 of 8 tasks](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15) |
+| 🌐 [`web_search`, `web_fetch`, `web_content`](#search-and-read-the-web): search through your own SearXNG and read pages as Markdown | Ready, not compared with Claude Code's web tools |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
-For a repository in WSL, install them inside WSL.
+For a repository in WSL, install them inside WSL. The web tools need podman or Docker,
+inside WSL on Windows, or the address of a SearXNG instance in `PANTRY_SEARXNG_URL`.
+Without either, the server leaves them out.
 
 On macOS and Linux, and for a repository in WSL, every command gets the `PATH` of
 your interactive shell. A program that your terminal finds, for example one from
@@ -250,6 +253,42 @@ package: [36 items]
   ([results](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). It only reads, so
   you can allow it with `mcp__plugin_pantry_pantry__file_inspect`.
 
+### Search and read the web
+
+`web_search` asks [SearXNG](https://docs.searxng.org), a search engine you run yourself
+that asks many others. It takes up to four queries in one call, returns each source with
+title, address and snippet, and names the engines that did not answer:
+
+```text
+s1: 2 queries, language en.
+
+## Claude Code SessionStart hook additionalContext
+1. Hooks reference - Claude Code Docs
+   https://code.claude.com/docs/en/hooks
+   The additionalContext field passes a string from your hook into Claude's ... Claude Code adds a SessionStart hook's plain-text stdout to Claude's context.
+…
+Engines that did not answer: duckduckgo (CAPTCHA)
+```
+
+- **`web_fetch`** reads a page and turns its HTML into Markdown with
+  [Defuddle](https://github.com/kepano/defuddle), without menus and markup. With `find`, it
+  returns only the lines that contain the words, with two lines around each.
+- **`web_content`** reads a stored answer on from an offset, or finds words in it. The
+  server keeps the newest 50 answers, `s1` and so on for searches and `p1` and so on for
+  pages, until it stops.
+- **SearXNG starts itself.** Without `PANTRY_SEARXNG_URL`, the first search starts the
+  container `pantry-searxng` with podman, or with Docker when podman is missing, and waits
+  for it. It answers only on `127.0.0.1:8890`. On Windows it runs in WSL: in the
+  repository's distribution, or else in the default one. The first start downloads the
+  image, which can take a minute. After a restart, the next search starts it again.
+  `podman rm -f pantry-searxng` removes it.
+- **Your own instance:** set `PANTRY_SEARXNG_URL` to its address. Its settings must allow
+  the JSON format in `search.formats`.
+- **Some sites turn programs away**, for example with HTTP 403. The answer says so, and
+  another source from the search helps.
+- All three only read, so you can allow them, for example with
+  `mcp__plugin_pantry_pantry__web_search`.
+
 ### Add a language server for common names
 
 The pantry has no tool that finds symbols, because Claude Code's own search does this
@@ -314,7 +353,7 @@ The update command also ran.
 | Part | Claude Code | Codex | Pi |
 | --- | --- | --- | --- |
 | `design`, `plan` and `goal` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
-| Deliver and worktree tools, and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
+| Deliver, worktree, file and web tools, and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
 | Dev routine list at session start | Yes | Not tested | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
 
