@@ -32,6 +32,12 @@ branch names for Claude Code's worktrees, and the start from the last fetch when
 remote does not answer. The script accepted only the author's own branch types. The
 command accepts any lowercase type, as `worktree_create` does.
 
+`src/files/` is new code. The idea of an overview that shows where to look next and exact
+reads by path come from LTCook's
+`runtime/src/tools/inspect.ts` and `runtime/src/repository/inspect/`. No code is copied:
+LTCook answers in JSON with paging, and the pantry answers in short text and returns a
+small file whole.
+
 `plugin/server/pantry.mjs` contains npm packages. `bun run build` takes the list of
 packages from the bundler and their license texts from `node_modules/`, and writes both
 to `plugin/THIRD_PARTY_NOTICES.md`.

@@ -25,6 +25,11 @@
   a password manager such as 1Password does not answer, and neither is used unless
   the call asks for it.
   ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
+- A `file_inspect` tool that returns a small JSON, YAML, TOML or Markdown file whole and
+  without line numbers, and a large structured one as an overview of its keys. Then it
+  reads one value by path, also from a list by a field or from every key, or one Markdown
+  section. It returned fewer characters than Read or Grep in 7 of 8 tasks on real files.
+  ([#14](https://github.com/markur4/ltcook-pantry/issues/14))
 - The plugin ships the license texts of the packages inside its server, and its own
   license. `bun run build` writes them.
   ([#22](https://github.com/markur4/ltcook-pantry/issues/22))

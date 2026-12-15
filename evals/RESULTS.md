@@ -2,6 +2,42 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## File explorer on real files, 2026-12-15
+
+**`file_inspect` ships, without a heading map.** It returned fewer characters than the
+cheapest Read or Grep route in 7 of 8 tasks. Only the heading map of a long document lost,
+to a Grep for its headings, so the map was removed. No model ran: the counts are characters
+of tool output, with the answer checked by text in each.
+
+| Task | File, characters | Cheapest Read or Grep route | `file_inspect` | `jq` or `yq` | Wins |
+| --- | --- | --- | --- | --- | --- |
+| What does the small `pyproject.toml` configure? | `pyproject.toml`, 2,680 | Read the file: 3,414 | 2,680 | | yes |
+| Which scripts and dependencies does a small `package.json` list? | `package.json`, 611 | Read the file: 820 | 611 | | yes |
+| Which version of `yaml` is locked? | `package-lock.json`, 398,173 | Grep the entry with 3 lines after it: 264 | 5 | 6 | yes |
+| Which packages does the root project need for development? | `package-lock.json`, 398,173 | Grep the block with exact context: 251 | 159 | 160 | yes |
+| Which jobs does CI run, and on which runners? | `ci.yml`, 10,814 | Grep two-space keys and `runs-on`: 359 | 224 | 144 | yes |
+| Which version of `pydantic` is locked? | `uv.lock`, 68,358 | Grep the name with 1 line after it: 44 | 6 | | yes |
+| Which sections does a long reference have, and where? | `References.md`, 71,204 | Grep the headings: 802 | 1,016, removed | | no |
+| What does the Design say about worktrees? | `Design.md`, 44,951 | Grep the heading, Read the section: 4,590 in 2 calls | 4,188 | | yes |
+
+- **Small files** come back whole and without line numbers, so they cost 21 to 25 % less
+  than with Read.
+- **Both sides knew what to ask for.** Read and Grep got the exact lines and patterns,
+  `file_inspect` the exact keys and headings. Every route is one call unless the table
+  says otherwise.
+- **The heading map** measured 1,016 characters at `0234193`, before it was removed. The
+  script now prints "not offered" for that task.
+- **The first version lost the CI task.** Without `*` in a path, the runners took a
+  2,079-character overview. `jobs.*.runs-on` takes 224.
+- **`jq` and `yq`** ran from Homebrew in WSL. Without them on the PATH the script prints
+  n/a. They are not part of the rule, because Windows lacks them. `yq` gave the runners in
+  fewer characters.
+- **Not measured:** whether the shorter answers make a session cheaper. Claude Code loads
+  MCP tools on demand, and loading costs a turn.
+
+The files are LTCook's at `60ea417` and the pantry's own `package.json` and
+`docs/Design.md`. `bun evals/file-inspect/compare.ts <LTCook checkout>` repeats the count.
+
 ## Trace on Haiku 5.5, 2026-12-15
 
 **Trace does not ship.** Both arms answered all six questions about the pantry's own code

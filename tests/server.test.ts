@@ -60,12 +60,14 @@ test('the packaged server merges a branch and lists dev routines in the project 
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name)).toEqual([
       ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
-      ...['worktree_create', 'worktree_remove', 'dev_routines_list'],
+      ...['worktree_create', 'worktree_remove', 'dev_routines_list', 'file_inspect'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
-    const named = client.getInstructions()?.match(/\b(?:deliver|dev_routines|worktree)_[a-z]+\b/g);
+    const named = client
+      .getInstructions()
+      ?.match(/\b(?:deliver|dev_routines|worktree|file)_[a-z]+\b/g);
     expect(named?.join(' ')).toBe(
-      'dev_routines_list worktree_create worktree_remove deliver_status',
+      'dev_routines_list worktree_create worktree_remove file_inspect deliver_status',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
 
@@ -85,6 +87,12 @@ test('the packaged server merges a branch and lists dev routines in the project 
     writeFileSync(path.join(place, 'package.json'), '{ "scripts": { "simmer": "x" } }');
     const list = await client.callTool({ name: 'dev_routines_list', arguments: {} });
     expect(list.content).toEqual([{ type: 'text', text: expect.stringContaining('\n    simmer') }]);
+    // > A relative file is read from the project directory, and a small one comes back whole.
+    const read = await client.callTool({
+      name: 'file_inspect',
+      arguments: { file: 'package.json' },
+    });
+    expect(read.content).toEqual([{ type: 'text', text: '{ "scripts": { "simmer": "x" } }' }]);
   } finally {
     await client.close();
   }

@@ -18,6 +18,7 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 🚚 [`deliver_*`](docs/Design.md#write-a-small-deliver-engine-instead-of-moving-ltcooks): commit, push, open pull requests and merge by fixed rules | Ready, [kept after a trial on real pull requests](docs/Design.md#keep-all-five-deliver-tools) |
 | 🌳 [`worktree_*`](#give-a-branch-its-own-worktree): create a worktree at one agreed place, and remove it only when nothing is lost | Ready, not compared with plain Git |
 | 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
+| 🔬 [`file_inspect`](#read-a-large-structured-file-or-document): read one value or section of a large JSON, YAML, TOML or Markdown file | Ready, [fewer characters than Read or Grep in 7 of 8 tasks](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15) |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
@@ -217,6 +218,37 @@ Refresh or filter this list with the dev_routines_list tool.
   `mcp__plugin_pantry_pantry__dev_routines_list`.
 
 A repository without dev routines adds nothing to the context.
+
+### Read a large structured file or document
+
+`file_inspect` reads JSON, YAML, TOML and Markdown files with fewer characters than
+Read. A file under 4,000 characters comes back whole, without line numbers. A larger
+JSON, YAML or TOML file comes back as an overview, then the agent fetches what it needs:
+
+```text
+uv.lock: TOML, 563 lines, 68,358 characters. Read one value with path, written like the keys below: a.b[0], ["a.b"], list[name=value].
+version: 1
+revision: 3
+requires-python: ">=3.13"
+package: [36 items]
+  [0]:
+    name: "annotated-doc"
+    version: "0.0.6"
+    source:
+      registry: "https://pypi.org/simple"
+    …
+```
+
+- **`path`** reads one value: `scripts.build`, `jobs.test.steps[0]`,
+  `packages["node_modules/yaml"].version`, an item of a list by a field, as in
+  `package[name=pydantic].version`, or every key with `*`, as in `jobs.*.runs-on`.
+  A larger value comes back as an overview of its own.
+- **`section`** reads one Markdown section by its heading. A long document without it gets
+  no heading map, because a Grep for `^#` lists the headings in fewer characters.
+- **Editing** still needs Read first, as Claude Code requires.
+- **Measured:** fewer characters than Read or Grep in 7 of 8 tasks on real files
+  ([results](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). It only reads, so
+  you can allow it with `mcp__plugin_pantry_pantry__file_inspect`.
 
 ### Add a language server for common names
 
