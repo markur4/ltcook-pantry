@@ -1,7 +1,7 @@
 /**
  * Uses the pantry as another program does: by the names that `exports` in package.json offers,
- * and with a host of its own. Programs outside this repository rely on what is called here, so
- * a change that needs another test is a breaking change for them.
+ * and with a host of its own. Programs outside this repository depend on those names and their
+ * signatures. A change that makes this file fail, here or in the type check, breaks them too.
  */
 import { afterEach, expect, test } from 'bun:test';
 import { createDeliverEngine } from 'ltcook-pantry/deliver/engine';
@@ -17,7 +17,10 @@ import { cleanKitchens, kitchen } from './kitchen.js';
 afterEach(cleanKitchens);
 const { signal } = new AbortController();
 
-/** Asks for the branch with `run`, as a host does that guards one branch. Never allows a merge. */
+/**
+ * The host of a program that delivers one branch. It asks Git for the branch with `run`,
+ * and it never allows a merge.
+ */
 function guard(branch: string, run: Run): DeliverHost<undefined> {
   return {
     async authorize({ action, workspace }, signal) {
@@ -71,7 +74,7 @@ test('a program delivers one branch through its own host, and merges nothing', a
   expect(git('ls-remote', 'origin', 'main')).toStartWith(main);
 });
 
-test('a program reads the dev routines as text, and the reason of a failed command', async () => {
+test('a program reads the dev routines as text, and why a command failed', async () => {
   const { env, repo, write } = kitchen();
   const run = createRun(env, false);
   write('package.json', '{ "scripts": { "simmer": "x" } }');
