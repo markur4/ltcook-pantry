@@ -14186,7 +14186,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.8.0",
+  version: "0.8.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -14236,6 +14236,8 @@ function locate(directory, workspace, platform = process.platform) {
   return { directory };
 }
 function createRun(environment = process.env, lookup = {}) {
+  if (process.platform === "win32")
+    process.env.NoDefaultCurrentDirectoryInExePath = "1";
   const searchPaths = new Map;
   function searchPath(place) {
     const key = place.distro ?? "";
