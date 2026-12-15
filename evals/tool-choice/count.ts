@@ -18,18 +18,22 @@ import { parseArgs } from 'node:util';
 // ===============================================================
 
 const word = String.raw`(?:"[^"]*"|'[^']*'|[^\s;&|"'])+`;
-// > Where a shell starts a command: a new line, after ; & | (, after `bash -c "`, or after `--`.
-const start = String.raw`(?:^|[\n;&|(]|\s-[a-z]*c\s+["']|\s--\s|\b(?:then|do|else)\s)\s*`;
+/** A shell that runs the quoted text after it, such as `bash -lc`. */
+const shellWithText = String.raw`\b(?:(?:ba|da|k|pw|z)?sh|powershell)(?:\.exe)?\s+(?:-\w+\s+)*-(?:[a-z]*c|Command)\s+`;
+// > Where a shell starts a command: a new line, after ; & | (, after `bash -c "`, or after
+// > `wsl -e` and `wsl --`.
+const start = String.raw`(?:^|[\n;&|(]|${shellWithText}["']|\bwsl(?:\.exe)?\s[^\n;&|]*\s-e\s|\s--\s|\b(?:then|do|else)\s)\s*`;
 const before = String.raw`(?:(?:\w+=${word}|timeout\s+\S+|exec|command|env)\s+)*(?:[\w.~/$-]*/)?`;
 const rest = String.raw`[^\n;&|]*`;
 
 /** Finds a command where a shell would run it, unless its own arguments contain `without`. */
 function command(program: string, without?: string): RegExp {
   const unless = without ? String.raw`(?!${rest}(?:${without}))` : '';
-  return new RegExp(`${start}${before}${program}\\b${unless}`);
+  return new RegExp(`${start}${before}${program}(?![\\w-])${unless}`);
 }
 const git = (action: string) =>
   String.raw`git(?:\s+(?:-[Cc]\s+${word}|--[\w-]+(?:=${word})?))*\s+${action}`;
+const pullRequest = (action: string) => String.raw`gh\s+(?:-R\s+${word}\s+)?pr\s+(?:${action})`;
 
 interface Job {
   name: string;
@@ -51,29 +55,31 @@ const jobs: Job[] = [
     tool: 'git_deliver_push',
     shell: command(
       git('push'),
-      String.raw`--(?:delete|tags|dry-run|force)|\s-[df]\s|\s:|refs/tags/|\b(?:main|master)\b`,
+      String.raw`--(?:delete|tags|dry-run|force)|\s-[df]\s|\s:|refs/tags/|[\s:/](?:main|master)(?![\w./-])`,
     ),
   },
   {
     name: 'Open or edit a pull request',
     tool: 'git_deliver_pr',
-    shell: command(String.raw`gh\s+pr\s+(?:create|edit)`, '--(?:add|remove)-'),
+    shell: command(pullRequest('create|edit'), '--(?:add|remove)-'),
   },
   {
     name: 'Comment on a pull request',
     tool: 'git_deliver_comment',
-    shell: command(String.raw`gh\s+pr\s+comment`),
+    shell: command(pullRequest('comment')),
   },
   {
     name: 'Merge a pull request',
     tool: 'git_deliver_merge',
-    shell: command(String.raw`gh\s+pr\s+merge`, String.raw`--squash|--rebase|\s-[sr]\s`),
+    shell: command(pullRequest('merge'), String.raw`--squash|--rebase|\s-[sr]\s`),
   },
   {
     name: 'Look at a pull request',
     tool: 'git_deliver_status',
     shell: command(
-      String.raw`gh\s+pr\s+(?:checks|status|view(?=${rest}(?:state|mergeable|headRef|[cC]heck|comments|reviews)))`,
+      pullRequest(
+        `checks|status|view(?=${rest}(?:state|mergeable|headRef|[cC]heck|comments|reviews))`,
+      ),
     ),
   },
   {
@@ -111,15 +117,32 @@ const check = new RegExp(
   `${start}${before}(?:(?:just|(?:bun|npm|pnpm)(?:\\s+run)?)\\s+(?:check|test|lint)|(?:uv\\s+run\\s+|bunx\\s+|npx\\s+)?(?:pytest|tsc|ruff|eslint|prettier|vitest|mypy))\\b`,
 );
 
+const quoted = new RegExp(String.raw`(${shellWithText})?("(?:[^"\\]|\\.)*"|'[^']*')`, 'g');
+
+/**
+ * Empties quoted texts, such as a message that mentions a command. What stays is a single word,
+ * the text that a shell runs, and a `$(...)` in double quotes.
+ */
+function withoutQuotedText(shell: string): string {
+  return shell.replace(quoted, (all, shellBefore: string | undefined, text: string) => {
+    const [quote, inside] = [text[0]!, text.slice(1, -1)];
+    if (shellBefore) return shellBefore + quote + withoutQuotedText(inside) + quote;
+    if (!/[\s;&|()]/.test(inside)) return all;
+    const runs = quote === '"' ? inside.indexOf('$(') : -1;
+    return runs < 0 ? '""' : `"" ${inside.slice(runs)}`;
+  });
+}
+
 /**
  * The part of a shell text that runs. A comment does not, and neither does a text that the command
  * only writes into a file or hands to another program, such as a document or a commit message.
  */
 export function whatRuns(shell: string): string {
-  return shell
+  const commands = shell
     .replace(/@(['"])\r?\n[\s\S]*?\n\1@/g, '')
+    // > Without its end line, a `<<` is a shift such as `1<<2`, not a heredoc, and it stays.
     .replace(
-      /^(.*?)<<-?[ \t]*(["']?)(\w+)\2(.*)\n([\s\S]*?)(?:\n[ \t]*\3[ \t]*(?=\r?\n|$)|$(?![\s\S]))/gm,
+      /^(.*?)<<-?[ \t]*(["']?)(\w+)\2(.*)\r?\n([\s\S]*?)\n[ \t]*\3[ \t]*(?=\r?\n|$)/gm,
       (_, first: string, _quote, _end, last: string, body: string) => {
         const line = first + last;
         const runs =
@@ -127,7 +150,8 @@ export function whatRuns(shell: string): string {
         return runs ? `${line}\n${body}` : line;
       },
     )
-    .replace(/^\s*#.*$/gm, '');
+    .replace(/(^|\s)#\s.*$|^\s*#.*$/gm, '$1');
+  return withoutQuotedText(commands);
 }
 
 // ===============================================================
@@ -159,19 +183,23 @@ const pantryTool = (name: unknown) =>
     .exec(textOf(name))?.[1]
     ?.replace(/^(?=deliver_|worktree_)/, 'git_');
 
-/** Every call in the logs, once. A forked or resumed session repeats the calls it continues. */
+/** Every call in the logs, once, even if a second log should repeat it. */
 export function readCalls(folders: string[]): Call[] {
   const calls = new Map<string, Call>();
   for (const folder of folders)
     for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' }).sort())
-      if (file.endsWith('.jsonl'))
-        // > A subagent's log lies in a folder that has the name of its session.
-        readLog(
-          path.join(folder, file),
-          file.split(/[\\/]/)[1]?.replace('.jsonl', '') ?? file,
-          calls,
-        );
+      if (file.endsWith('.jsonl')) readLog(path.join(folder, file), sessionOf(file), calls);
   return [...calls.values()].sort((one, other) => one.at.localeCompare(other.at));
+}
+
+/**
+ * The session of a log, whether the folder given is the projects folder or one project's folder.
+ * > A subagent's log lies in a folder that has the name of its session, below `subagents`.
+ */
+function sessionOf(file: string): string {
+  const parts = file.split(/[\\/]/);
+  const subagents = parts.indexOf('subagents');
+  return subagents > 0 ? parts[subagents - 1]! : (parts.at(-1) ?? file).replace(/\.jsonl$/, '');
 }
 
 function readLog(file: string, session: string, calls: Map<string, Call>): void {

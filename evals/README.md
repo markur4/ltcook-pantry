@@ -62,8 +62,8 @@ blocks, and before and after a change to a tool's description.
 - **Only the same job counts.** Left out are amended commits, forced pushes, pushes to
   `main`, squash merges, label changes, detached worktrees, and repositories that a command
   creates for a test.
-- **It prints no text from a log.** Session logs hold private text. Publish the counts, and
-  leave out the table by session.
+- **It prints no command, path, title or message from a log.** Session logs hold private
+  text. Publish the counts, and leave out the table by session, which shows session IDs.
 - **It shows the choice, not the benefit.** Read the cases by hand before you conclude why
   a tool is not used: perhaps it cannot do what they needed.
 - **The format of the logs is not documented.** An update of Claude Code can change it. If

@@ -14,5 +14,6 @@ eval-case pattern model="claude-haiku-5-5" runs="3" ceiling="0.25":
     evals/run.sh '{{pattern}}' {{model}} {{runs}} {{ceiling}}
 
 # Count how often agents chose the pantry's tools, from Claude Code's session logs. This calls no model.
+[positional-arguments]
 tool-choice *args:
-    @bun evals/tool-choice/count.ts {{args}}
+    @bun evals/tool-choice/count.ts "$@"

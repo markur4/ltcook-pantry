@@ -55,6 +55,23 @@ test('counts a tool and the same job by hand only while the agent has the tool',
   ).toEqual(['Commit: hand, no tool', 'Commit: hand', 'Commit: pantry, own', 'Commit: pantry']);
 });
 
+test('stops counting the tool once the session removes it', () => {
+  expect(
+    chosen([
+      connected('deliver_push'),
+      {
+        type: 'attachment',
+        attachment: {
+          type: 'deferred_tools_delta',
+          addedNames: [],
+          removedNames: [pantry('deliver_push')],
+        },
+      },
+      bash('git push'),
+    ]),
+  ).toEqual(['Push a branch: hand, no tool']);
+});
+
 test('counts a call once, however often the logs repeat it', () => {
   const repeated = bash('git push', 'same');
   expect(
@@ -96,6 +113,23 @@ test('finds the commands that agents really write', () => {
   ]);
 });
 
+test('finds a command inside a quoted text that a shell runs', () => {
+  for (const command of [
+    'wsl.exe -d fedora -e git push',
+    `wsl -d fedora -e zsh -lc 'cd /home/cook/pies && git push -q origin feat/main-menu'`,
+    'powershell -Command "git push"',
+    'echo "pushed: $(git push 2>&1 | tail -1)"',
+    "git log # the cook's log\ngit push",
+  ])
+    expect({ command, counts: byHand(command) }).toEqual({ command, counts: ['Push a branch'] });
+  expect(byHand('gh -R cook/pies pr create --title Pie')).toEqual(['Open or edit a pull request']);
+  expect(byHand('cat "docs/menu.md"')).toEqual(['Read a JSON, YAML, TOML or Markdown file']);
+  expect(byHand('git commit -m "docs: pie; git push later"')).toEqual(['Commit']);
+  expect(byHand('gh pr create --title Pie --body "Bake (git push) it"')).toEqual([
+    'Open or edit a pull request',
+  ]);
+});
+
 test('leaves out what the tools do not offer, and commands that are only mentioned', () => {
   for (const command of [
     'git commit --amend --no-edit',
@@ -114,8 +148,18 @@ test('leaves out what the tools do not offer, and commands that are only mention
     'git log | head -3 > pie.md',
     "cat > guide.md <<'EOF'\ngit push\nEOF",
     "python3 - <<'PY'\ngit commit\nPY",
+    "cat > guide.md <<'EOF'\r\ngit push\r\nEOF",
+    'head -3 session.jsonl',
+    'echo "then git push"',
+    'grep -c "git push" log.txt',
+    'git commit-tree HEAD',
+    'git push origin HEAD:main',
   ])
     expect({ command, counts: byHand(command) }).toEqual({ command, counts: [] });
+});
+
+test('reads a << without an end line as a shift, and keeps the command after it', () => {
+  expect(byHand('node -e "console.log(1<<2)"\ngit commit -m Pie')).toEqual(['Commit']);
 });
 
 test('reads a subagent as part of its session, and the size and outcome of results', () => {
@@ -143,4 +187,14 @@ test('reads a subagent as part of its session, and the size and outcome of resul
   expect(text).toContain('| Checks | 1 | 20000 | 1 | 20000 |');
   expect(text).toContain('| Ran a dev routine | 1 |');
   expect(report([])).toBe('These logs hold no calls in this time.');
+});
+
+test('reads a project folder given as the argument, with its subagents in the same session', () => {
+  const root = mkdtempSync(path.join(folder, 'logs-'));
+  mkdirSync(path.join(root, 'abc/subagents'), { recursive: true });
+  const write = (file: string, entries: object[]) =>
+    writeFileSync(path.join(root, file), entries.map((entry) => JSON.stringify(entry)).join('\n'));
+  write('abc.jsonl', [connected('deliver_push'), call(pantry('deliver_push'), {}, 'push')]);
+  write('abc/subagents/agent-1.jsonl', [bash('git push', 'sub')]);
+  expect(readCalls([root]).map(({ session }) => session)).toEqual(['abc', 'abc']);
 });
