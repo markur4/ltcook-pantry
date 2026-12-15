@@ -106,8 +106,9 @@ your repositories are in WSL.
    logged in there.
 2. In the desktop app, start a new session and pick the distribution in the environment
    selector.
-3. Choose the folder by its Linux path, for example `/home/cook/soup`. Starting directly
-   in a repository is not tested yet.
+3. Choose the folder of your repository by its Linux path, for example `/home/cook/soup`.
+   The list of dev routines and the tools work on the folder in which the session starts.
+   In the desktop app, this start is not tested yet (see below).
 4. Ask the session to run `uname`. It answers `Linux` inside WSL. Git Bash on Windows
    answers with a name that starts with `MINGW`.
 
@@ -126,12 +127,16 @@ installed it:
 | --- | --- |
 | Tools, skills and subagent of version 0.13.0 | All 13 tools, the three methods and `web-researcher` |
 | Session-start hook | It ran |
-| A command with quotes and a variable | It ran on the first attempt |
-| `git`, `gh`, `node` and `just` | Found inside the distribution |
+| A command of ten lines with a loop, quotes, variables, pipes and a heredoc | It ran on the first attempt |
+| `git`, `gh`, `node`, `bun` and `just` | Found inside the distribution |
 
-**Not tested:** a command of several lines, a session opened directly in a repository, and
-`git_deliver_commit`, `git_deliver_push`, `git_deliver_pr` and `git_deliver_merge` from
-such a session.
+The session had started in the home folder. `claude -p` (Claude Code 2.1.332, pantry 0.19.0),
+started inside WSL directly in a small test repository, also ran a command of eight lines of
+the same kind on the first attempt. It named a dev routine from the session start without a
+tool call, and `git_deliver_commit` made a commit there.
+
+**Not tested:** a desktop session opened directly in a repository, and `git_deliver_push`,
+`git_deliver_pr` and `git_deliver_merge` from a session inside WSL.
 
 A session that runs on Windows works as well. The pantry's tools then start Git inside
 the distribution themselves, and the [dev routine list](#see-the-repositorys-dev-routines)
