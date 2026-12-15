@@ -429,7 +429,7 @@ The engine has three duties that the seam cannot check, so engine tests must:
 | Question | Answer |
 | --- | --- |
 | Does the model receive the shortened text? | Yes, in 3 of 3 runs: 1,201 characters. Two runs quoted the hook's first line as the first line of the output. |
-| How much time does the hook add? | 57.6 ms for a call that it shortens and 56.6 ms for one that it leaves unchanged, as medians of 20 calls without a model. The work itself adds about 1 ms, so nearly all of it is the start of Node, for every Bash call. |
+| How much time does the hook add? | 57.6 ms for a call that it shortens and 56.6 ms for one that it leaves unchanged, as medians of 20 calls without a model. The hook's own work adds about 1 ms. The rest is the start of a Node process for every Bash call, which this measurement does not divide further. |
 | Can the full output be read back? | Yes, in 3 of 3 runs, with Grep or `grep` on the saved file. |
 
 - **The format:** the hook returns `updatedToolOutput` inside `hookSpecificOutput`. It
@@ -450,8 +450,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
   not measured. Which lines the hook keeps decides whether facts get lost: in LTCook,
   the first and last lines alone kept 12 of 28 critical lines. The first run with the
   hook also had a connector to Claude's documentation, 8 more tools and one more
-  built-in plugin, which the other runs lacked. Not tried on Windows, where the shell tool can be PowerShell, or with
-  output above 30,000 characters, which Claude Code handles in its own way.
+  built-in plugin, which the other runs lacked. Not tried on Windows, where the shell
+  tool can be PowerShell, or with output above 30,000 characters, which Claude Code
+  handles in its own way.
 
 ### Call them dev routines
 
