@@ -464,13 +464,18 @@ test('updates the target in a checkout with other changes, and overwrites none o
   write('menu.md', 'unsaved soup\n');
   write('new.md', 'staged\n');
   git('add', 'new.md');
+  write('scratch.md', 'untracked\n'); // < Not added by the branch, so the update keeps it.
   expect(await serve('pie.md')).toMatchObject({
     status: 'success',
     data: { branchKeptAt: checkout },
   });
   expect(git('rev-parse', 'main')).toBe(git('rev-parse', 'origin/main'));
-  expect([read('pie.md'), read('menu.md')]).toEqual(['from the branch\n', 'unsaved soup\n']);
-  expect(git('status', '--porcelain')).toBe('M menu.md\nA  new.md');
+  expect([read('pie.md'), read('menu.md'), read('scratch.md')]).toEqual([
+    'from the branch\n',
+    'unsaved soup\n',
+    'untracked\n',
+  ]);
+  expect(git('status', '--porcelain')).toBe('M menu.md\nA  new.md\n?? scratch.md');
 
   // > The same file, then an ignored one that the branch adds.
   for (const file of ['menu.md', 'secret.md']) {

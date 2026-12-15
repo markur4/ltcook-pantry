@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -233,7 +233,7 @@ test('keeps a worktree that has work nobody else has', async () => {
   });
 });
 
-test('removes ignored files without content, and names only those with some', async () => {
+test('removes ignored files without content, and stops at a folder with any', async () => {
   const place = kitchen();
   const { directory, put, head } = await station(place);
   place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', head);
@@ -245,6 +245,12 @@ test('removes ignored files without content, and names only those with some', as
   expect(refused).toMatchObject({ status: 'blocked', code: 'IGNORED_FILES' });
   expect(refused.message).toContain('delete them: notes/.');
   put('notes/drafts/plan.md', '');
+  const link = path.join(directory, 'notes/link'); // < What a link leads to is not looked at.
+  symlinkSync(path.join(directory, '.env'), link);
+  expect(await place.worktree('remove', { checkout: directory })).toMatchObject({
+    code: 'IGNORED_FILES',
+  });
+  rmSync(link);
   expect(await place.worktree('remove', { checkout: directory })).toMatchObject({
     status: 'success',
     data: { removed: directory },
