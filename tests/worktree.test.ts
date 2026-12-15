@@ -177,6 +177,7 @@ test('removes a merged worktree with its branch and everything that can be rebui
     },
   });
   expect(existsSync(directory)).toBe(false);
+  expect(existsSync(place.at('worktrees/menu/feat'))).toBe(false);
   expect(existsSync(place.at('worktrees/menu'))).toBe(true);
   expect(place.git('branch', '--list', 'feat/*')).toBe('');
   expect(place.git('worktree', 'list').split('\n')).toHaveLength(1);
