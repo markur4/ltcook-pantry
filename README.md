@@ -63,7 +63,10 @@ claude --plugin-dir ./plugin
 ```
 
 The skills appear as `/pantry:design`, `/pantry:plan` and `/pantry:goal`. If you
-already have personal skills with those names, both versions are listed.
+already have personal skills with those names, both versions are listed. The three
+skills share one [glossary](plugin/skills/design/references/glossary.md), which
+defines work terms such as Pass and Task. Point your own instructions to it instead
+of copying it.
 
 ### Check that it loaded
 
