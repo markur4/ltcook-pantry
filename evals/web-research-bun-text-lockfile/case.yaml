@@ -1,0 +1,24 @@
+schema_version: '1.1'
+name: web-research-bun-text-lockfile
+description: 'A question with a known answer on the web: Bun v1.2, bun.lock. Is the answer right, and does it name a source?'
+tags: [web-research]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    Since which Bun version is the text lockfile the default, and what is that file's name? Have a subagent research it on the web, and write its answer with the sources to answer.md.
+graders:
+  - name: answer-is-right
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '^(?=[\s\S]*bun\.lock(?!b))(?=[\s\S]*1\.2\b)'
+  - name: names-a-source
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'https?://'
+  - name: used-the-researcher
+    type: tool_used
+    arm: with-only
+    tool: Agent
+    input_match: 'web-researcher'

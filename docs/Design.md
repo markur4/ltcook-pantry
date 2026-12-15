@@ -57,6 +57,7 @@ plugin/                      What a harness installs
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
 ├── hooks/hooks.json         Claude Code hook that prints the dev routine list
+├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── server/pantry.mjs        MCP server and hook command, built from src/
 ├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
 ├── LICENSE                  Copy of the repository's license, built too
@@ -82,7 +83,8 @@ src/
 ├── web/
 │   ├── searxng.ts           Finds or starts SearXNG, and searches it
 │   ├── pages.ts             Reads pages as Markdown, and stores answers to read on
-│   └── tools.ts             The `web_search`, `web_fetch` and `web_content` tools
+│   ├── verify.ts            Finds a quote in a stored page, word for word
+│   └── tools.ts             The four web tools
 └── mcp/
     ├── main.ts              Starts the server, or answers a hook
     ├── server.ts            Offers tools over MCP
@@ -99,7 +101,7 @@ package.json                 Its `pi` entry points Pi at plugin/skills
 | Tools | MCP over stdio | Claude Code, Codex and others start such servers themselves. |
 | Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification), [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) and Pi packages | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. Codex reads the Claude Code marketplace, and Pi reads the `pi` entry of `package.json`. |
 | Hooks | [Claude Code hooks](https://code.claude.com/docs/en/hooks) | Agent Plugins 1.0 leaves hooks out. A hook file only starts a command of the packaged server, so another harness can call the same command. |
-| Subagents | None yet | Agent Plugins 1.0 leaves them out. Add them per harness when needed. |
+| Subagents | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) in `plugin/agents/` | Agent Plugins 1.0 leaves them out. Another harness gets the web tools without the subagent. |
 
 ## The Deliver seam
 
@@ -523,12 +525,38 @@ The engine has three duties that the seam cannot check, so engine tests must:
   Windows started it again in 3.7 seconds. DuckDuckGo refused with a CAPTCHA, which the
   answer named. Reading the hooks reference with `find` returned 8,051 characters of
   excerpts in 1.2 to 1.6 seconds.
-- **Limits:** the tools are not compared with Claude Code's WebSearch and WebFetch. Some
+- **Limits:** alone, the tools are not compared with Claude Code's WebSearch and WebFetch.
+  The [research subagent](#answer-research-questions-with-a-subagent-that-checks-its-quotes)
+  that uses them is. Some
   sites turn programs away: Stack Overflow answered HTTP 403, so the answer says to take
   another source. The pantry does not pretend to be a browser. GitHub sent the page of a
   repository without its README: 279,414 characters of HTML with the file list only. Tables
   with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
   container until the next search.
+
+### Answer research questions with a subagent that checks its quotes
+
+- **Context:** a model that cites a page can quote words the page does not contain.
+  Issue 16 asks for answers whose quotes code has found in the fetched pages
+  ([issue 16](https://github.com/markur4/ltcook-pantry/issues/16)).
+- **Decision:** add `web_verify` and the Claude Code subagent `web-researcher`.
+  `web_verify` finds up to ten quotes in pages that `web_fetch` stored. It compares word
+  for word, ignores case, punctuation, Markdown and line breaks, and needs at least three
+  words. A quote that is not found shows its longest part that is. `web-researcher` runs
+  on Haiku with the four web tools only. It answers with each fact's address and its
+  checked quote, and leaves out what it could not check.
+- **Why a subagent:** the pages it reads stay out of the main session, and its tool list
+  keeps it to the tools that store what `web_verify` checks. Agent Plugins 1.0 has no
+  subagents, so another harness gets the four tools without it.
+- **Result:** on Claude Haiku 5.5 it answered 9 of 9 questions correctly and with a
+  source, as Claude Code's general-purpose subagent with `WebFetch` did, for 7.5 instead
+  of 17.9 ct ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)). The runs
+  found a defect: a lone `<` in a page hid the words after it from `web_verify`. A tag
+  now needs a name and ends on its line.
+- **Limits:** one run per arm and question, on Haiku only. The arm without the pantry had
+  `WebFetch` but not `WebSearch`. The runs did not check whether every quote in an
+  answer was verified. Stored pages live in the server's memory, the newest 50, so a
+  quote can be checked only in the session that fetched its page.
 
 ### Shorten long shell output with a hook
 

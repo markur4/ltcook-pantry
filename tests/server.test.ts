@@ -62,7 +62,7 @@ test('the packaged server merges a branch and lists dev routines in the project 
     expect(tools.map(({ name }) => name)).toEqual([
       ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
       ...['worktree_create', 'worktree_remove', 'dev_routines_list', 'file_inspect'],
-      ...['web_search', 'web_fetch', 'web_content'],
+      ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
     const named = client
@@ -70,9 +70,15 @@ test('the packaged server merges a branch and lists dev routines in the project 
       ?.match(/\b(?:deliver|dev_routines|worktree|file|web)_[a-z]+\b/g);
     expect(named?.join(' ')).toBe(
       'dev_routines_list worktree_create worktree_remove file_inspect deliver_status ' +
-        'web_search web_fetch web_content',
+        'web_search web_fetch web_content web_verify',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
+    // > The research subagent may name only tools that the server offers.
+    const agent = await Bun.file(path.join(root, 'plugin/agents/web-researcher.md')).text();
+    const granted = /^tools: (.+)$/m.exec(agent)?.[1]?.split(/,\s*/) ?? [];
+    expect(granted).toHaveLength(4);
+    const offered = tools.map(({ name }) => `mcp__plugin_pantry_pantry__${name}`);
+    expect(offered).toEqual(expect.arrayContaining(granted));
 
     // > The packaged server reads its icon from the plugin's assets/ folder.
     const [icon] = client.getServerVersion()?.icons ?? [];

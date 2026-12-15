@@ -1,0 +1,24 @@
+schema_version: '1.1'
+name: web-research-defuddle-node
+description: 'A question with a known answer on the web: defuddle/node. Is the answer right, and does it name a source?'
+tags: [web-research]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    Which import path does Defuddle document for using it in Node.js? Have a subagent research it on the web, and write its answer with the sources to answer.md.
+graders:
+  - name: answer-is-right
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'defuddle/node'
+  - name: names-a-source
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'https?://'
+  - name: used-the-researcher
+    type: tool_used
+    arm: with-only
+    tool: Agent
+    input_match: 'web-researcher'

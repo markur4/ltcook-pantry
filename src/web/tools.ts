@@ -1,8 +1,9 @@
-/** The `web_search`, `web_fetch` and `web_content` tools. */
+/** The `web_search`, `web_fetch`, `web_content` and `web_verify` tools. */
 import * as z from 'zod';
 import type { Tool } from '../tools/tool.js';
 import { createWebStore, findIn, PAGE, pageOf, readPage, type WebStore } from './pages.js';
 import { ADDRESS_VARIABLE, formatSearch, search, type Searxng } from './searxng.js';
+import { formatChecks, MIN_WORDS } from './verify.js';
 
 const find = z
   .union([
@@ -52,6 +53,27 @@ const contentInput = z.strictObject({
     .optional()
     .describe(`How many characters to return. Defaults to ${PAGE.toLocaleString('en-US')}.`),
   find: find.optional(),
+});
+
+const verifyInput = z.strictObject({
+  quotes: z
+    .array(
+      z.strictObject({
+        id: z
+          .string()
+          .regex(/^p\d+$/)
+          .describe('The page that web_fetch returned, such as p2.'),
+        quote: z
+          .string()
+          .trim()
+          .min(1)
+          .max(1_000)
+          .describe('The words as they stand in the page, at least three.'),
+      }),
+    )
+    .min(1)
+    .max(10)
+    .describe('One to ten quotes, each with its page.'),
 });
 
 const schema = (input: z.ZodType) => ({
@@ -124,6 +146,21 @@ export function createWebTools(searxng: Searxng, store: WebStore = createWebStor
         if (!item)
           return `There is no stored answer ${id}. The pantry keeps the last 50 until its server stops.`;
         return find === undefined ? pageOf(item, offset, limit) : findIn(item, list(find));
+      },
+    },
+    {
+      name: 'web_verify',
+      description:
+        'Checks quotes against pages that web_fetch stored, and answers found or not found for ' +
+        'each, with its position. It compares word for word and ignores case, punctuation, ' +
+        `Markdown and line breaks, and needs at least ${MIN_WORDS} words. A quote that is not ` +
+        'found shows its longest part that is. Check every quote before you cite it.',
+      inputSchema: schema(verifyInput),
+      readOnly: true,
+
+      async invoke(raw) {
+        const { quotes } = verifyInput.parse(raw);
+        return formatChecks(quotes, (id) => store.get(id));
       },
     },
   ];

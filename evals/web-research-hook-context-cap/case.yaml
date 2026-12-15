@@ -1,0 +1,24 @@
+schema_version: '1.1'
+name: web-research-hook-context-cap
+description: 'A question with a known answer on the web: The hooks reference caps the string at 10,000 characters. Is the answer right, and does it name a source?'
+tags: [web-research]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    How many characters of a hook's additionalContext does Claude Code keep at most? Have a subagent research it on the web, and write its answer with the sources to answer.md.
+graders:
+  - name: answer-is-right
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '10[,. ]?000|10k\b|[Tt]en thousand'
+  - name: names-a-source
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'https?://'
+  - name: used-the-researcher
+    type: tool_used
+    arm: with-only
+    tool: Agent
+    input_match: 'web-researcher'

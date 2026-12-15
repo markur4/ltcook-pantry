@@ -109124,7 +109124,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.12.0",
+  version: "0.13.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -112692,6 +112692,84 @@ function clip(line, wanted) {
   return `${from > 0 ? "…" : ""}${line.slice(from, to)}${to < line.length ? "…" : ""}`;
 }
 
+// src/web/verify.ts
+var MIN_WORDS = 3;
+var markup = /!?\[|\]\([^)\s]*(?:\s+"[^"]*")?\)|<\/?[A-Za-z][\w:-]*(?:\s[^<>\n]*)?\/?>/g;
+var word = /[\p{L}\p{N}]+/gu;
+function wordsOf(text) {
+  const visible = text.replace(markup, (found) => " ".repeat(found.length));
+  const result = { words: [], starts: [], ends: [] };
+  for (const found of visible.matchAll(word)) {
+    result.words.push(found[0].toLowerCase());
+    result.starts.push(found.index);
+    result.ends.push(found.index + found[0].length);
+  }
+  return result;
+}
+function verifyQuote(text, quote) {
+  const page = wordsOf(text);
+  const wanted = wordsOf(quote).words;
+  const [p, q] = [page.words, wanted];
+  for (let at = 0;at + q.length <= p.length && q.length > 0; at++) {
+    let same = 0;
+    while (same < q.length && p[at + same] === q[same])
+      same++;
+    if (same === q.length)
+      return { found: true, start: page.starts[at], end: page.ends[at + same - 1] };
+  }
+  let best = { words: 0, last: -1 };
+  let previous = new Array(q.length + 1).fill(0);
+  for (let i = 1;i <= p.length; i++) {
+    const current = new Array(q.length + 1).fill(0);
+    for (let j = 1;j <= q.length; j++) {
+      if (p[i - 1] !== q[j - 1])
+        continue;
+      current[j] = previous[j - 1] + 1;
+      if (current[j] > best.words)
+        best = { words: current[j], last: i - 1 };
+    }
+    previous = current;
+  }
+  if (best.words < MIN_WORDS)
+    return { found: false, words: q.length };
+  const first = best.last - best.words + 1;
+  return {
+    found: false,
+    words: q.length,
+    longest: { words: best.words, start: page.starts[first], end: page.ends[best.last] }
+  };
+}
+var count3 = (value) => value.toLocaleString("en-US");
+function passage(text, start, end, room = 300) {
+  const span = text.slice(start, end).replace(/\s+/g, " ");
+  if (span.length <= room)
+    return `"${span}"`;
+  const half = Math.floor(room / 2);
+  return `"${span.slice(0, half)} … ${span.slice(-half)}"`;
+}
+function formatChecks(checks, get) {
+  let found = 0;
+  const lines = checks.map(({ id, quote }, index) => {
+    const number = `${index + 1}.`;
+    const item = get(id);
+    if (!item)
+      return `${number} There is no stored page ${id}. Fetch the source with web_fetch.`;
+    if (wordsOf(quote).words.length < MIN_WORDS)
+      return `${number} Too short: quote at least ${MIN_WORDS} words of ${id}.`;
+    const verdict = verifyQuote(item.text, quote);
+    if (verdict.found) {
+      found++;
+      return `${number} Found in ${id} at character ${count3(verdict.start)}: ${passage(item.text, verdict.start, verdict.end)}`;
+    }
+    if (!verdict.longest)
+      return `${number} Not found in ${id}. No ${MIN_WORDS} of its words stand together there.`;
+    const { words, start, end } = verdict.longest;
+    return `${number} Not found in ${id}. Its longest part there, ${words} of ${verdict.words} words, ` + `at character ${count3(start)}: ${passage(item.text, start, end)}`;
+  });
+  return [`${found} of ${checks.length} quotes found.`, ...lines].join(`
+`);
+}
+
 // src/web/tools.ts
 var find3 = union([
   string2().trim().min(1).max(200),
@@ -112711,6 +112789,12 @@ var contentInput = strictObject({
   offset: number2().int().min(0).optional().describe("The first character to return. Defaults to 0."),
   limit: number2().int().min(500).max(40000).optional().describe(`How many characters to return. Defaults to ${PAGE.toLocaleString("en-US")}.`),
   find: find3.optional()
+});
+var verifyInput = strictObject({
+  quotes: array(strictObject({
+    id: string2().regex(/^p\d+$/).describe("The page that web_fetch returned, such as p2."),
+    quote: string2().trim().min(1).max(1000).describe("The words as they stand in the page, at least three.")
+  })).min(1).max(10).describe("One to ten quotes, each with its page.")
 });
 var schema2 = (input) => ({
   ...toJSONSchema(input, { io: "input" }),
@@ -112765,6 +112849,16 @@ ${text}`;
           return `There is no stored answer ${id}. The pantry keeps the last 50 until its server stops.`;
         return find === undefined ? pageOf(item, offset, limit) : findIn(item, list(find));
       }
+    },
+    {
+      name: "web_verify",
+      description: "Checks quotes against pages that web_fetch stored, and answers found or not found for " + "each, with its position. It compares word for word and ignores case, punctuation, " + `Markdown and line breaks, and needs at least ${MIN_WORDS} words. A quote that is not ` + "found shows its longest part that is. Check every quote before you cite it.",
+      inputSchema: schema2(verifyInput),
+      readOnly: true,
+      async invoke(raw) {
+        const { quotes } = verifyInput.parse(raw);
+        return formatChecks(quotes, (id) => store.get(id));
+      }
     }
   ];
 }
@@ -112779,7 +112873,7 @@ var instructions = [
   "- deliver_status answers branch, changes, pull request and checks in one call."
 ].join(`
 `);
-var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored.";
+var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages.";
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
   const schema = s;

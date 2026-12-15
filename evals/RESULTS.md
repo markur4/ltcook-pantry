@@ -2,6 +2,54 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Web research subagent, 2026-12-15
+
+**`web-researcher` ships.** Asked for a subagent, Claude Haiku 5.5 started it in 9 of 9
+questions, and it answered all 9 correctly and named a source. Without the pantry, Claude
+Code's general-purpose subagent also answered all 9, so `web-researcher` meets the rule of
+answering at least as many. It cost less in every question: 7.5 ct in total against
+17.9 ct. Each arm ran once per question, so each cost is a single measurement.
+
+| Case | With, ct | `web_search`, `web_fetch`, `web_content`, `web_verify` calls | Without, ct | `WebFetch` calls |
+| --- | --- | --- | --- | --- |
+| `context-only-events` | 1.7 | 1, 3, 8, 7 | 3.5 | 7 |
+| `prompt-hook-timeout` | 0.7 | 1, 2, 0, 1 | 1.4 | 5 |
+| `searxng-formats` | 0.6 | 1, 3, 0, 1 | 1.4 | 4 |
+| `podman-restart` | 0.9 | 2, 9, 0, 1 | 3.1 | 14 |
+| `defuddle-node` | 0.7 | 1, 2, 1, 1 | 1.3 | 4 |
+| `gh-match-head` | 0.6 | 2, 2, 0, 1 | 1.3 | 3 |
+| `just-confirm` | 0.9 | 1, 9, 1, 1 | 2.9 | 9 |
+| `bun-text-lockfile` | 0.6 | 3, 2, 0, 1 | 1.9 | 5 |
+| `smol-toml-license` | 0.8 | 2, 8, 3, 1 | 1.2 | 7 |
+| **Total** | **7.5** | | **17.9** | |
+
+- **Both arms used a subagent.** Each prompt asks for one without naming it. With the
+  pantry, Haiku started `pantry:web-researcher`, which called `web_verify` in every run.
+  Without it, the general-purpose subagent read pages with `WebFetch`, and in four
+  questions also ran Bash. The totals are summed before rounding.
+- **Neither arm had `WebSearch`.** The runner granted `WebFetch` but not `WebSearch`,
+  which the plan named, so the arm without the pantry fetched addresses it knew.
+  `evals/run.sh` grants `WebSearch` now. The verdict holds, because `web-researcher`
+  answered every question. The costs might differ with `WebSearch`.
+- **The pilot asked without a subagent.** `hook-context-cap` ran first, with a prompt
+  that asked only for a web lookup. Haiku then searched, read and checked its quote with
+  the pantry's tools itself, and both arms answered correctly, for 0.8 and 0.9 ct. Every
+  later prompt asks for a subagent. The pilot is not in the table, and its case file now
+  asks for a subagent too.
+- **The runs found a defect in `web_verify`.** The hooks reference contains a lone `<`.
+  The pattern for HTML tags took it for the start of a tag and hid the words up to the
+  next `>`. In `context-only-events`, 18 of 35 quotes came back not found, and the
+  subagent kept checking. Five of the 18, checked again through the built server after
+  the fix, were all found. A test in `tests/web.test.ts` covers the lone `<`. The runs
+  used this branch before the fix and before its version became 0.13.0, so the eval output
+  names 0.12.0.
+- **Ten quotes per call.** Once the subagent sent 11. The tool refused the call, and the
+  subagent sent 10.
+
+The 20 runs, the pilot included, cost 27.2 ct. The answers were checked on their pages on
+2026-12-15. `bash evals/run.sh 'web-research-*' claude-haiku-5-5 1 0.6` repeats the runs,
+now with `WebSearch`. They need SearXNG, like the web tools.
+
 ## File explorer on real files, 2026-12-15
 
 **`file_inspect` ships, without a heading map.** It returned fewer characters than the
