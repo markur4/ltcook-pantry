@@ -161,7 +161,7 @@ place and rules, add these two hooks to `~/.claude/settings.json`:
   and `claude/<words>` otherwise. It starts from the newest target branch. When the fetch
   fails, it starts from the last fetched state and says so.
 - **Remove:** the same rules as `worktree_remove`. When the hook refuses, it prints the
-  reason on standard error, and Claude Code keeps the worktree. `ExitWorktree` cannot check
+  reason on standard error, and the worktree stays where it is. `ExitWorktree` cannot check
   a worktree that a hook made, so it asks to discard changes before it removes one.
 - **Path:** the hooks call the server in the pantry's marketplace copy, because its path
   stays the same across versions. That path belongs to Claude Code and may change.

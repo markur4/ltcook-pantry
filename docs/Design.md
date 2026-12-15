@@ -249,7 +249,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **No force:** Dropping unmerged work stays with plain Git and the user.
 - **Hooks in the settings, not in the plugin:** Claude Code can ask a hook to create and
   remove its worktrees. A hook cannot hand that back to Claude Code, and when the plugin and
-  the user's settings both register one, both run and it is undefined whose folder wins. So
+  the user's settings both register one, both run, and the documentation does not say whose
+  folder Claude Code takes. So
   the plugin registers none. The server answers `worktree-hook create` and `… remove`, and
   whoever wants the rules for Claude Code's own worktrees names that command in their
   settings, through the marketplace copy, whose path stays the same across versions.
