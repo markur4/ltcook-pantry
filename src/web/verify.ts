@@ -9,7 +9,8 @@ import type { Stored } from './pages.js';
 export const MIN_WORDS = 3;
 
 // > Link targets, image marks and HTML tags are Markdown, not words that a reader sees.
-// > A tag needs a name and ends on its line, so a lone < in the text hides nothing after it.
+// > A tag needs a name and a > on its line, with no other < in between.
+// > A lone < hides words only when such a > follows it on the same line.
 const markup = /!?\[|\]\([^)\s]*(?:\s+"[^"]*")?\)|<\/?[A-Za-z][\w:-]*(?:\s[^<>\n]*)?\/?>/g;
 const word = /[\p{L}\p{N}]+/gu;
 

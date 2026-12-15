@@ -20,7 +20,7 @@ from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
 | 🧭 [`dev_routines_list`](#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 | 🔬 [`file_inspect`](#read-a-large-structured-file-or-document): read one value or section of a large JSON, YAML, TOML or Markdown file | Ready, [fewer characters than Read or Grep in 7 of 8 tasks](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15) |
 | 🌐 [`web_search`, `web_fetch`, `web_content`, `web_verify`](#search-and-read-the-web): search through your own SearXNG, read pages as Markdown and check quotes | Ready, compared only through the research subagent |
-| 🔎 [`web-researcher`](#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as the built-in tools in 9 questions, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
+| 🔎 [`web-researcher`](#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as Claude Code's `WebFetch` in 9 questions, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
 
 The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
@@ -303,7 +303,8 @@ needs sources, or when you ask for it.
 - **Measured:** on Haiku 5.5 it answered 9 of 9 questions, as Claude Code's
   general-purpose subagent did, for 7.5 instead of 17.9 ct
   ([results](evals/RESULTS.md#web-research-subagent-2026-12-15)).
-- It runs on Haiku and uses only the four web tools, so it needs SearXNG like they do.
+- It runs on Haiku and uses only the four web tools. Its search step needs SearXNG, as
+  `web_search` does.
 
 ### Add a language server for common names
 

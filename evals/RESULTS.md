@@ -39,8 +39,10 @@ answering at least as many. It cost less in every question: 7.5 ct in total agai
 - **The runs found a defect in `web_verify`.** The hooks reference contains a lone `<`.
   The pattern for HTML tags took it for the start of a tag and hid the words up to the
   next `>`. In `context-only-events`, 18 of 35 quotes came back not found, and the
-  subagent kept checking. Five of them, checked again after the fix, were all found. The
-  runs measured the version before the fix.
+  subagent kept checking. Five of the 18, checked again through the built server after
+  the fix, were all found. A test in `tests/web.test.ts` covers the lone `<`. The runs
+  used this branch before the fix and before its version became 0.13.0, so the eval output
+  names 0.12.0.
 - **Ten quotes per call.** Once the subagent sent 11. The tool refused the call, and the
   subagent sent 10.
 

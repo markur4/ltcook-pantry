@@ -357,7 +357,7 @@ test('web_verify finds quotes word for word and shows the longest part of one th
     '5. There is no stored page p9. Fetch the source with web_fetch.',
   ]);
   // > A search answer holds snippets of other pages, so it proves no quote.
-  expect(
+  await expect(
     verify!.invoke({ quotes: [{ id: 's1', quote: 'plain stdout is' }] }, context),
   ).rejects.toThrow();
 });
