@@ -289,8 +289,9 @@ place in the pantry are in the
   where quotes, variables and several lines often break
   ([issue 56](https://github.com/markur4/ltcook-pantry/issues/56)). A desktop session
   [inside WSL](How-To-User-Guides.md#run-a-session-inside-wsl) avoids that, and the pantry
-  loaded there in a test. The pantry therefore recommends that route and adds no tool that
-  runs scripts. A command of several lines in such a session is not tested yet.
+  loaded there in a test. A command of ten lines with quotes, variables and pipes ran on the
+  first attempt. The pantry therefore recommends that route and adds no tool that runs
+  scripts. A session that has to run on Windows still writes such a command to a file first.
 
 ### Use the interactive shell's PATH for every command
 
@@ -880,12 +881,9 @@ place in the pantry are in the
 The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the open
 work. The next steps are:
 
-1. 🪟 Run a command of several lines in a session inside WSL, to finish
-   [issue 56](https://github.com/markur4/ltcook-pantry/issues/56). The
-   [guide](How-To-User-Guides.md#run-a-session-inside-wsl) for such sessions is written.
-2. 🍎 Run the checks once on macOS
+1. 🍎 Run the checks once on macOS
    ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
-3. 🧭 Count in real sessions whether agents now choose `git_deliver_status`
+2. 🧭 Count in real sessions whether agents now choose `git_deliver_status`
    ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In a
    [test](#show-any-pull-request-in-the-status) they did.
 

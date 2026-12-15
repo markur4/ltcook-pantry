@@ -106,8 +106,7 @@ your repositories are in WSL.
    logged in there.
 2. In the desktop app, start a new session and pick the distribution in the environment
    selector.
-3. Choose the folder by its Linux path, for example `/home/cook/soup`. Starting directly
-   in a repository is not tested yet.
+3. Choose the folder of your repository by its Linux path, for example `/home/cook/soup`.
 4. Ask the session to run `uname`. It answers `Linux` inside WSL. Git Bash on Windows
    answers with a name that starts with `MINGW`.
 
@@ -126,12 +125,15 @@ installed it:
 | --- | --- |
 | Tools, skills and subagent of version 0.13.0 | All 13 tools, the three methods and `web-researcher` |
 | Session-start hook | It ran |
-| A command with quotes and a variable | It ran on the first attempt |
-| `git`, `gh`, `node` and `just` | Found inside the distribution |
+| A command of ten lines with a loop, quotes, variables, pipes and a heredoc | It ran on the first attempt |
+| `git`, `gh`, `node`, `bun` and `just` | Found inside the distribution |
 
-**Not tested:** a command of several lines, a session opened directly in a repository, and
-`git_deliver_commit`, `git_deliver_push`, `git_deliver_pr` and `git_deliver_merge` from
-such a session.
+The session had started in the home folder. `claude -p`, started inside WSL directly in a
+repository, also ran such a command on the first attempt. It got the list of dev routines at
+its start, and `git_deliver_commit` committed there.
+
+**Not tested:** a desktop session opened directly in a repository, and `git_deliver_push`,
+`git_deliver_pr` and `git_deliver_merge` from a session inside WSL.
 
 A session that runs on Windows works as well. The pantry's tools then start Git inside
 the distribution themselves, and the [dev routine list](#see-the-repositorys-dev-routines)
