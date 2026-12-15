@@ -34,7 +34,8 @@ everything reusable follows a standard that other harnesses read too.
 
 1. A component works without an LTCook installation, its database or its services.
 2. A component earns its place by beating plain Claude Code on real work. A
-   component that duplicates a built-in feature stays out.
+   component that duplicates a built-in feature stays out. Once a component is in the
+   pantry, only the owner decides about its removal.
 3. Skills and tools contain no harness-specific behavior. Differences between
    harnesses live in thin packaging files.
 4. LTCook may depend on the pantry. The pantry never depends on LTCook.
@@ -947,6 +948,26 @@ place in the pantry are in the
 - **Trade-off:** An approved Plan can change. Its revision number rises, the approved
   revision stays retrievable, and a material change needs a new approval.
 - **Evidence:** Not measured with an eval. The two documents above are the only case.
+
+### List every lost feature before a port
+
+- **Context:** `file_inspect` was new code with fewer features than LTCook's file explorer,
+  which also had XML, CSV, search, filters, statistics and paging. The approved Plan
+  listed the formats that the tool would read and not what it left out. The owner assumed
+  a port. A later comparison of four reading questions on files of mixed sizes then led to
+  its removal in version 0.19.0, without the owner's consent. The web tools also lack
+  features of their original, such as filters by date and website, that the Plan did not
+  name.
+- **Decision:** A Plan that ports, rewrites, replaces or removes existing code has a table
+  with every feature of the old version: kept, changed or lost. The user approves each
+  loss. Copying and adapting is the default, the old tests run against the new version,
+  and the reviewer compares the result with the old code. In the pantry, a lost comparison
+  is advice, and only the owner removes a component.
+- **Alternatives:** A general instruction to mention limits. The Plan followed the instruction
+  to set out exclusions, and still named only one of the losses.
+- **Trade-off:** A port takes longer to plan, because someone has to read the old code
+  first. A small rewrite can still be right, and the user then knows what it costs.
+- **Evidence:** Not measured with an eval. The tools above are the cases.
 
 ### Name code in every Task, and show only core patterns
 

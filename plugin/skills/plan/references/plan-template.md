@@ -34,6 +34,16 @@ Progress and evidence go in `TODO.md`, not in this Plan.
 - **Cleanup:** <Obsolete code and dependencies to remove>
 - **Constraints:** <Time limits, environment limitations, and other restrictions>
 
+### Feature Comparison (conditional: the work ports, rewrites, replaces or removes existing code)
+
+- **Old version:** <Repository, path and revision of the code that was read>
+- **Route:** <Copied and adapted, or rewritten, with the reason for a rewrite>
+- **Old tests:** <Which ones run against the new version, and which are left out and why>
+
+| Feature of the old version | Kept, changed or lost | Reason, and the user's approval of a loss |
+| --- | --- | --- |
+| <One row for every feature, taken from the old code> | | |
+
 ### Settled Questions (draft only: move each answer to its place and delete this section before presenting the Plan)
 
 - <Question, its answer, the source (evidence, user, or inferred default), and where the answer belongs: the Design or a field of this Plan>

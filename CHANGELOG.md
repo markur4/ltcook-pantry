@@ -131,6 +131,9 @@
   `ltcook-pantry/dev-routines/tool` and `ltcook-pantry/place/run`. Paths into `src/` no
   longer resolve. A test uses the four names as such a program does.
   ([#60](https://github.com/markur4/ltcook-pantry/issues/60))
+- The plan skill asks for a table of every feature that a port, a rewrite or a replacement
+  keeps, changes or loses, and the user approves each loss. In the pantry itself, a lost
+  comparison no longer removes a component. The owner decides.
 
 ### 🗑️ Deprecated
 
