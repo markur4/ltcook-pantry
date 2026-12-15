@@ -45,6 +45,32 @@ grader is needed as well: it shows that the routine ran.
 Read and Grep on eight tasks over real files. It rebuilds what Read and Grep return and
 counts the characters of each route, so it costs nothing and needs no sandbox.
 
+## Count what agents choose
+
+```shell
+just tool-choice                                    # this computer's logs in ~/.claude/projects
+just tool-choice --since 2026-12-15 <folder> ...    # only newer calls, from the named folders
+```
+
+`tool-choice/count.ts` reads Claude Code's session logs and counts, for each job, how often
+an agent used the pantry's tool and how often it did the same job by hand, such as
+`git commit` in a shell. It calls no model and costs nothing. Use it for what the sandbox
+blocks, and before and after a change to a tool's description.
+
+- **By hand counts only while the agent had the tool.** The logs record when a tool was
+  added to a session. Work from before that has its own column.
+- **Only the same job counts.** Left out is what the tools do not offer, such as amended
+  commits, forced pushes, pushes to `main`, squash merges, label changes and detached
+  worktrees. Repositories that a command creates for a test do not count either.
+- **Two cases look alike.** A commit that concludes a merge counts as a commit by hand,
+  although the tool cannot do it. So does work by hand after a pantry tool refused.
+- **It prints no command, path, title or message from a log.** Session logs hold private
+  text. Publish the counts, and leave out the table by session, which shows session IDs.
+- **It shows the choice, not the benefit.** Read the cases by hand before you conclude why
+  a tool is not used: perhaps it cannot do what they needed.
+- **The format of the logs is not documented.** An update of Claude Code can change it. If
+  the count says that the pantry was connected in no session, look there first.
+
 ## Judge a component
 
 - **Keep it** when the score with the pantry is at least 0.15 higher, or when the
@@ -72,6 +98,7 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
 
 - **No `git` in the shell.** On Fedora the sandbox blocks it in both arms. The
   Deliver tools run outside the sandbox, so a comparison with plain Git is not
-  possible yet.
+  possible yet. [Counting choices](#count-what-agents-choose) shows at least which of
+  the two agents use.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

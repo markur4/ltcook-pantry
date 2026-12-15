@@ -2,6 +2,54 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Choice of tools in real sessions, 2026-12-15
+
+**Agents use most of the Git tools, and they ignore two tools.** In 10 sessions with the
+pantry, agents chose the tools for commits, pushes, pull requests, merges and worktrees in
+130 of 143 cases. They chose `deliver_status` in 3 of 40 and `file_inspect` in 0 of 145.
+[Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) decides what happens to
+these two.
+
+| Job | Tool | In the pantry's repository | Elsewhere | By hand without the tool |
+| --- | --- | --- | --- | --- |
+| Commit | `deliver_commit` | 15 of 20 | 22 of 24 | 22 |
+| Push a branch | `deliver_push` | 17 of 17 | 15 of 15 | 25 |
+| Open or edit a pull request | `deliver_pr` | 12 of 16 | 7 of 8 | 29 |
+| Merge a pull request | `deliver_merge` | 6 of 6 | 7 of 7 | 9 |
+| Create a worktree | `worktree_create` | 6 of 6 | 10 of 10 | 7 |
+| Remove a worktree | `worktree_remove` | 6 of 6 | 7 of 8 | 7 |
+| Look at a pull request | `deliver_status` | 1 of 31 | 2 of 9 | 39 |
+| Search the web | `web_search` | – | 2 of 2 | 11 |
+| Read a web page | `web_fetch` | – | 23 of 23 | 60 |
+| Read a JSON, YAML, TOML or Markdown file | `file_inspect` | 0 of 54 | 0 of 91 | 442 |
+
+"15 of 20" means that 20 calls did this job while the agent had the tool, and 15 of them
+used it. The last column holds work from sessions without the pantry, from before a tool
+existed, and from subagents that do not get its tools.
+
+- **How:** `just tool-choice --until 2026-12-15T15:30`, with the two log folders of one
+  computer, of Windows and of WSL. They hold 3,954 calls in 27 sessions since 2026-12-09.
+  [README.md](README.md#count-what-agents-choose) says what counts.
+- **Both models agree.** Claude Opus 5.5 made most of the calls and Claude Fable 5.2 the
+  rest. Neither called `file_inspect`, and they used `deliver_status` in 2 of 35 and 1 of 5
+  cases.
+- **Commits by hand, 7:** three concluded a merge of `main`, which `deliver_commit` cannot
+  do. They stay in the count. The other four were one step of a longer script.
+- **`deliver_status`:** of the 37 lookups by hand, 19 asked about a pull request that the
+  session had opened, so the tool could have answered most of them. 16 asked about another
+  one, which it cannot show, and 2 about both.
+- **`file_inspect`:** agents read Markdown with `sed -n` and line numbers, with `cat` or with
+  Read. None of them loaded the tool's description, which Claude Code shows only on request.
+- **Long shell output** ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)):
+  163 of 1,774 results had more than 10,000 characters, and they hold 46 % of all characters.
+  Only 2 of the 163 came from checks.
+- **Checked by eye:** every case by hand of the Git tools, and in the sessions with the pantry
+  every other text that names one of these jobs. They showed no missing case. This
+  corrected the rules for quoted commands, labels and tags before this count.
+- **Limits:** one computer and one user, whose instructions ask agents to use these Git
+  tools. The numbers therefore do not show what the pantry's descriptions achieve
+  alone. `deliver_comment` was too new to be counted. A choice does not show a benefit.
+
 ## Web research subagent, 2026-12-15
 
 **`web-researcher` ships.** Asked for a subagent, Claude Haiku 5.5 started it in 9 of 9

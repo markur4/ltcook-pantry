@@ -16,6 +16,9 @@
   built-in route.
 - An eval suite that compares Claude Code with and without the plugin.
   `just eval` runs its first four cases, which measure the dev routine list.
+- `just tool-choice` counts in Claude Code's session logs how often agents chose a pantry
+  tool and how often they did the same job by hand. It calls no model.
+  ([#4](https://github.com/markur4/ltcook-pantry/issues/4))
 - `pi install git:github.com/markur4/ltcook-pantry` gives Pi the design, plan and
   goal skills. The README shows how Codex installs the plugin from the same
   marketplace as Claude Code, and what each harness gets.
