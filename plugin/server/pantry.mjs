@@ -102183,7 +102183,7 @@ import { homedir as homedir3 } from "node:os";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.22.0",
+  version: "0.23.0",
   private: true,
   type: "module",
   license: "MIT",

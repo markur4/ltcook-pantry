@@ -177,11 +177,15 @@ Update [Tools and their inputs](References.md#tools-and-their-inputs) and
 
 ## Add a component
 
+1. When the component existed before, for example in LTCook, read its code and tests, and
+   [list what the new version keeps, changes and loses](Design.md#list-every-lost-feature-before-a-port).
+   The owner approves each loss before you build.
 1. Compare it with plain Claude Code in the [evals](../evals/README.md), and record the
    result in [evals/RESULTS.md](../evals/RESULTS.md).
 2. Keep it when it scores at least 0.15 higher, or when the scores are within 0.15 and it
    costs at least 10 % less. Do not keep it when the control case gets worse by 0.15 or
-   more. The [eval README](../evals/README.md#judge-a-component) has the full rule.
+   more. The [eval README](../evals/README.md#judge-a-component) has the full rule. It
+   never removes a component that is already in the pantry: the owner decides that.
 3. Record the decision, its evidence and its limits in the [Design](Design.md), also when
    the component is left out.
 4. Update the [component tables](References.md#components) and

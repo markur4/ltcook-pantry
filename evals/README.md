@@ -70,6 +70,11 @@ blocks, and before and after a change to a tool's description.
 - **Keep it** when the score with the pantry is at least 0.15 higher, or when the
   scores are within 0.15 and the runs with the pantry cost at least 10 % less.
 - **Do not keep it** when the control case gets worse by 0.15 or more.
+- **Never remove a component on a result alone.** The rule decides whether a new
+  component is added. For one that is already in the pantry, a lost comparison is a
+  reason to advise its removal, and the owner decides.
+- **Test the job that the component is made for.** A tool for huge files, for example,
+  needs cases with huge files.
 - **Trust a result** only when `pantry-loaded` passed in every run with the pantry.
   This grader is not scored.
 

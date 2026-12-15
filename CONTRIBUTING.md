@@ -60,6 +60,9 @@ changing anything under `plugin/` or `.claude-plugin/`, also
   [evals](evals/README.md), and record the result in
   [evals/RESULTS.md](evals/RESULTS.md).
   [Add a component](docs/Development.md#add-a-component) says when to keep it.
+- **List every lost feature before a port or a rewrite**, and remove nothing without the
+  owner's explicit consent. The [Design](docs/Design.md#list-every-lost-feature-before-a-port)
+  says why.
 - **Never depend on LTCook.** LTCook may depend on this repository.
 - **Keep skills self-contained.** Link only to files inside `plugin/`.
 - **Define a work term once**, under

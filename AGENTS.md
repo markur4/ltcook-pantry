@@ -21,6 +21,9 @@ work. Without the plugin, read its source,
 - **The pantry never depends on LTCook.** LTCook may depend on the pantry.
 - **A component earns its place** by a comparison with plain Claude Code. Follow
   [Add a component](docs/Development.md#add-a-component).
+- **No feature disappears silently.** Removing a tool or a feature needs the owner's
+  explicit consent, also after a lost comparison. A port from LTCook starts with a table of
+  what it [keeps, changes and loses](docs/Design.md#list-every-lost-feature-before-a-port).
 - **The repository is public.** Use invented paths and names, and no private details.
 - **A merge to `main` publishes the plugin.** Raise the version when anything under
   `plugin/` changes, as [Publish a version](docs/Development.md#publish-a-version) says.

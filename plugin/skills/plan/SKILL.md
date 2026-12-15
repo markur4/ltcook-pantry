@@ -111,6 +111,26 @@ work.
 6. Are credentials, services, or additional environments required?
 7. Are there dependencies on other repositories or unfinished work?
 
+### Ported and replaced features
+
+A port, a rewrite or a replacement removes every feature that the new version lacks.
+The user often assumes that a port keeps everything, so say plainly what happens.
+
+1. Read the old code and its tests, also when they live in another repository.
+2. Say whether the Plan copies and adapts the old code or rewrites it. Copy by default.
+   A rewrite needs a reason that the user approves.
+3. List every feature of the old version under Feature Comparison in the template:
+   kept, changed or lost, each with its reason. Take the list from the code, because
+   descriptions are often incomplete.
+4. Ask the user about each loss before you present the Plan. A list of what the new
+   version can do does not show what it lacks.
+5. Plan to run the old tests against the new version, and name each test that is left
+   out.
+
+A feature that the work removes without a replacement belongs in the same table. A
+comparison that the old version lost is a reason to advise its removal, and the user
+decides.
+
 ### Tasks & Delegation
 
 1. Which Tasks are necessary?
