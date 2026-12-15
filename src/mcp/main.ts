@@ -94,7 +94,8 @@ async function printDevRoutines(): Promise<void> {
 async function answerWorktreeHook(event: string | undefined): Promise<void> {
   let input = '';
   for await (const text of process.stdin.setEncoding('utf8')) input += text;
-  const { code, stdout, stderr } = await worktreeHook(run, event, input);
+  // > A removal refuses the folder that this process runs in, as worktree_remove refuses the session's.
+  const { code, stdout, stderr } = await worktreeHook(run, event, input, locate(process.cwd()));
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;

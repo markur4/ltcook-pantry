@@ -15871,12 +15871,12 @@ function hookBranch(name) {
     throw new Error(`No branch name can be made from the worktree name "${name}".`);
   return `claude/${words}`;
 }
-async function worktreeHook(run, event, input, signal = new AbortController().signal) {
+async function worktreeHook(run, event, input, session, signal = new AbortController().signal) {
   try {
     if (event === "create")
       return await onCreate(run, creation2.parse(JSON.parse(input)), signal);
     if (event === "remove")
-      return await onRemove(run, removal2.parse(JSON.parse(input)), signal);
+      return await onRemove(run, removal2.parse(JSON.parse(input)), session, signal);
     return failed("Name the event: `worktree-hook create` or `worktree-hook remove`.");
   } catch (error) {
     if (error instanceof Stop)
@@ -15916,8 +15916,11 @@ async function newestKnown(checkout, remote, notes) {
   notes.push(`The fetch failed, so the worktree starts from ${from}.${reason && ` ${reason}`}`);
   return known ? { name: `${remote}/${target}`, ref } : { name: target, ref: `refs/heads/${target}` };
 }
-async function onRemove(run, { worktree_path }, signal) {
-  const result = await remove(run, locate(worktree_path), undefined, { discard: [] }, signal);
+async function onRemove(run, { worktree_path }, session, signal) {
+  const result = await remove(run, locate(worktree_path), session, { discard: [] }, signal);
+  if (result.code === "BRANCH_LEFT")
+    return { code: 0, stdout: "", stderr: `${describe3(result)}
+` };
   if (result.status !== "success")
     return failed(describe3(result));
   const data = result.data;
@@ -17486,7 +17489,7 @@ async function answerWorktreeHook(event) {
   let input = "";
   for await (const text of process.stdin.setEncoding("utf8"))
     input += text;
-  const { code, stdout, stderr } = await worktreeHook(run, event, input);
+  const { code, stdout, stderr } = await worktreeHook(run, event, input, locate(process.cwd()));
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;

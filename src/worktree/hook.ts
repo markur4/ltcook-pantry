@@ -7,7 +7,7 @@
 import * as z from 'zod';
 import { Checkout, Stop } from '../deliver/checkout.js';
 import type { DeliverResult } from '../deliver/seam.js';
-import { locate, type Run } from '../place/run.js';
+import { locate, type Place, type Run } from '../place/run.js';
 import { create, newestTarget, remove, type Start } from './tools.js';
 
 /** What the command prints and how it ends. Claude Code reads the folder from `stdout`. */
@@ -33,15 +33,18 @@ export function hookBranch(name: string): string {
   return `claude/${words}`;
 }
 
+/** `session` is the folder where this process runs. A removal refuses to take that folder, as `worktree_remove` does. */
 export async function worktreeHook(
   run: Run,
   event: string | undefined,
   input: string,
+  session?: Place,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<HookOutcome> {
   try {
     if (event === 'create') return await onCreate(run, creation.parse(JSON.parse(input)), signal);
-    if (event === 'remove') return await onRemove(run, removal.parse(JSON.parse(input)), signal);
+    if (event === 'remove')
+      return await onRemove(run, removal.parse(JSON.parse(input)), session, signal);
     return failed('Name the event: `worktree-hook create` or `worktree-hook remove`.');
   } catch (error) {
     if (error instanceof Stop) return failed(describe(error.result));
@@ -101,9 +104,13 @@ async function newestKnown(
 async function onRemove(
   run: Run,
   { worktree_path }: z.infer<typeof removal>,
+  session: Place | undefined,
   signal: AbortSignal,
 ): Promise<HookOutcome> {
-  const result = await remove(run, locate(worktree_path), undefined, { discard: [] }, signal);
+  const result = await remove(run, locate(worktree_path), session, { discard: [] }, signal);
+  // > The folder is gone even when the branch stayed, so Claude Code has nothing left to keep.
+  if (result.code === 'BRANCH_LEFT')
+    return { code: 0, stdout: '', stderr: `${describe(result)}\n` };
   if (result.status !== 'success') return failed(describe(result));
   const data = result.data as { removed: string; branch: string | null; mergedIn: string };
   const branch = data.branch ? ` and the branch ${data.branch}` : '';

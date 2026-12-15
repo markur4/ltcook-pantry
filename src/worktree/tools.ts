@@ -233,7 +233,7 @@ function canBeRebuilt(ignored: string): boolean {
 
 /**
  * Remove a merged worktree and its branch. `session` is where the calling session runs, which
- * must not be inside the worktree. A hook names none, because Claude Code has left it already.
+ * must not be inside the worktree. The hook passes the folder of its own process.
  */
 export async function remove(
   run: Run,

@@ -141,5 +141,19 @@ done`,
     return git('rev-parse', 'HEAD');
   };
   const github = () => JSON.parse(readFileSync(at('gh.json'), 'utf8'));
-  return { at, repo, git, write, script, deliver, worktree, cook, mutations, host, github, run };
+  return {
+    at,
+    repo,
+    env,
+    git,
+    write,
+    script,
+    deliver,
+    worktree,
+    cook,
+    mutations,
+    host,
+    github,
+    run,
+  };
 }
