@@ -8,5 +8,4 @@ export const instructions = [
   '- To commit, push, open a pull request or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.',
   '- For a new branch in its own worktree, use worktree_create. Once it is merged, worktree_remove removes it and refuses when something would be lost.',
   '- deliver_status answers branch, changes, pull request and checks in one call.',
-  '- When a question names identifiers or messages, repo_trace searches up to five of them in one call and returns the lines around the best hits, in place of several rounds of Grep and Read.',
 ].join('\n');

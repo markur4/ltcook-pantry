@@ -15561,209 +15561,6 @@ function createDevRoutinesTool(run) {
   };
 }
 
-// src/repository/trace.ts
-import { readFile as readFile3 } from "node:fs/promises";
-var singleLine = (text) => !/[\0\r\n]/.test(text);
-var lead = strictObject({
-  kind: _enum(["name", "text", "pattern"]).describe("`name`: a whole identifier, such as a function or a setting. `text`: literal text, such as a message. `pattern`: a Perl-compatible regular expression."),
-  query: string2().min(1).max(500).refine(singleLine, "Use one line.")
-});
-var input2 = strictObject({
-  leads: array(lead).min(1).max(5).describe("What to look for. Give the names and texts that the question mentions."),
-  paths: array(string2().min(1).refine(singleLine, "Use one line.")).max(10).optional().describe("Search only these paths or globs, as Git understands them, such as `src/` or `*.py`."),
-  checkout: string2().min(1).optional().describe("Absolute path of the checkout or folder. Defaults to the project directory.")
-});
-var maxHits = 1000;
-var maxCharacters = 1e4;
-var maxLineLength = 240;
-function createRepoTraceTool(run) {
-  return {
-    name: "repo_trace",
-    description: 'Search the repository for up to five leads at once and return the lines around the best hits, with line numbers. Use it in place of several rounds of Grep and Read when a question names identifiers or messages, such as "why does this message appear?" or "where is this setting read?". Definitions come before uses and code before tests. The result lists the hits it does not show, with their lines, so a follow-up Read can fetch exactly those. Searches the files that Git tracks or would add, without ignored ones.',
-    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
-    readOnly: true,
-    async invoke(raw, { workspace, signal }) {
-      const { leads, paths = [], checkout } = input2.parse(raw);
-      const home = locate(workspace);
-      const place = checkout === undefined ? home : locate(checkout, home);
-      return trace(run, place, leads, paths, signal);
-    }
-  };
-}
-async function trace(run, place, leads, paths, signal) {
-  const found = await Promise.all(leads.map((lead, index) => search(run, place, lead, index, paths, signal)));
-  const all = found.flatMap(({ hits }) => hits);
-  const minor = await lesserFiles(run, place, [...new Set(all.map(({ path }) => path))], signal);
-  for (const hit of all)
-    hit.score = score(hit, minor.has(hit.path));
-  return report(place, leads, found, await windows(place, leads, found, minor));
-}
-async function search(run, place, lead, index, paths, signal) {
-  const how = { name: ["-w", "-F"], text: ["-F"], pattern: ["-P"] }[lead.kind];
-  const grep = (scope) => run(place, "git", [
-    "grep",
-    "-n",
-    "-I",
-    "--null",
-    "--max-count=50",
-    ...scope,
-    ...how,
-    "-e",
-    lead.query,
-    "--",
-    ...paths
-  ], { signal, timeoutSeconds: 30 });
-  let result = await grep(["--untracked"]);
-  if (result.code === 128 && /not a git repository/i.test(result.stderr))
-    result = await grep(["--no-index"]);
-  if (result.code === 1 && !result.stderr.trim())
-    return { hits: [], more: false };
-  if (result.code !== 0)
-    return {
-      hits: [],
-      more: false,
-      problem: result.timedOut ? "Git did not finish within 30 seconds. Name `paths` to search less." : result.searched ?? (excerpt(result) || `Git ended with code ${result.code}.`)
-    };
-  const lines = result.stdout.split(`
-`).filter(Boolean);
-  const hits = lines.slice(0, maxHits).flatMap((entry) => {
-    const [path, number, ...text] = entry.split("\x00");
-    const line = Number(number);
-    if (!path || !Number.isInteger(line))
-      return [];
-    const content = text.join("\x00");
-    return [
-      { lead: index, path, line, text: content, definition: defines(lead, content), score: 0 }
-    ];
-  });
-  return { hits, more: lines.length > maxHits };
-}
-function defines({ kind, query }, line) {
-  if (kind !== "name")
-    return false;
-  const name = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return [
-    String.raw`\b(?:function\*?|class|def|interface|type|enum|struct|trait|fn|func|module|namespace|macro)\s+${name}\b`,
-    String.raw`\b(?:const|let|var|val)\s+${name}\b\s*[:=]`,
-    String.raw`^\s*(?:export\s+)?(?:(?:public|private|protected|static|async|override|readonly)\s+)*${name}\s*(?:<[^>]*>)?\([^;]*\)\s*(?::\s*[^;{]+)?\{\s*$`,
-    String.raw`^${name}\s*(?:=(?!=)|:(?![:=]))`
-  ].some((form) => new RegExp(form).test(line));
-}
-var testPath = /(?:^|\/)(?:tests?|__tests__|spec|specs|fixtures?)\/|\.(?:test|spec)\.[^/]+$|(?:^|\/)test_[^/]+$/;
-var lockFile = /(?:^|\/)(?:package-lock\.json|bun\.lockb?|yarn\.lock|pnpm-lock\.yaml|Cargo\.lock|poetry\.lock|uv\.lock|Gemfile\.lock|composer\.lock|go\.sum)$/;
-var code = /\.(?:[cm]?[jt]sx?|py|rs|go|java|kt|cs|rb|php|swift|c|cc|cpp|h|hpp|sh|ps1|lua)$/;
-function score(hit, lesser) {
-  return (hit.definition ? 8 : 0) + (testPath.test(hit.path) ? 0 : 3) + (code.test(hit.path) ? 1 : 0) - (lesser || hit.text.length > maxLineLength * 2 ? 20 : 0);
-}
-async function lesserFiles(run, place, paths, signal) {
-  const lesser = new Set(paths.filter((path) => lockFile.test(path) || /\.min\.[^/]+$/.test(path)));
-  if (!paths.length)
-    return lesser;
-  const told = await run(place, "git", ["check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored"], { signal, timeoutSeconds: 30, input: paths.join("\x00") });
-  const parts = told.code === 0 ? told.stdout.split("\x00") : [];
-  for (let index = 0;index + 2 < parts.length; index += 3)
-    if (parts[index + 2] === "true" || parts[index + 2] === "set")
-      lesser.add(parts[index]);
-  return lesser;
-}
-async function windows(place, leads, found, lesser) {
-  const perLead = leads.length <= 2 ? 6 : 4;
-  const chosen = [];
-  for (const { hits } of found) {
-    const perFile = new Map;
-    const ranked = hits.filter((hit) => !lesser.has(hit.path)).toSorted((a, b) => b.score - a.score || a.path.localeCompare(b.path) || a.line - b.line);
-    for (const hit of ranked) {
-      if (chosen.filter((other) => other.lead === hit.lead).length >= perLead)
-        break;
-      const count = perFile.get(hit.path) ?? 0;
-      if (count >= 2)
-        continue;
-      perFile.set(hit.path, count + 1);
-      chosen.push(hit);
-    }
-  }
-  const files = new Map;
-  const read = (path) => {
-    if (!files.has(path))
-      files.set(path, readFile3(hostPath(place, path), "utf8").then((text) => {
-        const lines = text.split(/\r?\n/);
-        if (lines.at(-1) === "")
-          lines.pop();
-        return lines;
-      }, () => {
-        return;
-      }));
-    return files.get(path);
-  };
-  const result = [];
-  for (const hit of chosen.toSorted((a, b) => b.score - a.score)) {
-    const lines = await read(hit.path);
-    if (!lines)
-      continue;
-    const start = Math.max(1, hit.line - (hit.definition ? 2 : 4));
-    const end = Math.min(lines.length, hit.line + (hit.definition ? 18 : 6));
-    const near = result.find((window) => window.path === hit.path && start <= window.end + 2 && end >= window.start - 2);
-    if (near) {
-      near.start = Math.min(near.start, start);
-      near.end = Math.max(near.end, end);
-      near.marks.set(hit.lead, (near.marks.get(hit.lead) ?? false) || hit.definition);
-      continue;
-    }
-    const marks = new Map([[hit.lead, hit.definition]]);
-    result.push({ path: hit.path, start, end, marks, score: hit.score, lines });
-  }
-  return result;
-}
-function report(place, leads, found, windows) {
-  const shown = [];
-  let characters = 0;
-  const covered = (hit) => windows.some((window) => window.printed && window.path === hit.path && hit.line >= window.start && hit.line <= window.end);
-  for (const window of windows) {
-    const body = window.lines.slice(window.start - 1, window.end).map((text, index) => {
-      const cut = text.length > maxLineLength ? `${text.slice(0, maxLineLength)} …` : text;
-      return `${String(window.start + index).padStart(5)}  ${cut}`;
-    }).join(`
-`);
-    const marks = [...window.marks].map(([index, definition]) => `lead ${index + 1}${definition ? ", definition" : ""}`).join("; ");
-    const text = `── ${window.path}:${window.start}-${window.end} · ${marks}
-${body}`;
-    if (characters + text.length > maxCharacters && shown.length)
-      continue;
-    characters += text.length;
-    window.printed = true;
-    shown.push(text);
-  }
-  const summary = leads.map((lead, index) => {
-    const { hits, more, problem } = found[index];
-    const label = `Lead ${index + 1} · ${lead.kind} \`${lead.query}\``;
-    if (problem)
-      return `${label}: ${problem}`;
-    if (!hits.length)
-      return `${label}: no hit.`;
-    const fileCount = new Set(hits.map(({ path }) => path)).size;
-    const showing = hits.filter(covered).length;
-    const total = more ? `more than ${maxHits} hits` : `${hits.length} hit${hits.length > 1 ? "s" : ""}`;
-    return `${label}: ${total} in ${fileCount} file${fileCount > 1 ? "s" : ""}, ${showing} shown.`;
-  });
-  const rest = leads.flatMap((_, index) => {
-    const byFile = new Map;
-    for (const hit of found[index].hits.filter((hit) => !covered(hit)))
-      byFile.set(hit.path, [...byFile.get(hit.path) ?? [], hit.line]);
-    if (!byFile.size)
-      return [];
-    const files = [...byFile].slice(0, 12).map(([path, lines]) => `${path} (${lines.slice(0, 6).join(", ")}${lines.length > 6 ? ", …" : ""})`);
-    const more = byFile.size > 12 ? `, and ${byFile.size - 12} more files` : "";
-    return [`- Lead ${index + 1}: ${files.join(", ")}${more}`];
-  });
-  return [
-    `Searched ${place.directory}.`,
-    ...summary,
-    ...shown.length ? ["", ...shown] : [],
-    ...rest.length ? ["", "Hits not shown, with their lines:", ...rest] : []
-  ].join(`
-`);
-}
-
 // src/worktree/tools.ts
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -16042,8 +15839,7 @@ var instructions = [
   "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
   "- To commit, push, open a pull request or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use worktree_create. Once it is merged, worktree_remove removes it and refuses when something would be lost.",
-  "- deliver_status answers branch, changes, pull request and checks in one call.",
-  "- When a question names identifiers or messages, repo_trace searches up to five of them in one call and returns the lines around the best hits, in place of several rounds of Grep and Read."
+  "- deliver_status answers branch, changes, pull request and checks in one call."
 ].join(`
 `);
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
@@ -17541,8 +17337,7 @@ else {
         onUnexpectedError
       }),
       ...createWorktreeTools({ run, inTurn }),
-      createDevRoutinesTool(run),
-      createRepoTraceTool(run)
+      createDevRoutinesTool(run)
     ],
     workspace,
     version: package_default.version,

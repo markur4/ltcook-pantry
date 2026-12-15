@@ -2,6 +2,42 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Trace on Haiku 5.5, 2026-12-15
+
+**Trace does not ship.** Both arms answered all six questions about the pantry's own code
+correctly. With the pantry, the runs took more turns and cost more at the median, and the
+rule set before the runs asked for fewer turns or a lower cost. Haiku 5.5 called
+`repo_trace` in 2 of the 6 runs, and these two saved no turn.
+
+| Question | Correct with | Correct without | Turns with | Turns without | Cost with | Cost without | Trace calls |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `signer` | yes | yes | 4 | 6 | 0.78 ct | 0.82 ct | 0 |
+| `credentials` | yes | yes | 9 | 7 | 0.86 ct | 0.69 ct | 0 |
+| `draft` | yes | yes | 9 | 7 | 0.84 ct | 0.69 ct | 0 |
+| `gh-missing` | yes | yes | 7 | 5 | 0.63 ct | 0.50 ct | 0 |
+| `overlooked` | yes | yes | 6 | 6 | 0.71 ct | 0.67 ct | 2 |
+| `rebuildable` | yes | yes | 8 | 7 | 0.64 ct | 0.59 ct | 2 |
+| **Median** | **6 of 6** | **6 of 6** | **7.5** | **6.5** | **0.75 ct** | **0.68 ct** | |
+
+- **The rule was set before the runs:** ship Trace when the arm with the pantry answers at
+  least as many questions correctly and has a lower median cost or fewer turns.
+- **Why it did not help:** each question quotes a message or names a folder or a test.
+  One `grep` for that text found the file, and one Read gave the answer. Claude Code
+  loads MCP tools on demand, so both runs that used Trace first spent a turn on loading
+  it, then called it twice and read no file.
+- **One run searched outside its workspace.** The `overlooked` run with Trace gave the
+  tool the path of a real checkout of the pantry. MCP tools run outside the sandbox and
+  can reach it. That checkout held the same commit as the fixture, so the answer stands.
+- **Only 6 of the 10 questions ran.** A run cost about 0.8 ct, and the budget was 20 runs
+  and 10 ct. `remote-ahead`, `session-test`, `staged-test` and `wsl-path` did not run.
+- **The arms differ in more than Trace.** The arm with the pantry also carries the other
+  pantry tools and their instructions, so part of its extra cost is theirs.
+- **How sure this is:** one run per arm and question, on a code base of about 60 files.
+
+The cases and the tool are in commit `b10e163`. Each case ran with
+`evals/run.sh 'repo-trace-<case>' claude-haiku-5-5 1 0.02`. 12 sessions, 8.4 ct at list
+price. Plugin 0.9.0 with `repo_trace`, Claude Code 2.1.346 on Fedora in WSL.
+
 ## Dev routine list with file names on Haiku 5.5, 2026-12-14
 
 **The file names stay, and they lead agents to the right file.** The heading of a module
