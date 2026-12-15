@@ -291,7 +291,8 @@ place in the pantry are in the
   [inside WSL](How-To-User-Guides.md#run-a-session-inside-wsl) avoids that, and the pantry
   loaded there in a test. A command of ten lines with quotes, variables and pipes ran on the
   first attempt. The pantry therefore recommends that route and adds no tool that runs
-  scripts. A session that has to run on Windows still writes such a command to a file first.
+  scripts. A session that has to run on Windows may still need to write such a command to
+  a file first.
 
 ### Use the interactive shell's PATH for every command
 
