@@ -110,6 +110,11 @@
   always says which documentation changes.
 - The `design` skill reads the repository's glossary before it names anything, and
   adds new terms to it.
+- From Windows, the tools answer much faster for a repository in WSL: a status without
+  GitHub in 0.04 s in place of 2.8 s, and a session starts about 1.5 s sooner. One small
+  helper stays inside WSL and runs the commands, in place of a new `wsl.exe` for each. It
+  needs Node.js inside WSL and ends after a minute without work. Without Node.js there, the
+  tools work as before. ([#24](https://github.com/markur4/ltcook-pantry/issues/24))
 - On macOS, Linux and in WSL, commands get the `PATH` of the user's interactive
   shell and find the same programs as a terminal.
 - `git_deliver_pr` and `git_deliver_merge` reach GitHub only with the GitHub CLI's login,

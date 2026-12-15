@@ -102,11 +102,13 @@ The server runs programs such as Git **where the repository lives**. For a path 
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness
 runs on Windows. It starts your shell once, as an interactive one, to learn its `PATH`. Every
 command gets that `PATH`, so the tools find the same programs as your terminal. A repository on Windows
-itself keeps the `PATH` that Windows gives it. On Windows the server also makes sure that
-no program from the opened repository is started in place of an installed one.
+itself keeps the `PATH` that Windows gives it. From Windows, one small helper program stays
+inside WSL and starts the commands there, because a new `wsl.exe` for each one is slow. It ends
+after a minute without work. On Windows the server also makes sure that no program from the opened repository is started in place of an installed one.
 
 The Design records the reasons:
 [where Git runs](Design.md#run-git-where-the-repository-lives),
+[why a helper stays inside WSL](Design.md#keep-one-helper-running-inside-wsl),
 [which `PATH` applies](Design.md#use-the-interactive-shells-path-for-every-command) and
 [which programs may start](Design.md#never-start-a-program-from-the-opened-repository).
 

@@ -109,7 +109,9 @@ plugin/                      What a harness installs
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
-├── place/run.ts             Runs programs here or inside WSL, with the user's PATH
+├── place/
+│   ├── run.ts               Runs programs here or inside WSL, with the user's PATH
+│   └── wsl-helper.ts        The program that stays inside WSL, and how Windows talks to it
 ├── deliver/
 │   ├── seam.ts              Contract for the Deliver tools
 │   ├── engine.ts            The six actions

@@ -102182,7 +102182,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.19.0",
+  version: "0.20.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -102224,8 +102224,176 @@ import { tmpdir } from "node:os";
 import path2 from "node:path";
 
 // src/place/run.ts
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 import path from "node:path";
+
+// src/place/wsl-helper.ts
+import { spawn } from "node:child_process";
+function taskkill(pid) {
+  spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }).on("error", () => {});
+}
+function eachLine(stream, take) {
+  let rest = [];
+  stream.setEncoding("utf8").on("data", (text) => {
+    const [first, ...others] = text.split(`
+`);
+    rest.push(first);
+    for (const next of others) {
+      take(rest.join(""));
+      rest = [next];
+    }
+  });
+}
+async function serve(readLines) {
+  const { spawn } = await import("node:child_process");
+  const running = new Map;
+  const say = (message) => process.stdout.write(`${JSON.stringify(message)}
+`);
+  process.stdout.on("error", () => {});
+  readLines(process.stdin, (line) => {
+    const { id, command, input, maxOutput } = JSON.parse(line);
+    if (!command) {
+      running.get(id)?.kill();
+      return;
+    }
+    const child = spawn(command[0], command.slice(1), { cwd: "/" });
+    running.set(id, child);
+    const output = { stdout: "", stderr: "" };
+    let overflow = false;
+    for (const name of ["stdout", "stderr"])
+      child[name].setEncoding("utf8").on("data", (text) => {
+        if (output[name].length + text.length > maxOutput) {
+          overflow = true;
+          child.kill();
+        } else
+          output[name] += text;
+      });
+    const finish = (code) => {
+      if (!running.delete(id))
+        return;
+      say({ id, code: code ?? 1, ...output, overflow });
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+    child.on("error", () => finish(127));
+    child.on("close", finish);
+    child.on("exit", (code) => setTimeout(() => setImmediate(finish, code), 200));
+  });
+  say({ ready: true });
+}
+function createWslHelper({
+  distro,
+  path,
+  env,
+  idleSeconds = 60
+}) {
+  let opened;
+  return async (command, options) => {
+    for (;; ) {
+      const pending = opened ??= open();
+      const helper = await pending;
+      options.signal.throwIfAborted();
+      if (!helper)
+        return;
+      if (!helper.ended)
+        return helper.run(command, options);
+      if (opened === pending)
+        opened = undefined;
+    }
+  };
+  function open() {
+    const child = spawn("wsl.exe", [
+      ...["--distribution", distro, "--cd", "/", "--exec", "env"],
+      ...path === undefined ? [] : [`PATH=${path}`],
+      ...["node", "--eval", `(${serve})(${eachLine})`]
+    ], { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    const waiting = new Map;
+    let count = 0;
+    let idle;
+    const send = (message) => child.stdin.write(`${JSON.stringify(message)}
+`);
+    function hold(wanted) {
+      for (const part of [child, child.stdin, child.stdout])
+        part[wanted ? "ref" : "unref"]?.();
+      clearTimeout(idle);
+      if (!wanted)
+        idle = setTimeout(() => {
+          helper.ended = true;
+          child.stdin.end();
+        }, idleSeconds * 1000).unref();
+    }
+    function lose() {
+      helper.ended = true;
+      clearTimeout(idle);
+      for (const { reject } of waiting.values())
+        reject(new Error("The helper inside WSL ended before the command did."));
+      waiting.clear();
+      if (!child.pid || child.exitCode !== null)
+        return;
+      if (process.platform === "win32")
+        taskkill(child.pid);
+      else
+        child.kill();
+    }
+    const helper = {
+      ended: false,
+      async run(command, { signal, timeoutSeconds, input, maxOutput }) {
+        const id = ++count;
+        const answer = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+        hold(true);
+        let limit = setTimeout(lose, (timeoutSeconds + 15) * 1000);
+        const stop = () => {
+          send({ id });
+          clearTimeout(limit);
+          limit = setTimeout(lose, 1e4);
+        };
+        signal.addEventListener("abort", stop, { once: true });
+        send({ id, command, input, maxOutput });
+        try {
+          return await answer;
+        } finally {
+          clearTimeout(limit);
+          signal.removeEventListener("abort", stop);
+          if (waiting.size === 0 && !helper.ended)
+            hold(false);
+        }
+      }
+    };
+    return new Promise((resolve) => {
+      const giveUp = () => {
+        clearTimeout(patience);
+        lose();
+        resolve(undefined);
+      };
+      const patience = setTimeout(giveUp, 1e4);
+      child.on("error", giveUp);
+      child.on("close", giveUp);
+      child.stdin.on("error", () => {});
+      eachLine(child.stdout, (line) => {
+        let message;
+        try {
+          message = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (message.ready) {
+          clearTimeout(patience);
+          hold(false);
+          resolve(helper);
+        }
+        const answer = waiting.get(message.id);
+        if (!answer)
+          return;
+        waiting.delete(message.id);
+        answer.resolve(message);
+      });
+    });
+  }
+}
+
+// src/place/run.ts
 var maxOutput = 8 * 1024 * 1024;
 var pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
 var shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
@@ -102244,6 +102412,7 @@ function createRun(environment = process.env, lookup = {}) {
   if (process.platform === "win32")
     process.env.NoDefaultCurrentDirectoryInExePath = "1";
   const searchPaths = new Map;
+  const helpers = new Map;
   function searchPath(place) {
     const key = place.distro ?? "";
     let found = searchPaths.get(key);
@@ -102272,7 +102441,7 @@ function createRun(environment = process.env, lookup = {}) {
       return { problem: "the shell could not be started" };
     }
   }
-  function start(place, command, args, { signal, timeoutSeconds, input = "", env }, path2) {
+  async function start(place, command, args, { signal, timeoutSeconds, input = "", env }, path2, helped = false) {
     signal.throwIfAborted();
     const variables = {
       LC_ALL: "C.UTF-8",
@@ -102284,14 +102453,32 @@ function createRun(environment = process.env, lookup = {}) {
     const inherited = { ...environment };
     for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
       delete inherited[name];
-    const child = place.distro ? spawn("wsl.exe", [
-      ...["--distribution", place.distro, "--cd", "/", "--exec"],
+    const inWsl = [
       ...["timeout", "--kill-after=5s", `${timeoutSeconds}s`],
       ...["env", `--chdir=${place.directory}`],
       ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
       command,
       ...args
-    ], { env: inherited, windowsHide: true }) : spawn(command, args, {
+    ];
+    const ranOutOfTime = (code) => code === 124 || code === 137;
+    if (place.distro && helped) {
+      const { distro } = place;
+      let helper = helpers.get(distro);
+      if (!helper)
+        helpers.set(distro, helper = createWslHelper({ distro, path: path2, env: inherited }));
+      const answer = await helper(inWsl, { signal, timeoutSeconds, input, maxOutput });
+      signal.throwIfAborted();
+      if (answer?.overflow)
+        throw new Error(`${command} produced too much output.`);
+      if (answer) {
+        const { code, stdout, stderr } = answer;
+        return { code, stdout, stderr, timedOut: ranOutOfTime(code) };
+      }
+    }
+    const child = place.distro ? spawn2("wsl.exe", ["--distribution", place.distro, "--cd", "/", "--exec", ...inWsl], {
+      env: inherited,
+      windowsHide: true
+    }) : spawn2(command, args, {
       cwd: place.directory,
       env: { ...inherited, ...variables },
       windowsHide: true,
@@ -102310,7 +102497,7 @@ function createRun(environment = process.env, lookup = {}) {
         if (!child.pid)
           return;
         if (process.platform === "win32")
-          spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+          taskkill(child.pid);
         else {
           signalAll("SIGTERM");
           insist ??= setTimeout(() => signalAll("SIGKILL"), 5000);
@@ -102355,7 +102542,7 @@ function createRun(environment = process.env, lookup = {}) {
           resolve({
             code: code ?? 1,
             ...output,
-            timedOut: timedOut || Boolean(place.distro && (code === 124 || code === 137))
+            timedOut: timedOut || Boolean(place.distro && ranOutOfTime(code))
           });
       });
     });
@@ -102363,7 +102550,7 @@ function createRun(environment = process.env, lookup = {}) {
   const run = async (place, command, args, options) => {
     options.signal.throwIfAborted();
     const found = await searchPath(place);
-    const result = await start(place, command, args, options, found.path);
+    const result = await start(place, command, args, options, found.path, true);
     return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
   };
   return Object.assign(run, {

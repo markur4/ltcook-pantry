@@ -113,9 +113,12 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | [`just`](https://just.systems) | `just` recipes in the dev routine list |
 | podman or Docker, or the address of a SearXNG instance | The four web tools. Without one of them, the server leaves the web tools out. |
 
-For a repository in WSL, install them inside WSL. On Windows the SearXNG container runs
-in WSL too, so the server offers the web tools as soon as WSL is installed, and the first
-search reports a missing container engine.
+For a repository in WSL, install them inside WSL. Node.js inside WSL is optional. With it,
+commands that Windows sends there run through one
+[small helper](Design.md#keep-one-helper-running-inside-wsl), which makes them much faster.
+Without it, each command starts `wsl.exe`, and the tools work as before. On Windows the
+SearXNG container runs in WSL too, so the server offers the web tools as soon as WSL is
+installed, and the first search reports a missing container engine.
 
 On macOS and Linux, and for a repository in WSL, every command gets the `PATH` of
 your interactive shell. A program that your terminal finds, for example one from
