@@ -129,6 +129,8 @@ export function compileInspectFilter(filter: InspectFilter, numericColumns: Read
   const header = steps.length === 1 && steps[0]?.kind === 'member' ? steps[0].key : undefined;
   function order(node: InspectNode | undefined): number | undefined {
     if (!node) return;
+    if (literal.kind === 'written')
+      return 'value' in node && String(node.value) === literal.value ? 0 : undefined;
     if (literal.kind === 'number') {
       const converted =
         node.kind === 'number'

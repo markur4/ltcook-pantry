@@ -18,9 +18,9 @@ function parseCsv(text: string, options?: InspectCsvOptions) {
   return { columns: columns.items, rows: rows.items };
 }
 
-function failureCode(text: string, options?: InspectCsvOptions): string {
+function failureCode(text: string, options?: InspectCsvOptions, maxRows?: number): string {
   try {
-    parseInspectCsv(text, options);
+    parseInspectCsv(text, options, maxRows);
   } catch (error) {
     if (error instanceof InspectParseError) return error.code;
     throw error;
@@ -80,7 +80,7 @@ test('CSV diagnoses ambiguous delimiters, malformed rows, and bad headers', () =
 
 test('CSV represents empty input and caps records and columns', () => {
   expect(parseCsv('')).toEqual({ columns: [], rows: [] });
-  expect(failureCode('0\n'.repeat(10_001), { delimiter: ',', header: false })).toBe(
+  expect(failureCode('0\n'.repeat(10_001), { delimiter: ',', header: false }, 10_000)).toBe(
     'structure-limit',
   );
   expect(failureCode('a,'.repeat(512) + 'z', { delimiter: ',' })).toBe('structure-limit');

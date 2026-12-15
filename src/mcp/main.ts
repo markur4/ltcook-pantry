@@ -13,6 +13,7 @@ import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { createDevRoutinesTool } from '../dev-routines/tool.js';
+import { createFileInspectTool } from '../files/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
 import { repositoryState } from '../repository/state.js';
 import { worktreeHook } from '../worktree/hook.js';
@@ -50,6 +51,7 @@ else {
       }),
       ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
+      createFileInspectTool(),
       // > Without an address or a container engine, the web tools would fail in every session.
       ...(web ? createWebTools(createSearxng({ run })) : []),
     ],

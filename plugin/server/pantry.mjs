@@ -102183,7 +102183,7 @@ import { homedir as homedir3 } from "node:os";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.23.0",
+  version: "0.24.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -102201,9 +102201,15 @@ var package_default = {
     build: "bun build.ts"
   },
   dependencies: {
+    "@lezer/markdown": "1.8.1",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "csv-parse": "7.0.3",
     defuddle: "0.19.13",
+    "jsonc-parser": "3.3.1",
     linkedom: "0.18.15",
+    saxes: "6.0.0",
+    "toml-eslint-parser": "1.0.3",
+    yaml: "2.9.1",
     zod: "4.6.7"
   },
   devDependencies: {
@@ -104106,13 +104112,339 @@ function createDevRoutinesTool(run) {
   };
 }
 
+// src/files/tool.ts
+import { execFile } from "node:child_process";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
+import { open as open2, stat } from "node:fs/promises";
+import { totalmem } from "node:os";
+import path4 from "node:path";
+import { fileURLToPath } from "node:url";
+
+// src/files/inspect/token-estimation.ts
+var CHARS_PER_TOKEN = 3;
+function countCharacters(text) {
+  let count = 0;
+  for (const _ of text)
+    count++;
+  return count;
+}
+function estimateCharacters(tokens) {
+  return tokens * CHARS_PER_TOKEN;
+}
+
+// src/files/inspect/response-budget.ts
+function inspectResponseBudget({ budgetBytes, budgetCharacters }, reserve = 0) {
+  const bytes = Math.max(0, budgetBytes - reserve);
+  const characters = Math.max(0, (budgetCharacters ?? Infinity) - reserve);
+  function measure(value) {
+    const text = JSON.stringify(value);
+    return {
+      bytes: Buffer.byteLength(text),
+      characters: budgetCharacters === undefined ? 0 : countCharacters(text)
+    };
+  }
+  return {
+    bytes,
+    measure,
+    accepts(value, alongside) {
+      const size = measure(value);
+      return size.bytes + (alongside?.bytes ?? 0) <= bytes && size.characters + (alongside?.characters ?? 0) <= characters;
+    }
+  };
+}
+
+// src/files/inspect/selectors.ts
+var MAX_INSPECT_SELECTORS = 16;
+var MAX_INSPECT_SELECTOR_LENGTH = 1024;
+
+// src/files/tool.ts
+var WHOLE = 4000;
+var MAX_WORKERS = 4;
+var SMALL_INPUT_BYTES = 2 * 1024 * 1024;
+var MAX_RESPONSE_BYTES = 16000;
+var CURSOR_SPACE = 128;
+var MEGABYTE = 1024 * 1024;
+var SMALL = { megabytes: 1024, seconds: 10 };
+var LARGE = { megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)), seconds: 60 };
+var LARGEST = {
+  json: 400 * MEGABYTE,
+  jsonl: 400 * MEGABYTE,
+  csv: 400 * MEGABYTE,
+  xml: 100 * MEGABYTE,
+  yaml: 20 * MEGABYTE,
+  toml: 20 * MEGABYTE,
+  markdown: 20 * MEGABYTE
+};
+var selectors = array(string2().min(1).max(MAX_INSPECT_SELECTOR_LENGTH)).min(1).max(MAX_INSPECT_SELECTORS);
+var line = int().min(1);
+var input2 = strictObject({
+  file: string2().min(1).describe("Path of the file, relative to the project directory or absolute."),
+  mode: _enum(["auto", "structure", "get", "select", "find", "profile", "aggregate"]).optional().describe("Needed only for `structure` (shape without values), `select` (rows that a filter accepts, " + "with `fields`), `profile` (missing, empty, distinct and common values, numbers) and " + "`aggregate` (count, min, max, sum, mean). Otherwise it follows from the other inputs."),
+  paths: selectors.optional().describe('What to read: `jobs.test.steps[0]`, `packages["node_modules/yaml"].version`, ' + "`package[name=pydantic].version`, with `*` for every key or item. Each line of JSONL is " + "`$[n]`, each row of CSV `$.rows[n]`. With select and aggregate also a filter, as in " + '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`.'),
+  match: string2().min(1).max(1024).optional().describe("Text to find in keys, paths and values, without regard to case."),
+  fields: selectors.optional().describe("The fields of each row for select and profile, such as `name` or `owner.id`."),
+  section: string2().min(1).max(1024).optional().describe("Markdown: the heading of the section to read."),
+  lines: strictObject({ start: line, end: line }).optional().describe("Markdown: the lines to read."),
+  depth: int().min(0).max(6).optional().describe("Levels of an overview. Defaults to 3."),
+  limit: int().min(1).max(100).optional().describe("Most entries per answer. Defaults to 20."),
+  maxOutputTokens: int().min(256).max(4000).optional().describe("Size of the answer. Defaults to 1000."),
+  cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
+  options: strictObject({
+    format: _enum(["json", "jsonl", "yaml", "toml", "xml", "csv", "markdown"]).optional().describe("For a file whose name does not tell its format."),
+    document: int().min(0).optional().describe("YAML: which document, from 0."),
+    delimiter: _enum([",", ";", "\t", "|"]).optional().describe("CSV, when not recognized."),
+    header: boolean2().optional().describe("CSV: whether the first row names the columns."),
+    numericColumns: selectors.optional().describe("CSV: columns that a filter compares as numbers.")
+  }).optional()
+});
+
+class Refusal extends Error {
+}
+function packagedWorker() {
+  return ["./inspect-worker.mjs", "../../plugin/server/inspect-worker.mjs"].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
+}
+function formatOf(file, override) {
+  if (override)
+    return override;
+  if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
+    return "toml";
+  switch (path4.extname(file).toLowerCase()) {
+    case ".json":
+      return "json";
+    case ".jsonl":
+    case ".ndjson":
+      return "jsonl";
+    case ".toml":
+      return "toml";
+    case ".yaml":
+    case ".yml":
+      return "yaml";
+    case ".xml":
+      return "xml";
+    case ".csv":
+      return "csv";
+    case ".md":
+    case ".markdown":
+      return "markdown";
+    default:
+      throw new Refusal(`The name of ${file} does not tell its format. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`);
+  }
+}
+function modeOf({ mode, match, section, lines }) {
+  if (mode)
+    return mode;
+  if (match !== undefined)
+    return "find";
+  return section !== undefined || lines ? "get" : "auto";
+}
+function checkInputs({ fields, match, section, lines, options = {} }, format) {
+  const { delimiter, header, numericColumns, document: document2 } = options;
+  return (mode) => {
+    if ((lines || section !== undefined) && format !== "markdown")
+      throw new Refusal("lines and section apply only to Markdown.");
+    if (format !== "csv" && (delimiter !== undefined || header !== undefined || numericColumns))
+      throw new Refusal("Delimiter, header, and numeric columns apply only to CSV.");
+    if (format !== "yaml" && document2 !== undefined)
+      throw new Refusal("Document selection applies only to YAML.");
+    if (fields && mode !== "select" && mode !== "profile")
+      throw new Refusal("Fields apply to select and profile.");
+    if (mode === "find" !== (match !== undefined))
+      throw new Refusal("Find needs a literal match, and match applies only to find.");
+  };
+}
+async function stampOf(where) {
+  const { dev, ino, size, mtimeNs, ctimeNs } = await stat(where, { bigint: true });
+  return { stamp: [dev, ino, size, mtimeNs, ctimeNs].join(":"), size: Number(size) };
+}
+async function sizeOf(file, where) {
+  let found;
+  try {
+    found = await stat(where);
+  } catch {
+    throw new Refusal(`There is no file at ${file}.`);
+  }
+  if (!found.isFile())
+    throw new Refusal(`${file} is not a file.`);
+  return found.size;
+}
+async function readSnapshot(file, where, largest) {
+  const size = await sizeOf(file, where);
+  if (size > largest)
+    throw new Refusal(`${file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Search it with Grep, or read it with Read and offset and limit.`);
+  let bytes;
+  let before;
+  try {
+    before = await stampOf(where);
+    const handle = await open2(where, "r");
+    try {
+      bytes = await handle.readFile();
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    throw new Refusal(`${file} cannot be read.`);
+  }
+  if ((await stampOf(where)).stamp !== before.stamp || bytes.length !== before.size)
+    throw new Refusal(`${file} changed while it was read. Try again.`);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Refusal(`${file} is not UTF-8 text.`);
+  }
+  if (text.includes("\x00"))
+    throw new Refusal(`${file} is not a text file.`);
+  return { bytes, text, ...before };
+}
+function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) {
+  const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL;
+  return new Promise((resolve) => {
+    const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", worker], {
+      cwd: path4.dirname(worker),
+      env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
+      timeout: Math.min(seconds, mostSeconds) * 1000,
+      maxBuffer: MAX_RESPONSE_BYTES + 512,
+      killSignal: "SIGKILL",
+      windowsHide: true,
+      signal
+    }, (error, stdout) => {
+      if (!error) {
+        try {
+          resolve(JSON.parse(stdout));
+          return;
+        } catch {}
+      }
+      resolve({
+        diagnostic: {
+          code: "parser-unavailable",
+          message: "The file parser exceeded its time or memory, or could not complete. Search the file with Grep instead."
+        }
+      });
+    });
+    child.stdin?.on("error", () => {
+      return;
+    });
+    child.stdin?.write(JSON.stringify(request) + `
+`);
+    child.stdin?.end(bytes);
+  });
+}
+function pageToken(secret, scope, offset) {
+  const signature = createHmac("sha256", secret).update(scope).update(":").update(String(offset));
+  return String(offset) + "." + signature.digest("base64url");
+}
+function pageOffset(secret, scope, cursor) {
+  if (cursor === undefined)
+    return 0;
+  const match = /^(\d{1,9})\.[\w-]{43}$/.exec(cursor);
+  const offset = Number(match?.[1]);
+  const expected = match ? pageToken(secret, scope, offset) : "";
+  if (!match || expected.length !== cursor.length || !timingSafeEqual(Buffer.from(expected), Buffer.from(cursor)))
+    throw new Refusal("The cursor is stale or does not match this file and query. Start again without it.");
+  return offset;
+}
+function createFileInspectTool({
+  node = process.execPath,
+  worker = packagedWorker(),
+  seconds = Infinity
+} = {}) {
+  const secret = randomBytes(32);
+  let active = 0;
+  let large = Promise.resolve();
+  async function explore(request, workspace, signal) {
+    const { file, options: { format: named, delimiter, header, numericColumns, document: document2 } = {} } = request;
+    const home = locate(workspace);
+    const absolute = /^(?:[a-z]:)?[\\/]/i.test(file);
+    const where = absolute ? hostPath(locate(file, home)) : hostPath(home, file);
+    const { file: _, maxOutputTokens, ...query } = request;
+    const budgetCharacters = estimateCharacters(maxOutputTokens ?? 1000);
+    const mayBeSmall = await sizeOf(file, where) < WHOLE * 4;
+    if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
+      const small = await readSnapshot(file, where, WHOLE * 4);
+      if (small.text.length === 0)
+        return `${file} is empty.`;
+      if (small.text.length < WHOLE && (maxOutputTokens === undefined || small.text.length <= budgetCharacters))
+        return small.text;
+    }
+    const format = formatOf(file, named);
+    const mode = modeOf(request);
+    checkInputs(request, format)(mode);
+    if (!worker)
+      throw new Error("The packaged file parser is missing.");
+    const snapshot = await readSnapshot(file, where, LARGEST[format]);
+    const csv = format === "csv" ? { delimiter, header } : undefined;
+    const limits = { budgetBytes: MAX_RESPONSE_BYTES, budgetCharacters };
+    const { paths, lines, section, fields, match, depth, limit, cursor } = request;
+    const options = {
+      ...{ file, format, mode, paths, lines, section, document: document2, fields, match, numericColumns },
+      ...{ depth, limit },
+      budgetBytes: limits.budgetBytes - CURSOR_SPACE,
+      budgetCharacters: limits.budgetCharacters - CURSOR_SPACE
+    };
+    const content = createHash("sha256").update(snapshot.bytes).digest("base64url");
+    const scope = JSON.stringify([where, snapshot.stamp, content, options, csv]);
+    const offset = pageOffset(secret, scope, cursor);
+    const parse = () => runWorker(node, worker, snapshot, { options: { ...options, offset }, csv }, signal, seconds);
+    let reply;
+    if (snapshot.size > SMALL_INPUT_BYTES) {
+      const turn = large.then(() => {
+        signal.throwIfAborted();
+        return parse();
+      });
+      large = turn.catch(() => {});
+      reply = await turn;
+    } else
+      reply = await parse();
+    signal.throwIfAborted();
+    if ((await stampOf(where).catch(() => {
+      return;
+    }))?.stamp !== snapshot.stamp)
+      throw new Refusal(`${file} changed while it was read. Try again.`);
+    if ("diagnostic" in reply)
+      return {
+        ...{ file, format, entries: [], queryComplete: false, outputOmitted: true, sampled: false },
+        diagnostics: [reply.diagnostic]
+      };
+    const { nextOffset, ...result } = reply.result;
+    const output = {
+      ...result,
+      ...nextOffset === undefined ? {} : { cursor: pageToken(secret, scope, nextOffset) }
+    };
+    if (!inspectResponseBudget(limits).accepts(output))
+      throw new Refusal("The answer exceeds the requested size. Narrow the paths.");
+    return output;
+  }
+  return {
+    name: "file_inspect",
+    description: "Explores a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, also a huge one, without " + `reading it whole. With only \`file\`, a file under ${WHOLE.toLocaleString("en-US")} ` + "characters comes back whole, and a larger one as an overview: its fields, counts and the " + "paths to use next, or the headings of Markdown. Then read exact values with `paths`, " + "search with `match`, filter rows with mode `select`, and summarize with `profile` or " + "`aggregate`. Answers are JSON and name the source lines. Use it in place of jq, yq, " + "xmllint or a script, and in place of reading a large file. It never writes. To edit a " + "file, Read it first, as editing requires.",
+    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const request = input2.parse(raw);
+      if (active >= MAX_WORKERS)
+        return "file_inspect is busy with other files. Try again.";
+      active++;
+      try {
+        return await explore(request, workspace, signal);
+      } catch (error) {
+        if (error instanceof Refusal)
+          return error.message;
+        throw error;
+      } finally {
+        active--;
+      }
+    }
+  };
+}
+
 // src/repository/state.ts
-import { stat } from "node:fs/promises";
+import { stat as stat2 } from "node:fs/promises";
 
 // src/worktree/tools.ts
 import { lstat, readdir as readdir2, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import path4 from "node:path";
+import path5 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
   base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
@@ -104233,7 +104565,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path4.join(homedir(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path5.join(homedir(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -104357,7 +104689,7 @@ async function isEmpty(file) {
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir2(file))
-      if (!await isEmpty(path4.join(file, name)))
+      if (!await isEmpty(path5.join(file, name)))
         return false;
     return true;
   } catch {
@@ -104410,7 +104742,7 @@ async function requireMerged(checkout, named) {
   return stop("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
 }
 function rules(place) {
-  return place.distro ? path4.posix : path4;
+  return place.distro ? path5.posix : path5;
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
@@ -104433,7 +104765,7 @@ function some(files) {
 // src/repository/agents.ts
 import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path5 from "node:path";
+import path6 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -104443,8 +104775,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path5.join(homedir2(), ".claude");
-  const folders = [{ directory: path5.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path6.join(homedir2(), ".claude");
+  const folders = [{ directory: path6.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -104456,7 +104788,7 @@ async function sessionFolders(run, place, signal) {
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
     for (const user of await readdir3(users).catch(() => []))
-      folders.push({ directory: path5.join(users, user, ".claude", "sessions"), local: false });
+      folders.push({ directory: path6.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -104472,7 +104804,7 @@ async function busyIn({ directory, local }) {
   const files = (await readdir3(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile3(path5.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile3(path6.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -104594,7 +104926,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat2(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -104739,9 +105071,9 @@ function failed(message) {
 }
 
 // src/web/searxng.ts
-import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
-import path6 from "node:path";
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { existsSync as existsSync2 } from "node:fs";
+import path7 from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
@@ -104753,9 +105085,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync(path6.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path6.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync(path6.join(folder, name))));
+    return existsSync2(path7.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path7.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync2(path7.join(folder, name))));
 }
 var startLimit = 20 * 60000;
 function createSearxng({
@@ -104783,7 +105115,7 @@ function createSearxng({
         const created = await run(place, engine, [
           ...["run", "--detach", "--name", CONTAINER, "--restart", "unless-stopped"],
           ...["--publish", `127.0.0.1:${PORT}:8080`],
-          ...["--env", `SEARXNG_SECRET=${randomBytes(24).toString("hex")}`],
+          ...["--env", `SEARXNG_SECRET=${randomBytes2(24).toString("hex")}`],
           ...["--env", `PANTRY_SEARXNG_SETTINGS=${settings}`],
           ...["--entrypoint", "sh", IMAGE, "-c"],
           "printenv PANTRY_SEARXNG_SETTINGS > /etc/searxng/settings.yml && exec /usr/local/searxng/entrypoint.sh"
@@ -105315,7 +105647,8 @@ var instructions = [
   "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
   "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
-  "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text."
+  "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
+  "- For a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, above all a large one, use file_inspect in place of jq, yq, a script or reading it whole. It shows what is inside, reads exact values and sections, searches, filters and counts."
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages.";
@@ -106753,7 +107086,7 @@ class Server extends Protocol {
 }
 
 // src/mcp/server.ts
-import { fileURLToPath } from "node:url";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 var codexSession = "codex/sandbox-state-meta";
 var codexCall = object({ [codexSession]: object({ sandboxCwd: string2() }) });
 function sessionFolder(meta) {
@@ -106761,7 +107094,7 @@ function sessionFolder(meta) {
   if (!call.success)
     return;
   try {
-    return fileURLToPath(call.data[codexSession].sandboxCwd);
+    return fileURLToPath2(call.data[codexSession].sandboxCwd);
   } catch {
     return;
   }
@@ -106834,6 +107167,7 @@ else {
       }),
       ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
+      createFileInspectTool(),
       ...web ? createWebTools(createSearxng({ run })) : []
     ],
     workspace,

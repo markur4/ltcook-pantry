@@ -1,4 +1,4 @@
-import type { InspectFormat, InspectNode, InspectSpan } from './adapters.js';
+import type { InspectFormat, InspectNode, InspectNote, InspectSpan } from './adapters.js';
 import {
   compileInspectFilter,
   InspectAggregate,
@@ -22,7 +22,9 @@ import {
 
 export const MAX_INSPECT_DEPTH = 6;
 export const MAX_INSPECT_PAGE = 100;
-const MAX_QUERY_OPERATIONS = 50_000;
+/** Enough to visit every value of the largest file. The time limit of the process comes first. */
+export const MAX_QUERY_OPERATIONS = 200_000_000;
+const MAX_HINT_OPERATIONS = 1_000_000;
 const MAX_SUMMARY_NODES = 768;
 const MAX_OBSERVED_ITEMS = 64;
 const MAX_FIELDS = 12;
@@ -62,11 +64,14 @@ export interface InspectOptions {
   paths?: string[];
   document?: number;
   lines?: { start: number; end: number };
+  section?: string;
   depth?: number;
   limit?: number;
   budgetBytes: number;
   budgetCharacters?: number;
   offset?: number;
+  /** Nodes that a query may visit. */
+  maxWork?: number;
 }
 
 type ValueType = 'number' | 'date' | 'time' | 'datetime';
@@ -118,6 +123,9 @@ interface Diagnostic {
   path?: string;
   selector?: string;
   document?: number;
+  /** A text that did not fit: its whole length, and as much of its beginning as fits. */
+  length?: number;
+  beginning?: string;
 }
 
 export interface InspectResult {
@@ -212,6 +220,57 @@ function walk(
       if (!work.complete) break;
     }
   }
+}
+
+const count = (many: number, what: string) =>
+  `${many.toLocaleString('en-US')} ${what}${many === 1 ? '' : 's'}`;
+
+/** Says where a path without a match stopped, and what is there instead. */
+function explainMissing(
+  root: InspectNode,
+  steps: readonly InspectStep[],
+  filters: ReadonlyMap<InspectFilter, FilterTest>,
+): string {
+  const work = { remaining: MAX_HINT_OPERATIONS, complete: true };
+  let reached = { node: root, path: '$' };
+  for (const [index, step] of steps.entries()) {
+    let found: typeof reached | undefined;
+    const search = { remaining: work.remaining, complete: true };
+    walk(root, '$', steps.slice(0, index + 1), 0, search, filters, (node, path) => {
+      found ??= { node, path };
+      search.complete = false; // < The first match is enough.
+    });
+    work.remaining = search.remaining;
+    if (found) {
+      reached = found;
+      continue;
+    }
+    const wanted =
+      step.kind === 'member'
+        ? `key ${JSON.stringify(step.key)}`
+        : step.kind === 'index'
+          ? `item [${step.index}]`
+          : step.kind === 'wildcard'
+            ? 'key or item'
+            : 'item that the filter accepts';
+    return `There is no ${wanted} at ${reached.path}, which is ${describe(reached.node)}.`;
+  }
+  return 'The selected node does not exist.';
+}
+
+function describe(node: InspectNode): string {
+  if (node.kind === 'array') return `a list of ${count(node.items.length, 'item')}`;
+  if (node.kind !== 'object') return node.kind === 'null' ? 'null' : `a ${node.kind}`;
+  const keys: string[] = [];
+  let length = 0;
+  for (const { key } of node.entries) {
+    length += key.length + 4;
+    if (length > 160) break;
+    keys.push(JSON.stringify(key));
+  }
+  const more = keys.length < node.entries.length ? ' and more' : '';
+  const list = keys.length ? `: ${keys.join(', ')}${more}` : '';
+  return `an object with ${count(node.entries.length, 'key')}${list}`;
 }
 
 function exactEntry(match: Match, budget: number): ExactEntry | undefined {
@@ -589,6 +648,28 @@ function csvProfileFields(root: InspectNode): Projection[] {
   });
 }
 
+/** Every value of a CSV file is text. Without a word about it, a number would match nothing. */
+function* explainText(
+  mode: InspectOptions['mode'],
+  filters: Iterable<InspectFilter>,
+  numericColumns: ReadonlySet<string>,
+): Iterable<Diagnostic> {
+  if (mode === 'aggregate')
+    yield {
+      code: 'csv-text',
+      message:
+        'The values of a CSV file are text, so aggregate only counts them. Mode profile with fields gives their smallest and largest number and the mean.',
+    };
+  for (const { literal, steps } of filters) {
+    const [column] = steps;
+    if (literal.kind === 'number' && column?.kind === 'member' && !numericColumns.has(column.key))
+      yield {
+        code: 'csv-text',
+        message: `The values of a CSV file are text, so the filter compares no number. Name ${JSON.stringify(column.key)} in options.numericColumns, with mode select.`,
+      };
+  }
+}
+
 function collectMatches(
   documents: InspectNode[],
   options: InspectOptions,
@@ -624,6 +705,8 @@ function collectMatches(
       if (step.kind === 'filter') filters.set(step, compileInspectFilter(step, numericColumns));
     }
   }
+  if (options.format === 'csv')
+    diagnostics.push(...explainText(mode, filters.keys(), numericColumns));
   if (options.format !== 'yaml' && options.document !== undefined)
     throw new InspectQueryError(
       'document-format',
@@ -643,7 +726,7 @@ function collectMatches(
   const offset = options.offset ?? 0;
   const limit = options.limit ?? 20;
   const page: Match[] = [];
-  const work = { remaining: MAX_QUERY_OPERATIONS, complete: true };
+  const work = { remaining: options.maxWork ?? MAX_QUERY_OPERATIONS, complete: true };
   let count = 0;
   const queryDocuments =
     options.document === undefined
@@ -672,10 +755,11 @@ function collectMatches(
         else report(node, path);
       });
       if (!work.complete) break;
-      if (!matchedScope && !steps.some(({ kind }) => kind === 'wildcard' || kind === 'filter')) {
+      // > A filter of `select` may well accept nothing. Every other path names what should exist.
+      if (!matchedScope && mode !== 'select' && mode !== 'aggregate') {
         diagnostics.push({
           code: 'path-missing',
-          message: 'The selected node does not exist.',
+          message: explainMissing(root, steps, filters),
           selector,
           ...(document !== undefined ? { document } : {}),
         });
@@ -697,7 +781,11 @@ function collectMatches(
 }
 
 /** Project a bounded, plain JSON response from the parsed snapshot. */
-export function inspectDocuments(documents: InspectNode[], options: InspectOptions): InspectResult {
+export function inspectDocuments(
+  documents: InspectNode[],
+  options: InspectOptions,
+  notes: readonly InspectNote[] = [],
+): InspectResult {
   const mode = options.mode ?? 'auto';
   if (mode === 'find' && !options.match)
     throw new InspectQueryError('match-required', 'Provide a nonempty literal match for find.');
@@ -731,7 +819,7 @@ export function inspectDocuments(documents: InspectNode[], options: InspectOptio
       'numeric-column-missing',
       'A requested CSV numeric column does not exist.',
     );
-  const diagnostics: Diagnostic[] = [];
+  const diagnostics: Diagnostic[] = [...notes];
   const { page, count, offset, complete, aggregates } = collectMatches(
     documents,
     options,
@@ -761,8 +849,13 @@ export function inspectDocuments(documents: InspectNode[], options: InspectOptio
   const depth = options.depth ?? 3;
   let consumed = 0;
   const responseDiagnostics: Diagnostic[] = [];
-  const projectionWork = { remaining: MAX_QUERY_OPERATIONS, complete: true };
-  const profileWork = { remaining: MAX_QUERY_OPERATIONS, complete: true };
+  const longTexts = new Map<Diagnostic, string>();
+  const maxWork = options.maxWork ?? MAX_QUERY_OPERATIONS;
+  const projectionWork = { remaining: maxWork, complete: true };
+  const profileWork = { remaining: maxWork, complete: true };
+  // > A named path asks for its value. Without one, `auto` gives an overview.
+  const exact =
+    mode === 'get' || mode === 'select' || (mode === 'auto' && options.paths !== undefined);
   const add = (entry: Entry) => {
     entries.push(entry);
     if (entryBudget.accepts(result)) return true;
@@ -819,21 +912,17 @@ export function inspectDocuments(documents: InspectNode[], options: InspectOptio
       pathFits &&
       mode !== 'structure' &&
       !documentOverview &&
-      (mode === 'get' ||
-        mode === 'select' ||
+      (exact ||
         ((node.kind !== 'array' || node.items.length <= 12) &&
           (node.kind !== 'object' || node.entries.length <= 12)))
     ) {
-      const entry = exactEntry(
-        match,
-        mode === 'get' || mode === 'select' ? entryBudget.bytes : AUTO_VALUE_BYTES,
-      );
+      const entry = exactEntry(match, exact ? entryBudget.bytes : AUTO_VALUE_BYTES);
       if (entry) {
         const bytes = byteSize(entry);
         const small =
           bytes <= AUTO_VALUE_BYTES &&
           (node.kind !== 'string' || node.value.length <= STRING_PREVIEW_LENGTH);
-        if (mode === 'get' || mode === 'select' || small) {
+        if (exact || small) {
           if (add(entry)) {
             consumed++;
             continue;
@@ -846,7 +935,14 @@ export function inspectDocuments(documents: InspectNode[], options: InspectOptio
       consumed++;
       continue;
     }
-    if (pathFits && !csvOverview && (mode === 'auto' || mode === 'structure' || mode === 'find')) {
+    if (exact && entries.length > 0 && fitsEmptyPage) break;
+    const longText = exact && node.kind === 'string' ? node.value : undefined;
+    if (
+      pathFits &&
+      !csvOverview &&
+      longText === undefined &&
+      (mode === 'auto' || mode === 'structure' || mode === 'find')
+    ) {
       const navigation =
         mode === 'auto' && options.format === 'json' && options.paths === undefined
           ? jsonNavigation(node, path)
@@ -872,14 +968,17 @@ export function inspectDocuments(documents: InspectNode[], options: InspectOptio
     }
     if (entries.length > 0 && fitsEmptyPage) break;
     result.outputOmitted = true;
-    responseDiagnostics.push({
+    const diagnostic: Diagnostic = {
       code: pathFits ? 'result-budget' : 'path-limit',
       message: pathFits
         ? 'A selected node exceeds the response limit.'
         : 'A selected path exceeds the selector limits.',
       ...(pathFits ? { path } : {}),
       ...(match.document !== undefined ? { document: match.document } : {}),
-    });
+      ...(longText !== undefined ? { length: longText.length } : {}),
+    };
+    responseDiagnostics.push(diagnostic);
+    if (longText !== undefined) longTexts.set(diagnostic, longText);
     consumed++;
   }
   if (!projectionWork.complete) {
@@ -909,6 +1008,24 @@ export function inspectDocuments(documents: InspectNode[], options: InspectOptio
       }
       break;
     }
+    for (const diagnostic of result.diagnostics) {
+      const text = longTexts.get(diagnostic);
+      if (text !== undefined) showBeginning(diagnostic, text, () => responseBudget.accepts(result));
+    }
   }
   return result;
+}
+
+/** Fills what is left of the answer with the beginning of a text that did not fit. */
+function showBeginning(diagnostic: Diagnostic, text: string, fits: () => boolean) {
+  let shown = 0;
+  let tooLong = Math.min(text.length, 16_000);
+  while (shown + 1 < tooLong) {
+    const middle = (shown + tooLong) >>> 1;
+    diagnostic.beginning = text.slice(0, middle);
+    if (fits()) shown = middle;
+    else tooLong = middle;
+  }
+  diagnostic.beginning = text.slice(0, shown).replace(/[\uD800-\uDBFF]$/, '');
+  if (!diagnostic.beginning || !fits()) delete diagnostic.beginning;
 }

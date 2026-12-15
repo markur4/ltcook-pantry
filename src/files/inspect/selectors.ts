@@ -3,7 +3,9 @@ export type InspectComparison = '==' | '!=' | '<' | '<=' | '>' | '>=';
 export type InspectLiteral =
   | { kind: 'null' }
   | { kind: 'boolean'; value: boolean }
-  | { kind: 'string' | 'number'; value: string };
+  | { kind: 'string' | 'number'; value: string }
+  /** From a short path, which does not say whether `5` is a number or a text. */
+  | { kind: 'written'; value: string };
 export type InspectFilter = {
   kind: 'filter';
   steps: SingularStep[];
@@ -27,7 +29,10 @@ export class InspectSelectorError extends Error {
   readonly code = 'invalid-selector';
 
   constructor() {
-    super('Use a root, member, array index, or child wildcard selector.');
+    super(
+      'Use a root, member, array index, or child wildcard selector. ' +
+        'For example $.jobs.test.steps[0], packages["node_modules/yaml"].version, jobs.*.runs-on or package[name=yaml].version.',
+    );
   }
 }
 
@@ -128,9 +133,76 @@ function filter(source: string, position: number): { step: InspectFilter; end: n
   return { step: { kind: 'filter', steps, comparison, literal }, end: index };
 }
 
-/** Parse the RFC 9535 selector subset supported by Inspect. */
+/**
+ * Parse a path: the RFC 9535 subset such as `$.a['b'][0]`, or the short form such as
+ * `a.b-c[0]` and `list[name=value]`.
+ */
 export function parseInspectSelector(source: string, allowFilters = false): InspectStep[] {
-  if (!source.startsWith('$') || source.length > MAX_INSPECT_SELECTOR_LENGTH) invalidSelector();
+  if (source.length > MAX_INSPECT_SELECTOR_LENGTH) invalidSelector();
+  // > `$` is the root only as `$`, `$.key` or `$[0]`. A key such as `$schema` is read as a key.
+  if (!/^\$(?=[\s.[]|$)/.test(source)) return parseShortPath(source, 0);
+  try {
+    return parseJsonPath(source, allowFilters);
+  } catch (error) {
+    if (!(error instanceof InspectSelectorError)) throw error;
+    // > `$.jobs.*.runs-on` is no valid JSONPath, but its meaning is clear.
+    return parseShortPath(source, 1);
+  }
+}
+
+function parseShortPath(source: string, start: number): InspectStep[] {
+  const bare = /\.?([^.[\]"]+)/y;
+  const index = /\[(-?\d+|\*)\]/y;
+  // > A field that starts with `?` or `@` belongs to a JSONPath filter that did not parse.
+  const where = /\[([^=\]?@"'][^=\]"']*)=(?:("(?:[^"\\]|\\.)*")|([^\]"'=][^\]]*))\]/y;
+  const steps: InspectStep[] = [];
+  let position = start;
+  const next = (pattern: RegExp) => {
+    pattern.lastIndex = position;
+    const match = pattern.exec(source);
+    if (match) position = pattern.lastIndex;
+    return match;
+  };
+  while (position < source.length) {
+    if (steps.length === MAX_SEGMENTS) invalidSelector();
+    let match = next(bare);
+    if (match) {
+      const key = match[1]!;
+      if (/[\uD800-\uDFFF]/u.test(key)) invalidSelector();
+      steps.push(key === '*' ? { kind: 'wildcard' } : { kind: 'member', key });
+      continue;
+    }
+    match = next(index);
+    if (match) {
+      const value = Number(match[1]);
+      if (match[1] !== '*' && !Number.isSafeInteger(value)) invalidSelector();
+      steps.push(match[1] === '*' ? { kind: 'wildcard' } : { kind: 'index', index: value });
+      continue;
+    }
+    match = next(where);
+    if (match) {
+      const value = match[2] === undefined ? match[3]!.trim() : unquote(match[2], 0).key;
+      steps.push({
+        kind: 'filter',
+        steps: [{ kind: 'member', key: match[1]!.trim() }],
+        comparison: '==',
+        literal: { kind: 'written', value },
+      });
+      continue;
+    }
+    if (source[position] !== '[') invalidSelector();
+    const quote = source[position + 1];
+    if (quote !== '"' && quote !== "'") invalidSelector();
+    const { key, end } = unquote(source, position + 1);
+    if (source[end] !== ']') invalidSelector();
+    position = end + 1;
+    steps.push({ kind: 'member', key });
+  }
+  if (!steps.length && start === 0) invalidSelector();
+  return steps;
+}
+
+function parseJsonPath(source: string, allowFilters: boolean): InspectStep[] {
   const steps: InspectStep[] = [];
   let position = 1;
   const whitespace = /[ \t\r\n]*/y;

@@ -1,6 +1,11 @@
 import { SaxesParser } from 'saxes';
 import { InspectParseError, type InspectSpan } from './adapters.js';
-import { InspectQueryError, type InspectOptions, type InspectResult } from './engine.js';
+import {
+  InspectQueryError,
+  MAX_QUERY_OPERATIONS,
+  type InspectOptions,
+  type InspectResult,
+} from './engine.js';
 import { inspectResponseBudget } from './response-budget.js';
 import { MAX_INSPECT_SELECTOR_LENGTH, MAX_INSPECT_SELECTORS } from './selectors.js';
 
@@ -17,9 +22,8 @@ type XmlNode = Element | Scalar;
 type Entry = InspectResult['entries'][number];
 type Structure = Extract<Entry, { structure: unknown }>['structure'];
 
-const MAX_NODES = 50_000;
+const MAX_NODES = 50_000_000;
 const MAX_DEPTH = 64;
-const MAX_WORK = 50_000;
 const MAX_FIELDS = 12;
 const MAX_SUMMARY_NODES = 256;
 
@@ -37,7 +41,7 @@ function childPath(parent: string, segment: string): string {
   return parent === '/' ? '/' + segment : parent + '/' + segment;
 }
 
-function parseXml(text: string): Element {
+function parseXml(text: string): { root: Element; unresolved: boolean } {
   const parser = new SaxesParser({ xmlns: true });
   const stack: { node: Element; counts: Map<string, number>; texts: number }[] = [];
   let root: Element | undefined;
@@ -63,14 +67,23 @@ function parseXml(text: string): Element {
     if (nodes > MAX_NODES || stack.length >= MAX_DEPTH)
       throw new InspectParseError('structure-limit', 'The XML exceeds the structure limits.');
   }
-  parser.on('error', () => {
-    throw new InspectParseError('invalid-document', 'The file is not valid XML.');
-  });
-  parser.on('doctype', () => {
+  let doctype = false;
+  let unresolved = false;
+  parser.on('error', (error) => {
+    // > The parser keeps such a reference as text, so nothing is expanded or loaded.
+    if (doctype && error.message.endsWith('undefined entity.')) {
+      unresolved = true;
+      return;
+    }
+    const line = /^(\d+):/.exec(error.message)?.[1];
     throw new InspectParseError(
-      'xml-doctype',
-      'Inspect does not accept XML document type declarations.',
+      'invalid-document',
+      'The file is not valid XML.' + (line ? ` The parser stopped in line ${line}.` : ''),
     );
+  });
+  // !! The parser only skips the declaration. It loads no DTD and defines no entity from it.
+  parser.on('doctype', () => {
+    doctype = true;
   });
   parser.on('opentagstart', () => {
     tagStart = Math.max(0, text.lastIndexOf('<', parser.position - 1));
@@ -131,7 +144,7 @@ function parseXml(text: string): Element {
   parser.on('cdata', appendText);
   parser.write(text).close();
   if (!root) throw new InspectParseError('invalid-document', 'The file is not valid XML.');
-  return root;
+  return { root, unresolved };
 }
 
 type Step = {
@@ -212,8 +225,9 @@ function parsePath(input: string, absolute: boolean): Step[] {
 }
 
 class QueryWork {
-  private remaining = MAX_WORK;
   complete = true;
+
+  constructor(private remaining = MAX_QUERY_OPERATIONS) {}
 
   visit(): boolean {
     if (this.remaining > 0) {
@@ -405,8 +419,8 @@ export function inspectXml(text: string, options: InspectOptions): InspectResult
     throw new InspectQueryError('xml-fields', 'XML fields are available only in select mode.');
   if ((mode === 'find') !== Boolean(matchesText))
     throw new InspectQueryError('xml-match', 'Supply literal match text only for XML find mode.');
-  const root = parseXml(text.replace(/^\uFEFF/, ''));
-  const work = new QueryWork();
+  const { root, unresolved } = parseXml(text.replace(/^\uFEFF/, ''));
+  const work = new QueryWork(options.maxWork);
   const seen = new Set<XmlNode>();
   const matches: XmlNode[] = [];
   for (const { steps } of queries) {
@@ -491,6 +505,11 @@ export function inspectXml(text: string, options: InspectOptions): InspectResult
   }
   result.queryComplete = work.complete;
   result.sampled = summary.sampled;
+  if (unresolved)
+    diagnostic(
+      'xml-entities',
+      'Entities that only the DOCTYPE defines are shown as written, such as &name;.',
+    );
   if (!work.complete) {
     delete result.totalMatches;
     diagnostic('query-limit', 'The XML inspection reached its work limit.');

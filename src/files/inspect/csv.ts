@@ -3,8 +3,8 @@ import { InspectParseError, type InspectNode, type InspectSpan } from './adapter
 
 const DELIMITERS = [',', ';', '\t', '|'] as const;
 const MAX_COLUMNS = 512;
-const MAX_ROWS = 10_000;
-const MAX_NODES = 50_000;
+const MAX_ROWS = 10_000_000;
+const MAX_NODES = 50_000_000;
 const MAX_RECORD_BYTES = 2 * 1024 * 1024;
 const SAMPLE_ROWS = 16;
 
@@ -80,7 +80,11 @@ function recordSpans(input: Buffer) {
   };
 }
 
-export function parseInspectCsv(text: string, options: InspectCsvOptions = {}): InspectNode[] {
+export function parseInspectCsv(
+  text: string,
+  options: InspectCsvOptions = {},
+  maxRows = MAX_ROWS,
+): InspectNode[] {
   const input = Buffer.from(text, 'utf8');
   const delimiter = options.delimiter ?? detectDelimiter(input);
   const spanAt = recordSpans(input);
@@ -108,11 +112,11 @@ export function parseInspectCsv(text: string, options: InspectCsvOptions = {}): 
         if (cells.length > names.length) {
           throw new InspectParseError(
             'extra-csv-fields',
-            'A CSV row has more fields than its columns.',
+            `A CSV row has more fields than its columns. The parser stopped in line ${span.startLine}.`,
           );
         }
         nodes += 1 + cells.length;
-        if (nodes > MAX_NODES || rows.length >= MAX_ROWS) throw structureLimit();
+        if (nodes > MAX_NODES || rows.length >= maxRows) throw structureLimit();
         rows.push({
           kind: 'object',
           span,
@@ -133,7 +137,11 @@ export function parseInspectCsv(text: string, options: InspectCsvOptions = {}): 
       error.code === 'CSV_MAX_RECORD_SIZE'
     )
       throw structureLimit();
-    throw new InspectParseError('invalid-document', 'The file is not valid CSV.');
+    const line =
+      error instanceof Error && 'lines' in error && typeof error.lines === 'number'
+        ? ` The parser stopped in line ${error.lines}.`
+        : '';
+    throw new InspectParseError('invalid-document', 'The file is not valid CSV.' + line);
   }
   return [
     {

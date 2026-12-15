@@ -11,7 +11,7 @@ import {
   type Node as YamlNode,
 } from 'yaml';
 
-export type InspectFormat = 'json' | 'toml' | 'yaml' | 'xml' | 'csv' | 'markdown';
+export type InspectFormat = 'json' | 'jsonl' | 'toml' | 'yaml' | 'xml' | 'csv' | 'markdown';
 export type InspectSpan = { startLine: number; endLine: number };
 export type InspectNode = (
   | { kind: 'object'; entries: { key: string; node: InspectNode }[] }
@@ -23,13 +23,17 @@ export type InspectNode = (
   | { kind: 'date' | 'time' | 'datetime'; value: string }
 ) & { span?: InspectSpan };
 
+/** What a parser had to leave out or read differently. It reaches the agent as a diagnostic. */
+export type InspectNote = { code: string; message: string };
+
 type ObjectNode = Extract<InspectNode, { kind: 'object' }>;
 type Collection = Extract<InspectNode, { kind: 'array' | 'object' }>;
 
 const MAX_DEPTH = 64;
-const MAX_EXPANDED_NODES = 50_000;
-const MAX_JSON_NODES = 700_000;
-const MAX_YAML_ALIASES = 128;
+/** A backstop. The memory and time of the parser process usually end first. */
+const MAX_NODES = 50_000_000;
+/** A few nested aliases can stand for billions of values, so what they expand to is counted. */
+const MAX_ALIASED_NODES = 2_000_000;
 const TOML_DUPLICATE_MESSAGE = new TomlError('dupe-keys', 0, 1, 0).message;
 
 export class InspectParseError extends Error {
@@ -41,12 +45,22 @@ export class InspectParseError extends Error {
   }
 }
 
-function invalid() {
-  return new InspectParseError('invalid-document', 'The file is not valid in the detected format.');
+function at(line?: number) {
+  return line === undefined ? '' : ` The parser stopped in line ${line}.`;
 }
 
-function duplicate() {
-  return new InspectParseError('duplicate-key', 'An object or table contains a duplicate key.');
+function invalid(line?: number) {
+  return new InspectParseError(
+    'invalid-document',
+    'The file is not valid in the detected format.' + at(line),
+  );
+}
+
+function duplicate(line?: number) {
+  return new InspectParseError(
+    'duplicate-key',
+    'An object or table contains a duplicate key.' + at(line),
+  );
 }
 
 function unsupported() {
@@ -57,7 +71,7 @@ function unsupported() {
 }
 
 class NodeBudget {
-  constructor(private remaining = MAX_EXPANDED_NODES) {}
+  constructor(private remaining = MAX_NODES) {}
 
   take(depth: number) {
     if (depth > MAX_DEPTH || --this.remaining < 0)
@@ -106,17 +120,17 @@ function validateKey(key: string) {
   if (/[\uD800-\uDFFF]/u.test(key)) throw unsupported();
 }
 
-function parseJson(text: string): InspectNode {
+/** `firstLine` counts the lines before `text`, for a text that is one line of a file. */
+function parseJson(text: string, budget: NodeBudget, firstLine = 0): InspectNode {
   type Frame =
     | { node: ObjectNode; seen: Set<string>; key?: string }
     | { node: Extract<InspectNode, { kind: 'array' }> };
   const frames: Frame[] = [];
-  const budget = new NodeBudget(MAX_JSON_NODES);
   let root: InspectNode | undefined;
 
   function append(node: InspectNode, line: number) {
     budget.take(frames.length);
-    node.span = { startLine: line + 1, endLine: line + 1 };
+    node.span = { startLine: firstLine + line + 1, endLine: firstLine + line + 1 };
     const parent = frames.at(-1);
     if (!parent) root = node;
     else if ('seen' in parent && parent.key !== undefined) {
@@ -129,7 +143,7 @@ function parseJson(text: string): InspectNode {
   function end(_offset: number, _length: number, line: number) {
     const frame = frames.pop();
     if (!frame?.node.span) throw invalid();
-    frame.node.span.endLine = line + 1;
+    frame.node.span.endLine = firstLine + line + 1;
   }
 
   // > Build the query tree directly from parser events. A separate syntax tree
@@ -142,11 +156,11 @@ function parseJson(text: string): InspectNode {
         append(node, line);
         frames.push({ node, seen: new Set<string>() });
       },
-      onObjectProperty(key) {
+      onObjectProperty(key, _offset, _length, line) {
         const frame = frames.at(-1);
         if (!frame || !('seen' in frame)) throw invalid();
         validateKey(key);
-        if (frame.seen.has(key)) throw duplicate();
+        if (frame.seen.has(key)) throw duplicate(firstLine + line + 1);
         frame.seen.add(key);
         frame.key = key;
       },
@@ -168,8 +182,8 @@ function parseJson(text: string): InspectNode {
           );
         else throw invalid();
       },
-      onError() {
-        throw invalid();
+      onError(_error, _offset, _length, line) {
+        throw invalid(firstLine + line + 1);
       },
     },
     { disallowComments: true },
@@ -178,14 +192,49 @@ function parseJson(text: string): InspectNode {
   return root;
 }
 
+/** One JSON value per line, read as a list. A log that is still being written may end in half a line. */
+function parseJsonLines(text: string, budget: NodeBudget, notes: InspectNote[]): InspectNode {
+  const items: InspectNode[] = [];
+  budget.take(0);
+  let start = 0;
+  let line = 0;
+  while (start < text.length) {
+    const found = text.indexOf('\n', start);
+    const end = found < 0 ? text.length : found;
+    const source = text.slice(start, end);
+    if (source.trim()) {
+      try {
+        items.push(parseJson(source, budget, line));
+      } catch (error) {
+        const unfinished = found < 0 && items.length > 0;
+        if (
+          !unfinished ||
+          !(error instanceof InspectParseError) ||
+          error.code === 'structure-limit'
+        )
+          throw error;
+        notes.push({
+          code: 'incomplete-line',
+          message: `Line ${line + 1}, the last one, is not complete and is left out.`,
+        });
+      }
+    }
+    start = end + 1;
+    line++;
+  }
+  return { kind: 'array', items, span: { startLine: 1, endLine: Math.max(1, line) } };
+}
+
 function parseToml(text: string, budget: NodeBudget): InspectNode {
   const lines = sourceLines(text);
   let top: AST.TOMLTopLevelTable;
   try {
     [top] = parseTOML(text, { tomlVersion: '1.0' }).body;
   } catch (error) {
-    if (error instanceof TomlError && error.message === TOML_DUPLICATE_MESSAGE) throw duplicate();
-    throw error;
+    if (!(error instanceof TomlError)) throw error;
+    throw error.message === TOML_DUPLICATE_MESSAGE
+      ? duplicate(error.lineNumber)
+      : invalid(error.lineNumber);
   }
 
   const members = new WeakMap<ObjectNode, Map<string, InspectNode>>();
@@ -288,7 +337,14 @@ const yamlTags = new Set(
   ['str', 'null', 'bool', 'int', 'float', 'map', 'seq'].map((tag) => 'tag:yaml.org,2002:' + tag),
 );
 
-function parseYaml(text: string, budget: NodeBudget): InspectNode[] {
+/** A key as the file writes it, because numbers such as the `200:` of an API are common keys. */
+function yamlKey(key: unknown): string {
+  if (!isScalar(key)) throw unsupported();
+  if (typeof key.value === 'string') return key.value;
+  return key.source ?? String(key.value);
+}
+
+function parseYaml(text: string, budget: NodeBudget, notes: InspectNote[]): InspectNode[] {
   const lines = sourceLines(text);
   const documents = parseAllDocuments(text, {
     schema: 'core',
@@ -297,11 +353,18 @@ function parseYaml(text: string, budget: NodeBudget): InspectNode[] {
     intAsBigInt: true,
     prettyErrors: false,
   });
-  let aliasCount = 0;
-  return documents.map((document) => {
-    if (document.errors.some(({ code }) => code === 'DUPLICATE_KEY')) throw duplicate();
-    if (document.errors.length) throw invalid();
-    if (document.warnings.length || document.directives.yaml.version !== '1.2') throw unsupported();
+  const aliased = new NodeBudget(MAX_ALIASED_NODES);
+  const tags = new Set<string>();
+  const roots = documents.map((document) => {
+    const repeated = document.errors.find(({ code }) => code === 'DUPLICATE_KEY');
+    if (repeated) throw duplicate(lines(...repeated.pos).startLine);
+    const [broken] = document.errors;
+    if (broken) throw invalid(lines(...broken.pos).startLine);
+    if (document.directives.yaml.version !== '1.2')
+      notes.push({
+        code: 'yaml-version',
+        message: `The file declares YAML ${document.directives.yaml.version} and is read as YAML 1.2, where words such as yes and no are text.`,
+      });
 
     const anchors = new Map<string, YamlNode>();
     const aliases = new WeakMap<YamlNode, YamlNode>();
@@ -325,12 +388,12 @@ function parseYaml(text: string, budget: NodeBudget): InspectNode[] {
     const active = new Set<YamlNode>();
     function convert(value: unknown, depth: number): InspectNode {
       budget.take(depth);
+      if (active.size) aliased.take(depth);
       if (value === null) return { kind: 'null' };
-      if (!isNode(value) || (value.tag && !yamlTags.has(value.tag))) throw unsupported();
+      if (!isNode(value)) throw unsupported();
+      if (value.tag && !yamlTags.has(value.tag)) tags.add(value.tag);
       const span = value.range ? lines(value.range[0], value.range[1]) : undefined;
       if (isAlias(value)) {
-        if (++aliasCount > MAX_YAML_ALIASES)
-          throw new InspectParseError('alias-limit', 'The document exceeds the YAML alias limit.');
         const target = aliases.get(value);
         if (!target || active.has(target))
           throw new InspectParseError('cyclic-alias', 'A YAML alias refers to an enclosing node.');
@@ -342,16 +405,14 @@ function parseYaml(text: string, budget: NodeBudget): InspectNode[] {
       if (isMap(value)) {
         const seen = new Set<string>();
         const entries = value.items.map(({ key, value: member }) => {
-          if (
-            !isScalar(key) ||
-            typeof key.value !== 'string' ||
-            (key.tag && !yamlTags.has(key.tag))
-          )
-            throw unsupported();
-          validateKey(key.value);
-          if (seen.has(key.value)) throw duplicate();
-          seen.add(key.value);
-          return { key: key.value, node: convert(member, depth + 1) };
+          const name = yamlKey(key);
+          validateKey(name);
+          if (seen.has(name))
+            throw duplicate(
+              isNode(key) && key.range ? lines(key.range[0], key.range[1]).startLine : undefined,
+            );
+          seen.add(name);
+          return { key: name, node: convert(member, depth + 1) };
         });
         return { kind: 'object', entries, ...(span && { span }) };
       }
@@ -371,21 +432,30 @@ function parseYaml(text: string, budget: NodeBudget): InspectNode[] {
     }
     return convert(document.contents, 0);
   });
+  if (tags.size)
+    notes.push({
+      code: 'yaml-tags',
+      message: `Values are shown without their tags: ${[...tags].slice(0, 5).join(', ')}${tags.size > 5 ? ' and more' : ''}.`,
+    });
+  return roots;
 }
 
 export function parseInspectDocuments(
   text: string,
   format: Exclude<InspectFormat, 'xml' | 'csv' | 'markdown'>,
+  notes: InspectNote[] = [],
 ): InspectNode[] {
   const budget = new NodeBudget();
   try {
     switch (format) {
       case 'json':
-        return [parseJson(text)];
+        return [parseJson(text, budget)];
+      case 'jsonl':
+        return [parseJsonLines(text, budget, notes)];
       case 'toml':
         return [parseToml(text, budget)];
       case 'yaml':
-        return parseYaml(text, budget);
+        return parseYaml(text, budget, notes);
     }
   } catch (error) {
     if (error instanceof InspectParseError) throw error;

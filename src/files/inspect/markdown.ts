@@ -93,7 +93,7 @@ function rejectUnsupportedOptions(options: InspectOptions) {
   )
     throw new InspectQueryError(
       'markdown-options',
-      'Markdown supports heading exploration and line-range retrieval only.',
+      'Markdown supports heading exploration and line-range retrieval only. Search it with Grep.',
     );
 }
 
@@ -138,7 +138,12 @@ function inspectHeadings(headings: Heading[], options: InspectOptions): InspectR
     result.nextOffset = offset + consumed;
     result.outputOmitted = true;
   }
-  if (headings.length === 0) result.queryComplete = true;
+  if (headings.length === 0) {
+    result.queryComplete = true;
+    result.diagnostics = [
+      { code: 'no-headings', message: 'The file has no headings. Read it with lines.' },
+    ];
+  }
   return result;
 }
 
@@ -216,6 +221,45 @@ function inspectLines(text: string, lines: Line[], options: InspectOptions): Ins
   return result;
 }
 
+/** A heading as a reader would type it: without marks, emphasis or case. */
+function normal(heading: string): string {
+  return heading
+    .replace(/^#+\s*/, '')
+    .replace(/[*_`]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** The lines of the section under a heading. Several matches come back as headings to choose from. */
+function inspectSection(text: string, headings: Heading[], options: InspectOptions) {
+  const wanted = normal(options.section!);
+  let matches = headings.filter(({ heading }) => normal(heading) === wanted);
+  if (!matches.length) matches = headings.filter(({ heading }) => normal(heading).includes(wanted));
+  const [match] = matches;
+  if (!match)
+    throw new InspectQueryError(
+      'section-missing',
+      'No heading matches this section. Call the tool without section to list the headings.',
+    );
+  if (matches.length > 1) {
+    const { lines: _, section: __, ...rest } = options;
+    const result = inspectHeadings(matches, rest);
+    result.diagnostics = [
+      ...(result.diagnostics ?? []),
+      { code: 'section-ambiguous', message: 'Several headings match. Read one with lines.' },
+    ];
+    return result;
+  }
+  const lines = { start: match.startLine, end: match.endLine };
+  return inspectLines(text, linesOf(text), { ...options, lines });
+}
+
+/** Front matter is no Markdown: its last line and the closing `---` would read as a heading. */
+function withoutFrontMatter(source: string): string {
+  const matter = /^---\n[\s\S]*?\n---(?=\n|$)/.exec(source)?.[0];
+  return matter ? matter.replace(/[^\n]/g, ' ') + source.slice(matter.length) : source;
+}
+
 /** Return a bounded Markdown heading outline or the requested source lines. */
 export function inspectMarkdown(text: string, options: InspectOptions): InspectResult {
   rejectUnsupportedOptions(options);
@@ -225,8 +269,14 @@ export function inspectMarkdown(text: string, options: InspectOptions): InspectR
       'markdown-mode',
       'Markdown supports auto, structure, and get modes.',
     );
-  if (mode === 'get') return inspectLines(text, linesOf(text), options);
+  if (options.section !== undefined && (mode !== 'get' || options.lines !== undefined))
+    throw new InspectQueryError('markdown-section', 'Give section or lines, in get mode.');
+  if (mode === 'get' && options.section === undefined)
+    return inspectLines(text, linesOf(text), options);
   // > Lezer splits at LF. Normalize only the outline input and map its offsets to line numbers.
-  const source = text.replace(/\r\n?/g, '\n');
-  return inspectHeadings(headingsOf(source, linesOf(source)), options);
+  const source = withoutFrontMatter(text.replace(/\r\n?/g, '\n'));
+  const headings = headingsOf(source, linesOf(source));
+  return mode === 'get'
+    ? inspectSection(text, headings, options)
+    : inspectHeadings(headings, options);
 }

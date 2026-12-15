@@ -36,9 +36,9 @@ test('XML overview compresses repeated elements using reusable namespace paths',
       },
     ],
   });
-  expect(inspect(xml, { paths: [services], mode: 'get' }).entries.map(({ path }) => path)).toEqual([
-    services + '[1]',
-    services + '[2]',
+  expect(inspect(xml, { paths: [services], mode: 'get' }).entries).toMatchObject([
+    { path: services + '[1]' },
+    { path: services + '[2]' },
   ]);
 });
 
@@ -97,6 +97,7 @@ test('XML omits the whole projected record when its query work runs out', () => 
     mode: 'select',
     paths: ['/r'],
     fields: ['a[1]', 'missing', 'z'],
+    maxWork: 50_000,
   });
   expect(result).toMatchObject({
     entries: [],
@@ -107,8 +108,7 @@ test('XML omits the whole projected record when its query work runs out', () => 
   expect(result.nextOffset).toBeUndefined();
 });
 
-test('XML rejects DTDs, unsupported XPath, and malformed markup', () => {
-  expect(() => inspect('<!DOCTYPE r SYSTEM "file:///unavailable"><r/>')).toThrow('document type');
+test('XML rejects unsupported XPath and malformed markup', () => {
   expect(() => inspect('<r>&unknown;</r>')).toThrow('valid XML');
   expect(() => inspect('<r/>', { paths: ['//r'] })).toThrow('selector');
   expect(() => inspect('<r/>', { paths: ['/r[document("file:///unavailable")]'] })).toThrow(
