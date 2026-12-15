@@ -56,7 +56,8 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [Method](Explanations.md#the-three-methods) | `design`, `plan` and `goal` in `plugin/skills/` | A skill that guides an agent through one kind of work. |
 | [Glossary skill](Explanations.md#the-three-methods) | `plugin/skills/glossary/SKILL.md` | The built skill that gives agents the work terms. |
 | [Dev routine](Explanations.md#dev-routines) | `just` recipe, package script, or script in `agents/dev/` | A command that a repository keeps for a recurring job. |
-| [Session-start hook](Explanations.md#dev-routines) | `plugin/hooks/hooks.json` | Puts the list of dev routines into the context of a Claude Code session. |
+| [Repository state](Explanations.md#repository-state) | `src/repository/` | Where the branch, the worktrees, the pull requests and the busy agents of a repository stand when a session starts. |
+| [Session-start hook](Explanations.md#the-server) | `plugin/hooks/hooks.json` | Puts the list of dev routines and the repository state into the context of a Claude Code session. |
 | [Deliver](Explanations.md#deliver) | The six `git_deliver_*` tools in `src/deliver/` | Commit, push, pull request, comment and merge by fixed rules. |
 | [Seam, engine and host](Explanations.md#engine-host-and-seam) | `src/deliver/seam.ts`, `src/deliver/engine.ts` | The contract of Deliver, the part that delivers, and the part that says who may. |
 | [Worktree tools](Explanations.md#worktrees) | `git_worktree_create` and `git_worktree_remove` in `src/worktree/` | Create and remove a branch's own folder without losing work. |

@@ -72,6 +72,11 @@
   name, and replaces it on the next call. Other programs can read the comments with
   `readComments` from `ltcook-pantry/deliver/comments`, without a checkout.
   ([#57](https://github.com/markur4/ltcook-pantry/issues/57))
+- A Claude Code session that starts in a Git checkout also gets the state of its
+  repository: how far the branch and the local `main` are from the remote, the eight
+  worktrees that changed last with their last commit and uncommitted files, the three open
+  pull requests that were updated last, and up to six other busy Claude Code sessions. The
+  hook fetches first, with the GitHub CLI's login.
 
 ### 🛠️ Changed
 

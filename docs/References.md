@@ -36,7 +36,8 @@ work. Update this page in the same change that closes an issue.
 | `design`, `plan`, `goal` | Both, separate texts | Ready | Skills that guide an agent from an idea to an approved plan, or toward a goal. | Not measured. They bring fixed templates and approval rules. |
 | `glossary` | Both: the pantry's is built from [Domain terminology](Explanations.md#domain-terminology) | Ready | Gives agents the seven work terms, so that instructions need no copy of them. | Not measured. Claude Code has no such terms. |
 | `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
-| Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session. | Measured together with `dev_routines_list`. |
+| Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session, and the repository state after it. | The list is measured together with `dev_routines_list`. |
+| Repository state | Pantry. LTCook has a part of it in `ltcook_ried` | Ready | Tells a session how far its branch is from the remote, and which worktrees, pull requests and other agents are active. | Not measured, because the sandbox of `claude plugin eval` blocks `git`. In 21 of 38 recorded sessions, agents edited without a step that can reveal an outdated checkout ([decision](Design.md#show-the-state-of-the-repository-at-session-start)). |
 | Server instructions and tool descriptions | Pantry | Ready, [effect open](https://github.com/markur4/ltcook-pantry/issues/3) | Tell the model when to use the dev routine list and the Deliver tools, and that reading stays with plain Git. | Not measured. The sandbox of `claude plugin eval` blocks `git`, so the choice of tools cannot be measured yet ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). |
 | `git_deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request, checks, and the comments and reviews since the last push. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). |
 | `git_deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
@@ -94,7 +95,8 @@ against it. The counts from session logs come from one computer and one author.
 - **`ltcook_workspace`** is no tool. It is the name of an MCP server of LTCook.
 - **`ltcook_ried`** is one tool with several sections: inventory, Git details, a
   directory map, a source outline and workflows. Only the outline has a row here. The
-  workflows section is what `dev_routines_list` does in the pantry.
+  workflows section is what `dev_routines_list` does in the pantry, and the repository
+  state has a part of the Git details.
 
 _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 
@@ -108,7 +110,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | --- | --- |
 | Node.js 22 or newer | Every tool and the session-start hook |
 | Git 2.38 or newer | Deliver and worktrees |
-| [GitHub CLI](https://cli.github.com), logged in | Pull requests, and `via: "gh"` |
+| [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the dev routine list |
 | podman or Docker, or the address of a SearXNG instance | The four web tools. Without one of them, the server leaves the web tools out. |
 
@@ -127,12 +129,12 @@ the `PATH` that Windows gives it.
 | --- | --- | --- | --- |
 | `design`, `plan`, `goal` and `glossary` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | Deliver, worktree, file and web tools, and `dev_routines_list` | Yes | Server configured, tool calls untested | No |
-| Dev routine list at session start | Yes | Not tested | No |
+| Dev routine list and repository state at session start | Yes | Not tested | No |
 | `web-researcher` subagent | Yes | No | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
 
 The session-start hook is a Claude Code file. Another harness can print the same
-list by starting `node plugin/server/pantry.mjs session-start` in the repository.
+text by starting `node plugin/server/pantry.mjs session-start` in the repository.
 
 `plugin/` also has an [Agent Plugins 1.0](https://agent-plugins.org/specification)
 manifest, and its `skills/` folder follows [Agent Skills](https://agentskills.io).
@@ -185,7 +187,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Command | Result |
 | --- | --- |
 | `node plugin/server/pantry.mjs` | Starts the MCP server on standard input and output. |
-| `node plugin/server/pantry.mjs session-start` | Prints the [dev routine list](Explanations.md#dev-routines) of the current directory, or of the `cwd` in a hook's JSON input. Prints nothing when there are none or when something fails. |
+| `node plugin/server/pantry.mjs session-start` | Prints the [dev routine list](Explanations.md#dev-routines) and the [repository state](Explanations.md#repository-state) of the current directory, or of the `cwd` in a hook's JSON input. Leaves out the session that the input names in `session_id`. Prints nothing for a folder that has no dev routines and is no Git checkout, and leaves out what fails. |
 | `node plugin/server/pantry.mjs worktree-hook create` | Answers Claude Code's WorktreeCreate hook. |
 | `node plugin/server/pantry.mjs worktree-hook remove` | Answers Claude Code's WorktreeRemove hook. |
 
@@ -196,6 +198,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Comments in `git_deliver_status` | The newest 100 comments, the newest 100 reviews and the first 100 line comments of each review are read. The newest 20 since the last push are shown, with 2,000 characters each. `moreNew` counts the other new ones, and `notRead` counts those beyond the 100. |
 | Text for `git_deliver_comment` | 65,000 characters |
 | Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
+| Repository state | The 8 worktrees that changed last, 3 pull requests and 6 busy sessions. Further worktrees and sessions are counted. A name or title is cut at 90 characters. The fetch may take 6 seconds, and everything together 9. |
 | `file_inspect`, whole file | Under 4,000 characters |
 | `file_inspect`, overview | About 2,000 characters and a header line |
 | `file_inspect`, one value or section | 8,000 characters. A longer section is cut at a line and names the offset and limit for Read to go on. |

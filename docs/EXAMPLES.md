@@ -6,6 +6,7 @@
 - [A change from worktree to merge](#a-change-from-worktree-to-merge)
 - [Instructions that use the work terms](#instructions-that-use-the-work-terms)
 - [The dev routine list without Claude Code](#the-dev-routine-list-without-claude-code)
+- [The repository state at session start](#the-repository-state-at-session-start)
 
 Each example is complete and says when to choose it. The results were recorded with the
 server of this repository in a small scratch repository; long commit IDs and temporary
@@ -208,5 +209,28 @@ agents/dev/, run with: agents/dev/<file>
 Refresh or filter this list with the dev_routines_list tool.
 ```
 
-The comment above a recipe or at the top of a script becomes its description. A
-repository without dev routines prints nothing.
+The comment above a recipe or at the top of a script becomes its description. The folder
+is no Git checkout, so nothing follows. In a checkout, the next example comes after the list.
+
+<br>
+
+# The repository state at session start
+
+Choose this to see what a Claude Code session learns about other work. The names are
+invented, and the form is that of the server. The session was started on `main`, another
+agent works in the worktree `feat/pie`, and somebody merged three commits in the meantime:
+
+```text
+State of this repository at 16:41. Others may be working in it too, so check again before you rely on it.
+main is 3 commits behind origin/main.
+Worktrees, the most recently changed first:
+- feat/pie: last commit 4 min ago, 2 uncommitted files, last changed less than a minute ago. /home/cook/_WORKTREES/menu/feat/pie
+- main (this session): last commit 20 h ago. /home/cook/menu
+Open pull requests, the 3 most recently updated:
+- #12 (draft): feat/pie, "feat: 🥧 add a pie", updated 3 min ago
+- #11: from outside the repository, title not shown, updated 2 days ago
+Other Claude Code sessions that are busy now. Each may work outside the folder it was started in:
+- "Pie recipe", busy for 9 min, started in /home/cook/menu
+```
+
+Print it for a checkout of your own with the command of the example above.

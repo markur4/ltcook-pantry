@@ -52,7 +52,9 @@ everything reusable follows a standard that other harnesses read too.
 - The packaged server works on a repository in WSL when Windows starts it, and
   finds there the programs that the user's terminal finds.
 - A session in a repository with dev routines has their list in its context from
-  the first turn. A repository without dev routines adds nothing.
+  the first turn. A repository without dev routines adds no list.
+- A session in a Git checkout has the repository's state in its context. Outside one, or
+  when something fails, the session starts without it.
 - Listing dev routines runs no code of the repository.
 
 ## Architecture
@@ -324,6 +326,41 @@ place in the pantry are in the
 - **Evidence:** Claude Code 2.1.345 on Windows loaded the plugin, started the hook
   without a shell and received the list for a repository in WSL. From Windows the
   command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
+
+### Show the state of the repository at session start
+
+- **Context:** Several agents work in the same repositories at once. An agent that starts
+  in an outdated checkout searches and edits old files, and nothing tells it so.
+- **Evidence for the need:** In the author's session logs, agents looked at the local Git
+  state before their first edit in 36 of 38 sessions. Only 17 ran something that can
+  reveal an outdated checkout, such as `git fetch`. All of them had listed files, and
+  about 24 of nearly 33,000 calls failed because a program was missing. The state therefore
+  has no folder map and no list of programs. The logs do not show how often an outdated
+  checkout did harm.
+- **Decision:** The session-start hook prints the distance from the remote, the worktrees,
+  the three open pull requests that were updated last, and the busy Claude Code sessions.
+  It has no tool of its own. `git_deliver_status` answers for one branch later on.
+- **Fetch with the GitHub CLI's login:** A hook has nobody to ask, and an SSH key may wait
+  for an approval at every session start. The pull requests need that login anyway. A
+  remote outside GitHub is not fetched, and the text says so. The fetch leaves `FETCH_HEAD`
+  alone, because another agent may be about to merge it.
+- **Busy agents:** Claude Code keeps a file per open session with its name, folder and
+  status. No documentation of these files was found, so a new version can end this part, and
+  only this part. Busy sessions are listed, up to six, because the folder misleads: each of
+  13 open sessions named the same repository, and several of them worked in another. The
+  WSL side is read only when the repository or the hook runs in WSL, so a Windows session
+  in a Windows repository does not list WSL sessions. Covering that case needs a way to
+  find the WSL distribution from Windows, which is not built.
+- **Titles from outside:** Anyone can open a pull request in a public repository. Its title
+  would enter every session without being asked for, so it is shown only for owners,
+  members and collaborators.
+- **Alternatives:** A tool on request, which an agent calls only when it already suspects
+  something. Codex sessions from their log files, left out until somebody misses them.
+- **Trade-offs:** The text has about 1,000 to 1,900 characters in the repositories tried,
+  per session start and compaction. The hook takes about 1 to 1.5 s in WSL. Started from
+  Windows for a repository in WSL it takes about 3.5 s instead of 0.7 s, because each Git
+  command there costs about 0.2 s.
+- **Limits:** The effect on an agent's work is not measured. The eval sandbox blocks `git`.
 
 ### List the root's dev routines in a subfolder too
 

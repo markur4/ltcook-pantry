@@ -437,7 +437,7 @@ function samePlace(one: Place, other: Place): boolean {
 }
 
 /** Whether `directory` is `folder` or lies inside it. */
-function within(place: Place, directory: string, folder: string): boolean {
+export function within(place: Place, directory: string, folder: string): boolean {
   const { relative, isAbsolute, sep } = rules(place);
   const way = relative(folder, directory);
   return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
