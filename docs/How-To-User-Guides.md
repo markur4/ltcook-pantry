@@ -12,6 +12,7 @@
 - [Deliver changes](#deliver-changes)
   - [Let deliveries run without prompts](#let-deliveries-run-without-prompts)
   - [Deliver while your SSH key or signer does not answer](#deliver-while-your-ssh-key-or-signer-does-not-answer)
+  - [Keep a report in one comment](#keep-a-report-in-one-comment)
   - [Give a branch its own worktree](#give-a-branch-its-own-worktree)
   - [Give Claude Code's own worktrees the same rules](#give-claude-codes-own-worktrees-the-same-rules)
 - [Find and read](#find-and-read)
@@ -74,7 +75,7 @@ These steps are for Claude Code:
    session that was already open has the plugin once it is resumed.
 3. Ask the session which command runs the checks. It can answer from the list of
    dev routines that the plugin put into its context, without calling a tool.
-4. Ask which pantry tools it has. It names the five `deliver_*` tools, the two
+4. Ask which pantry tools it has. It names the six `deliver_*` tools, the two
    `worktree_*` tools, `dev_routines_list` and `file_inspect`. The four `web_*` tools
    appear only where their [requirements](References.md#requirements) are met.
 
@@ -214,7 +215,22 @@ When Git reports its signer as broken, for example with `connection refused` or 
 file or directory`, `deliver_commit` commits without a signature, and the result names the
 signing failure. A signer that waits for an approval times out instead, and the call stops
 with a message. The remote keeps its address, and Git keeps its own login settings. For a
-pull request, `deliver_pr` and `deliver_merge` always use the GitHub CLI's login.
+pull request and its comments, the tools always use the GitHub CLI's login.
+
+## Keep a report in one comment
+
+A plan, a checklist or a report often changes while the work goes on. Ask the agent to keep
+it in a comment with a name, for example:
+
+> Post the test results as the comment "report" and update it after each run.
+
+The agent calls `deliver_comment` with that name. The first call writes the comment, and each
+later call replaces its text. GitHub does not display the name. After a merge the branch is
+gone, so the agent names the number of the pull request.
+
+Do not edit such a comment on GitHub, because the next call replaces it. Write a comment of
+your own instead. `deliver_status` shows it to the agent until the next push, also when you
+and the agent use the same account.
 
 ## Give a branch its own worktree
 

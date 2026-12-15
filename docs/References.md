@@ -38,10 +38,11 @@ work. Update this page in the same change that closes an issue.
 | `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
 | Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session. | Measured together with `dev_routines_list`. |
 | Server instructions and tool descriptions | Pantry | Ready, [effect open](https://github.com/markur4/ltcook-pantry/issues/3) | Tell the model when to use the dev routine list and the Deliver tools, and that reading stays with plain Git. | Not measured. The sandbox of `claude plugin eval` blocks `git`, so the choice of tools cannot be measured yet ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). |
-| `deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request and checks. | Not compared with plain Git. One call replaces about three commands before a merge ([trial](Design.md#keep-all-five-deliver-tools)). |
+| `deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request, checks, and the comments and reviews since the last push. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). |
 | `deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
 | `deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
 | `deliver_pr` | Both, separate code | Ready | Opens or updates the branch's pull request. | Not compared with plain Git. Title and body need no shell quoting, and no second pull request appears. |
+| `deliver_comment` | Pantry. LTCook has `publish-document` and `publish-index` | Ready | Writes a comment on the pull request under a name, or replaces the earlier one. | Not compared with `gh`. Nobody has to search for the earlier comment, and no second one appears ([decision](Design.md#read-and-write-pull-request-comments)). |
 | `deliver_merge` | Both, separate code | Ready | Merges exactly the verified commit and cleans up. | Not compared with plain Git. One call replaces the longest script of a delivery. |
 | `worktree_create` | Pantry. LTCook has a recipe and a command | Ready | Creates a branch in its own worktree, at one agreed place and from the newest target branch. | Not compared with plain Git. Git has no agreed place and does not fetch first. |
 | `worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
@@ -50,9 +51,9 @@ work. Update this page in the same change that closes an issue.
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Pantry. LTCook has `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Ready | Search through SearXNG, which the server starts in a container when no address is set, read pages as Markdown, read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
 | `web-researcher` subagent | Pantry, Claude Code only. LTCook has none | Ready | Researches a question with the four web tools and answers with each fact's address and a quote that `web_verify` found in the page. | Answered 9 of 9 questions, as Claude Code's general-purpose subagent with WebFetch did, for 7.5 instead of 17.9 ct on Haiku 5.5, one run each ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)). |
 
-LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's five tools cover
-its status, commit, push and pr actions, and, through merge, its integrate, cleanup
-and recover actions. The Deliver rows are not compared with plain Git, because the
+LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's six tools cover
+its status, commit, push and pr actions, through merge its integrate, cleanup and recover
+actions, and a part of sync, publish-document and publish-index. The Deliver rows are not compared with plain Git, because the
 sandbox of `claude plugin eval` blocks `git`. "Separate texts" and "separate code"
 mean that a change in one repository does not reach the other.
 
@@ -65,7 +66,6 @@ against it. The counts from session logs come from one computer and one author.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
-| Pull request comments in Deliver | LTCook: the `sync`, `publish-document` and `publish-index` actions of `ltcook_deliver` | Planned, [57](https://github.com/markur4/ltcook-pantry/issues/57) | Shows comments and reviews since the last push in `deliver_status`. A tool that writes a named comment follows separately. | Expected: in six days of session logs, agents read comments or reviews by hand in 25 shell calls, and posted or updated some in others (counted in issue 57). |
 | Checks on macOS | Nowhere | Planned, [60](https://github.com/markur4/ltcook-pantry/issues/60) | Runs `just check` once on a Mac. The other part of the issue is done: other programs import the Deliver engine [by fixed names](Explanations.md#engine-host-and-seam). | Does not apply. |
 | Multi-line commands in WSL from a Windows session | Nowhere | Guide written, [56](https://github.com/markur4/ltcook-pantry/issues/56) | A [session inside WSL](How-To-User-Guides.md#run-a-session-inside-wsl) needs no detour, so no tool is planned for now. | A command of several lines in such a session is not tested yet. |
 | Semantic search | LTCook: `ltcook_repo_search` | Deferred, [13](https://github.com/markur4/ltcook-pantry/issues/13) | Finds code by meaning. | Not yet: it found the right file for three of six questions. |
@@ -149,6 +149,7 @@ defaults to `main`.
 | `deliver_commit` | `paths`\*, `message`\*, `checkout`, `unsigned` | The local branch |
 | `deliver_push` | `checkout`, `target`, `via: "gh"` | The remote branch |
 | `deliver_pr` | `title` to open one, `body`, `draft`, `checkout`, `target` | The pull request |
+| `deliver_comment` | `name`\*, `body`\*, `pullRequest` with a number, which defaults to the branch's, `checkout` | The comment with that name |
 | `deliver_merge` | `head`\*, the full ID of the verified commit, `message`, `checkout`, `target` | The target branch, then the merged branch is removed |
 | `worktree_create` | `branch`\* as `<type>/<words-with-hyphens>`, `base`, `checkout`, `via: "gh"` | A new branch and folder |
 | `worktree_remove` | `checkout`\*, `target`, `discard` with the ignored files that may go | The folder and its local branch |
@@ -192,6 +193,8 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 
 | What | Limit |
 | --- | --- |
+| Comments in `deliver_status` | The newest 100 comments and 100 reviews are read. The newest 20 since the last push are shown, with 2,000 characters each. The answer counts the rest. |
+| Text for `deliver_comment` | 65,000 characters |
 | Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
 | `file_inspect`, whole file | Under 4,000 characters |
 | `file_inspect`, overview | About 2,000 characters and a header line |
@@ -237,7 +240,9 @@ engine.
 | `DeliverBinding` (Session, Pass, Task, checkout, branch) | The host's own `Scope` type |
 | `status`, `commit`, `push`, `pr` | The same actions |
 | `integrate`, `cleanup`, `recover` | `merge`, which cleans up and can be repeated after an interruption |
-| `diff`, `history`, `sync`, `verify` | Left out. Plain Git and the repository's own checks do this. |
-| `prepare`, `publish-document`, `publish-index`, `set-lifecycle`, `abandon` | Left out. They serve managed Passes. |
+| `sync` | `status` shows new comments and reviews. Whose comments count is up to the caller. |
+| `publish-document`, `publish-index` | `comment`, which knows no document types. The caller chooses the name. |
+| `diff`, `history`, `verify` | Left out. Plain Git and the repository's own checks do this. |
+| `prepare`, `set-lifecycle`, `abandon` | Left out. They serve managed Passes. |
 | `records` and `save` (operation journal) | Left out. Each action looks at the actual state first, so it can be repeated. |
 | Repository lock | Calls to one server run one after another |

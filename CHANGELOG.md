@@ -68,6 +68,11 @@
   guides, references, examples, development and the Design, with an overview. New are a
   guide to sessions inside WSL, complete examples, and tables of every tool input,
   setting and limit.
+- `deliver_status` shows the comments, reviews and line comments since the last push, each
+  with its author. `deliver_comment` writes a comment on the pull request under a name, and
+  replaces it on the next call. Other programs can read the comments with `readComments` from
+  `ltcook-pantry/deliver/comments`, without a checkout.
+  ([#57](https://github.com/markur4/ltcook-pantry/issues/57))
 
 ### 🛠️ Changed
 
