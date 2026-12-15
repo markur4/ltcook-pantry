@@ -69,7 +69,9 @@ test.each(pages)('the table of contents of docs/%s.md lists its sections in orde
   const [title, ...sections] = headings(text).filter(({ level }) => level <= 2);
   expect(title!.level).toBe(1);
   expect(sections[0]!.level).toBe(1);
-  const contents = text.slice(0, text.indexOf('\n<br>\n'));
+  const end = text.indexOf('\n<br>\n');
+  expect(end).toBeGreaterThan(0); // < Without the spacer, the lists of the whole page would count.
+  const contents = text.slice(0, end);
   const entries = [...contents.matchAll(/^( {2})?- \[(.+)\]\(#(.+)\)$/gm)];
   expect(entries.map(([, nested, name, anchor]) => [nested ? 2 : 1, name, anchor])).toEqual(
     sections.map(({ level, title, anchor }) => [level, title, anchor]),
@@ -79,7 +81,9 @@ test.each(pages)('the table of contents of docs/%s.md lists its sections in orde
 test('every JSON example in docs/ is valid', () => {
   let examples = 0;
   for (const page of pages)
-    for (const [, json] of read(`docs/${page}.md`).matchAll(/^```json\n([\s\S]*?)^```$/gm)) {
+    for (const [, , json] of read(`docs/${page}.md`).matchAll(
+      /^( *)```json\n([\s\S]*?)^\1```$/gm,
+    )) {
       expect(() => JSON.parse(json!), `${page}: ${json!.slice(0, 80)}`).not.toThrow();
       examples++;
     }
@@ -99,5 +103,8 @@ test('the glossary skill holds the whole section of the page, and nothing after 
   const skill = glossary(page);
   expect(skill).toStartWith('---\nname: glossary\n');
   expect(skill).toEndWith('A Pan holds soup.\n\n## Use the terms\n\nSay Pan.\n');
-  expect(() => glossary('# Explanations\n\nNo terms.\n')).toThrow('Domain terminology');
+  expect(glossary('## Domain terminology\n\nA Pan holds soup.\n')).toEndWith('A Pan holds soup.\n');
+  expect(() => glossary('# Explanations\n\nNo terms.\n')).toThrow('has no section');
+  const linked = '## Domain terminology\n\nA Pan holds [soup](Soup.md).\n';
+  expect(() => glossary(linked)).toThrow('Soup.md');
 });

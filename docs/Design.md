@@ -198,6 +198,9 @@ place in the pantry are in the
   without a signature. Deliver never chooses either after a timeout or a refusal,
   because silence can be a person's answer too. Both inputs are visible in a
   permission prompt.
+- **A broken signer is different:** Git can report that the signer is missing, stopped or
+  unreachable. No person was asked then, so `deliver_commit` commits without a signature
+  and the result names the failure. Any other signing error stops the commit.
 - **Pull requests:** `pr` and `merge` need the GitHub CLI's login anyway, so their
   Git commands use it as well, and an SSH key is not involved.
 - **One command only:** The login is passed as options of a single Git command, which
@@ -693,11 +696,14 @@ place in the pantry are in the
   [sync policy](README.md#keep-the-glossary-and-its-skill-in-sync) holds the rules.
 - **Rationale:** People and agents read the same text, each where they look for it. The
   place and the heading are those of LTCook's glossary.
-- **Alternatives:** A file inside the `design` skill, as in version 0.14.0. It reached
-  every installation, but other instructions could name it only by its path, and people did
-  not find it in `docs/`. The page in `docs/` alone, which no installed plugin contains.
-  The skill as the source with a link from `docs/`, which hides a policy for people inside
-  a package for agents. A link to LTCook's glossary, which breaks requirement 4.
+- **Alternatives:**
+  1. A file inside the `design` skill, as in version 0.14.0. Every installation had it, but
+     other instructions could name it only by its path, and people did not find it in
+     `docs/`.
+  2. Only the page in `docs/`. No installed plugin contains that page.
+  3. The skill as the source, with a link from `docs/`. People would then have to read and
+     change the terms in a file that is written for agents.
+  4. A link to LTCook's glossary. It breaks requirement 4.
 - **Exception to requirement 2:** The skill was not measured against plain Claude Code. It
   replaces copies of the same table and is not meant to make an agent faster.
 - **Trade-offs:** The skill's description enters every session. The definitions themselves

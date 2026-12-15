@@ -52,7 +52,7 @@ formatting and the types. `just check` runs the last two commands together. Mark
 not formatted automatically.
 
 The tests also read the documentation: links and anchors, the outline of the pages in
-`docs/`, the JSON examples, and invented paths.
+`docs/`, the JSON examples, and that no file names the home folder of a real person.
 
 ## Check the packaging
 

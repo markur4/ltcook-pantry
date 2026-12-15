@@ -65,7 +65,7 @@ against it. The counts from session logs come from one computer and one author.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
-| Pull request comments in Deliver | LTCook: the `sync`, `publish-document` and `publish-index` actions of `ltcook_deliver` | Planned, [57](https://github.com/markur4/ltcook-pantry/issues/57) | Shows comments and reviews since the last push in `deliver_status`. A tool that writes a named comment follows separately. | Expected: in six days of session logs, agents read comments or reviews by hand in 25 shell calls, and posted or updated some in others. |
+| Pull request comments in Deliver | LTCook: the `sync`, `publish-document` and `publish-index` actions of `ltcook_deliver` | Planned, [57](https://github.com/markur4/ltcook-pantry/issues/57) | Shows comments and reviews since the last push in `deliver_status`. A tool that writes a named comment follows separately. | Expected: in six days of session logs, agents read comments or reviews by hand in 25 shell calls, and posted or updated some in others (counted in issue 57). |
 | Deliver engine as a library, and macOS | Pantry, without a supported entry | Planned, [60](https://github.com/markur4/ltcook-pantry/issues/60) | Gives other programs fixed names to import, tests them, and runs the checks once on a Mac. | Does not apply. It protects programs that already use the engine. |
 | Multi-line commands in WSL from a Windows session | Nowhere | Guide written, [56](https://github.com/markur4/ltcook-pantry/issues/56) | A [session inside WSL](How-To-User-Guides.md#run-a-session-inside-wsl) needs no detour, so no tool is planned for now. | A command of several lines in such a session is not tested yet. |
 | Semantic search | LTCook: `ltcook_repo_search` | Deferred, [13](https://github.com/markur4/ltcook-pantry/issues/13) | Finds code by meaning. | Not yet: it found the right file for three of six questions. |
@@ -160,7 +160,8 @@ defaults to `main`.
 | `web_verify` | `quotes`\*, one to ten, each with the `id` of its page and the `quote` | No |
 
 A change of Deliver or of a worktree answers with a `status`. `success` carries the
-result. `blocked` and `failure` carry a code and a message, and nothing was changed.
+result. `blocked` and `failure` carry a code and mostly a message, and nothing was changed.
+An unexpected error has only the code, because Git errors can contain credentials.
 After `partial` or `unknown`, look at the current state before you repeat the call.
 
 ## Permission names
@@ -174,7 +175,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `AGENT_WORKTREES` | Absolute path of the folder for [worktrees](Explanations.md#worktrees). From Windows, a value inside WSL counts only when it is set for every program there. | `~/_WORKTREES` |
+| `AGENT_WORKTREES` | Absolute path of the folder for [worktrees](Explanations.md#worktrees). For a repository in WSL, a session on Windows asks `sh` in the distribution, which does not read `.bashrc` or `.zshrc`. | `~/_WORKTREES` |
 | `PANTRY_SEARXNG_URL` | Address of your own SearXNG instance. Its settings must allow the JSON format in `search.formats`. The pantry then starts no container. | Not set |
 | `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
 
@@ -191,7 +192,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 
 | What | Limit |
 | --- | --- |
-| Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. |
+| Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
 | `file_inspect`, whole file | Under 4,000 characters |
 | `file_inspect`, overview | About 2,000 characters and a header line |
 | `file_inspect`, one value or section | 8,000 characters. A longer section is cut at a line and names the offset and limit for Read to go on. |

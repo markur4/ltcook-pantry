@@ -22,8 +22,9 @@
   ([#34](https://github.com/markur4/ltcook-pantry/issues/34))
 - `deliver_push` takes `via: "gh"` to push to GitHub with the GitHub CLI's login,
   and `deliver_commit` takes `unsigned: true` to skip the signature. Both help when
-  a password manager such as 1Password does not answer, and neither is used unless
-  the call asks for it.
+  a password manager such as 1Password does not answer. Neither is used unless the call
+  asks for it, except that `deliver_commit` commits unsigned when Git reports its signer
+  as broken.
   ([#30](https://github.com/markur4/ltcook-pantry/issues/30))
 - A `file_inspect` tool that returns a small JSON, YAML, TOML or Markdown file whole and
   without line numbers, and a large structured one as an overview of its keys. Then it
@@ -40,8 +41,8 @@
 - `web_verify` checks quotes word for word against pages that `web_fetch` stored, and
   shows the longest part of a quote it does not find. The Claude Code subagent
   `web-researcher` answers a question with each fact's address and a checked quote. On
-  Haiku 5.5 it answered 9 of 9 test questions, as Claude Code's subagent with `WebFetch`
-  did, for less than half the cost.
+  Haiku 5.5 it answered 9 of 9 test questions in one run each, as Claude Code's subagent
+  with `WebFetch` did, for less than half the cost.
   ([#16](https://github.com/markur4/ltcook-pantry/issues/16))
 - The plugin ships the license texts of the packages inside its server, and its own
   license. `bun run build` writes them.

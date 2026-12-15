@@ -83,14 +83,14 @@ coding agents must follow them.
   to the section or to the skill. This also applies to instructions outside this
   repository.
 - **Link nothing relative inside the section.** The built skill is installed without
-  `docs/`, so such a link would break there. A test refuses it.
+  `docs/`, so such a link would break there. The build refuses it.
 - **Treat a changed meaning as a Design decision.** The three methods and the
   instructions of other repositories rely on these words. Record the reason in
   [Design](Design.md#define-the-work-terms-in-one-glossary), name the change in the
   changelog and raise the plugin's version.
-- **Put names of the pantry's parts into [Component names](#component-names)**, not into
-  the glossary. The skill reaches every project of a user, and those names mean nothing
-  there.
+- **Define the pantry's parts in [Component names](#component-names)**, not in the
+  glossary. The skill reaches every project of a user, and most of those names mean nothing
+  there. The text may mention the three methods, because they are installed with it.
 
 ### Record decisions in the Design
 
@@ -130,7 +130,8 @@ coding agents must follow them.
 - Make task examples independent. Supply filenames, commands, prerequisites and
   expected results. Show a result that really occurred, and say what was shortened.
 - Use invented paths. The repository is public, so an example names `/home/cook` and never
-  a real person's home folder. A test checks every tracked file.
+  a real person's home folder. A test checks every tracked file for home folders. Check
+  names, addresses and other private details yourself.
 - Use relative links with section anchors. A test checks files and anchors. Preserve
   existing published anchors when practical.
 

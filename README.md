@@ -51,7 +51,7 @@ files and the web in small portions.
 | 🧭 [`dev_routines_list`](docs/How-To-User-Guides.md#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 | 🔬 [`file_inspect`](docs/How-To-User-Guides.md#read-a-large-structured-file-or-document): read one value or section of a large JSON, YAML, TOML or Markdown file | Ready, [fewer characters than Read or Grep in 7 of 8 tasks](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15) |
 | 🌐 [`web_search`, `web_fetch`, `web_content`, `web_verify`](docs/How-To-User-Guides.md#search-and-read-the-web): search through your own SearXNG, read pages as Markdown and check quotes | Ready, compared only through the research subagent |
-| 🔎 [`web-researcher`](docs/How-To-User-Guides.md#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as Claude Code's subagent with `WebFetch` in 9 questions, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
+| 🔎 [`web-researcher`](docs/How-To-User-Guides.md#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as Claude Code's subagent with `WebFetch` in 9 questions, one run each, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
 
 <br>
 
@@ -95,9 +95,9 @@ claude plugin marketplace add markur4/ltcook-pantry
 claude plugin install pantry@ltcook-pantry
 ```
 
-This installs the plugin for your user, and every new session loads it. The
+This installs the plugin for your user, and new sessions on your computer load it. The
 [guide](docs/How-To-User-Guides.md#install-it-in-claude-code) covers the desktop app on
-Windows, then shows how to [check that it loaded](docs/How-To-User-Guides.md#check-that-it-loaded),
+Windows and cloud sessions, then shows how to [check that it loaded](docs/How-To-User-Guides.md#check-that-it-loaded),
 [update it](docs/How-To-User-Guides.md#update-it) and
 [run a session inside WSL](docs/How-To-User-Guides.md#run-a-session-inside-wsl).
 

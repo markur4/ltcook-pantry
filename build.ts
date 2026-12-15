@@ -30,9 +30,17 @@ export async function build(): Promise<Record<string, string>> {
  * `docs/Explanations.md`, which an installed plugin does not contain.
  */
 export function glossary(explanations: string): string {
-  // > The section ends at the next heading of its own level or above, or at the spacer before it.
-  const section = /^## Domain terminology\n([\s\S]*?)^(?:#{1,2} |<br>)/m.exec(explanations)?.[1];
+  // > The section ends at the next heading of its own level or above, at the spacer before it,
+  // > or at the end of the page.
+  const section = /^## Domain terminology\n([\s\S]*?)(?:^#{1,2} |^<br>|(?![\s\S]))/m.exec(
+    explanations,
+  )?.[1];
   if (!section) throw new Error('docs/Explanations.md has no section "Domain terminology".');
+  const relative = /\]\((?![a-z]+:)[^)]*\)/i.exec(section)?.[0];
+  if (relative)
+    throw new Error(
+      `"Domain terminology" links to ${relative}, which no installed plugin contains.`,
+    );
   return [
     '---',
     'name: glossary',

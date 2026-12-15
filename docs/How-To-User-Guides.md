@@ -106,7 +106,8 @@ your repositories are in WSL.
    logged in there.
 2. In the desktop app, start a new session and pick the distribution in the environment
    selector.
-3. Choose the folder by its Linux path, for example `/home/cook/soup`.
+3. Choose the folder by its Linux path, for example `/home/cook/soup`. Starting directly
+   in a repository is not tested yet.
 4. Ask the session to run `uname`. It answers `Linux` inside WSL. Git Bash on Windows
    answers with a name that starts with `MINGW`.
 
@@ -176,10 +177,10 @@ To update it:
 pi update git:github.com/markur4/ltcook-pantry
 ```
 
-Tested with Pi 1.3.0 on Linux. Installed from GitHub, the pantry loaded its
-skills, which Pi's RPC mode listed without a prompt, and `pi list` named the package.
-That test came before `glossary` became a skill of its own.
-The update command also ran.
+Tested with Pi 1.3.0 on Linux. Installed from GitHub, the pantry loaded the three methods,
+which Pi's RPC mode listed without a prompt, and `pi list` named the package. The update
+command also ran. With `glossary` the list was checked from a local checkout, where Pi
+named all four skills.
 
 <br>
 
@@ -208,9 +209,12 @@ then stops with a message that says so, and the agent can choose another way:
 - `deliver_push` with `via: "gh"` pushes to GitHub with the login of the GitHub CLI.
 - `deliver_commit` with `unsigned: true` commits without a signature.
 
-Deliver uses neither unless the call asks for it. The remote keeps its address, and
-Git keeps its own login settings. For a pull request, `deliver_pr` and
-`deliver_merge` always use the GitHub CLI's login.
+Deliver uses neither unless the call asks for it, with one exception for the signature.
+When Git reports its signer as broken, for example with `connection refused` or `no such
+file or directory`, `deliver_commit` commits without a signature, and the result names the
+signing failure. A signer that waits for an approval times out instead, and the call stops
+with a message. The remote keeps its address, and Git keeps its own login settings. For a
+pull request, `deliver_pr` and `deliver_merge` always use the GitHub CLI's login.
 
 ## Give a branch its own worktree
 
@@ -287,13 +291,9 @@ with the other settings:
 
 ## See the repository's dev routines
 
-A dev routine is a command that the repository keeps for a recurring job: a `just`
-recipe, a package script or a script in `agents/dev/`.
-
-Agents remember nothing from earlier sessions. Without help they write a new
-script for a job that a dev routine already does. The plugin therefore puts the
-list of dev routines into the context when a session starts, resumes, is cleared
-or is compacted:
+The plugin puts the list of the repository's [dev routines](Explanations.md#dev-routines)
+into the context of every Claude Code session, so you need to do nothing. The list below
+shows the format with example recipes, not the output of this repository:
 
 ```text
 Dev routines in this repository. Check here before you write a script.
@@ -335,7 +335,8 @@ A repository without dev routines adds nothing to the context.
 
 `file_inspect` reads JSON, YAML, TOML and Markdown files with fewer characters than
 Read. A file under 4,000 characters comes back whole, without line numbers. A larger
-JSON, YAML or TOML file comes back as an overview, then the agent fetches what it needs:
+JSON, YAML or TOML file comes back as an overview, then the agent fetches what it needs.
+Such an overview starts like this:
 
 ```text
 uv.lock: TOML, 563 lines, 68,358 characters. Read one value with path, written like the keys below: a.b[0], ["a.b"], list[name=value].
@@ -409,7 +410,8 @@ its quote. It leaves out what it could not check. Claude Code starts it when a q
 needs sources, or when you ask for it.
 
 - **Measured:** on Haiku 5.5 it answered 9 of 9 questions, as Claude Code's
-  general-purpose subagent did, for 7.5 instead of 17.9 ct
+  general-purpose subagent did, for 7.5 instead of 17.9 ct. Each arm ran once per
+  question, so each cost is a single measurement
   ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)).
 - It runs on Haiku and uses only the four web tools. Its search step needs SearXNG, as
   `web_search` does.

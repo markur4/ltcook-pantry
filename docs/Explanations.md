@@ -100,8 +100,8 @@ finds the skills through the `pi` entry of `package.json`.
 
 The server runs programs such as Git **where the repository lives**. For a path below
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness
-runs on Windows. It asks your login shell once for its `PATH` and gives that to every
-command, so the tools find the same programs as your terminal. A repository on Windows
+runs on Windows. It starts your shell once, as an interactive one, to learn its `PATH`. Every
+command gets that `PATH`, so the tools find the same programs as your terminal. A repository on Windows
 itself keeps the `PATH` that Windows gives it. On Windows the server also makes sure that
 no program from the opened repository is started in place of an installed one.
 
