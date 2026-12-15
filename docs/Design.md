@@ -68,7 +68,9 @@ src/
 │   ├── seam.ts              Contract for the Deliver tools
 │   ├── engine.ts            The five actions
 │   ├── checkout.ts          Local Git facts and commits
+│   ├── remote.ts            The way to the remote, and why it does not answer
 │   └── github.ts            Pull requests through the GitHub CLI
+├── worktree/tools.ts        The `worktree_create` and `worktree_remove` tools
 ├── dev-routines/
 │   ├── list.ts              Reads the dev routine sources and writes the list
 │   └── tool.ts              The `dev_routines_list` tool
@@ -205,9 +207,46 @@ The engine has three duties that the seam cannot check, so engine tests must:
   repository. No delivery met a failing check, a conflict with `main`, or a head that
   moved. Tests cover a failing check in the status, a conflict in a merge without a
   remote, a merge that GitHub refuses, and a head that moved.
-- **Still done by hand:** Worktrees
-  ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)), and comments on pull
-  requests and issues, for which `gh` is enough.
+- **Still done by hand:** Comments on pull requests and issues, for which `gh` is enough.
+  Worktrees were also done by hand during the trial, and
+  [have tools since](#create-and-remove-worktrees-with-two-tools).
+
+### Create and remove worktrees with two tools
+
+- **Context:** Every delivery of the trial still needed a personal script for its
+  worktree ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)). The script
+  holds rules that plain Git does not have: one place and one naming scheme for all
+  worktrees, a fresh start from the target branch, and no removal of unfinished work.
+- **Decision:** `worktree_create` and `worktree_remove` hold these rules. Deliver itself
+  creates and removes no worktree.
+- **Place and name:** `$AGENT_WORKTREES/<repository>/<branch>`, or `~/_WORKTREES` without
+  the variable. A branch is named `<type>/<words-with-hyphens>`. The tool accepts every
+  type, because a list of types is a matter of the repository.
+- **Start:** From the target branch as the remote has it now. When the remote does not
+  answer, the tool creates nothing and says how to go on: with the GitHub CLI's login, or
+  from a commit that the call names.
+- **When a removal is refused:** The branch is not merged. A file is uncommitted or
+  untracked, also when the user's settings hide it. Git was told to overlook changes in a
+  file. The session runs there. It is the main checkout, or it contains another worktree.
+- **What counts as merged:** The target branch contains the commit, here or on the remote
+  as of the last fetch. A tag or a commit ID is no target. Otherwise GitHub must have merged a pull request into the target with
+  exactly this commit, which covers squashed branches.
+- **Ignored files:** `git worktree remove` deletes them without a word. The tool deletes
+  what a build or an installation makes again, such as `node_modules` or an ignored
+  `dist` folder with everything in it. For anything else, such as `.env`, it stops and
+  names the files. The next call must name each of them. A yes to everything, or to a folder
+  around them, would also cover files that nobody has seen. A folder that is ignored as a
+  whole counts as one.
+- **No force:** Dropping unmerged work stays with plain Git and the user.
+- **No hooks:** Claude Code can ask a plugin to create its worktrees. Such a hook replaces
+  Claude Code's own way for everybody who installs the plugin, so the tools come first.
+- **Limits:** The tool knows the folder in which the session started, and not one that the
+  session moved to later. It does not look for other programs that use the worktree. From
+  Windows, it sees an `AGENT_WORKTREES` in WSL only when the variable is set for every
+  program there, and not only in a start-up file of the interactive shell.
+- **Alternatives:** A worktree made by `deliver_commit`, which would hide a second effect
+  in one call. Claude Code's `EnterWorktree` alone, which places new worktrees inside the
+  repository, names branches `worktree-<name>` and does not exist in other harnesses.
 
 ### Keep delivering when the SSH key or the signer does not answer
 
@@ -519,12 +558,9 @@ work. The next steps are:
    routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
    stays. Deliver and the choice of tools are not,
    because the sandbox blocks `git`.
-2. 🌳 Put the rules for worktrees into tools
-   ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)). It is the step
-   that every delivery still needed a script for.
-3. 🔎 Compare LTCook's Trace with Claude Code's own search, and port it only if it wins
+2. 🔎 Compare LTCook's Trace with Claude Code's own search, and port it only if it wins
    ([issue 11](https://github.com/markur4/ltcook-pantry/issues/11)).
-4. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
+3. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
    strongest measured result
    ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).
 

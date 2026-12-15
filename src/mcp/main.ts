@@ -6,11 +6,13 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
 import manifest from '../../package.json' with { type: 'json' };
+import { createTurns } from '../deliver/checkout.js';
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { createDevRoutinesTool } from '../dev-routines/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
+import { createWorktreeTools } from '../worktree/tools.js';
 import { instructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 
@@ -30,13 +32,15 @@ if (process.argv[2] === 'session-start') await printDevRoutines();
 else {
   // > The packaged server runs from plugin/server/, and the plugin ships its icon in plugin/assets/.
   const icon = readFileSync(new URL('../assets/icon-128.png', import.meta.url));
+  const inTurn = createTurns();
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
-        engine: createDeliverEngine({ run, workspace }),
+        engine: createDeliverEngine({ run, workspace, inTurn }),
         host: harness,
         onUnexpectedError,
       }),
+      ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
     ],
     workspace,

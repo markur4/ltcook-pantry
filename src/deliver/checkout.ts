@@ -16,6 +16,27 @@ export function stop(status: DeliverResult['status'], code: string, message: str
   throw new Stop({ status, code, message });
 }
 
+/**
+ * Runs one action after another and turns a `Stop` into its result. Agents call tools in
+ * parallel, and two changes in one repository would mix.
+ */
+export function createTurns() {
+  let previous: Promise<unknown> = Promise.resolve();
+  return (signal: AbortSignal, work: () => Promise<DeliverResult>): Promise<DeliverResult> => {
+    const current = previous.then(async () => {
+      signal.throwIfAborted();
+      try {
+        return await work();
+      } catch (error) {
+        if (error instanceof Stop) return error.result;
+        throw error;
+      }
+    });
+    previous = current.catch(() => {});
+    return current;
+  };
+}
+
 /** `signingFailure` says why a commit has no signature although Git should sign. */
 export type Committed =
   { commit: string; signed: boolean; signingFailure?: string } | { code: string; message: string };
@@ -87,6 +108,8 @@ export class Checkout {
         'GIT_UNAVAILABLE',
         `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ''}`.trim(),
       );
+    if (found.timedOut)
+      stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, '');
     if (found.code !== 0 || !directory)
       stop('blocked', 'NOT_A_CHECKOUT', `No Git checkout was found at ${place.directory}.`);
@@ -215,16 +238,29 @@ export class Checkout {
         stop('blocked', 'OPERATION_IN_PROGRESS', `Git is in the middle of another step (${name}).`);
   }
 
+  /** Every checkout of the repository. The first one is the main checkout. */
+  async worktrees(): Promise<{ directory: string; branch?: string }[]> {
+    const listed = await this.read(['worktree', 'list', '--porcelain', '-z']);
+    const entries = listed.split('\0\0').filter(Boolean);
+    return entries.map((entry) => {
+      const fields = entry.split('\0');
+      const branch = fields.find((field) => field.startsWith('branch '));
+      return {
+        directory: fields[0]!.slice('worktree '.length),
+        branch: branch?.slice('branch refs/heads/'.length),
+      };
+    });
+  }
+
+  /** Another checkout of the same repository. */
+  at(directory: string): Promise<Checkout> {
+    return Checkout.open(this.run, { ...this.place, directory }, this.signal);
+  }
+
   /** The checkout that has this branch checked out, if any. */
   async checkoutOf(branch: string): Promise<Checkout | undefined> {
-    const listed = await this.read(['worktree', 'list', '--porcelain', '-z']);
-    for (const entry of listed.split('\0\0')) {
-      const fields = entry.split('\0');
-      if (!fields.includes(`branch refs/heads/${branch}`)) continue;
-      const directory = fields[0]!.slice('worktree '.length);
-      return Checkout.open(this.run, { ...this.place, directory }, this.signal);
-    }
-    return undefined;
+    const found = (await this.worktrees()).find((worktree) => worktree.branch === branch);
+    return found && this.at(found.directory);
   }
 
   /** Files that differ between two trees or commits. */

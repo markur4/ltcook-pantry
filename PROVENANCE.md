@@ -25,6 +25,10 @@ code is copied: LTCook parses the files, and the pantry formats `just --list`.
 each mutation, confirming remote results, merging only the verified commit, and
 deleting a remote branch only while it still ends there.
 
+`src/worktree/` is new code. Its place, its naming scheme and most of its refusals come
+from a personal worktree script of the author. The question about ignored files and the
+look at GitHub for a merge are new.
+
 `plugin/server/pantry.mjs` contains npm packages. `bun run build` takes the list of
 packages from the bundler and their license texts from `node_modules/`, and writes both
 to `plugin/THIRD_PARTY_NOTICES.md`.

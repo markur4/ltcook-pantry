@@ -60,11 +60,13 @@ test('the packaged server merges a branch and lists dev routines in the project 
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name)).toEqual([
       ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
-      'dev_routines_list',
+      ...['worktree_create', 'worktree_remove', 'dev_routines_list'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
-    const named = client.getInstructions()?.match(/\b(?:deliver|dev_routines)_[a-z]+\b/g);
-    expect(named).toEqual(['dev_routines_list', 'deliver_status']);
+    const named = client.getInstructions()?.match(/\b(?:deliver|dev_routines|worktree)_[a-z]+\b/g);
+    expect(named?.join(' ')).toBe(
+      'dev_routines_list worktree_create worktree_remove deliver_status',
+    );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
 
     // > The packaged server reads its icon from the plugin's assets/ folder.

@@ -14186,7 +14186,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.8.1",
+  version: "0.9.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -14402,6 +14402,23 @@ class Stop extends Error {
 function stop(status, code, message) {
   throw new Stop({ status, code, message });
 }
+function createTurns() {
+  let previous = Promise.resolve();
+  return (signal, work) => {
+    const current = previous.then(async () => {
+      signal.throwIfAborted();
+      try {
+        return await work();
+      } catch (error) {
+        if (error instanceof Stop)
+          return error.result;
+        throw error;
+      }
+    });
+    previous = current.catch(() => {});
+    return current;
+  };
+}
 var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
 function unfinishedChild(trace) {
   const running = new Map;
@@ -14452,6 +14469,8 @@ class Checkout {
     });
     if (found.code === 127)
       stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
+    if (found.timedOut)
+      stop("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
     if (found.code !== 0 || !directory)
       stop("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}.`);
@@ -14549,16 +14568,24 @@ class Checkout {
       if (await this.commit(name))
         stop("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of another step (${name}).`);
   }
-  async checkoutOf(branch) {
+  async worktrees() {
     const listed = await this.read(["worktree", "list", "--porcelain", "-z"]);
-    for (const entry of listed.split("\x00\x00")) {
+    const entries = listed.split("\x00\x00").filter(Boolean);
+    return entries.map((entry) => {
       const fields = entry.split("\x00");
-      if (!fields.includes(`branch refs/heads/${branch}`))
-        continue;
-      const directory = fields[0].slice("worktree ".length);
-      return Checkout.open(this.run, { ...this.place, directory }, this.signal);
-    }
-    return;
+      const branch = fields.find((field) => field.startsWith("branch "));
+      return {
+        directory: fields[0].slice("worktree ".length),
+        branch: branch?.slice("branch refs/heads/".length)
+      };
+    });
+  }
+  at(directory) {
+    return Checkout.open(this.run, { ...this.place, directory }, this.signal);
+  }
+  async checkoutOf(branch) {
+    const found = (await this.worktrees()).find((worktree) => worktree.branch === branch);
+    return found && this.at(found.directory);
   }
   async differences(from, to) {
     const args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
@@ -14709,6 +14736,41 @@ class GitHub {
   }
 }
 
+// src/deliver/remote.ts
+var via = _enum(["gh"]).optional();
+async function remoteHead(checkout, route, branch) {
+  const ref = `refs/heads/${branch}`;
+  const listed = await checkout.git([...route.login, "ls-remote", "--refs", "--", route.remote, ref], { timeoutSeconds: 60 });
+  if (listed.code !== 0)
+    return { failure: unreachable(route, listed) };
+  const line = listed.stdout.split(`
+`).find((entry) => entry.endsWith(`	${ref}`));
+  return { commit: line?.split("\t")[0] };
+}
+function unreachable({ remote, advice }, result) {
+  const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
+  return {
+    code: result.timedOut ? "REMOTE_NO_ANSWER" : "REMOTE_UNAVAILABLE",
+    message: [
+      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
+      ...advice && (result.timedOut || keyFailed) ? [advice] : []
+    ].join(`
+`)
+  };
+}
+async function routeTo(checkout, remote, via) {
+  const github = await GitHub.of(checkout, remote);
+  if (via === "gh") {
+    if (!github)
+      stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
+    await github.requireLogin();
+    return { remote, login: await github.login(remote) };
+  }
+  const advice = "The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works";
+  const other = ', or pass `via: "gh"` to use the GitHub CLI\'s login';
+  return { remote, login: [], advice: `${advice}${github ? other : ""}.` };
+}
+
 // src/deliver/seam.ts
 function defineDeliverAction(action) {
   return {
@@ -14800,24 +14862,15 @@ var inCheckout = {
 var target = string2().min(1).optional().describe("Branch to merge into. Defaults to main.");
 function createDeliverEngine({
   run,
-  workspace
+  workspace,
+  inTurn = createTurns()
 }) {
   const home = locate(workspace);
-  let previous = Promise.resolve();
   function act(work, place, { signal, beforeMutation }) {
-    const current = previous.then(async () => {
-      signal.throwIfAborted();
-      try {
-        const directory = place === undefined ? home : locate(place, home);
-        return await work(await Checkout.open(run, directory, signal), beforeMutation);
-      } catch (error) {
-        if (error instanceof Stop)
-          return error.result;
-        throw error;
-      }
+    return inTurn(signal, async () => {
+      const directory = place === undefined ? home : locate(place, home);
+      return work(await Checkout.open(run, directory, signal), beforeMutation);
     });
-    previous = current.catch(() => {});
-    return current;
   }
   return {
     status: defineDeliverAction({
@@ -14843,7 +14896,7 @@ function createDeliverEngine({
       input: strictObject({
         ...inCheckout,
         target,
-        via: _enum(["gh"]).optional().describe("Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. The remote keeps its address.")
+        via: via.describe("Push to GitHub with the GitHub CLI's login, for when the SSH key does not answer. The remote keeps its address.")
       }),
       run: (input, operation) => act((checkout, beforeMutation) => push(checkout, input, beforeMutation), input.checkout, operation)
     }),
@@ -14860,7 +14913,7 @@ function createDeliverEngine({
       run: (input, operation) => act((checkout, beforeMutation) => openPullRequest(checkout, input, beforeMutation), input.checkout, operation)
     }),
     merge: defineDeliverAction({
-      description: "Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup. For a squash or a rebase, use `gh pr merge`.",
+      description: "Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup. A local branch with its own worktree stays, and `branchKeptAt` names that worktree. For a squash or a rebase, use `gh pr merge`.",
       effect: "remote",
       input: strictObject({
         ...inCheckout,
@@ -14963,45 +15016,13 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
 function success(data, addedByHooks) {
   return { status: "success", data: { ...data, ...addedByHooks.length && { addedByHooks } } };
 }
-async function remoteHead(checkout, route, branch) {
-  const ref = `refs/heads/${branch}`;
-  const listed = await checkout.git([...route.login, "ls-remote", "--refs", "--", route.remote, ref], { timeoutSeconds: 60 });
-  if (listed.code !== 0)
-    return { failure: unreachable(route, listed) };
-  const line = listed.stdout.split(`
-`).find((entry) => entry.endsWith(`	${ref}`));
-  return { commit: line?.split("\t")[0] };
-}
-function unreachable({ remote, advice }, result) {
-  const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
-  return {
-    code: result.timedOut ? "REMOTE_NO_ANSWER" : "REMOTE_UNAVAILABLE",
-    message: [
-      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
-      ...advice && (result.timedOut || keyFailed) ? [advice] : []
-    ].join(`
-`)
-  };
-}
-async function pushRoute(checkout, remote, via) {
-  const github = await GitHub.of(checkout, remote);
-  if (via === "gh") {
-    if (!github)
-      stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
-    await github.requireLogin();
-    return { remote, login: await github.login(remote) };
-  }
-  const advice = "The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works";
-  const other = ', or pass `via: "gh"` to push with the GitHub CLI\'s login';
-  return { remote, login: [], advice: `${advice}${github ? other : ""}.` };
-}
-async function push(checkout, { target: named, via }, beforeMutation) {
+async function push(checkout, { target: named, via: via2 }, beforeMutation) {
   const branch = await checkout.requireBranch();
   const remote = await checkout.remote(branch) ?? stop("blocked", "NO_REMOTE", "The repository has no remote to push to.");
   if (branch === (named ?? await checkout.target(remote)))
     stop("blocked", "TARGET_BRANCH", `${branch} is the target branch. Push a working branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
-  const route = await pushRoute(checkout, remote, via);
+  const route = await routeTo(checkout, remote, via2);
   const before = await remoteHead(checkout, route, branch);
   if (before.failure)
     return { status: "failure", ...before.failure };
@@ -15540,11 +15561,284 @@ function createDevRoutinesTool(run) {
   };
 }
 
+// src/worktree/tools.ts
+import { lstat } from "node:fs/promises";
+import { homedir } from "node:os";
+import path4 from "node:path";
+var creation = strictObject({
+  branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
+  base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
+  checkout: string2().min(1).optional().describe("Absolute path of any checkout of the repository. Defaults to the project directory."),
+  via: via.describe("Fetch with the GitHub CLI's login, for when the SSH key does not answer.")
+});
+var removal = strictObject({
+  checkout: string2().min(1).describe("Absolute path of the worktree to remove."),
+  target: string2().min(1).optional().describe("Branch that must contain the work. Defaults to main."),
+  discard: array(string2().min(1)).default([]).describe("Ignored files and folders that may go, spelled as an earlier call named them.")
+});
+function createWorktreeTools({
+  run,
+  inTurn
+}) {
+  return [
+    {
+      name: "worktree_create",
+      description: "Create a branch in its own worktree, so that work on it leaves the current checkout alone. Use it in place of `git worktree add`: without a `base` it fetches and starts from the newest target branch, and every worktree lies at `~/_WORKTREES/<repository>/<branch>`, or below `$AGENT_WORKTREES` when that is set. Returns the folder, the base and the commit. It installs no dependencies. For a branch that exists already, use plain git.",
+      inputSchema: schema(creation),
+      readOnly: false,
+      async invoke(raw, { workspace, signal }) {
+        const { checkout, ...input } = creation.parse(raw);
+        const home = locate(workspace);
+        return inTurn(signal, async () => {
+          const place = checkout === undefined ? home : locate(checkout, home);
+          return create(await Checkout.open(run, place, signal), input);
+        });
+      }
+    },
+    {
+      name: "worktree_remove",
+      description: "Remove a finished worktree and its local branch. Use it in place of `git worktree remove` and `git branch -D`: it refuses while the branch is not merged, a file is uncommitted, or this session runs there, and it names ignored files such as `.env`, which git deletes without a word. Returns what was removed and where the branch was merged. To drop work that is not merged, ask the user and use plain git.",
+      inputSchema: schema(removal),
+      readOnly: false,
+      async invoke(raw, { workspace, signal }) {
+        const input = removal.parse(raw);
+        const home = locate(workspace);
+        return inTurn(signal, () => remove(run, locate(input.checkout, home), home, input, signal));
+      }
+    }
+  ];
+}
+function schema(input) {
+  return { ...toJSONSchema(input, { io: "input" }), type: "object" };
+}
+async function create(checkout, { branch, base, via: via2 }) {
+  const { place } = checkout;
+  const { join, basename } = rules(place);
+  const worktrees = await checkout.worktrees();
+  const directory = join(await worktreesRoot(checkout), basename(worktrees[0].directory), ...branch.split("/"));
+  const around = worktrees.find((worktree) => within(place, directory, worktree.directory));
+  if (around)
+    stop("blocked", "INSIDE_CHECKOUT", `${directory} would lie inside ${around.directory}.`);
+  const onDisk = () => lstat(hostPath({ ...place, directory })).catch(() => {
+    return;
+  });
+  if (await onDisk())
+    stop("blocked", "PATH_TAKEN", `${directory} exists already.`);
+  const remote = await checkout.remote();
+  const exists = async () => {
+    for (const ref of [`refs/heads/${branch}`, remote && `refs/remotes/${remote}/${branch}`])
+      if (ref && await checkout.commit(ref))
+        stop("blocked", "BRANCH_EXISTS", `${branch} exists already (${ref}).`);
+  };
+  await exists();
+  const from = base === undefined ? await newestTarget(checkout, remote, via2) : { name: base };
+  await exists();
+  const commit = await checkout.commit(from.ref ?? `refs/heads/${from.name}`) ?? await checkout.commit(from.ref ?? from.name) ?? stop("blocked", "NO_BASE", `${from.name} names no commit here.`);
+  const added = await checkout.git(["worktree", "add", "--quiet", "--no-track", "-b", branch, "--", directory, commit], { timeoutSeconds: 180 });
+  const problem = added.timedOut ? "Git did not finish in time." : added.code !== 0 && excerpt(added);
+  const listed = await isListed(checkout, (worktree) => worktree.branch === branch);
+  if (listed === undefined) {
+    const message = `Git could not say whether ${directory} was created. ${problem || ""}`.trim();
+    return { status: "unknown", code: "CREATION_UNCONFIRMED", message };
+  }
+  if (!listed) {
+    if (await checkout.commit(`refs/heads/${branch}`) === commit)
+      await checkout.git(["branch", "--delete", "--force", "--", branch]);
+    const left = [
+      ...await checkout.commit(`refs/heads/${branch}`) ? [`the branch ${branch}`] : [],
+      ...await onDisk() ? [`the folder ${directory}`] : []
+    ];
+    const reason = problem || "Git gave no reason.";
+    return left.length ? { status: "partial", code: "NOT_CREATED", message: `${reason}
+Left: ${left.join(", ")}.` } : { status: "failure", code: "NOT_CREATED", message: reason };
+  }
+  await checkout.git(["config", `branch.${branch}.agentWorktreeBase`, commit]);
+  const data = {
+    ...{ checkout: directory, ...windowsPath({ ...place, directory }) },
+    ...{ branch, base: from.name, commit }
+  };
+  if (!problem)
+    return { status: "success", data };
+  const message = `The worktree exists, but files may be missing or a post-checkout hook may have failed. Check it before you use it.
+${problem}`;
+  return { status: "partial", code: "CREATED_WITH_PROBLEM", message, data };
+}
+async function newestTarget(checkout, remote, via2) {
+  const target = await checkout.target(remote);
+  if (!remote)
+    return { name: target, ref: `refs/heads/${target}` };
+  const route = await routeTo(checkout, remote, via2);
+  const fetched = await checkout.git([...route.login, "fetch", "--quiet", "--", remote], {
+    timeoutSeconds: 120
+  });
+  if (fetched.code !== 0) {
+    const { code, message } = unreachable(route, fetched);
+    stop("failure", code, `${message}
+To start without a fetch, name a \`base\`.`);
+  }
+  return { name: `${remote}/${target}`, ref: `refs/remotes/${remote}/${target}` };
+}
+async function isListed(checkout, wanted) {
+  const worktrees = await checkout.worktrees().catch(() => {
+    return;
+  });
+  return worktrees?.some(wanted);
+}
+async function worktreesRoot({ run, place, signal }) {
+  let root = process.env.AGENT_WORKTREES || path4.join(homedir(), "_WORKTREES");
+  if (place.distro || process.platform !== "win32") {
+    const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
+    const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
+    root = told.stdout;
+  }
+  if (!rules(place).isAbsolute(root))
+    stop("blocked", "INVALID_ROOT", `AGENT_WORKTREES must be an absolute path, not "${root}".`);
+  return root;
+}
+var caches = new Set([
+  ...["node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache"],
+  ...[".ruff_cache", ".tox", ".nox", ".next", ".turbo", ".vite", ".gradle"],
+  ...[".eslintcache", ".coverage", ".DS_Store"]
+]);
+var outputs = new Set(["dist", "build", "target", "coverage", "htmlcov"]);
+function canBeRebuilt(ignored) {
+  const parts = ignored.replace(/\/$/, "").split("/");
+  return parts.some((part) => caches.has(part)) || ignored.endsWith("/") && outputs.has(parts.at(-1)) || /\.(?:pyc|tsbuildinfo|egg-info)$/.test(parts.at(-1));
+}
+async function remove(run, place, session, { target, discard }, signal) {
+  if (!rules(place).isAbsolute(place.directory))
+    stop("blocked", "INVALID_PATH", "Name the worktree by its absolute path.");
+  const checkout = await Checkout.open(run, place, signal);
+  const { directory } = checkout.place;
+  const below = await run(place, "git", ["rev-parse", "--show-prefix"], {
+    ...{ signal, timeoutSeconds: 30 }
+  });
+  if (below.code !== 0 || below.stdout.trim())
+    stop("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
+  const worktrees = await checkout.worktrees();
+  const main = worktrees[0].directory;
+  if (within(place, main, directory))
+    stop("blocked", "MAIN_CHECKOUT", `${directory} is the main checkout, not a worktree.`);
+  const inner = worktrees.find((other) => other.directory !== directory && within(place, other.directory, directory));
+  if (inner)
+    stop("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
+  if (samePlace(session, place)) {
+    const here = await Checkout.open(run, session, signal).catch((error) => {
+      if (error instanceof Stop && error.result.code !== "GIT_NO_ANSWER")
+        return { place: session };
+      throw error;
+    });
+    if (within(place, here.place.directory, directory))
+      stop("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
+  }
+  await checkout.requireIdle();
+  const merged = await requireMerged(checkout, target);
+  const { changed, overlooked, ignored } = await unsaved(checkout);
+  if (changed.length)
+    stop("blocked", "UNCOMMITTED_CHANGES", `${directory} has uncommitted files: ${some(changed)}. Commit or move them first.`);
+  if (overlooked.length)
+    stop("blocked", "OVERLOOKED_FILES", `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`);
+  const bare = (file) => file.replace(/\/$/, "");
+  const named = new Set(discard.map(bare));
+  const unnamed = ignored.filter((file) => !named.has(bare(file)));
+  if (unnamed.length)
+    stop("blocked", "IGNORED_FILES", `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name each of them in \`discard\`.`);
+  const { branch, head, into } = merged;
+  const home = await checkout.at(main);
+  const removed = await home.git(["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "--", directory], { timeoutSeconds: 180 });
+  if (removed.code !== 0) {
+    const listed = await isListed(home, (other) => other.directory === directory);
+    if (listed && !removed.timedOut)
+      return { status: "failure", code: "NOT_REMOVED", message: excerpt(removed) };
+    const problem = removed.timedOut ? "Git did not finish in time." : excerpt(removed);
+    return {
+      status: listed === undefined ? "unknown" : "partial",
+      code: "PARTLY_REMOVED",
+      message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ""}. ${problem}`
+    };
+  }
+  const data = { removed: directory, branch: branch ?? null, mergedIn: merged.by };
+  if (!branch || branch === into)
+    return { status: "success", data };
+  const unmoved = await home.commit(`refs/heads/${branch}`) === head;
+  const deleted = unmoved && await home.git(["branch", "--delete", "--force", "--", branch]);
+  if (deleted && deleted.code === 0)
+    return { status: "success", data };
+  const message = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : "It moved in the meantime."}`;
+  return { status: "partial", code: "BRANCH_LEFT", message, data };
+}
+async function unsaved(checkout) {
+  const list = async (args) => {
+    const result = await checkout.git(args, { timeoutSeconds: 120 });
+    if (result.code !== 0)
+      stop("failure", "STATUS_FAILED", excerpt(result) || "Git did not list the files in time.");
+    return result.stdout.split("\x00").filter(Boolean);
+  };
+  const entries = await list([
+    ...["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames"],
+    ...["--untracked-files=normal", "--ignored=matching", "--ignore-submodules=none"]
+  ]);
+  const files = (ignored) => entries.filter((entry) => entry.startsWith("!!") === ignored).map((entry) => entry.slice(3));
+  const sparse = await checkout.find(["config", "--type=bool", "core.sparseCheckout"]) === "true";
+  const flagged = (await list(["ls-files", "-v", "-z"])).filter((entry) => (sparse ? /^[a-z]/ : /^[a-zS]/).test(entry));
+  return {
+    changed: files(false),
+    overlooked: flagged.map((entry) => entry.slice(2)),
+    ignored: files(true).filter((file) => !canBeRebuilt(file))
+  };
+}
+async function requireMerged(checkout, named) {
+  const branch = await checkout.branch();
+  const head = await checkout.read(["rev-parse", "HEAD"]);
+  const remote = await checkout.remote(branch);
+  const into = named ?? await checkout.target(remote);
+  const refs = [`refs/heads/${into}`, ...remote ? [`refs/remotes/${remote}/${into}`] : []];
+  const known = await Promise.all(refs.map((ref) => checkout.commit(ref)));
+  if (!known.some(Boolean))
+    stop("blocked", "NO_TARGET", `There is no branch ${into}.`);
+  for (const [index, ref] of refs.entries())
+    if (known[index] && await checkout.isAncestor(head, known[index]))
+      return { branch, head, into, by: ref.replace(/^refs\/(?:heads|remotes)\//, "") };
+  let problem = "";
+  if (remote && branch) {
+    try {
+      const pr = await (await GitHub.of(checkout, remote))?.pullRequest(branch);
+      if (pr?.merged_at && pr.head.sha === head && pr.base.ref === into)
+        return { branch, head, into, by: `pull request ${pr.number}` };
+    } catch {
+      checkout.signal.throwIfAborted();
+      problem = " GitHub could not be asked for a merged pull request.";
+    }
+  }
+  return stop("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
+}
+function rules(place) {
+  return place.distro ? path4.posix : path4;
+}
+function samePlace(one, other) {
+  return one.distro?.toLowerCase() === other.distro?.toLowerCase();
+}
+function within(place, directory, folder) {
+  const { relative, isAbsolute, sep } = rules(place);
+  const way = relative(folder, directory);
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+function windowsPath({ distro, directory }) {
+  if (!distro)
+    return {};
+  return { windowsPath: `\\\\wsl.localhost\\${distro}${directory.replaceAll("/", "\\")}` };
+}
+function some(files) {
+  const more = files.length > 20 ? ` and ${files.length - 20} more` : "";
+  return files.slice(0, 20).join(", ") + more;
+}
+
 // src/mcp/instructions.ts
 var instructions = [
   "Pantry tools for the repository of this session.",
   "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
   "- To commit, push, open a pull request or merge, use the deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
+  "- For a new branch in its own worktree, use worktree_create. Once it is merged, worktree_remove removes it and refuses when something would be lost.",
   "- deliver_status answers branch, changes, pull request and checks in one call."
 ].join(`
 `);
@@ -17034,13 +17328,15 @@ if (process.argv[2] === "session-start")
   await printDevRoutines();
 else {
   const icon = readFileSync(new URL("../assets/icon-128.png", import.meta.url));
+  const inTurn = createTurns();
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
-        engine: createDeliverEngine({ run, workspace }),
+        engine: createDeliverEngine({ run, workspace, inTurn }),
         host: harness,
         onUnexpectedError
       }),
+      ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run)
     ],
     workspace,
