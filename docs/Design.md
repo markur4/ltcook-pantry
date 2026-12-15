@@ -405,14 +405,16 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 ### Shorten long shell output with a hook
 
-- **Context:** LTCook's code shortens long tool output by default for the writable
-  members of its managed Pi sessions. A matched run on a small local model found 7 of 7
-  facts with it and 5 of 7 without
-  ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)). LTCook's own study
-  of hosted compression still deferred automatic compression. Every routed band in it
-  missed at least one screening threshold. Issue 17 asked whether a Claude Code hook
-  can shorten the output of the built-in shell tool, while the full output stays
-  readable.
+- **Context:** LTCook has two studies of output compression. Its qualification uses
+  compression by default in managed Pi sessions, for qualified completed Bash results,
+  diagnostic `.log` reads and some MCP results. In its matched run with a context of
+  8,192 tokens, the session with compression found 7 of 7 facts and never compacted.
+  The session without it found 5 of 7 and compacted four times. Claude's context is far
+  larger, so the gain for Claude may be smaller. LTCook's study of hosted compression
+  deferred automatic compression, and every routed band in it missed at least one
+  screening threshold. [Issue 17](https://github.com/markur4/ltcook-pantry/issues/17)
+  asked whether a Claude Code hook can shorten the output of the built-in shell tool,
+  while the full output stays readable.
 - **Decision:** The mechanism works: the model gets the short text and can read the
   rest. The rule of the test hook does not yet meet the requirement, because it hid a
   line that the task needed, and the model had to read the saved file.
@@ -431,8 +433,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
 | Can the full output be read back? | Yes, in 3 of 3 runs, with Grep or `grep` on the saved file. |
 
 - **The format:** the hook returns `updatedToolOutput` inside `hookSpecificOutput`. It
-  copies the Bash tool's own result and replaces only `stdout`, as the
-  [hooks reference](https://code.claude.com/docs/en/hooks.md) asks for.
+  copies the Bash tool's own result and replaces only `stdout`, because the
+  [hooks reference](https://code.claude.com/docs/en/hooks.md) asks for a value of the
+  same shape as the tool's result.
 - **A rule the hook needs:** it leaves a command unchanged when the command names the
   folder of the saved files. Otherwise it would shorten the reading of the full text
   as well.
@@ -446,8 +449,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Limits:** four runs on one model and one made-up log, so the saving in real work is
   not measured. Which lines the hook keeps decides whether facts get lost: in LTCook,
   the first and last lines alone kept 12 of 28 critical lines. The first run with the
-  hook also had a connector to Claude's documentation and 8 more tools, which the other
-  runs lacked. Not tried on Windows, where the shell tool can be PowerShell, or with
+  hook also had a connector to Claude's documentation, 8 more tools and one more
+  built-in plugin, which the other runs lacked. Not tried on Windows, where the shell tool can be PowerShell, or with
   output above 30,000 characters, which Claude Code handles in its own way.
 
 ### Call them dev routines
