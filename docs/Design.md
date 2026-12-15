@@ -1,4 +1,10 @@
-# Design: LTCook Pantry
+# Design
+
+[Documentation](README.md) · [Explanations](Explanations.md) · [How-to user guides](How-To-User-Guides.md) · [References](References.md) · [Examples](EXAMPLES.md) · [Development](Development.md)
+
+This page is the Design of LTCook Pantry: its scope, its requirements and every decision
+that still matters, with the evidence and the limits. [Explanations](Explanations.md)
+describe how the result works.
 
 - **Status:** Draft
 
@@ -18,9 +24,9 @@ everything reusable follows a standard that other harnesses read too.
 
 - **Purpose:** Keep using the best of LTCook while Claude Code is the main harness.
 - **Priorities:** Useful in daily work first, portable second, small always.
-- **Included now:** The Design, Plan and Goal methods as skills, five Deliver
-  tools, a list of the repository's dev routines, and one plugin that packages
-  them.
+- **Included now:** The Design, Plan and Goal methods and their glossary as skills, tools
+  for delivery, worktrees, files and the web, a list of the repository's dev routines, a
+  research subagent, and one plugin that packages them.
 - **Excluded now:** Changes to LTCook or to the dotfiles skills, and a release.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
 
@@ -51,106 +57,19 @@ everything reusable follows a standard that other harnesses read too.
 
 ## Architecture
 
-```text
-plugin/                      What a harness installs
-├── plugin.json              Agent Plugins 1.0 manifest
-├── .claude-plugin/          Claude Code manifest
-├── mcp.json, .mcp.json      Start the server, once per format
-├── hooks/hooks.json         Claude Code hook that prints the dev routine list
-├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
-├── server/pantry.mjs        MCP server and hook command, built from src/
-├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
-├── LICENSE                  Copy of the repository's license, built too
-└── skills/                  Agent Skills, shared by both
-src/
-├── tools/tool.ts            Harness-neutral shape of a tool
-├── place/run.ts             Runs programs here or inside WSL, with the user's PATH
-├── deliver/
-│   ├── seam.ts              Contract for the Deliver tools
-│   ├── engine.ts            The five actions
-│   ├── checkout.ts          Local Git facts and commits
-│   ├── remote.ts            The way to the remote, and why it does not answer
-│   └── github.ts            Pull requests through the GitHub CLI
-├── worktree/
-│   ├── tools.ts             The `worktree_create` and `worktree_remove` tools
-│   └── hook.ts              The command for Claude Code's two worktree hooks
-├── dev-routines/
-│   ├── list.ts              Reads the dev routine sources and writes the list
-│   └── tool.ts              The `dev_routines_list` tool
-├── files/
-│   ├── inspect.ts           Overviews and exact reads of structured files
-│   └── tool.ts              The `file_inspect` tool
-├── web/
-│   ├── searxng.ts           Finds or starts SearXNG, and searches it
-│   ├── pages.ts             Reads pages as Markdown, and stores answers to read on
-│   ├── verify.ts            Finds a quote in a stored page, word for word
-│   └── tools.ts             The four web tools
-└── mcp/
-    ├── main.ts              Starts the server, or answers a hook
-    ├── server.ts            Offers tools over MCP
-    └── instructions.ts      Tells a model when to use the tools
-build.ts                     Writes the built files of plugin/
-evals/                       Cases that compare Claude Code with and without the plugin
-.claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
-package.json                 Its `pi` entry points Pi at plugin/skills
-```
-
-| Part | Standard | Reason |
-| --- | --- | --- |
-| Skills | [Agent Skills](https://agentskills.io) | The format these skills already use. |
-| Tools | MCP over stdio | Claude Code, Codex and others start such servers themselves. |
-| Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification), [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) and Pi packages | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. Codex reads the Claude Code marketplace, and Pi reads the `pi` entry of `package.json`. |
-| Hooks | [Claude Code hooks](https://code.claude.com/docs/en/hooks) | Agent Plugins 1.0 leaves hooks out. A hook file only starts a command of the packaged server, so another harness can call the same command. |
-| Subagents | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) in `plugin/agents/` | Agent Plugins 1.0 leaves them out. Another harness gets the web tools without the subagent. |
+The pantry is one plugin with skills, a built server, a hook and a subagent.
+[How the pantry is put together](Explanations.md#how-the-pantry-is-put-together)
+describes these parts and the standard that each of them follows. The
+[repository layout](Development.md#repository-layout) names every source file.
 
 ## The Deliver seam
 
-[`src/deliver/seam.ts`](../src/deliver/seam.ts) separates the two parts of
-Deliver that LTCook wires together:
-
-- The **engine** knows *how* to deliver. It supplies the actions, their inputs,
-  and the Git and GitHub work.
-- The **host** knows *who may deliver what*. In LTCook that is a Pass approval. In
-  Claude Code it can be something much simpler.
-
-`createDeliverTools({ engine, host })` joins them into one tool per action, such
-as `deliver_status` or `deliver_push`.
-
-### What the seam guarantees
-
-These rules hold for every engine and host, so the refactor cannot lose them:
-
-1. Invalid input is refused before the host is asked.
-2. The host approves the action, then approves **each mutation** again. A pause
-   or a changed scope stops the work at the next mutation.
-3. A read action cannot pass the mutation check.
-4. An unexpected error before any approved mutation is `failure`. Afterwards it is
-   `unknown`, because a commit or push may have taken effect.
-5. A withdrawn approval always reaches the agent, even if the engine catches it.
-6. Unexpected errors from the engine or host reach the agent only as a code. Git
-   errors can contain credentials.
-
-The engine has three duties that the seam cannot check, so engine tests must:
-
-- Await `beforeMutation` immediately before each change, one change at a time.
-  Only undoing its own unfinished merge, including the switch back, needs no new
-  approval.
-- Return `failure` only after confirming that nothing changed, for example when a
-  pre-commit hook rejected the commit.
-- Remove credentials from command output before putting it in `message`.
-
-### How LTCook's Deliver maps onto it
-
-| LTCook today | Pantry |
-| --- | --- |
-| `authorize(context, action, expected, mutation)` | `host.authorize`, with `scopeId` in place of comparing bindings |
-| `DeliverBinding` (Session, Pass, Task, checkout, branch) | The host's own `Scope` type |
-| `status`, `commit`, `push`, `pr` | The same actions |
-| `integrate`, `cleanup`, `recover` | `merge`, which cleans up and can be repeated after an interruption |
-| `diff`, `history`, `sync`, `verify` | Left out. Plain Git and the repository's own checks do this. |
-| `prepare`, `publish-document`, `publish-index`, `set-lifecycle`, `abandon` | Left out. They serve managed Passes. |
-| `records` and `save` (operation journal) | Left out. Each action looks at the actual state first, so it can be repeated. |
-| Repository lock | Calls to one server run one after another |
+Deliver has an engine that knows how to deliver and a host that knows who may deliver
+what. [Engine, host and seam](Explanations.md#engine-host-and-seam) explains the
+contract between them, and [what the seam guarantees](Explanations.md#what-the-seam-guarantees)
+lists the rules that every engine and host must keep. LTCook's 16 actions and their
+place in the pantry are in the
+[reference](References.md#ltcooks-deliver-actions-in-the-pantry).
 
 ## Design decisions
 
@@ -174,15 +93,7 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Evidence:** In LTCook's pilot, Deliver and plain Git were equally correct, and
   Deliver used 4,417 to 6,904 more tokens per task. The tools therefore focus on
   rules that agents otherwise have to remember.
-
-| Action | The rule it keeps |
-| --- | --- |
-| `status` | Branch, changes, pull request and checks in one answer |
-| `commit` | Only the named paths. Unsigned only when the caller asks for it or the signer is known to be broken, never by itself after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
-| `push` | Never forces, refuses the target branch, and confirms what arrived. Uses the GitHub CLI's login only when the caller asks for it. |
-| `pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |
-| `merge` | Only the commit that was verified, always with a merge commit, then cleanup |
-
+- **Rules:** [Deliver](Explanations.md#deliver) lists the rule that each action keeps.
 - **Local merges:** A repository without a remote has no pull request, so `merge`
   merges locally. With a remote it always uses the pull request.
 - **Trade-off:** The tools know nothing about verification or review. The agent
@@ -307,6 +218,12 @@ The engine has three duties that the seam cannot check, so engine tests must:
 - **Decision:** For a `\\wsl.localhost` path, the server runs Git and `gh` inside
   that distribution. The server itself needs only Node.js on either side.
 - **Consequence:** The GitHub CLI must be installed and logged in inside WSL.
+- **Only the pantry's own tools:** An agent's other commands still pass through `wsl.exe`,
+  where quotes, variables and several lines often break
+  ([issue 56](https://github.com/markur4/ltcook-pantry/issues/56)). A desktop session
+  [inside WSL](How-To-User-Guides.md#run-a-session-inside-wsl) avoids that, and the pantry
+  loaded there in a test. The pantry therefore recommends that route and adds no tool that
+  runs scripts. A command of several lines in such a session is not tested yet.
 
 ### Use the interactive shell's PATH for every command
 
@@ -399,8 +316,9 @@ The engine has three duties that the seam cannot check, so engine tests must:
   [Issue 10](https://github.com/markur4/ltcook-pantry/issues/10) and
   [issue 12](https://github.com/markur4/ltcook-pantry/issues/12) asked for a comparison
   before either is ported.
-- **Decision:** Port neither. The README names language plugins for the case that text
-  search handles badly.
+- **Decision:** Port neither. A
+  [guide](How-To-User-Guides.md#add-a-language-server-for-common-names) names language
+  plugins for the case that text search handles badly.
 - **Outline:** Plain search with one pattern per language returned less than LTCook's
   outline for every file, and with line numbers, which the outline lacks. Three kinds
   of files come back whole from the outline. The shares are of the file's characters:
@@ -574,7 +492,13 @@ The engine has three duties that the seam cannot check, so engine tests must:
   rest. The rule of the test hook does not yet meet the requirement, because it hid a
   line that the task needed, and the model had to read the saved file.
   [Issue 48](https://github.com/markur4/ltcook-pantry/issues/48) describes the hook for
-  the plugin, which a Design has to settle first. It is not built yet.
+  the plugin. It is deferred and not built.
+- **Why it is deferred:** In the session logs of one computer from 2026-12-09 to
+  2026-12-14, 169 shell outputs were longer than 4,000 characters. Only 4 % of their
+  characters came from checks, tests and builds. The rest was mostly files, diffs and
+  listings that the agent had asked to read, and shortening those would hide what it
+  wanted. The split follows the description of each call, so it is approximate. Look at
+  it again when session counts show that logs fill the context.
 - **The test:** a throwaway PostToolUse hook shortened Bash output above 4,000
   characters. It kept the first and last 10 lines and up to 40 lines with "error",
   "fail" or "warn", saved the full text in a file and named the file at the top. A
@@ -758,15 +682,43 @@ The engine has three duties that the seam cannot check, so engine tests must:
 
 - **Context:** Pass and Task were defined in the plan skill, in LTCook and in the
   author's personal instructions. The wording had drifted: only the plan skill left
-  out that a Pass is authorized and autonomous.
-- **Decision:** The [glossary](../plugin/skills/design/references/glossary.md) is the
-  only definition of the seven work terms, from Design to Action. The three methods
-  link to it. Instructions outside the pantry should name it and keep no copy.
-- **Alternatives:** A link to LTCook's glossary would break requirement 4. A separate
-  `glossary` skill could be called by name, but its description would enter every
-  session, and it would first have to earn its place (requirement 2).
-- **Trade-off:** An agent sees the definitions only when it opens the file.
-  Instructions that are always loaded and point to the glossary no longer carry them.
+  out that a Pass is authorized and autonomous. People look for terms in `docs/`, but
+  Claude Code and Codex install only `plugin/`, so an agent in another repository never
+  sees `docs/`.
+- **Decision:** [Domain terminology](Explanations.md#domain-terminology) in
+  `docs/Explanations.md` is the only definition of the seven work terms, from Design to
+  Action. The build writes the skill `glossary` from that section, and a test fails while
+  the two differ. The three methods link to the skill. Instructions outside the pantry
+  should name it and keep no copy. The
+  [sync policy](README.md#keep-the-glossary-and-its-skill-in-sync) holds the rules.
+- **Rationale:** People and agents read the same text, each where they look for it. The
+  place and the heading are those of LTCook's glossary.
+- **Alternatives:** A file inside the `design` skill, as in version 0.14.0. It reached
+  every installation, but other instructions could name it only by its path, and people did
+  not find it in `docs/`. The page in `docs/` alone, which no installed plugin contains.
+  The skill as the source with a link from `docs/`, which hides a policy for people inside
+  a package for agents. A link to LTCook's glossary, which breaks requirement 4.
+- **Exception to requirement 2:** The skill was not measured against plain Claude Code. It
+  replaces copies of the same table and is not meant to make an agent faster.
+- **Trade-offs:** The skill's description enters every session. The definitions themselves
+  are seen only when an agent opens the skill, so instructions have to say when to read it.
+
+### Follow buildben's documentation structure
+
+- **Context:** The guides, the reference and the explanations were spread over a README of
+  393 lines, the Design and a component page. The author's other projects start from the
+  scaffold [buildben](https://github.com/HisQu/buildben), which gives each kind of question
+  its own page.
+- **Decision:** `docs/` has buildben's six pages with their fixed names, and the README is
+  an overview that links to them. [Choose a document](README.md#choose-a-document) says
+  what belongs where. A test checks the outline, the links and their anchors.
+- **Deviation:** `Design.md` stays as a seventh page. buildben has no page for decisions,
+  and this repository keeps each decision with its evidence in one place.
+- **Moved:** The component page became [Components](References.md#components) in the
+  references. The file tree went to [Development](Development.md#repository-layout), and
+  the standards and the Deliver contract went to [Explanations](Explanations.md).
+- **Trade-off:** Links from outside to `docs/Components.md` and to sections of the old
+  README no longer work.
 
 ### Keep every lasting decision in the Design
 
@@ -803,15 +755,30 @@ The engine has three duties that the seam cannot check, so engine tests must:
 The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the open
 work. The next steps are:
 
-1. 📏 Measure sessions with and without the plugin
+1. 💬 Show pull request comments and reviews in `deliver_status`, then write a named
+   comment with a tool of its own
+   ([issue 57](https://github.com/markur4/ltcook-pantry/issues/57)). Reading comes first,
+   because programs that use the engine as a library need it too.
+2. 🪟 Run a command of several lines in a session inside WSL, to finish
+   [issue 56](https://github.com/markur4/ltcook-pantry/issues/56). The
+   [guide](How-To-User-Guides.md#run-a-session-inside-wsl) for such sessions is written.
+3. 📦 Test the Deliver engine as a library, and the pantry on macOS
+   ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
+4. 📏 Measure sessions with and without the plugin
    ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The dev
    routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
    stays. Deliver and the choice of tools are not,
    because the sandbox blocks `git`.
-2. 🗜️ Build a hook that shortens long shell output, after a Design decides whether it
-   is on by default ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A
-   test showed that the model gets the short text and can read the full one
-   ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).
+
+Deferred is a hook that shortens long shell output
+([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A test showed that the
+model gets the short text and can read the full one
+([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)), but long output in real
+sessions was [mostly reading, not logs](#shorten-long-shell-output-with-a-hook). If it is
+built after all, a Design first has to decide whether it is on by default. A warning
+before an agent writes a new script is not planned
+([issue 7](https://github.com/markur4/ltcook-pantry/issues/7)), because the dev routine
+list already prevents nearly every case that was measured.
 
 ## Open questions
 

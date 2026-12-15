@@ -1,0 +1,251 @@
+# Development
+
+[Documentation](README.md) · [Explanations](Explanations.md) · [How-to user guides](How-To-User-Guides.md) · [References](References.md) · [Examples](EXAMPLES.md) · [Design](Design.md)
+
+- [Work in the repository](#work-in-the-repository)
+  - [Set up development](#set-up-development)
+  - [Run checks](#run-checks)
+  - [Check the packaging](#check-the-packaging)
+  - [Try a checkout](#try-a-checkout)
+  - [Repository layout](#repository-layout)
+- [Change a part](#change-a-part)
+  - [Add or change a tool](#add-or-change-a-tool)
+  - [Add a component](#add-a-component)
+  - [Change a work term](#change-a-work-term)
+  - [Built files](#built-files)
+- [Document the project](#document-the-project)
+  - [Documentation authoring](#documentation-authoring)
+- [Verify and release](#verify-and-release)
+  - [Verification](#verification)
+  - [Publish a version](#publish-a-version)
+
+Read [Contributing](../CONTRIBUTING.md) for the contribution workflow and the shared
+rules. This page covers setup, checks and detailed procedures.
+
+<br>
+
+# Work in the repository
+
+## Set up development
+
+Install [Bun](https://bun.sh) at the version named in `package.json`, then install the
+locked packages from the repository root:
+
+```shell
+bun install --frozen-lockfile
+```
+
+The tests also start Node.js and Git, so install both as the
+[requirements](References.md#requirements) say. [`just`](https://just.systems) is needed
+for the tests that read a real justfile and for the recipes below.
+
+## Run checks
+
+```shell
+bun run build
+bun run check
+bun test
+```
+
+`bun run build` writes the [built files](#built-files). `bun run check` checks the
+formatting and the types. `just check` runs the last two commands together. Markdown is
+not formatted automatically.
+
+The tests also read the documentation: links and anchors, the outline of the pages in
+`docs/`, the JSON examples, and invented paths.
+
+## Check the packaging
+
+Check the packaging after changing anything under `plugin/` or `.claude-plugin/`. Start in
+the repository root. The two `claude` checks run from an empty folder:
+
+```shell
+checkout=$PWD
+cd "$(mktemp -d)"
+claude plugin validate --strict "$checkout/plugin"
+claude plugin validate --strict "$checkout"
+cd "$checkout"
+uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/plugin.schema.json plugin/plugin.json
+uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.schema.json plugin/mcp.json
+```
+
+> [!NOTE]
+> Run the two `claude` checks from the system that holds the checkout. Reading a
+> WSL checkout from Windows makes the validator report ordinary directories as
+> symlinks, which fails `--strict`.
+
+> [!WARNING]
+> On Linux, `claude plugin validate` leaves empty files in the folder it was started from,
+> such as `.gitmodules`, `.npmrc`, `bunfig.toml`, `package-lock.json`, `yarn.lock` and
+> several `.env` files. That is why the checks above start from an empty folder. If you find
+> such files in the checkout, do not commit them, and delete the ones that are empty.
+
+## Try a checkout
+
+Load the plugin of your checkout into one Claude Code session without installing it:
+
+```shell
+claude --plugin-dir ./plugin
+```
+
+Without Claude Code, `node plugin/server/pantry.mjs session-start` prints the dev routine
+list, as in [this example](EXAMPLES.md#the-dev-routine-list-without-claude-code).
+
+## Repository layout
+
+```text
+plugin/                      What a harness installs
+├── plugin.json              Agent Plugins 1.0 manifest
+├── .claude-plugin/          Claude Code manifest
+├── mcp.json, .mcp.json      Start the server, once per format
+├── hooks/hooks.json         Claude Code hook that prints the dev routine list
+├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
+├── assets/                  Icons that the manifests name
+├── server/pantry.mjs        MCP server and hook command, built from src/
+├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
+├── LICENSE                  Copy of the repository's license, built too
+└── skills/                  Agent Skills, shared by all harnesses
+    ├── design/, plan/, goal/  The three methods with their templates
+    └── glossary/            The work terms, built from docs/Explanations.md
+src/
+├── tools/tool.ts            Harness-neutral shape of a tool
+├── place/run.ts             Runs programs here or inside WSL, with the user's PATH
+├── deliver/
+│   ├── seam.ts              Contract for the Deliver tools
+│   ├── engine.ts            The five actions
+│   ├── checkout.ts          Local Git facts and commits
+│   ├── remote.ts            The way to the remote, and why it does not answer
+│   └── github.ts            Pull requests through the GitHub CLI
+├── worktree/
+│   ├── tools.ts             The `worktree_create` and `worktree_remove` tools
+│   └── hook.ts              The command for Claude Code's two worktree hooks
+├── dev-routines/
+│   ├── list.ts              Reads the dev routine sources and writes the list
+│   └── tool.ts              The `dev_routines_list` tool
+├── files/
+│   ├── inspect.ts           Overviews and exact reads of structured files
+│   └── tool.ts              The `file_inspect` tool
+├── web/
+│   ├── searxng.ts           Finds or starts SearXNG, and searches it
+│   ├── pages.ts             Reads pages as Markdown, and stores answers to read on
+│   ├── verify.ts            Finds a quote in a stored page, word for word
+│   └── tools.ts             The four web tools
+└── mcp/
+    ├── main.ts              Starts the server, or answers a hook
+    ├── server.ts            Offers tools over MCP
+    └── instructions.ts      Tells a model when to use the tools
+build.ts                     Writes the built files of plugin/
+tests/                       Tests of the source, the packaged server and the documentation
+evals/                       Cases that compare Claude Code with and without the plugin
+docs/                        Documentation for people and for agents in this repository
+.claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
+package.json                 Its `pi` entry points Pi at plugin/skills
+```
+
+<br>
+
+# Change a part
+
+## Add or change a tool
+
+A model chooses a tool by its name and description. A tool that only says what it
+does stays unused next to the built-in route the model already knows.
+
+- **Name a tool `<area>_<action>`**, as in `deliver_status` and `dev_routines_list`.
+  One job per tool. No acronyms and no `ltcook_` prefix.
+- **Say "dev routine"** for a `just` recipe, a package script or a script in
+  `agents/dev/` that a repository keeps for a recurring job. Always use both words,
+  and never call it a workflow: that word already names how agents work, Claude
+  Code's Workflow scripts and GitHub Actions.
+- **Write a description in three parts:** what the tool returns, when it beats the
+  built-in route, and when to use something else.
+- **Keep the server instructions short.** `src/mcp/instructions.ts` says when to use
+  each tool family. A harness puts that text into every session.
+- **Return text as text.** A list or a report reaches the model as it is. An object
+  reaches it as JSON.
+- **Keep a hook thin.** A file under `plugin/hooks/` only starts a command of the
+  packaged server, so that other harnesses can call the same command.
+
+Update [Tools and their inputs](References.md#tools-and-their-inputs) and
+[Limits](References.md#limits) in the same change.
+
+## Add a component
+
+1. Compare it with plain Claude Code in the [evals](../evals/README.md), and record the
+   result in [evals/RESULTS.md](../evals/RESULTS.md).
+2. Keep it when it scores at least 0.15 higher, or when the scores are within 0.15 and it
+   costs at least 10 % less. Do not keep it when the control case gets worse by 0.15 or
+   more. The [eval README](../evals/README.md#judge-a-component) has the full rule.
+3. Record the decision, its evidence and its limits in the [Design](Design.md), also when
+   the component is left out.
+4. Update the [component tables](References.md#components) and
+   [Component names](README.md#component-names).
+
+## Change a work term
+
+1. Edit the section [Domain terminology](Explanations.md#domain-terminology) in
+   `docs/Explanations.md`. Link nothing relative inside it.
+2. Run `bun run build`. It writes `plugin/skills/glossary/SKILL.md` from that section.
+3. Follow the rest of the
+   [sync policy](README.md#keep-the-glossary-and-its-skill-in-sync): Design, changelog and
+   version.
+4. Search the skills for sentences that rely on the old meaning, for example with
+   `git grep -n Pass -- plugin/skills`.
+
+## Built files
+
+`bun run build` writes `plugin/server/pantry.mjs`, `plugin/skills/glossary/SKILL.md`,
+`plugin/THIRD_PARTY_NOTICES.md` and `plugin/LICENSE`. Commit them with the source change,
+because installing the plugin does not build anything. A test compares them with a fresh
+build. Edit their [sources](Explanations.md#the-plugin), never the files themselves.
+
+The server contains `package.json`, so a change to that file changes the server too. The
+build stops for a package without a license text. Look the license up and decide.
+
+<br>
+
+# Document the project
+
+## Documentation authoring
+
+1. Select the owning page using [Choose a document](README.md#choose-a-document), then
+   inspect the relevant source and existing text.
+2. Follow the [documentation rules](README.md#documentation-rules) and the
+   [component names](README.md#component-names). Edit behavior, prose, and affected
+   incoming and outgoing links together.
+3. Run changed examples in a scratch folder and compare the results with the documented
+   ones.
+4. Run `bun test`. It finds missing targets and a broken outline, not unclear explanations
+   or misleading claims.
+
+When you move a section, update the links in other repositories too where you can. The
+issues of this repository link to sections of the [Design](Design.md).
+
+<br>
+
+# Verify and release
+
+## Verification
+
+| Change | Checks |
+| --- | --- |
+| Source under `src/` | [Run checks](#run-checks). Add a test for the changed behavior. |
+| Skills, manifests or hooks | [Run checks](#run-checks) and [check the packaging](#check-the-packaging) |
+| Documentation | `bun test`, and the changed examples |
+| A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. |
+
+The repository has no hosted CI, so run the checks locally before a merge. The tests run
+on Linux. Behavior on Windows, such as a repository in WSL, has to be tried by hand. A run
+on macOS is not recorded yet ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
+
+## Publish a version
+
+A merge to `main` publishes the plugin: every marketplace command reads `main`.
+
+1. Raise the version in `package.json`, `plugin/plugin.json` and
+   `plugin/.claude-plugin/plugin.json`, whenever something under `plugin/` changes. Claude
+   Code keeps an installed copy while the version is the same.
+2. Run `bun run build`, because the server contains the version.
+3. Describe the change under `[Unreleased]` in the [changelog](../CHANGELOG.md).
+4. After the merge, [update](How-To-User-Guides.md#update-it) one installation and check
+   its version.

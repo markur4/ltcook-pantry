@@ -1,0 +1,281 @@
+# Explanations
+
+[Documentation](README.md) · [How-to user guides](How-To-User-Guides.md) · [References](References.md) · [Examples](EXAMPLES.md) · [Development](Development.md) · [Design](Design.md)
+
+- [Terms](#terms)
+  - [Domain terminology](#domain-terminology)
+- [How the pantry is put together](#how-the-pantry-is-put-together)
+  - [The plugin](#the-plugin)
+  - [The server](#the-server)
+  - [Standards and harnesses](#standards-and-harnesses)
+- [What the parts do](#what-the-parts-do)
+  - [The three methods](#the-three-methods)
+  - [Dev routines](#dev-routines)
+  - [Deliver](#deliver)
+  - [Worktrees](#worktrees)
+  - [File inspection](#file-inspection)
+  - [Web tools and research](#web-tools-and-research)
+
+This page defines the terms of the pantry and explains what each part does and
+how the parts connect. The [Design](Design.md) records why they are built this way.
+
+<br>
+
+# Terms
+
+## Domain terminology
+
+These terms say how work is organized. The `design`, `plan` and `goal` skills use
+them with exactly these meanings.
+
+| Term | Definition |
+| --- | --- |
+| Design | What to implement, why, and whether it is feasible. |
+| Plan | How to implement the Design autonomously, including foreseeable prerequisites, dependencies, and Passes. |
+| Pass-Preparation | Design and Planning, including the investigations and validations needed before autonomous implementation. |
+| Pass | A predefined, authorized and autonomous unit of changes, including implementation, verification, review, and integration. |
+| Task | An assigned unit of work with an expected result. |
+| Step | A logical part of a Task. |
+| Action | An individual operation, such as a tool call. |
+
+A Plan contains one or more Passes, a Pass contains Tasks, a Task contains Steps,
+and a Step consists of Actions.
+
+### Use the terms
+
+- Keep each meaning fixed in instructions, skills, plans, assignments and reports.
+  Use the same word every time, not a synonym.
+- Map the labels of a harness to these terms. A harness may, for example, call each
+  entry of its progress list a task, although the entry is a Step.
+- Do not call a large Task or a checkpoint a new Pass. A Pass ends when its changes
+  are integrated.
+- Point other instructions to this glossary and do not repeat the table, because
+  copies drift apart.
+
+### Terms of a project
+
+A repository's own glossary defines the terms of that project, such as its data
+objects and commands. It is separate from this one. The `design` skill says how to
+use and extend it.
+
+<br>
+
+# How the pantry is put together
+
+## The plugin
+
+The plugin is the folder [`plugin/`](../plugin), and it is all that Claude Code and
+Codex install. It contains the skills, the built server, one hook, one subagent, the
+icons and the license texts. Everything outside that folder, this page included, stays
+in the repository. A skill therefore links only to files inside `plugin/`, and text
+that agents need has to be built into it.
+
+The build writes four files of the plugin from sources elsewhere in the repository:
+
+| Built file | Source |
+| --- | --- |
+| `plugin/server/pantry.mjs` | `src/` and the packages it uses |
+| `plugin/skills/glossary/SKILL.md` | [Domain terminology](#domain-terminology) on this page |
+| `plugin/THIRD_PARTY_NOTICES.md` | The licenses of the packages inside the server |
+| `plugin/LICENSE` | `LICENSE` |
+
+They are committed, because installing the plugin does not build anything. A test
+compares each of them with a fresh build.
+
+The repository root is the marketplace: `.claude-plugin/marketplace.json` lists the
+plugin for Claude Code and for Codex. Pi installs the repository itself as a package and
+finds the skills through the `pi` entry of `package.json`.
+
+## The server
+
+`plugin/server/pantry.mjs` is one Node.js program with three uses:
+
+- **MCP server:** A harness starts it without arguments. It speaks MCP over standard
+  input and output, offers the pantry's tools, and tells the model in a few lines when
+  to use each tool family.
+- **Session start:** With `session-start` it prints the list of
+  [dev routines](#dev-routines) and ends.
+- **Worktree hooks:** With `worktree-hook create` or `worktree-hook remove` it answers
+  Claude Code's two worktree hooks with the rules of the [worktree tools](#worktrees).
+
+The server runs programs such as Git **where the repository lives**. For a path below
+`\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness
+runs on Windows. It asks your login shell once for its `PATH` and gives that to every
+command, so the tools find the same programs as your terminal. A repository on Windows
+itself keeps the `PATH` that Windows gives it. On Windows the server also makes sure that
+no program from the opened repository is started in place of an installed one.
+
+The Design records the reasons:
+[where Git runs](Design.md#run-git-where-the-repository-lives),
+[which `PATH` applies](Design.md#use-the-interactive-shells-path-for-every-command) and
+[which programs may start](Design.md#never-start-a-program-from-the-opened-repository).
+
+## Standards and harnesses
+
+A harness is the program that runs the agent, such as Claude Code, Codex or Pi. The
+pantry keeps its skills and tools free of harness-specific behavior and follows a
+published standard for each part. What differs between harnesses lives in thin
+packaging files.
+
+| Part | Standard | Reason |
+| --- | --- | --- |
+| Skills | [Agent Skills](https://agentskills.io) | The format these skills already use. |
+| Tools | MCP over stdio | Claude Code, Codex and others start such servers themselves. |
+| Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification), [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) and Pi packages | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. Codex reads the Claude Code marketplace, and Pi reads the `pi` entry of `package.json`. |
+| Hooks | [Claude Code hooks](https://code.claude.com/docs/en/hooks) | Agent Plugins 1.0 leaves hooks out. A hook file only starts a command of the packaged server, so another harness can call the same command. |
+| Subagents | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) in `plugin/agents/` | Agent Plugins 1.0 leaves them out. Another harness gets the web tools without the subagent. |
+
+[What each harness gets](References.md#what-each-harness-gets) lists the result.
+
+<br>
+
+# What the parts do
+
+## The three methods
+
+The skills `design`, `plan` and `goal` are methods: instructions that an agent reads
+when it starts that kind of work.
+
+- **`design`** leads from an idea to a `DESIGN.md`. It settles what to build and why,
+  compares alternatives, and tests assumptions with short experiments.
+- **`plan`** turns an agreed Design into a `PLAN.md` with Passes, Tasks, checks and
+  delivery.
+- **`goal`** pursues an objective until its success evidence or a stopping condition is
+  reached, and records both in `GOAL.md`.
+
+A fourth skill, `glossary`, gives agents the [domain terminology](#domain-terminology)
+that all three use. `DESIGN.md` holds every decision that still matters after the merge,
+and `PLAN.md` holds what stops mattering once the work is delivered. The `plan` skill
+[keeps the two in sync](../plugin/skills/plan/SKILL.md#keep-the-design-and-the-plan-in-sync).
+
+The pantry owns the text of these methods. A personal skill collection should load the
+plugin and keep no copy of its own
+([decision](Design.md#own-the-text-of-the-three-methods)).
+
+## Dev routines
+
+A dev routine is a command that a repository keeps for a recurring job: a `just`
+recipe, a package script or a script in `agents/dev/`.
+
+Agents remember nothing from earlier sessions. Without help they write a new script for
+a job that a dev routine already does. The pantry therefore shows them the list twice:
+
+1. The **session-start hook** puts the list into the context when a Claude Code session
+   starts, resumes, is cleared or is compacted.
+2. The tool **`dev_routines_list`** returns the same list on request, optionally
+   filtered.
+
+Both read `just --list`, the `scripts` of `package.json` and the folder `agents/dev/`.
+Listing runs no recipe and leaves `.env` unread. The list names the command that runs
+each entry, and the agent runs it with its ordinary shell tool. The
+[guide](How-To-User-Guides.md#see-the-repositorys-dev-routines) shows a list, and the
+Design explains [why it comes unasked](Design.md#show-the-repositorys-dev-routines-unasked).
+
+## Deliver
+
+Deliver is the pantry's way to commit, push, open a pull request and merge by fixed
+rules. Each action is one tool, because Claude Code grants permission per tool.
+
+| Tool | The rule it keeps |
+| --- | --- |
+| `deliver_status` | Branch, changes, pull request and checks in one answer |
+| `deliver_commit` | Only the named paths. Unsigned only when the caller asks for it or the signer is known to be broken, never by itself after a hook failure, a timeout, a refusal or an unknown signing error. Names any file the repository's hooks added. |
+| `deliver_push` | Never forces, refuses the target branch, and confirms what arrived. Uses the GitHub CLI's login only when the caller asks for it. |
+| `deliver_pr` | One pull request per branch, opened only for a pushed commit. A branch that still ends at its merged commit gets `PR_MERGED` instead of a push request, so the merged branch does not come back. |
+| `deliver_merge` | Only the commit that was verified, always with a merge commit, then cleanup |
+
+### Engine, host and seam
+
+[`src/deliver/seam.ts`](../src/deliver/seam.ts) separates the two parts of Deliver that
+LTCook wires together:
+
+- The **engine** knows *how* to deliver. It supplies the actions, their inputs, and the
+  Git and GitHub work.
+- The **host** knows *who may deliver what*. In LTCook that is a Pass approval. In
+  Claude Code it can be something much simpler.
+
+`createDeliverTools({ engine, host })` joins them into one tool per action, such as
+`deliver_status` or `deliver_push`. Another program can import the engine and supply its
+own host. No package entry names these files as supported yet
+([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
+
+### What the seam guarantees
+
+These rules hold for every engine and host, so a refactoring cannot lose them:
+
+1. Invalid input is refused before the host is asked.
+2. The host approves the action, then approves **each mutation** again. A pause
+   or a changed scope stops the work at the next mutation.
+3. A read action cannot pass the mutation check.
+4. An unexpected error before any approved mutation is `failure`. Afterwards it is
+   `unknown`, because a commit or push may have taken effect.
+5. A withdrawn approval always reaches the agent, even if the engine catches it.
+6. Unexpected errors from the engine or host reach the agent only as a code. Git
+   errors can contain credentials.
+
+The engine has three duties that the seam cannot check, so engine tests must:
+
+- Await `beforeMutation` immediately before each change, one change at a time.
+  Only undoing its own unfinished merge, including the switch back, needs no new
+  approval.
+- Return `failure` only after confirming that nothing changed, for example when a
+  pre-commit hook rejected the commit.
+- Remove credentials from command output before putting it in `message`.
+
+### Who approves in Claude Code
+
+In Claude Code, its own permission system decides whether a Deliver tool may run. The
+pantry builds no approval system for it and never marks a tool to always ask. Whether a
+merge may proceed is up to your agent instructions and permission rules
+([decision](Design.md#let-claude-codes-permission-prompts-approve-deliveries)).
+
+## Worktrees
+
+Two agents that share a checkout change files under each other. A Git worktree gives a
+branch its own folder. Plain Git has no agreed place for worktrees, does not fetch
+first, and deletes ignored files such as `.env` without a word. The pantry's two tools
+hold these rules:
+
+- **`worktree_create`** fetches, then creates the branch from the newest target branch
+  at `~/_WORKTREES/<repository>/<branch>`.
+- **`worktree_remove`** removes a worktree and its local branch once the branch is
+  merged. It refuses when something would be lost.
+
+Deliver creates and removes no worktree itself. After a merge, `deliver_merge` keeps a
+branch that a worktree still uses and names `worktree_remove` for the cleanup. Claude
+Code's own worktrees follow the same rules when your settings name the server's
+[worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules).
+The Design lists [every case in which a removal is refused](Design.md#create-and-remove-worktrees-with-two-tools).
+
+## File inspection
+
+`file_inspect` reads JSON, YAML, TOML and Markdown files with fewer characters than
+Read. A small file comes back whole. A larger JSON, YAML or TOML file comes back as an
+overview of its keys with sizes and short values, and the agent then fetches one value
+by its `path`. For a long Markdown document the agent names one `section`.
+
+The overview exists because an agent has to find out the keys before it can ask for one.
+Markdown gets no such overview: a Grep for `^#` lists the headings in fewer characters.
+The [comparison](Design.md#read-structured-files-and-long-documents-with-file_inspect)
+holds the measured sizes.
+
+## Web tools and research
+
+Four tools work together on one store of answers inside the server:
+
+1. `web_search` asks [SearXNG](https://docs.searxng.org), a search engine you run
+   yourself that asks many others. Without an address in `PANTRY_SEARXNG_URL`, the first
+   search starts it in a container.
+2. `web_fetch` reads a page and turns its HTML into Markdown with
+   [Defuddle](https://github.com/kepano/defuddle).
+3. `web_content` reads a stored answer on from an offset, or finds words in it.
+4. `web_verify` checks quotes word for word against the stored pages.
+
+The store holds the newest 50 answers until the server stops, so a quote can be checked
+only in the session that fetched its page. The server offers the four tools only where an
+address or a container engine is available.
+
+The subagent `web-researcher` uses these tools to answer one question. It exists because
+a model that cites a page can quote words the page does not contain. The pages it reads
+stay out of the main session, and it leaves out every fact whose quote `web_verify` did
+not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-checks-its-quotes)).

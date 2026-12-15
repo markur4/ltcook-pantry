@@ -59,9 +59,14 @@
   the logo, a small composer icon and the brand color from the portable manifest.
   The Claude Code manifest names the icon for Anthropic's plugin directory, and the
   MCP server announces the small icon when a harness connects.
-- One [glossary](plugin/skills/design/references/glossary.md) defines Design, Plan,
-  Pass-Preparation, Pass, Task, Step and Action for the three methods. Other
-  instructions can point to it instead of keeping a copy.
+- A `glossary` skill defines Design, Plan, Pass-Preparation, Pass, Task, Step and Action
+  for the three methods. Other instructions can name it instead of keeping a copy. It is
+  built from [Domain terminology](docs/Explanations.md#domain-terminology), where people
+  read and change the terms.
+- Documentation in seven pages below [docs/](docs/README.md): explanations, how-to user
+  guides, references, examples, development and the Design, with an overview. New are a
+  guide to sessions inside WSL, complete examples, and tables of every tool input,
+  setting and limit.
 
 ### 🛠️ Changed
 
@@ -99,6 +104,9 @@
 ### 🗑️ Deprecated
 
 ### 🔥 Removed
+
+- `docs/Components.md`. Its tables are now in
+  [References](docs/References.md#components).
 
 ### 🐛 Fixed
 

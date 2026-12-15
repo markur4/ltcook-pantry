@@ -1,6 +1,7 @@
 /**
- * Builds what the plugin ships apart from its own files: the server, and the licenses of
- * everything inside it. `bun run build` writes the files, and a test compares them.
+ * Builds what the plugin ships apart from its own files: the server, the licenses of
+ * everything inside it, and the glossary skill. `bun run build` writes the files, and a test
+ * compares them.
  */
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,8 +18,30 @@ export async function build(): Promise<Record<string, string>> {
   return {
     'plugin/server/pantry.mjs': await built.outputs[0]!.text(),
     'plugin/LICENSE': await Bun.file(path.join(root, 'LICENSE')).text(),
+    'plugin/skills/glossary/SKILL.md': glossary(
+      await Bun.file(path.join(root, 'docs/Explanations.md')).text(),
+    ),
     'plugin/THIRD_PARTY_NOTICES.md': await notices(Object.keys(built.metafile!.inputs)),
   };
+}
+
+/**
+ * The skill that gives agents the work terms. People read and change them in
+ * `docs/Explanations.md`, which an installed plugin does not contain.
+ */
+export function glossary(explanations: string): string {
+  // > The section ends at the next heading of its own level or above, or at the spacer before it.
+  const section = /^## Domain terminology\n([\s\S]*?)^(?:#{1,2} |<br>)/m.exec(explanations)?.[1];
+  if (!section) throw new Error('docs/Explanations.md has no section "Domain terminology".');
+  return [
+    '---',
+    'name: glossary',
+    'description: Defines the work terms Design, Plan, Pass-Preparation, Pass, Task, Step and Action. Read it before planning, assigning, reviewing or reporting work, and when instructions use one of these terms.',
+    '---\n',
+    '<!-- Built from "Domain terminology" in docs/Explanations.md by `bun run build`. Change that page, never this file. -->\n',
+    '# Glossary of the work terms\n',
+    `${section.trim().replace(/^###(?= )/gm, '##')}\n`,
+  ].join('\n');
 }
 
 /** The license of each package that the server contains, going by the files it is built from. */
