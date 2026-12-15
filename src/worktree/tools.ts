@@ -1,5 +1,5 @@
 /** The `worktree_create` and `worktree_remove` tools. */
-import { lstat } from 'node:fs/promises';
+import { lstat, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
@@ -88,9 +88,21 @@ function schema(input: z.ZodType): Tool['inputSchema'] {
 // ===============================================================
 // == Create
 
-async function create(
+/** Where a new branch starts: a name to report and, when it can be mistaken, its complete ref. */
+export interface Start {
+  name: string;
+  ref?: string;
+}
+
+/**
+ * Create the branch and its worktree. Without a `base`, `start` decides where it begins, and
+ * by default that is the target branch as the remote has it now.
+ */
+export async function create(
   checkout: Checkout,
   { branch, base, via }: { branch: string; base?: string; via?: 'gh' },
+  start: (checkout: Checkout, remote: string | undefined) => Promise<Start> = (on, remote) =>
+    newestTarget(on, remote, via),
 ): Promise<DeliverResult> {
   const { place } = checkout;
   const { join, basename } = rules(place);
@@ -113,8 +125,7 @@ async function create(
         stop('blocked', 'BRANCH_EXISTS', `${branch} exists already (${ref}).`);
   };
   await exists();
-  const from: { name: string; ref?: string } =
-    base === undefined ? await newestTarget(checkout, remote, via) : { name: base };
+  const from: Start = base === undefined ? await start(checkout, remote) : { name: base };
   await exists(); // < The fetch may have brought it.
   const commit =
     (await checkout.commit(from.ref ?? `refs/heads/${from.name}`)) ??
@@ -158,12 +169,17 @@ async function create(
 }
 
 /** The target branch as the remote has it now. The complete ref cannot be mistaken for a tag. */
-async function newestTarget(checkout: Checkout, remote: string | undefined, via?: 'gh') {
+export async function newestTarget(
+  checkout: Checkout,
+  remote: string | undefined,
+  via?: 'gh',
+  timeoutSeconds = 120,
+): Promise<Start> {
   const target = await checkout.target(remote);
   if (!remote) return { name: target, ref: `refs/heads/${target}` };
   const route = await routeTo(checkout, remote, via);
   const fetched = await checkout.git([...route.login, 'fetch', '--quiet', '--', remote], {
-    timeoutSeconds: 120,
+    timeoutSeconds,
   });
   if (fetched.code !== 0) {
     const { code, message } = unreachable(route, fetched);
@@ -215,10 +231,14 @@ function canBeRebuilt(ignored: string): boolean {
   );
 }
 
-async function remove(
+/**
+ * Remove a merged worktree and its branch. `session` is where the calling session runs, which
+ * must not be inside the worktree. The hook passes the folder of its own process.
+ */
+export async function remove(
   run: Run,
   place: Place,
-  session: Place,
+  session: Place | undefined,
   { target, discard }: { target?: string; discard: string[] },
   signal: AbortSignal,
 ): Promise<DeliverResult> {
@@ -241,7 +261,7 @@ async function remove(
   );
   if (inner)
     stop('blocked', 'CONTAINS_WORKTREE', `The worktree ${inner.directory} lies inside it.`);
-  if (samePlace(session, place)) {
+  if (session && samePlace(session, place)) {
     // > Git resolves links in the path. A session outside of any checkout keeps its own path.
     // > Without an answer, the session may run there.
     const here = await Checkout.open(run, session, signal).catch((error: unknown) => {
@@ -297,13 +317,46 @@ async function remove(
       message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ''}. ${problem}`,
     };
   }
-  const data = { removed: directory, branch: branch ?? null, mergedIn: merged.by };
+  const emptied = await removeEmptyParents(home, directory);
+  const data = {
+    ...{ removed: directory, branch: branch ?? null, mergedIn: merged.by },
+    ...(emptied.length ? { alsoRemoved: emptied } : {}),
+  };
   if (!branch || branch === into) return { status: 'success', data };
   const unmoved = (await home.commit(`refs/heads/${branch}`)) === head;
   const deleted = unmoved && (await home.git(['branch', '--delete', '--force', '--', branch]));
   if (deleted && deleted.code === 0) return { status: 'success', data };
   const message = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : 'It moved in the meantime.'}`;
   return { status: 'partial', code: 'BRANCH_LEFT', message, data };
+}
+
+/**
+ * Remove the folders between the worktree and the repository's folder below the worktree root,
+ * such as `feat/`, once they are empty. A folder elsewhere, or one with anything left in it,
+ * stays. The worktree is gone either way, so a problem here only keeps a folder.
+ */
+async function removeEmptyParents(checkout: Checkout, directory: string): Promise<string[]> {
+  const { place } = checkout;
+  const { join, basename, dirname, relative } = rules(place);
+  const worktrees = await checkout.worktrees().catch(() => undefined);
+  const root = await worktreesRoot(checkout).catch(() => undefined);
+  if (!worktrees || !root) return [];
+  const repository = join(root, basename(worktrees[0]!.directory));
+  const removed: string[] = [];
+  for (
+    let folder = dirname(directory);
+    relative(repository, folder) && within(place, folder, repository);
+    folder = dirname(folder)
+  ) {
+    // > rmdir removes only an empty folder, so nothing that appeared meanwhile is lost.
+    const gone = await rmdir(hostPath({ ...place, directory: folder })).then(
+      () => true,
+      () => false,
+    );
+    if (!gone) break;
+    removed.push(folder);
+  }
+  return removed;
 }
 
 /**

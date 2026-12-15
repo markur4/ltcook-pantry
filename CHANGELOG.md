@@ -32,6 +32,11 @@
   target branch. `worktree_remove` removes a merged one with its branch. It refuses when
   work would be lost, and names ignored files such as `.env` first.
   ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
+- `pantry.mjs worktree-hook create` and `… remove` answer Claude Code's WorktreeCreate
+  and WorktreeRemove hooks with the same rules, so that `claude --worktree` and
+  `EnterWorktree` use them too. The plugin registers no such hook. The README shows the
+  two entries for your settings.
+  ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
 - The LTCook icon and the Graffiti Jam banner. The README shows both. Codex reads
   the logo, a small composer icon and the brand color from the portable manifest.
   The Claude Code manifest names the icon for Anthropic's plugin directory, and the
@@ -83,6 +88,11 @@
   no checkout.
 - A command that the pantry stops on macOS or Linux can clean up first. Git left its
   lock file behind, and the next commit failed.
+- `worktree_remove` also removes the folder of the branch type, such as `feat/`, when
+  the removed worktree was the last one in it. It left the empty folder behind.
+- When `deliver_merge` keeps a branch because a worktree uses it, its result now says
+  to remove that worktree with `worktree_remove`.
+  ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
 
 ### 🔒 Security
 

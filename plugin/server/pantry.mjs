@@ -14186,7 +14186,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.9.0",
+  version: "0.10.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -15243,6 +15243,7 @@ async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutat
   const user = await checkout.checkoutOf(branch);
   if (user) {
     data.branchKeptAt = user.place.directory;
+    data.next = "Once no session works in that worktree, remove it and its branch with `worktree_remove`.";
     return;
   }
   await beforeMutation("delete the local branch");
@@ -15562,7 +15563,7 @@ function createDevRoutinesTool(run) {
 }
 
 // src/worktree/tools.ts
-import { lstat } from "node:fs/promises";
+import { lstat, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import path4 from "node:path";
 var creation = strictObject({
@@ -15611,7 +15612,7 @@ function createWorktreeTools({
 function schema(input) {
   return { ...toJSONSchema(input, { io: "input" }), type: "object" };
 }
-async function create(checkout, { branch, base, via: via2 }) {
+async function create(checkout, { branch, base, via: via2 }, start = (on, remote) => newestTarget(on, remote, via2)) {
   const { place } = checkout;
   const { join, basename } = rules(place);
   const worktrees = await checkout.worktrees();
@@ -15631,7 +15632,7 @@ async function create(checkout, { branch, base, via: via2 }) {
         stop("blocked", "BRANCH_EXISTS", `${branch} exists already (${ref}).`);
   };
   await exists();
-  const from = base === undefined ? await newestTarget(checkout, remote, via2) : { name: base };
+  const from = base === undefined ? await start(checkout, remote) : { name: base };
   await exists();
   const commit = await checkout.commit(from.ref ?? `refs/heads/${from.name}`) ?? await checkout.commit(from.ref ?? from.name) ?? stop("blocked", "NO_BASE", `${from.name} names no commit here.`);
   const added = await checkout.git(["worktree", "add", "--quiet", "--no-track", "-b", branch, "--", directory, commit], { timeoutSeconds: 180 });
@@ -15663,13 +15664,13 @@ Left: ${left.join(", ")}.` } : { status: "failure", code: "NOT_CREATED", message
 ${problem}`;
   return { status: "partial", code: "CREATED_WITH_PROBLEM", message, data };
 }
-async function newestTarget(checkout, remote, via2) {
+async function newestTarget(checkout, remote, via2, timeoutSeconds = 120) {
   const target = await checkout.target(remote);
   if (!remote)
     return { name: target, ref: `refs/heads/${target}` };
   const route = await routeTo(checkout, remote, via2);
   const fetched = await checkout.git([...route.login, "fetch", "--quiet", "--", remote], {
-    timeoutSeconds: 120
+    timeoutSeconds
   });
   if (fetched.code !== 0) {
     const { code, message } = unreachable(route, fetched);
@@ -15722,7 +15723,7 @@ async function remove(run, place, session, { target, discard }, signal) {
   const inner = worktrees.find((other) => other.directory !== directory && within(place, other.directory, directory));
   if (inner)
     stop("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
-  if (samePlace(session, place)) {
+  if (session && samePlace(session, place)) {
     const here = await Checkout.open(run, session, signal).catch((error) => {
       if (error instanceof Stop && error.result.code !== "GIT_NO_ANSWER")
         return { place: session };
@@ -15757,7 +15758,11 @@ async function remove(run, place, session, { target, discard }, signal) {
       message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ""}. ${problem}`
     };
   }
-  const data = { removed: directory, branch: branch ?? null, mergedIn: merged.by };
+  const emptied = await removeEmptyParents(home, directory);
+  const data = {
+    ...{ removed: directory, branch: branch ?? null, mergedIn: merged.by },
+    ...emptied.length ? { alsoRemoved: emptied } : {}
+  };
   if (!branch || branch === into)
     return { status: "success", data };
   const unmoved = await home.commit(`refs/heads/${branch}`) === head;
@@ -15766,6 +15771,27 @@ async function remove(run, place, session, { target, discard }, signal) {
     return { status: "success", data };
   const message = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : "It moved in the meantime."}`;
   return { status: "partial", code: "BRANCH_LEFT", message, data };
+}
+async function removeEmptyParents(checkout, directory) {
+  const { place } = checkout;
+  const { join, basename, dirname, relative } = rules(place);
+  const worktrees = await checkout.worktrees().catch(() => {
+    return;
+  });
+  const root = await worktreesRoot(checkout).catch(() => {
+    return;
+  });
+  if (!worktrees || !root)
+    return [];
+  const repository = join(root, basename(worktrees[0].directory));
+  const removed = [];
+  for (let folder = dirname(directory);relative(repository, folder) && within(place, folder, repository); folder = dirname(folder)) {
+    const gone = await rmdir(hostPath({ ...place, directory: folder })).then(() => true, () => false);
+    if (!gone)
+      break;
+    removed.push(folder);
+  }
+  return removed;
 }
 async function unsaved(checkout) {
   const list = async (args) => {
@@ -15831,6 +15857,87 @@ function windowsPath({ distro, directory }) {
 function some(files) {
   const more = files.length > 20 ? ` and ${files.length - 20} more` : "";
   return files.slice(0, 20).join(", ") + more;
+}
+
+// src/worktree/hook.ts
+var creation2 = object({ name: string2().min(1), cwd: string2().min(1) });
+var removal2 = object({ worktree_path: string2().min(1) });
+var conventional = /^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function hookBranch(name) {
+  if (conventional.test(name))
+    return name;
+  const words = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!words)
+    throw new Error(`No branch name can be made from the worktree name "${name}".`);
+  return `claude/${words}`;
+}
+async function worktreeHook(run, event, input, session, signal = new AbortController().signal) {
+  try {
+    if (event === "create")
+      return await onCreate(run, creation2.parse(JSON.parse(input)), signal);
+    if (event === "remove")
+      return await onRemove(run, removal2.parse(JSON.parse(input)), session, signal);
+    return failed("Name the event: `worktree-hook create` or `worktree-hook remove`.");
+  } catch (error) {
+    if (error instanceof Stop)
+      return failed(describe3(error.result));
+    if (error instanceof ZodError)
+      return failed(`The hook's input is not as expected. ${prettifyError(error)}`);
+    return failed(error instanceof Error ? error.message : String(error));
+  }
+}
+async function onCreate(run, { name, cwd }, signal) {
+  const checkout = await Checkout.open(run, locate(cwd), signal);
+  const notes = [];
+  const result = await create(checkout, { branch: hookBranch(name) }, (on, remote) => newestKnown(on, remote, notes));
+  const data = result.data;
+  const folder = data?.windowsPath ?? data?.checkout;
+  if (!folder || result.status !== "success" && result.status !== "partial")
+    return failed(describe3(result));
+  const said = [...notes, ...result.message ? [result.message] : []];
+  return { code: 0, stdout: `${folder}
+`, stderr: said.map((line) => `${line}
+`).join("") };
+}
+async function newestKnown(checkout, remote, notes) {
+  let reason = "";
+  try {
+    return await newestTarget(checkout, remote, undefined, 30);
+  } catch (error) {
+    if (!(error instanceof Stop))
+      throw error;
+    reason = error.result.message?.split(`
+`)[0] ?? "";
+  }
+  const target = await checkout.target(remote);
+  const ref = `refs/remotes/${remote}/${target}`;
+  const known = remote && await checkout.commit(ref);
+  const from = known ? `the last fetched ${remote}/${target}` : `the local ${target}`;
+  notes.push(`The fetch failed, so the worktree starts from ${from}.${reason && ` ${reason}`}`);
+  return known ? { name: `${remote}/${target}`, ref } : { name: target, ref: `refs/heads/${target}` };
+}
+async function onRemove(run, { worktree_path }, session, signal) {
+  const result = await remove(run, locate(worktree_path), session, { discard: [] }, signal);
+  if (result.code === "BRANCH_LEFT")
+    return { code: 0, stdout: "", stderr: `${describe3(result)}
+` };
+  if (result.status !== "success")
+    return failed(describe3(result));
+  const data = result.data;
+  const branch = data.branch ? ` and the branch ${data.branch}` : "";
+  return {
+    code: 0,
+    stdout: "",
+    stderr: `Removed ${data.removed}${branch}, merged in ${data.mergedIn}.
+`
+  };
+}
+function describe3(result) {
+  return [result.code, result.message].filter(Boolean).join(": ") || `The pantry answered ${result.status}.`;
+}
+function failed(message) {
+  return { code: 1, stdout: "", stderr: `pantry worktree-hook: ${message}
+` };
 }
 
 // src/mcp/instructions.ts
@@ -17326,6 +17433,8 @@ var onUnexpectedError = (error) => {
 var run = createRun();
 if (process.argv[2] === "session-start")
   await printDevRoutines();
+else if (process.argv[2] === "worktree-hook")
+  await answerWorktreeHook(process.argv[3]);
 else {
   const icon = readFileSync(new URL("../assets/icon-128.png", import.meta.url));
   const inTurn = createTurns();
@@ -17375,4 +17484,13 @@ async function printDevRoutines() {
       console.log(`${list.text}
 Refresh or filter this list with the dev_routines_list tool.`);
   } catch {}
+}
+async function answerWorktreeHook(event) {
+  let input = "";
+  for await (const text of process.stdin.setEncoding("utf8"))
+    input += text;
+  const { code, stdout, stderr } = await worktreeHook(run, event, input, locate(process.cwd()));
+  process.stderr.write(stderr);
+  process.stdout.write(stdout);
+  process.exitCode = code;
 }

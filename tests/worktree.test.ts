@@ -167,15 +167,32 @@ test('removes a merged worktree with its branch and everything that can be rebui
   put('node_modules/oven/index.js', '');
   put('src/pie.pyc', '');
   expect(await place.deliver('merge', { checkout: directory, head })).toMatchObject({
-    data: { branchKeptAt: directory },
+    data: { branchKeptAt: directory, next: expect.stringContaining('`worktree_remove`') },
   });
   expect(await place.worktree('remove', { checkout: directory })).toEqual({
     status: 'success',
-    data: { removed: directory, branch: 'feat/pie', mergedIn: 'main' },
+    data: {
+      ...{ removed: directory, branch: 'feat/pie', mergedIn: 'main' },
+      alsoRemoved: [place.at('worktrees/menu/feat')],
+    },
   });
   expect(existsSync(directory)).toBe(false);
+  expect(existsSync(place.at('worktrees/menu/feat'))).toBe(false);
+  expect(existsSync(place.at('worktrees/menu'))).toBe(true);
   expect(place.git('branch', '--list', 'feat/*')).toBe('');
   expect(place.git('worktree', 'list').split('\n')).toHaveLength(1);
+});
+
+test('keeps the type folder while another worktree lies in it', async () => {
+  const place = kitchen();
+  const pie = await station(place);
+  const tart = await station(place, 'feat/tart');
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
+  expect(await place.worktree('remove', { checkout: pie.directory })).toEqual({
+    status: 'success',
+    data: { removed: pie.directory, branch: 'feat/pie', mergedIn: 'main' },
+  });
+  expect(existsSync(tart.directory)).toBe(true);
 });
 
 test('keeps a worktree that has work nobody else has', async () => {

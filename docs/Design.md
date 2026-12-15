@@ -70,12 +70,14 @@ src/
 │   ├── checkout.ts          Local Git facts and commits
 │   ├── remote.ts            The way to the remote, and why it does not answer
 │   └── github.ts            Pull requests through the GitHub CLI
-├── worktree/tools.ts        The `worktree_create` and `worktree_remove` tools
+├── worktree/
+│   ├── tools.ts             The `worktree_create` and `worktree_remove` tools
+│   └── hook.ts              The command for Claude Code's two worktree hooks
 ├── dev-routines/
 │   ├── list.ts              Reads the dev routine sources and writes the list
 │   └── tool.ts              The `dev_routines_list` tool
 └── mcp/
-    ├── main.ts              Starts the server, or prints the list for a hook
+    ├── main.ts              Starts the server, or answers a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
 build.ts                     Writes the built files of plugin/
@@ -237,9 +239,26 @@ The engine has three duties that the seam cannot check, so engine tests must:
   names the files. The next call must name each of them. A yes to everything, or to a folder
   around them, would also cover files that nobody has seen. A folder that is ignored as a
   whole counts as one.
+- **Empty folders:** After a removal, the folders between the worktree and the
+  repository's folder, such as `feat/`, go when they are empty. The repository's folder
+  stays.
+- **After a merge:** `deliver_merge` keeps a branch that a worktree uses, because Git
+  deletes no branch that a worktree has checked out. Its result names `worktree_remove`
+  for the cleanup. The merge does not remove the worktree itself, because this session or
+  another one may still work in it.
 - **No force:** Dropping unmerged work stays with plain Git and the user.
-- **No hooks:** Claude Code can ask a plugin to create its worktrees. Such a hook replaces
-  Claude Code's own way for everybody who installs the plugin, so the tools come first.
+- **Hooks in the settings, not in the plugin:** Claude Code can ask a hook to create and
+  remove its worktrees. A hook cannot hand that back to Claude Code, and when the plugin and
+  the user's settings both register one, both run, and the documentation does not say whose
+  folder Claude Code takes. So
+  the plugin registers none. The server answers `worktree-hook create` and `… remove`, and
+  whoever wants the rules for Claude Code's own worktrees names that command in their
+  settings, through the marketplace copy, whose path stays the same across versions.
+- **What the hooks do:** A worktree name of the form `<type>/<words>` becomes the branch,
+  others become `claude/<words>`. Creation fetches with the remote's own login and, when that
+  fails, starts from the last fetch and says so: another login stays the caller's choice, and
+  a hook has no caller to ask. Removal uses the rules of `worktree_remove` and discards no
+  ignored file. These rules come from the author's worktree script, which the command replaces.
 - **Limits:** The tool knows the folder in which the session started, and not one that the
   session moved to later. It does not look for other programs that use the worktree. From
   Windows, it sees an `AGENT_WORKTREES` in WSL only when the variable is set for every
