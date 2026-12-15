@@ -449,6 +449,41 @@ The engine has three duties that the seam cannot check, so engine tests must:
   files, and only Haiku 5.5 was asked. Trace may still help in a large repository or
   with a model that prefers it; that would need a new comparison.
 
+### Read structured files and long documents with `file_inspect`
+
+- **Context:** Lock files, CI definitions and long documents are expensive to read whole,
+  and `jq` and `yq` are missing on Windows. LTCook's `ltcook_explore_file` gives overviews
+  and exact reads, but it costs more than Read for a small file
+  ([issue 14](https://github.com/markur4/ltcook-pantry/issues/14)).
+- **Decision:** Ship `file_inspect` for JSON, YAML, TOML and Markdown. A file under 4,000
+  characters comes back whole, without line numbers. A larger one comes back as an
+  overview of about 2,000 characters at most: keys with sizes and short values, or
+  headings with line ranges. `path` reads one value, also from a list by a field, as in
+  `package[name=pydantic].version`, or from every key, as in `jobs.*.runs-on`. `section`
+  reads one Markdown section. A key that is not there comes back as text that says where
+  the path stopped and what is there instead.
+- **Why not port LTCook's engine:** it answers in JSON, with paging, CSV, XML and
+  statistics, in about 2,800 lines. Its overview of a 2,680-character `pyproject.toml` took
+  2,347 characters. Plain text answers are shorter, and the tasks below needed none of the
+  rest.
+- **The rule:** ship when the tool returns fewer characters than the cheapest Read or Grep
+  route to the same answer for a large file, and no more than Read for a small one.
+- **Result:** it won 7 of 8 tasks on real files
+  ([results](../evals/RESULTS.md#file-explorer-on-real-files-2026-12-15)). Small files cost
+  21 to 25 % less than with Read, which numbers every line. Exact values took 5 to 224
+  characters against 44 to 359 for Grep, and a section 4,193 against 4,590 for Grep and
+  Read. The heading map lost, with 1,016 characters against 802 for a Grep for `^#`,
+  because it adds the last line of each section and a header. It stays, because a large
+  document needs an answer when no section is named.
+- **Changed during the comparison:** the first version had no `*`. The runner of every CI
+  job then took a 2,079-character overview against 359 for Grep. `jobs.*.runs-on` takes 224.
+- **Limits:** the Read and Grep routes got the exact number of lines to read, which an agent
+  has to guess, so their counts are a lower bound. The savings are small in absolute
+  terms, and Claude Code loads MCP tools on demand, which cost a turn in the Trace runs.
+  Whether the tool saves cost in a session stays open until sessions are measured
+  ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). Where installed, `jq` and
+  `yq` were as short or shorter. To edit a file, Claude Code still needs Read.
+
 ### Shorten long shell output with a hook
 
 - **Context:** LTCook has two studies of output compression. Its qualification uses

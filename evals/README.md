@@ -34,6 +34,12 @@ reading the script. A correct file therefore shows that the agent used the routi
 output. An agent that reads the script can copy its format, so the `ran-the-dev-routine`
 grader is needed as well: it shows that the routine ran.
 
+## Count characters without a model
+
+`bun evals/file-inspect/compare.ts <LTCook checkout>` compares `file_inspect` with
+Read and Grep on eight tasks over real files. It rebuilds what Read and Grep return and
+counts the characters of each route, so it costs nothing and needs no sandbox.
+
 ## Judge a component
 
 - **Keep it** when the score with the pantry is at least 0.15 higher, or when the
