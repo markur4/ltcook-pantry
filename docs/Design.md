@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 
-LTCook Pantry 🥫 holds the parts of [LTCook](https://github.com/markur4/LTCook)
+LTCook Pantry 🥫 holds the parts of [LTCook](https://github.com/markur4/LTCook-classic)
 that are useful without LTCook. Claude Code is the first harness it serves, and
 everything reusable follows a standard that other harnesses read too.
 

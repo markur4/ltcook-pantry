@@ -3,7 +3,7 @@
 <img src="docs/assets/let-them-cook-graffiti-jam.webp" alt="Let Them Cook: graffiti lettering surrounded by monsters coding on laptops">
 
 Ingredients for any coding agent: planning skills and tool building blocks taken
-from [LTCook](https://github.com/markur4/LTCook) and made independent of it.
+from [LTCook](https://github.com/markur4/LTCook-classic) and made independent of it.
 
 > [!NOTE]
 > This is an early prototype.

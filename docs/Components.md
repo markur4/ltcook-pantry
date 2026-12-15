@@ -1,7 +1,7 @@
 # Components
 
 This page names every component of the pantry and every agent tool of its origin,
-[LTCook](https://github.com/markur4/LTCook): where it lives, what it does, and
+[LTCook](https://github.com/markur4/LTCook-classic): where it lives, what it does, and
 whether the pantry has it, plans it or leaves it out. The
 [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) holds the order of
 work. Update this page in the same change that closes an issue.
