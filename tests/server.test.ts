@@ -60,7 +60,9 @@ test('the packaged server merges a branch and lists dev routines in the project 
   try {
     const { tools } = await client.listTools();
     expect(tools.map(({ name }) => name)).toEqual([
-      ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
+      ...['status', 'commit', 'push', 'pr', 'comment', 'merge'].map(
+        (action) => `deliver_${action}`,
+      ),
       ...['worktree_create', 'worktree_remove', 'dev_routines_list', 'file_inspect'],
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
     ]);

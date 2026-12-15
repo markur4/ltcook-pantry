@@ -6,6 +6,7 @@
   "license": "MIT",
   "packageManager": "bun@1.4.4",
   "exports": {
+    "./deliver/comments": "./src/deliver/comments.ts",
     "./deliver/engine": "./src/deliver/engine.ts",
     "./deliver/seam": "./src/deliver/seam.ts",
     "./dev-routines/tool": "./src/dev-routines/tool.ts",

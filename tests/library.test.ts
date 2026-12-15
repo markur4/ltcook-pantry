@@ -4,6 +4,7 @@
  * signatures. A change that makes this file fail, here or in the type check, breaks them too.
  */
 import { afterEach, expect, test } from 'bun:test';
+import { readComments } from 'ltcook-pantry/deliver/comments';
 import { createDeliverEngine } from 'ltcook-pantry/deliver/engine';
 import {
   createDeliverTools,
@@ -72,6 +73,24 @@ test('a program delivers one branch through its own host, and merges nothing', a
 
   expect(github().pulls).toMatchObject([{ head: 'pie', state: 'open', draft: true }]);
   expect(git('ls-remote', 'origin', 'main')).toStartWith(main);
+});
+
+test('a program reads the comments on a pull request without a checkout', async () => {
+  const { env, deliver, cook } = kitchen({ remote: true });
+  cook('pie');
+  await deliver('push');
+  await deliver('pr', { title: 'Pie' });
+  await deliver('comment', { name: 'report', body: 'Baked' });
+  const question = {
+    ...{ run: createRun(env, false), place: { directory: '/' }, signal },
+    ...{ repository: 'cook/menu', number: 1 },
+  };
+  expect(await readComments(question)).toMatchObject({
+    comments: [
+      { kind: 'comment', author: 'cook', sameAccount: true, name: 'report', text: 'Baked' },
+    ],
+    older: 0,
+  });
 });
 
 test('a program reads the dev routines as text, and why a command failed', async () => {

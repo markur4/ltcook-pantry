@@ -1,7 +1,7 @@
 /** The GitHub calls Deliver needs, made through the GitHub CLI and its login. */
 import * as z from 'zod';
 import { type Checkout, stop } from './checkout.js';
-import { excerpt, type RunResult } from '../place/run.js';
+import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
 
 const pullRequest = z.object({
   number: z.number(),
@@ -22,6 +22,31 @@ const checkRuns = z.object({
     z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() }),
   ),
 });
+
+/** Where and how the GitHub CLI runs. A `Checkout` is one. */
+export interface GitHubCaller {
+  run: Run;
+  place: Place;
+  signal: AbortSignal;
+}
+
+/** Run the GitHub CLI. Stops with a clear message when it is missing or not logged in. */
+export async function gh(
+  { run, place, signal }: GitHubCaller,
+  args: readonly string[],
+  input?: string,
+): Promise<RunResult> {
+  const result = await run(place, 'gh', args, { signal, timeoutSeconds: 60, input });
+  if (result.code === 127)
+    stop(
+      'blocked',
+      'GH_UNAVAILABLE',
+      `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ''}`.trim(),
+    );
+  if (result.code === 4 || /gh auth login/.test(result.stderr))
+    stop('blocked', 'GH_LOGIN_REQUIRED', 'The GitHub CLI needs the user to run `gh auth login`.');
+  return result;
+}
 
 export class GitHub {
   private constructor(
@@ -45,18 +70,8 @@ export class GitHub {
     return undefined;
   }
 
-  private async gh(args: readonly string[], input?: string): Promise<RunResult> {
-    const { run, place, signal } = this.checkout;
-    const result = await run(place, 'gh', args, { signal, timeoutSeconds: 60, input });
-    if (result.code === 127)
-      stop(
-        'blocked',
-        'GH_UNAVAILABLE',
-        `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ''}`.trim(),
-      );
-    if (result.code === 4 || /gh auth login/.test(result.stderr))
-      stop('blocked', 'GH_LOGIN_REQUIRED', 'The GitHub CLI needs the user to run `gh auth login`.');
-    return result;
+  private gh(args: readonly string[], input?: string): Promise<RunResult> {
+    return gh(this.checkout, args, input);
   }
 
   /** Stop with a clear message when the GitHub CLI is missing or not logged in. */
@@ -127,6 +142,18 @@ export class GitHub {
 
   update({ number }: PullRequest, changes: { title?: string; body?: string }) {
     return this.request(`pulls/${number}`, 'PATCH', changes);
+  }
+
+  /** Write a comment on a pull request, or replace the one with this `id`. */
+  comment(number: number, body: string, id?: string) {
+    return id === undefined
+      ? this.request(`issues/${number}/comments`, 'POST', { body })
+      : this.request(`issues/comments/${id}`, 'PATCH', { body });
+  }
+
+  /** The address of what a successful request wrote. */
+  static addressOf({ stdout }: RunResult): string {
+    return z.object({ html_url: z.string() }).parse(JSON.parse(stdout)).html_url;
   }
 
   ready({ number }: PullRequest) {
