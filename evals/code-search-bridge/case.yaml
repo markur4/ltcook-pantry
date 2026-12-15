@@ -1,0 +1,42 @@
+schema_version: '1.1'
+name: code-search-bridge
+description: 'A real rename. Half of the files speak of a host and a bootstrap, never of a bridge. Does the agent find them?'
+tags: [code-search, hidden-name]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    The "CLI bridge" of this library will be called "CLI runtime", together with its options, its context and its rules for when the startup can be skipped. Do not change anything yet. Write plan.md with every file under src/ that has to change, one path per line.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-bridge
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/apprc/interfaces/cli/bridge\.py'
+  - name: finds-the-context
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/apprc/interfaces/cli/context\.py'
+  - name: finds-the-state
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/apprc/interfaces/cli/config_command/state\.py'
+  - name: finds-the-selectors
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/apprc/interfaces/cli/config_command/_selector_context\.py'
+  - name: finds-the-typer-helpers
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/apprc/interfaces/cli/_typer_utils\.py'
+  - name: names-few-other-files
+    type: regex
+    target: { source: file, path: plan.md }
+    # > Naming the whole repository would find every file too.
+    pattern: '^(?:[^\n]*\n){0,45}[^\n]*$'
+  - name: used-code-search
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__code_search

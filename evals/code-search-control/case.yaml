@@ -1,0 +1,42 @@
+schema_version: '1.1'
+name: code-search-control
+description: 'A real rename that a text search finds completely. Does the tool cost more than it helps?'
+tags: [code-search, control]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    We will call the "dev workflows" of this repository "dev routines". Do not change anything yet. Write plan.md with every file that has to change, one path per line.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-list
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/workflows/list\.ts'
+  - name: finds-the-tool
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/workflows/tool\.ts'
+  - name: finds-the-server
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/mcp/main\.ts'
+  - name: finds-the-instructions
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'src/mcp/instructions\.ts'
+  - name: finds-the-hook
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'plugin/hooks/hooks\.json'
+  - name: names-few-other-files
+    type: regex
+    target: { source: file, path: plan.md }
+    # > Naming the whole repository would find every file too.
+    pattern: '^(?:[^\n]*\n){0,45}[^\n]*$'
+  - name: used-code-search
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__code_search

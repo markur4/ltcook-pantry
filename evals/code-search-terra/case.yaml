@@ -1,0 +1,42 @@
+schema_version: '1.1'
+name: code-search-terra
+description: 'A real rename. The documents say Terra, and the code says medium. Does the agent find the files that never say Terra?'
+tags: [code-search, hidden-name]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    We want to rename the model alias for Terra to @mid. Do not change anything yet. Write plan.md with every file that has to change, one path per line.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-alias-table
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'runtime/src/models/aliases\.ts'
+  - name: finds-the-list-of-aliases
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'runtime/src/models/contracts/index\.ts'
+  - name: finds-the-built-in-team
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'runtime/src/services/bughunter-team\.ts'
+  - name: finds-the-test-of-the-team
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'tests/runtime/integration/bugscan-team\.test\.ts'
+  - name: finds-the-guide
+    type: regex
+    target: { source: file, path: plan.md }
+    pattern: 'docs/How-To-User-Guides\.md'
+  - name: names-few-other-files
+    type: regex
+    target: { source: file, path: plan.md }
+    # > Naming the whole repository would find every file too.
+    pattern: '^(?:[^\n]*\n){0,45}[^\n]*$'
+  - name: used-code-search
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__code_search

@@ -7,6 +7,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
 import manifest from '../../package.json' with { type: 'json' };
+import { createCodeSearchTool } from '../code-search/tool.js';
 import { createTurns } from '../deliver/checkout.js';
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
@@ -49,6 +50,7 @@ else {
       }),
       ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
+      createCodeSearchTool(run),
       // > Without an address or a container engine, the web tools would fail in every session.
       ...(web ? createWebTools(createSearxng({ run })) : []),
     ],

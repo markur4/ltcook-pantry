@@ -7,6 +7,7 @@ export const instructions = [
   '- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.',
   '- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.',
   '- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.',
+  '- Before you rename something or change a term everywhere, use code_search in place of rg, grep and git grep. It lists every line with the name in any spelling, and places about the same thing in other words, which a text search cannot find. With only a meaning, it finds code whose name you do not know.',
   '- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.',
 ].join('\n');
 

@@ -13,6 +13,8 @@ export interface RunOptions {
   timeoutSeconds: number;
   input?: string;
   env?: Readonly<Record<string, string>>;
+  /** How many characters of output are too many. */
+  maxOutput?: number;
 }
 
 export interface RunResult {
@@ -47,7 +49,7 @@ interface SearchPath {
   problem?: string;
 }
 
-const maxOutput = 8 * 1024 * 1024;
+const mostOutput = 8 * 1024 * 1024;
 const pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
 const shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
 
@@ -125,7 +127,7 @@ export function createRun(
     place: Place,
     command: string,
     args: readonly string[],
-    { signal, timeoutSeconds, input = '', env }: RunOptions,
+    { signal, timeoutSeconds, input = '', env, maxOutput = mostOutput }: RunOptions,
     path?: string,
   ): Promise<RunResult> {
     signal.throwIfAborted();
