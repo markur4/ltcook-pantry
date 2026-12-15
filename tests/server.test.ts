@@ -67,9 +67,10 @@ test('the packaged server merges a branch and lists dev routines in the project 
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
+    // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
     const named = client
       .getInstructions()
-      ?.match(/\b(?:git_deliver|git_worktree|dev_routines|file|web)_[a-z]+\b/g);
+      ?.match(/\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|file|web)_[a-z]+\b/g);
     expect(named?.join(' ')).toBe(
       'dev_routines_list git_worktree_create git_worktree_remove file_inspect git_deliver_status ' +
         'web_search web_fetch web_content web_verify',

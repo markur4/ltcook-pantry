@@ -120,6 +120,8 @@ place in the pantry are in the
 
 - **Exception to requirement 2:** No measured comparison with plain Git exists, because
   the sandbox of `claude plugin eval` blocks `git`. The trial stands in for it.
+- **Names:** The tools were called `deliver_*` during the trial. This page uses
+  [today's names](#start-the-names-of-git-tools-with-git_).
 - **Counted:** The calls of the first nine deliveries. The tenth delivers this decision.
   Two of the nine could not be finished with the tools, because the SSH key did not
   answer. That led to the changes of `git_deliver_commit` and `git_deliver_push` in
@@ -654,8 +656,7 @@ place in the pantry are in the
 - **Consequence:** An allow rule for `git_*` would also cover merging and removing a
   worktree. Name a family or a single tool in such a rule.
 - **Limit:** No eval has measured whether models choose the tools more often by the new
-  names. Records from before version 0.17.0, such as the trial of the Deliver tools, used
-  the old names.
+  names.
 
 ### Let Claude Code's permission prompts approve deliveries
 
