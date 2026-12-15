@@ -35,6 +35,7 @@ complete `~/.claude/settings.json`. If you already have one, merge the entries i
       "mcp__plugin_pantry_pantry__deliver_commit",
       "mcp__plugin_pantry_pantry__deliver_push",
       "mcp__plugin_pantry_pantry__deliver_pr",
+      "mcp__plugin_pantry_pantry__deliver_comment",
       "mcp__plugin_pantry_pantry__worktree_create",
       "mcp__plugin_pantry_pantry__dev_routines_list",
       "mcp__plugin_pantry_pantry__file_inspect",

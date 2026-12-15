@@ -46,7 +46,7 @@ files and the web in small portions.
 | 🗺️ [`plan`](docs/Explanations.md#the-three-methods): turn an agreed design into an implementation plan | Ready |
 | 🎯 [`goal`](docs/Explanations.md#the-three-methods): pursue an objective until its stopping conditions | Ready |
 | 📖 [`glossary`](docs/Explanations.md#domain-terminology): one definition of Pass, Task and the other work terms, for people and for agents | Ready |
-| 🚚 [`deliver_*`](docs/Explanations.md#deliver): commit, push, open pull requests and merge by fixed rules | Ready, [kept after a trial on real pull requests](docs/Design.md#keep-all-five-deliver-tools) |
+| 🚚 [`deliver_*`](docs/Explanations.md#deliver): commit, push, open pull requests, comment on them and merge by fixed rules | Ready, [kept after a trial on real pull requests](docs/Design.md#keep-all-five-deliver-tools) |
 | 🌳 [`worktree_*`](docs/How-To-User-Guides.md#give-a-branch-its-own-worktree): create a worktree at one agreed place, and remove it only when nothing is lost | Ready, not compared with plain Git |
 | 🧭 [`dev_routines_list`](docs/How-To-User-Guides.md#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 | 🔬 [`file_inspect`](docs/How-To-User-Guides.md#read-a-large-structured-file-or-document): read one value or section of a large JSON, YAML, TOML or Markdown file | Ready, [fewer characters than Read or Grep in 7 of 8 tasks](evals/RESULTS.md#file-explorer-on-real-files-2026-12-15) |

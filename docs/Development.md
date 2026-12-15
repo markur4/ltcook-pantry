@@ -112,7 +112,8 @@ src/
 ├── place/run.ts             Runs programs here or inside WSL, with the user's PATH
 ├── deliver/
 │   ├── seam.ts              Contract for the Deliver tools
-│   ├── engine.ts            The five actions
+│   ├── engine.ts            The six actions
+│   ├── comments.ts          Reads comments and reviews, and finds the pantry's own
 │   ├── checkout.ts          Local Git facts and commits
 │   ├── remote.ts            The way to the remote, and why it does not answer
 │   └── github.ts            Pull requests through the GitHub CLI

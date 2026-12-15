@@ -88,7 +88,8 @@ place in the pantry are in the
 
 ### Write a small Deliver engine instead of moving LTCook's
 
-- **Decision:** Five actions in about 1,000 lines. LTCook's engine, with about
+- **Decision:** Five actions in about 1,000 lines, and later a sixth for
+  [comments](#read-and-write-pull-request-comments). LTCook's engine, with about
   3,200 lines of operations, stays where it is.
 - **Evidence:** In LTCook's pilot, Deliver and plain Git were equally correct, and
   Deliver used 4,417 to 6,904 more tokens per task. The tools therefore focus on
@@ -129,9 +130,39 @@ place in the pantry are in the
   repository. No delivery met a failing check, a conflict with `main`, or a head that
   moved. Tests cover a failing check in the status, a conflict in a merge without a
   remote, a merge that GitHub refuses, and a head that moved.
-- **Still done by hand:** Comments on pull requests and issues, for which `gh` is enough.
-  Worktrees were also done by hand during the trial, and
-  [have tools since](#create-and-remove-worktrees-with-two-tools).
+- **Done by hand during the trial:** Worktrees and comments on pull requests. Both have
+  tools since, for [worktrees](#create-and-remove-worktrees-with-two-tools) and for
+  [comments](#read-and-write-pull-request-comments). For comments on issues, `gh` is
+  enough.
+
+### Read and write pull request comments
+
+- **Context:** The trial above noted twice that `deliver_status` did not show comments. In
+  six days of session logs, agents then read comments or reviews by hand in 25 shell
+  calls, and posted or updated comments in 23
+  ([issue 57](https://github.com/markur4/ltcook-pantry/issues/57)).
+- **Decision:** `deliver_status` shows what was written since the last push.
+  `deliver_comment` writes a comment under a name and replaces it on the next call.
+- **Time of the push:** A commit says when it was made. A comment written between the
+  commit and its push would wrongly count as new, so the time comes from GitHub's log of
+  the branch. When GitHub does not give it, every comment is shown.
+- **Comments during the work:** A comment that arrives while an agent works is older than
+  the agent's next push. The status therefore counts the earlier comments and names the
+  newest one. With `commentsSince`, the agent reads from an earlier time on.
+- **Whose comment it is:** The first line of a named comment carries the name, and GitHub
+  does not display it. An agent and its user often share one account, so the author alone
+  does not tell them apart. The name counts only in comments of the same account. Otherwise
+  anyone could copy the line and have their text taken for the pantry's.
+- **For other programs:** `readComments` takes a repository and a number. A program can
+  look at a pull request before it has a checkout of the branch. It also gets the comments
+  from before the push, and decides itself whose comments count.
+- **Alternatives:** A separate tool for reading would be one more call before every merge,
+  and an agent can forget it. `gh pr comment --edit-last` changes the newest comment of the
+  account, whatever it contains.
+- **Limits:** The status reads the newest 100 comments, the newest 100 reviews and the first
+  100 line comments of each review. It counts what it did not read, but cannot say whether
+  that is new. When a person edits a named comment on GitHub, it still counts as the
+  pantry's, and the next call replaces the edit.
 
 ### Create and remove worktrees with two tools
 
@@ -761,16 +792,12 @@ place in the pantry are in the
 The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the open
 work. The next steps are:
 
-1. 💬 Show pull request comments and reviews in `deliver_status`, then write a named
-   comment with a tool of its own
-   ([issue 57](https://github.com/markur4/ltcook-pantry/issues/57)). Reading comes first,
-   because programs that use the engine as a library need it too.
-2. 🪟 Run a command of several lines in a session inside WSL, to finish
+1. 🪟 Run a command of several lines in a session inside WSL, to finish
    [issue 56](https://github.com/markur4/ltcook-pantry/issues/56). The
    [guide](How-To-User-Guides.md#run-a-session-inside-wsl) for such sessions is written.
-3. 🍎 Run the checks once on macOS
+2. 🍎 Run the checks once on macOS
    ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
-4. 📏 Measure sessions with and without the plugin
+3. 📏 Measure sessions with and without the plugin
    ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The dev
    routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
    stays. Deliver and the choice of tools are not,

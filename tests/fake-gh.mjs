@@ -22,6 +22,50 @@ if (args.join(' ') === 'auth git-credential get') {
   console.log('username=cook\npassword=login-of-gh');
   process.exit();
 }
+// > Status asks for these while it asks for the checks, so they do not write the file.
+if (args[3] === 'graphql') {
+  if (state.refuse === 'graphql') fail(502, 'Bad gateway');
+  const { query, variables } = JSON.parse(readFileSync(0, 'utf8'));
+  const pr = state.pulls.find(({ number }) => number === variables.number);
+  if (!pr) {
+    console.error(`gh: Could not resolve to a PullRequest with the number of ${variables.number}.`);
+    process.exit(1);
+  }
+  const written = ({ login, ...node }, index) => ({
+    ...{ url: `${pr.html_url}#${index}`, lastEditedAt: null, ...node },
+    ...{ author: login && { login }, viewerDidAuthor: login === 'cook' },
+  });
+  const comments = (state.comments ?? [])
+    .map((node, index) => written({ fullDatabaseId: String(index), ...node }, index))
+    .filter(({ pull }) => pull === pr.number);
+  const reviews = (state.reviews ?? []).map(({ comments = [], ...node }, index) => ({
+    ...written(node, `review${index}`),
+    comments: {
+      totalCount: comments.length,
+      nodes: comments.slice(0, 100).map((line) => ({ url: '', lastEditedAt: null, ...line })),
+    },
+  }));
+  const end = Number(/before: "(\d+)"/.exec(query)?.[1] ?? comments.length);
+  const start = Math.max(0, end - 100);
+  const pullRequest = {
+    ...{ headRefOid: view(pr).head.sha, headRefName: pr.head },
+    headRepository: { nameWithOwner: 'cook/menu' },
+    comments: {
+      totalCount: comments.length,
+      pageInfo: { hasPreviousPage: start > 0, startCursor: String(start) },
+      nodes: comments.slice(start, end),
+    },
+    reviews: { totalCount: reviews.length, nodes: reviews },
+  };
+  console.log(JSON.stringify({ data: { repository: { pullRequest } } }));
+  process.exit();
+}
+if (args[3]?.startsWith('repos/cook/menu/activity?')) {
+  if (state.refuse === 'activity') fail(403, 'Resource not accessible');
+  console.log(JSON.stringify(state.pushes ?? []));
+  process.exit();
+}
+
 state.calls.push(args.slice(0, 6).join(' '));
 let reply;
 if (args[0] === 'pr' && args[1] === 'ready') {
@@ -42,6 +86,21 @@ if (args[0] === 'pr' && args[1] === 'ready') {
         { name: 'test', status: 'completed', conclusion: 'failure' },
       ],
     };
+  } else if (endpoint.startsWith('issues/')) {
+    if (state.refuse === 'comments') fail(403, 'Conversation is locked');
+    state.comments ??= [];
+    let [, pull, id] = /^issues\/(?:(\d+)\/comments|comments\/(\d+))$/.exec(endpoint);
+    if (method === 'PATCH') Object.assign(state.comments[id], body);
+    else {
+      const createdAt = new Date().toISOString();
+      id = state.comments.push({ pull: Number(pull), login: 'cook', createdAt, ...body }) - 1;
+    }
+    reply = { html_url: `https://github.com/cook/menu/pull/${state.comments[id].pull}#${id}` };
+    if (state.loseReply) {
+      writeFileSync(file, JSON.stringify(state));
+      console.error('connection reset');
+      process.exit(1);
+    }
   } else if (method === 'POST') {
     if (state.pulls.some(({ head, state }) => head === body.head && state === 'open'))
       fail(422, 'A pull request already exists');
