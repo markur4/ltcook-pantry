@@ -163,6 +163,13 @@
   lock file behind, and the next commit failed.
 - `git_worktree_remove` also removes the folder of the branch type, such as `feat/`, when
   the removed worktree was the last one in it. It left the empty folder behind.
+- `git_deliver_merge` updates the local target branch also when its folder has changes in
+  other files, and keeps them. It left the branch behind. When the update would overwrite a
+  changed file, the result names it, and so it does for an ignored file, which was
+  overwritten without a word.
+- `git_worktree_remove` no longer stops at ignored files without content, such as the empty
+  `.env` files that Claude Code leaves behind.
+- `git_deliver_commit` says why it refuses `.`: it would commit every change.
 - When `git_deliver_merge` keeps a branch because a worktree uses it, its result now says
   to remove that worktree with `git_worktree_remove`.
   ([#18](https://github.com/markur4/ltcook-pantry/issues/18))

@@ -400,7 +400,13 @@ async function commit(
     const clean = (process.platform === 'win32' ? path.replaceAll('\\', '/') : path)
       .replace(/^(?:\.\/)+/, '')
       .replace(/\/+$/, '');
-    if (!clean || clean === '.' || /^(?:\/|[a-z]:)/i.test(clean) || clean.split('/').includes('..'))
+    if (clean === '.' || (!clean && path.startsWith('.')))
+      stop(
+        'blocked',
+        'INVALID_PATH',
+        `Name each file or folder that belongs to the commit. "${path}" would take every change in the checkout.`,
+      );
+    if (!clean || /^(?:\/|[a-z]:)/i.test(clean) || clean.split('/').includes('..'))
       stop(
         'blocked',
         'INVALID_PATH',
@@ -674,6 +680,7 @@ async function mergePullRequest(
   }
 
   const into = pr.base.ref;
+  const tracking = `refs/remotes/${remote}/${into}`;
   const data = { commit: pr.merge_commit_sha, target: into, pullRequest: describe(pr) };
   const left = await cleanUp(async (attempt) => {
     await attempt('delete the remote branch', async () => {
@@ -692,19 +699,25 @@ async function mergePullRequest(
     });
     await attempt(`update local ${into}`, async () => {
       await beforeMutation('fetch');
-      const tracking = `refs/remotes/${remote}/${into}`;
       const fetched = await checkout.git(
         [...login, 'fetch', '--no-tags', '--', remote, `+refs/heads/${into}:${tracking}`],
         { timeoutSeconds: 180 },
       );
       if (fetched.code !== 0) return excerpt(fetched);
-      const place = await checkoutFor(checkout, into, tracking, beforeMutation);
+      const other = await checkout.checkoutOf(into);
+      await other?.requireIdle();
+      const place = other ?? (await checkoutFor(checkout, into, tracking, beforeMutation));
       await beforeMutation(`update local ${into}`);
-      const updated = await place.git(['merge', '--ff-only', '--quiet', tracking]);
+      // > Somebody may have changes there. Git keeps them, and refuses when the update would
+      // > overwrite one. The options hold for ignored files and against the user's settings.
+      const updated = await place.git([
+        ...['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', '--quiet'],
+        tracking,
+      ]);
       return updated.code === 0 ? undefined : excerpt(updated);
     });
     await attempt('delete the local branch', () =>
-      deleteLocalBranch(checkout, branch, head, into, data, beforeMutation),
+      deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking),
     );
   });
   return merged(data, left);
@@ -814,13 +827,20 @@ async function deleteLocalBranch(
   into: string,
   data: Record<string, unknown>,
   beforeMutation: BeforeMutation,
+  /** The target branch as the remote has it. The local one may be behind. */
+  tracking?: string,
 ): Promise<string | undefined> {
   const tip = await checkout.commit(`refs/heads/${branch}`);
   if (!tip) return undefined;
   if (tip !== head) return 'It has newer commits.';
-  if (!(await checkout.isAncestor(head, `refs/heads/${into}`))) return `${into} does not have it.`;
+  const contained =
+    (await checkout.isAncestor(head, `refs/heads/${into}`)) ||
+    (tracking !== undefined && (await checkout.isAncestor(head, tracking)));
+  if (!contained) return `${into} does not have it.`;
   const user = await checkout.checkoutOf(branch);
   if (user) {
+    const [main] = await checkout.worktrees();
+    if (user.place.directory === main!.directory) return 'The main checkout is still on it.';
     data.branchKeptAt = user.place.directory; // < Whoever owns that worktree removes it.
     data.next =
       'Once no session works in that worktree, remove it and its branch with `git_worktree_remove`.';

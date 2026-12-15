@@ -248,8 +248,9 @@ branch its own folder. The pantry has two tools for this:
 - `git_worktree_remove` removes a worktree and its local branch once the branch is merged.
   It refuses when a file is uncommitted or when the session runs there. Git would delete
   ignored files such as `.env` without a word. The tool names them and waits for a call
-  that names them too. What can be rebuilt, such as `node_modules`, goes without a
-  question, and so does a type folder such as `feat/` that the removal leaves empty.
+  that names them too. What can be rebuilt, such as `node_modules`, and files without
+  content go without a question, and so does a type folder such as `feat/` that the
+  removal leaves empty.
 
 `git_worktree_create` does not move the session. Claude Code's `EnterWorktree` can switch
 to the new folder and asks you first.

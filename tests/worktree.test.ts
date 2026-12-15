@@ -233,6 +233,25 @@ test('keeps a worktree that has work nobody else has', async () => {
   });
 });
 
+test('removes ignored files without content, and names only those with some', async () => {
+  const place = kitchen();
+  const { directory, put, head } = await station(place);
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', head);
+  put('.env', '');
+  put('deep/.env', '');
+  put('notes/drafts/idea.md', '');
+  put('notes/drafts/plan.md', 'more salt');
+  const refused = await place.worktree('remove', { checkout: directory });
+  expect(refused).toMatchObject({ status: 'blocked', code: 'IGNORED_FILES' });
+  expect(refused.message).toContain('delete them: notes/.');
+  put('notes/drafts/plan.md', '');
+  expect(await place.worktree('remove', { checkout: directory })).toMatchObject({
+    status: 'success',
+    data: { removed: directory },
+  });
+  expect(existsSync(directory)).toBe(false);
+});
+
 test('takes only a branch as the proof of a merge', async () => {
   const place = kitchen({ remote: true });
   const { worktree, git } = place;

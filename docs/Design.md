@@ -220,7 +220,9 @@ place in the pantry are in the
   `dist` folder with everything in it. For anything else, such as `.env`, it stops and
   names the files. The next call must name each of them. A yes to everything, or to a folder
   around them, would also cover files that nobody has seen. A folder that is ignored as a
-  whole counts as one.
+  whole counts as one. A file without content does not count, and neither does a folder that
+  holds only such files: Claude Code left empty files such as `.env` and `.env.local` in the
+  folders where it ran, and they stopped 2 of 21 removals.
 - **Empty folders:** After a removal, the folders between the worktree and the
   repository's folder, such as `feat/`, go when they are empty. The repository's folder
   stays.
@@ -228,6 +230,13 @@ place in the pantry are in the
   deletes no branch that a worktree has checked out. Its result names
   `git_worktree_remove` for the cleanup. The merge does not remove the worktree itself,
   because this session or another one may still work in it.
+- **Changes in the folder that has the target:** After 4 of 21 merges, the local `main` stayed
+  behind, because its folder had one changed file. The merge now leaves the decision to
+  `git merge --ff-only`, which keeps other changes and refuses when it would overwrite one.
+  The tool adds `--no-overwrite-ignore`, because Git otherwise overwrites an ignored file
+  without a word, and `--no-autostash`, because that setting would mix the changes into the
+  update. When the branch itself is checked out in the only folder, changed files still stop the
+  switch to `main`: they would move to another branch.
 - **No force:** Dropping unmerged work stays with plain Git and the user.
 - **Hooks in the settings, not in the plugin:** Claude Code can ask a hook to create and
   remove its worktrees. A hook cannot hand that back to Claude Code, and when the plugin and

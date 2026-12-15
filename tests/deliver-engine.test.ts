@@ -50,9 +50,14 @@ test('refuses to commit when something else is staged or a path leaves the check
     status: 'blocked',
     code: 'OTHER_CHANGES_STAGED',
   });
-  for (const bad of ['.', '../menu', '/etc/passwd'])
+  for (const bad of ['../menu', '/etc/passwd', '/'])
     expect(await deliver('commit', { paths: [bad], message: 'x' })).toMatchObject({
       code: 'INVALID_PATH',
+    });
+  for (const all of ['.', './'])
+    expect(await deliver('commit', { paths: [all], message: 'x' })).toMatchObject({
+      code: 'INVALID_PATH',
+      message: expect.stringContaining('would take every change'),
     });
   expect(mutations).toEqual([]);
 });
@@ -422,12 +427,63 @@ test('keeps a merge on record when cleanup is blocked, and finishes it when repe
   expect(await deliver('merge', { head })).toMatchObject({
     status: 'partial',
     code: 'MERGED_CLEANUP_LEFT',
-    data: { pullRequest: { state: 'merged' } },
+    data: {
+      pullRequest: { state: 'merged' },
+      left: [
+        expect.stringContaining('1 uncommitted changes'),
+        'delete the local branch: The main checkout is still on it.',
+      ],
+    },
   });
   expect(readFileSync(path.join(repo, 'menu.md'), 'utf8')).toBe('unsaved work');
   git('checkout', '--', 'menu.md');
   expect(await deliver('merge', { head })).toMatchObject({ status: 'success' });
   expect(git('branch', '--format=%(refname:short)')).toBe('main');
+});
+
+test('updates the target in a checkout with other changes, and overwrites none of them', async () => {
+  const { deliver, git, at, write, repo } = kitchen({ remote: true });
+  git('config', 'merge.autostash', 'true'); // < Would mix the changes into the update.
+  write('salt.md', 'a pinch\n');
+  write('.git/info/exclude', 'secret.md\n');
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'salt');
+  git('push', '--quiet', 'origin', 'main');
+  const checkout = at('pie');
+  git('worktree', 'add', '--quiet', '-b', 'pie', checkout);
+  const serve = async (file: string) => {
+    writeFileSync(path.join(checkout, file), 'from the branch\n');
+    git('-C', checkout, 'add', '--force', file);
+    git('-C', checkout, 'commit', '--quiet', '-m', file);
+    await deliver('push', { checkout });
+    await deliver('pr', { checkout, title: file });
+    return deliver('merge', { checkout, head: git('rev-parse', 'pie') });
+  };
+  const read = (file: string) => readFileSync(path.join(repo, file), 'utf8');
+
+  write('menu.md', 'unsaved soup\n');
+  write('new.md', 'staged\n');
+  git('add', 'new.md');
+  expect(await serve('pie.md')).toMatchObject({
+    status: 'success',
+    data: { branchKeptAt: checkout },
+  });
+  expect(git('rev-parse', 'main')).toBe(git('rev-parse', 'origin/main'));
+  expect([read('pie.md'), read('menu.md')]).toEqual(['from the branch\n', 'unsaved soup\n']);
+  expect(git('status', '--porcelain')).toBe('M menu.md\nA  new.md');
+
+  // > The same file, then an ignored one that the branch adds.
+  for (const file of ['menu.md', 'secret.md']) {
+    write(file, 'mine\n');
+    expect(await serve(file)).toMatchObject({
+      status: 'partial',
+      code: 'MERGED_CLEANUP_LEFT',
+      data: { branchKeptAt: checkout, left: [expect.stringContaining(file)] },
+    });
+    expect(read(file)).toBe('mine\n');
+    git('checkout', '--', 'menu.md');
+    if (file === 'menu.md') git('merge', '--quiet', '--ff-only', 'origin/main');
+  }
 });
 
 test('merges locally when there is no remote', async () => {
