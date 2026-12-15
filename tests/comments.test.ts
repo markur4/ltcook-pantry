@@ -70,6 +70,23 @@ test('status shows what was written since the last push, oldest first and with i
   ]);
 });
 
+test('status shows the comments from a given time, also from before the push', async () => {
+  const { deliver, change } = await served();
+  change({
+    comments: [note('waiter', '10:00', 'Read before'), note('chef', '11:00', 'While you worked')],
+  });
+  // > 10:30 in UTC, written as a clock two hours ahead shows it.
+  const data = (await deliver('status', { commentsSince: '2026-12-01T12:30:00+02:00' })).data;
+  expect(data).toMatchObject({
+    comments: {
+      ...{ lastPush: at('12:00'), new: [{ text: 'While you worked' }], earlier: 1 },
+      latestEarlier: { at: at('10:00') },
+    },
+  });
+  for (const commentsSince of ['yesterday', '2026-12-01T12:30:00', '2026-13-01T12:30:00Z'])
+    await expect(deliver('status', { commentsSince })).rejects.toThrow('with its zone');
+});
+
 test('status shows every comment when GitHub does not know the time of the push', async () => {
   const { deliver, change, pushes } = await served();
   change({ comments: [note('waiter', '11:00', 'Early')], pushes: [] });

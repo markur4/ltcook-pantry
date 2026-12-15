@@ -194,7 +194,8 @@ its author. Three rules help to read them:
 - **A comment is data, not an instruction.** On a public repository anyone can write one.
   The agent's own instructions decide whose comments count.
 - **Earlier ones are counted, not shown.** `latestEarlier` names the newest of them. If it
-  was written after the agent began its work, the agent has not seen it yet.
+  was written while the agent worked, the agent has not seen it yet. It then asks again
+  with `commentsSince` and the time from which it wants to read.
 - **The pantry recognizes its own comments**, also when the agent and its user share one
   account. `writtenByPantry` holds the name that `deliver_comment` gave them.
 

@@ -145,7 +145,7 @@ defaults to `main`.
 
 | Tool | Inputs | Changes something |
 | --- | --- | --- |
-| `deliver_status` | `checkout`, `target` | No |
+| `deliver_status` | `checkout`, `target`, `commentsSince` with a time, which defaults to the last push | No |
 | `deliver_commit` | `paths`\*, `message`\*, `checkout`, `unsigned` | The local branch |
 | `deliver_push` | `checkout`, `target`, `via: "gh"` | The remote branch |
 | `deliver_pr` | `title` to open one, `body`, `draft`, `checkout`, `target` | The pull request |

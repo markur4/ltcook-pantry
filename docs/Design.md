@@ -148,7 +148,7 @@ place in the pantry are in the
   the branch. When GitHub does not give it, every comment is shown.
 - **Comments during the work:** A comment that arrives while an agent works is older than
   the agent's next push. The status therefore counts the earlier comments and names the
-  newest one, so that the agent can notice one it has not read.
+  newest one. With `commentsSince`, the agent reads from an earlier time on.
 - **Whose comment it is:** The first line of a named comment carries the name, and GitHub
   does not display it. An agent and its user often share one account, so the author alone
   does not tell them apart. The name counts only in comments of the same account. Otherwise
