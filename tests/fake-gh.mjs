@@ -79,6 +79,7 @@ if (args[0] === 'pr' && args[1] === 'ready') {
   const [, , , url] = args;
   const method = args[5];
   const body = args.includes('--input') ? JSON.parse(readFileSync(0, 'utf8')) : {};
+  if (!url.startsWith('repos/cook/menu/') && url !== 'rate_limit') fail(404, 'Not Found');
   const endpoint = url.replace('repos/cook/menu/', '');
   const pr = state.pulls.find(
     ({ number }) => number === Number(/^pulls\/(\d+)/.exec(endpoint)?.[1]),
@@ -140,7 +141,9 @@ if (args[0] === 'pr' && args[1] === 'ready') {
       console.error('connection reset');
       process.exit(1);
     }
-  } else if (pr) reply = view(pr);
+  } else if (pr)
+    reply = { mergeable: true, ...view(pr) }; // < A list never says this.
+  else if (/^pulls\/\d+$/.test(endpoint)) fail(404, 'Not Found');
   else if (endpoint.startsWith('pulls?state=open&sort=updated&direction=desc&')) {
     const limit = Number(new URL(url, 'https://x').searchParams.get('per_page'));
     reply = state.pulls

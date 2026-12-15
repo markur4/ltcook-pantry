@@ -37,7 +37,7 @@ const byHand = (command: string) =>
   chosen([
     connected(
       ...['deliver_commit', 'deliver_push', 'deliver_pr', 'deliver_merge', 'deliver_status'],
-      ...['deliver_comment', 'worktree_create', 'worktree_remove', 'file_inspect'],
+      ...['deliver_comment', 'worktree_create', 'worktree_remove'],
     ),
     bash(command),
   ]).map((choice) => choice.replace(': hand', ''));
@@ -108,9 +108,7 @@ test('finds the commands that agents really write', () => {
     'Create a worktree',
     'Remove a worktree',
   ]);
-  expect(byHand("sed -n '/^## Pie/,/^## Soup/p' docs/menu.md | head -40")).toEqual([
-    'Read a JSON, YAML, TOML or Markdown file',
-  ]);
+  expect(byHand('gh pr view 3 -R cook/pies')).toEqual(['Look at a pull request']);
 });
 
 test('finds a command inside a quoted text that a shell runs', () => {
@@ -123,7 +121,6 @@ test('finds a command inside a quoted text that a shell runs', () => {
   ])
     expect({ command, counts: byHand(command) }).toEqual({ command, counts: ['Push a branch'] });
   expect(byHand('gh -R cook/pies pr create --title Pie')).toEqual(['Open or edit a pull request']);
-  expect(byHand('cat "docs/menu.md"')).toEqual(['Read a JSON, YAML, TOML or Markdown file']);
   expect(byHand('git commit -m "docs: pie; git push later"')).toEqual(['Commit']);
   expect(byHand('gh pr create --title Pie --body "Bake (git push) it"')).toEqual([
     'Open or edit a pull request',
@@ -139,7 +136,7 @@ test('leaves out what the tools do not offer, and commands that are only mention
     'git push origin --delete feat/pie',
     'gh pr edit 3 --add-label pie',
     'gh pr merge 3 --squash',
-    'gh pr view 3 --json body',
+    'gh pr view 3 --json files',
     'git worktree add --detach /tmp/pie HEAD',
     'git init -q && git commit -qm base',
     '# git push\ngit log --grep commit',
@@ -168,12 +165,12 @@ test('reads a subagent as part of its session, and the size and outcome of resul
   const write = (file: string, entries: object[]) =>
     writeFileSync(path.join(root, file), entries.map((entry) => JSON.stringify(entry)).join('\n'));
   write('project/abc.jsonl', [
-    connected('deliver_push', 'file_inspect'),
+    connected('deliver_push', 'web_fetch'),
     call(pantry('deliver_push'), {}, 'push'),
     result('push', '{"status":"blocked","code":"NOT_PUSHED"}'),
-    call('Read', { file_path: '/home/cook/pie.json' }, 'large'),
+    call('WebFetch', { url: 'https://example.com/pie' }, 'large'),
     result('large', 'x'.repeat(5_000)),
-    call('Read', { file_path: '/home/cook/salt.json' }, 'small'),
+    call('WebFetch', { url: 'https://example.com/salt' }, 'small'),
     result('small', '{}'),
   ]);
   write('project/abc/subagents/agent-1.jsonl', [
@@ -183,7 +180,7 @@ test('reads a subagent as part of its session, and the size and outcome of resul
   const text = report(readCalls([root]));
   expect(text).toContain('4 calls in 1 sessions');
   expect(text).toContain('| Push a branch | `git_deliver_push` | – | 1 of 1 | 1 | 0 |');
-  expect(text).toContain('| `file_inspect` | – | 0 of 2 | 0 | 0 |');
+  expect(text).toContain('| `web_fetch` | – | 0 of 2 | 0 | 0 |');
   expect(text).toContain('| Checks | 1 | 20000 | 1 | 20000 |');
   expect(text).toContain('| Ran a dev routine | 1 |');
   expect(report([])).toBe('These logs hold no calls in this time.');

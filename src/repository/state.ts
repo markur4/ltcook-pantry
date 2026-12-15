@@ -89,7 +89,7 @@ async function distances(checkout: Checkout): Promise<string[]> {
 async function refresh(checkout: Checkout, remote: string): Promise<boolean> {
   const github = await GitHub.of(checkout, remote);
   if (!github) return false;
-  const login = await github.login(remote);
+  const login = await github.login(checkout, remote);
   // > Another agent may be between its own `git fetch` and `git merge FETCH_HEAD`.
   const quietly = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance'];
   const fetched = await checkout.git([...login, 'fetch', ...quietly, '--', remote], {

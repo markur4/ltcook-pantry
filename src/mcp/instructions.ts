@@ -7,8 +7,7 @@ export const instructions = [
   '- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.',
   '- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.',
   '- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.',
-  '- For a JSON, YAML, TOML or Markdown file, file_inspect returns a small file whole, a large structured one as an overview, then one value, and one section of a long document.',
-  '- git_deliver_status answers branch, changes, pull request, checks and new comments in one call.',
+  '- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. It answers state, text, checks, new comments and whether it can be merged, for this branch or for any pull request by its number or address.',
 ].join('\n');
 
 /** Added when the web tools are listed. */

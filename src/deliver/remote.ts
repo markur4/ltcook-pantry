@@ -45,7 +45,7 @@ export async function routeTo(checkout: Checkout, remote: string, via?: 'gh'): P
   if (via === 'gh') {
     if (!github) stop('blocked', 'NOT_ON_GITHUB', `${remote} is not a GitHub repository.`);
     await github.requireLogin();
-    return { remote, login: await github.login(remote) };
+    return { remote, login: await github.login(checkout, remote) };
   }
   const advice =
     'The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works';
