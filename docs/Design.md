@@ -294,6 +294,42 @@ place in the pantry are in the
   scripts. A session that has to run on Windows may still need to write such a command to
   a file first.
 
+### Keep one helper running inside WSL
+
+- **Context:** From Windows, every start of `wsl.exe` took about 200 ms, and a single
+  Deliver call runs a dozen Git commands one after another. In the session logs of one
+  computer, 267 of 269 pantry calls came from Windows.
+- **Decision:** The first command starts one small Node.js program inside the distribution,
+  and every command goes through it. The server sends it as text with `node --eval`, so
+  nothing is installed in WSL. Each line of JSON is one command or one answer.
+- **Same behavior:** The helper starts exactly what `wsl.exe --exec` started: `timeout` for
+  the time limit and `env` for the folder and the variables. Exit codes and messages stay
+  the same.
+- **When it ends:** After 60 seconds without work, because it would keep WSL running, and
+  when the server ends. A command that still runs then finishes, at the latest at its time
+  limit. If the helper itself dies, the running commands fail with an error, so a tool that
+  was changing something answers `unknown`. The next command starts a new helper.
+- **Without it:** If Node.js is missing inside WSL or does not start within 10 s, the server
+  starts `wsl.exe` for each command as before.
+- **Evidence:** The same calls on one computer, before and after. All but the last two use
+  a small repository with a local remote.
+
+  | From Windows, for a repository in WSL | Before | After |
+  | --- | --- | --- |
+  | Status, 14 commands | 2.8 s | 0.04 s |
+  | Commit, 14 commands | 3.1 s | 0.06 s |
+  | Push, 12 commands | 2.6 s | 0.04 s |
+  | First call, which also asks for the `PATH` and starts the helper | 2.4 s | 0.6 s |
+  | Session start, which also asks GitHub | 2.9 s | 1.4 s |
+  | Status of a named pull request, mostly waiting for GitHub | 3.1 s | 1.6 s |
+
+- **Alternatives:** Only recommending sessions inside WSL. They are as fast without a
+  helper, but most sessions ran on Windows. Running the whole server inside WSL, which
+  would need a translation of every Windows path in inputs and answers. Joining several
+  Git commands into one shell script per call, which mixes shell text into every tool.
+- **Limits:** The tests run the real helper on Linux with a script in place of `wsl.exe`.
+  Windows itself is tried by hand.
+
 ### Use the interactive shell's PATH for every command
 
 - **Context:** `wsl.exe --exec` starts no shell. Programs that a start-up file
@@ -385,9 +421,8 @@ place in the pantry are in the
 - **Alternatives:** A tool on request, which an agent calls only when it already suspects
   something. Codex sessions from their log files, left out until somebody misses them.
 - **Trade-offs:** The text has about 1,000 to 1,900 characters in the repositories tried,
-  per session start and compaction. The hook takes about 1 to 1.5 s in WSL. Started from
-  Windows for a repository in WSL it takes about 3.5 s instead of 0.7 s, because each Git
-  command there costs about 0.2 s.
+  per session start and compaction. The hook takes about 1 to 1.5 s in WSL, and about as
+  long from Windows since the [helper inside WSL](#keep-one-helper-running-inside-wsl).
 - **Limits:** The effect on an agent's work is not measured. The eval sandbox blocks `git`.
 
 ### List the root's dev routines in a subfolder too
