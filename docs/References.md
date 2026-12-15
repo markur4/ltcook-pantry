@@ -37,7 +37,7 @@ work. Update this page in the same change that closes an issue.
 | `glossary` | Both: the pantry's is built from [Domain terminology](Explanations.md#domain-terminology) | Ready | Gives agents the seven work terms, so that instructions need no copy of them. | Not measured. Claude Code has no such terms. |
 | `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
 | Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session. | Measured together with `dev_routines_list`. |
-| Server instructions and tool descriptions | Pantry | Ready, [effect open](https://github.com/markur4/ltcook-pantry/issues/3) | Tell the model when to use the dev routine list and the Deliver tools, and that reading stays with plain Git. | Not measured. The sandbox of `claude plugin eval` blocks `git`, so the choice of tools cannot be measured yet ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). |
+| Server instructions and tool descriptions | Pantry | Ready, [two tools unused](https://github.com/markur4/ltcook-pantry/issues/65) | Tell the model when to use each tool, and that reading history stays with plain Git. | Not compared with sessions without these texts. With them, agents chose the Git tools in 130 of 143 cases, but `git_deliver_status` in 3 of 40 and `file_inspect` in 0 of 145 ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)). |
 | `deliver_status` | Both, separate code | Ready | Shows branch, changes, pull request, checks, and the comments and reviews since the last push. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). |
 | `deliver_commit` | Both, separate code | Ready | Commits only the named files, signed when Git is set up for it. | Not compared with plain Git. It leaves other files out and says when the signer does not answer. |
 | `deliver_push` | Both, separate code | Ready | Pushes the branch and reads the remote back. | Not compared with plain Git. Success means that the commit reached the remote, and it never forces. |
@@ -223,7 +223,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | [src/](../src) | Source of the [server](Explanations.md#the-server). The [repository layout](Development.md#repository-layout) names each file. |
 | [build.ts](../build.ts) | Writes the built files of `plugin/`. |
 | [tests/](../tests) | Automated checks. |
-| [evals/](../evals/README.md) | Cases that compare Claude Code with and without the plugin, and their [results](../evals/RESULTS.md). |
+| [evals/](../evals/README.md) | Cases that compare Claude Code with and without the plugin, a count of the tools that agents choose, and the [results](../evals/RESULTS.md). |
 | [justfile](../justfile) | Commands for checks and evals. |
 | [docs/](.) | Documentation, following the [documentation rules](README.md#documentation-rules). |
 | [Third-party notices](../plugin/THIRD_PARTY_NOTICES.md) | Licenses of the packages inside the server. |

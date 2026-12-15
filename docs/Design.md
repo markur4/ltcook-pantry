@@ -445,9 +445,10 @@ place in the pantry are in the
   in after the CI task lost without it, and the count was then taken again on the same
   tasks: no tasks were held out. The savings are small in absolute terms, and Claude Code
   loads MCP tools on demand, which cost a turn in the Trace runs.
-  Whether the tool saves cost in a session stays open until sessions are measured
-  ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). Where installed, `jq` and
-  `yq` were as short or shorter. To edit a file, Claude Code still needs Read.
+  Where installed, `jq` and `yq` were as short or shorter.
+- **Not used so far:** in the first count of real sessions, agents never called it in 145
+  cases ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)).
+  [Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) decides whether it stays. To edit a file, Claude Code still needs Read.
 
 ### Search the web through a SearXNG container that the server starts
 
@@ -627,6 +628,28 @@ place in the pantry are in the
   `just` must come from the system's package manager. The runs use the plan of
   whoever starts them.
 
+### Count tool choices in session logs
+
+- **Context:** The sandbox of `claude plugin eval` blocks `git`, so the cases cannot show
+  whether an agent picks the Git tools. A tool that nobody picks is no help.
+- **Decision:** `just tool-choice` reads Claude Code's session logs. For each job it counts
+  the calls of the pantry's tool and the same job done by hand.
+  [What counts](../evals/README.md#count-what-agents-choose) is in the eval README.
+- **Result:** Agents chose the tools for commits, pushes, pull requests, merges and
+  worktrees in 130 of 143 cases, `git_deliver_status` in 3 of 40 and `file_inspect` in
+  0 of 145 ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)).
+  [Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) follows up on
+  the last two.
+- **Only for this repository:** The count is no part of the plugin. It serves whoever
+  changes the tools, and the format of the logs is Claude Code's own and not documented.
+- **Privacy:** Session logs hold private text. The count prints numbers, dates, model
+  names and shortened session IDs, and nothing else from a log.
+- **Alternative:** Sessions started by a script in a sandbox of our own. They would compare
+  with and without the plugin, but cost model usage and need a stand-in for GitHub.
+- **Limits:** The count shows a choice and not a benefit. The sessions come from one user,
+  whose own instructions ask for the Git tools. For the benefit of Deliver, the
+  [trial](#keep-all-five-deliver-tools) stands in.
+
 ### Tell the model when a tool beats the built-in route
 
 - **Context:** A model chooses tools by name and description. Descriptions that
@@ -797,11 +820,10 @@ work. The next steps are:
    [guide](How-To-User-Guides.md#run-a-session-inside-wsl) for such sessions is written.
 2. 🍎 Run the checks once on macOS
    ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
-3. 📏 Measure sessions with and without the plugin
-   ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The dev
-   routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
-   stays. Deliver and the choice of tools are not,
-   because the sandbox blocks `git`.
+3. 🧭 Make `git_deliver_status` and `file_inspect` the choice of agents, or remove them
+   ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In
+   [real sessions](#count-tool-choices-in-session-logs), agents used the other Git tools
+   and ignored these two.
 
 Deferred is a hook that shortens long shell output
 ([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A test showed that the

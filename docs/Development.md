@@ -137,7 +137,8 @@ src/
     └── instructions.ts      Tells a model when to use the tools
 build.ts                     Writes the built files of plugin/
 tests/                       Tests of the source, the packaged server and the documentation
-evals/                       Cases that compare Claude Code with and without the plugin
+evals/                       Cases that compare Claude Code with and without the plugin, and a
+                             count of the tools that agents choose
 docs/                        Documentation for people and for agents in this repository
 .claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
 package.json                 Its `pi` entry points Pi at plugin/skills
@@ -234,7 +235,7 @@ issues of this repository link to sections of the [Design](Design.md).
 | A part that `exports` in `package.json` names | The same. Other programs depend on it, so a failure in `tests/library.test.ts` means that they break too. |
 | Skills, manifests or hooks | [Run checks](#run-checks) and [check the packaging](#check-the-packaging) |
 | Documentation | `bun test`, and the changed examples |
-| A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. |
+| A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. Some days later, `just tool-choice --since <date>` [counts](../evals/README.md#count-what-agents-choose) whether agents choose the tool. |
 
 The repository has no hosted CI, so run the checks locally before a merge. The tests run
 on Linux. Behavior on Windows, such as a repository in WSL, has to be tried by hand. A run
