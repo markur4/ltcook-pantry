@@ -237,6 +237,12 @@ The engine has three duties that the seam cannot check, so engine tests must:
   names the files. The next call must name each of them. A yes to everything, or to a folder
   around them, would also cover files that nobody has seen. A folder that is ignored as a
   whole counts as one.
+- **Empty folders:** After a removal, the folders between the worktree and the
+  repository's folder, such as `feat/`, go when they are empty. The repository's folder
+  stays.
+- **After a merge:** `deliver_merge` keeps a branch that a worktree uses, and its result
+  names `worktree_remove` for the cleanup. Removing the worktree itself would fail when the
+  session runs in it.
 - **No force:** Dropping unmerged work stays with plain Git and the user.
 - **No hooks:** Claude Code can ask a plugin to create its worktrees. Such a hook replaces
   Claude Code's own way for everybody who installs the plugin, so the tools come first.

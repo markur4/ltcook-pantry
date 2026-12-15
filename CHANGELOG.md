@@ -83,6 +83,11 @@
   no checkout.
 - A command that the pantry stops on macOS or Linux can clean up first. Git left its
   lock file behind, and the next commit failed.
+- `worktree_remove` also removes the folder of the branch type, such as `feat/`, when
+  the removed worktree was the last one in it. It left the empty folder behind.
+- When `deliver_merge` keeps a branch because a worktree uses it, its result now says
+  to remove that worktree with `worktree_remove`.
+  ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
 
 ### 🔒 Security
 
