@@ -6,8 +6,26 @@ import {
   McpError,
   type Implementation,
 } from '@modelcontextprotocol/sdk/types.js';
+import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
 import type { Tool } from '../tools/tool.js';
+
+/**
+ * Codex starts a plugin's server in the plugin's own folder. A server that announces this
+ * capability is told with every call in which folder the session works.
+ */
+const codexSession = 'codex/sandbox-state-meta';
+const codexCall = z.object({ [codexSession]: z.object({ sandboxCwd: z.string() }) });
+
+function sessionFolder(meta: unknown): string | undefined {
+  const call = codexCall.safeParse(meta);
+  if (!call.success) return undefined;
+  try {
+    return fileURLToPath(call.data[codexSession]!.sandboxCwd);
+  } catch {
+    return undefined; // < Such as a Linux folder that Codex names on Windows.
+  }
+}
 
 /** Offer pantry tools over MCP. The caller connects the transport. */
 export function createPantryServer({
@@ -19,6 +37,7 @@ export function createPantryServer({
   onUnexpectedError,
 }: {
   tools: readonly Tool[];
+  /** The checkout for calls with which the harness names no folder. */
   workspace: string;
   version: string;
   /** Images that a harness may show for the server. */
@@ -32,7 +51,7 @@ export function createPantryServer({
   if (byName.size !== tools.length) throw new Error('Pantry tools must have unique names.');
   const server = new Server(
     { name: 'pantry', version, icons },
-    { capabilities: { tools: {} }, instructions },
+    { capabilities: { tools: {}, experimental: { [codexSession]: {} } }, instructions },
   );
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
@@ -48,7 +67,10 @@ export function createPantryServer({
     const tool = byName.get(params.name);
     if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
-      const result = await tool.invoke(params.arguments ?? {}, { workspace, signal });
+      const result = await tool.invoke(params.arguments ?? {}, {
+        workspace: sessionFolder(params._meta) ?? workspace,
+        signal,
+      });
       const text = typeof result === 'string' ? result : JSON.stringify(result);
       return { content: [{ type: 'text', text }] };
     } catch (error) {

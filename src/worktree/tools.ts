@@ -233,7 +233,7 @@ function canBeRebuilt(ignored: string): boolean {
 
 /**
  * Remove a merged worktree and its branch. `session` is where the calling session runs, which
- * must not be inside the worktree. The hook passes the folder of its own process.
+ * must not be inside the worktree. The hook passes none, because its session is just leaving.
  */
 export async function remove(
   run: Run,
@@ -305,29 +305,39 @@ export async function remove(
     ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', '--', directory],
     { timeoutSeconds: 180 },
   );
+  let message: string | undefined;
   if (removed.code !== 0) {
     // > Once Git has begun to delete files, it also drops the worktree from its list.
     const listed = await isListed(home, (other) => other.directory === directory);
     if (listed && !removed.timedOut)
       return { status: 'failure', code: 'NOT_REMOVED', message: excerpt(removed) };
-    const problem = removed.timedOut ? 'Git did not finish in time.' : excerpt(removed);
-    return {
-      status: listed === undefined ? 'unknown' : 'partial',
-      code: 'PARTLY_REMOVED',
-      message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ''}. ${problem}`,
-    };
+    // > Windows keeps the folder in which a program runs, also once Git has emptied it.
+    const left = await readdir(hostPath(checkout.place)).catch(() => undefined);
+    if (listed !== false || left?.length !== 0) {
+      const problem = removed.timedOut ? 'Git did not finish in time.' : excerpt(removed);
+      return {
+        status: listed === undefined ? 'unknown' : 'partial',
+        code: 'PARTLY_REMOVED',
+        message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ''}. ${problem}`,
+      };
+    }
+    message = `The empty folder ${directory} is still there. A program may be running in it.`;
   }
   const emptied = await removeEmptyParents(home, directory);
   const data = {
     ...{ removed: directory, branch: branch ?? null, mergedIn: merged.by },
     ...(emptied.length ? { alsoRemoved: emptied } : {}),
   };
-  if (!branch || branch === into) return { status: 'success', data };
+  const success: DeliverResult = { status: 'success', ...(message && { message }), data };
+  if (!branch || branch === into) return success;
   const unmoved = (await home.commit(`refs/heads/${branch}`)) === head;
   const deleted = unmoved && (await home.git(['branch', '--delete', '--force', '--', branch]));
-  if (deleted && deleted.code === 0) return { status: 'success', data };
-  const message = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : 'It moved in the meantime.'}`;
-  return { status: 'partial', code: 'BRANCH_LEFT', message, data };
+  if (deleted && deleted.code === 0) return success;
+  const kept = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : 'It moved in the meantime.'}`;
+  return {
+    ...{ status: 'partial', code: 'BRANCH_LEFT', data },
+    message: [kept, message].filter(Boolean).join(' '),
+  };
 }
 
 /**

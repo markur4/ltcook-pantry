@@ -102179,10 +102179,11 @@ class StdioServerTransport {
 
 // src/mcp/main.ts
 import { readFileSync } from "node:fs";
+import { homedir as homedir3 } from "node:os";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.21.0",
+  version: "0.22.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -103219,6 +103220,7 @@ function createDeliverTools({
         }
         const result = await run({
           scope: opening.scope,
+          workspace,
           signal,
           async beforeMutation(mutation) {
             if (effect === "read")
@@ -103264,12 +103266,11 @@ var target = string2().min(1).optional().describe("Branch to merge into. Default
 var pullRequestName = /^(?:(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+)(?:#|\/pull\/)|#)?([1-9]\d*)(?:[/?#].*)?$/;
 function createDeliverEngine({
   run,
-  workspace,
   inTurn = createTurns()
 }) {
-  const home = locate(workspace);
-  function act(work, place, { signal, beforeMutation }) {
+  function act(work, place, { workspace, signal, beforeMutation }) {
     return inTurn(signal, async () => {
+      const home = locate(workspace);
       const directory = place === undefined ? home : locate(place, home);
       return work(await Checkout.open(run, directory, signal), beforeMutation);
     });
@@ -103288,6 +103289,7 @@ function createDeliverEngine({
         const { signal } = operation;
         const [, repository, number] = pullRequestName.exec(String(pullRequest)) ?? [];
         if (repository) {
+          const home = locate(operation.workspace);
           const place = named === undefined ? home : locate(named, home);
           const github = new GitHub({ run, place, signal }, repository);
           return inTurn(signal, () => anyPullRequest(github, Number(number), commentsSince));
@@ -104292,30 +104294,41 @@ async function remove(run, place, session, { target, discard }, signal) {
   const { branch, head, into } = merged;
   const home = await checkout.at(main);
   const removed = await home.git(["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "--", directory], { timeoutSeconds: 180 });
+  let message;
   if (removed.code !== 0) {
     const listed = await isListed(home, (other) => other.directory === directory);
     if (listed && !removed.timedOut)
       return { status: "failure", code: "NOT_REMOVED", message: excerpt(removed) };
-    const problem = removed.timedOut ? "Git did not finish in time." : excerpt(removed);
-    return {
-      status: listed === undefined ? "unknown" : "partial",
-      code: "PARTLY_REMOVED",
-      message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ""}. ${problem}`
-    };
+    const left = await readdir2(hostPath(checkout.place)).catch(() => {
+      return;
+    });
+    if (listed !== false || left?.length !== 0) {
+      const problem = removed.timedOut ? "Git did not finish in time." : excerpt(removed);
+      return {
+        status: listed === undefined ? "unknown" : "partial",
+        code: "PARTLY_REMOVED",
+        message: `${directory} may be removed only in part${branch ? `, and the branch ${branch} is still there` : ""}. ${problem}`
+      };
+    }
+    message = `The empty folder ${directory} is still there. A program may be running in it.`;
   }
   const emptied = await removeEmptyParents(home, directory);
   const data = {
     ...{ removed: directory, branch: branch ?? null, mergedIn: merged.by },
     ...emptied.length ? { alsoRemoved: emptied } : {}
   };
+  const success = { status: "success", ...message && { message }, data };
   if (!branch || branch === into)
-    return { status: "success", data };
+    return success;
   const unmoved = await home.commit(`refs/heads/${branch}`) === head;
   const deleted = unmoved && await home.git(["branch", "--delete", "--force", "--", branch]);
   if (deleted && deleted.code === 0)
-    return { status: "success", data };
-  const message = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : "It moved in the meantime."}`;
-  return { status: "partial", code: "BRANCH_LEFT", message, data };
+    return success;
+  const kept = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : "It moved in the meantime."}`;
+  return {
+    ...{ status: "partial", code: "BRANCH_LEFT", data },
+    message: [kept, message].filter(Boolean).join(" ")
+  };
 }
 async function removeEmptyParents(checkout, directory) {
   const { place } = checkout;
@@ -104656,12 +104669,12 @@ function hookBranch(name) {
     throw new Error(`No branch name can be made from the worktree name "${name}".`);
   return `claude/${words}`;
 }
-async function worktreeHook(run, event, input, session, signal = new AbortController().signal) {
+async function worktreeHook(run, event, input, signal = new AbortController().signal) {
   try {
     if (event === "create")
       return await onCreate(run, creation2.parse(JSON.parse(input)), signal);
     if (event === "remove")
-      return await onRemove(run, removal2.parse(JSON.parse(input)), session, signal);
+      return await onRemove(run, removal2.parse(JSON.parse(input)), signal);
     return failed("Name the event: `worktree-hook create` or `worktree-hook remove`.");
   } catch (error) {
     if (error instanceof Stop)
@@ -104701,8 +104714,8 @@ async function newestKnown(checkout, remote, notes) {
   notes.push(`The fetch failed, so the worktree starts from ${from}.${reason && ` ${reason}`}`);
   return known ? { name: `${remote}/${target}`, ref } : { name: target, ref: `refs/heads/${target}` };
 }
-async function onRemove(run, { worktree_path }, session, signal) {
-  const result = await remove(run, locate(worktree_path), session, { discard: [] }, signal);
+async function onRemove(run, { worktree_path }, signal) {
+  const result = await remove(run, locate(worktree_path), undefined, { discard: [] }, signal);
   if (result.code === "BRANCH_LEFT")
     return { code: 0, stdout: "", stderr: `${describe3(result)}
 ` };
@@ -104713,7 +104726,7 @@ async function onRemove(run, { worktree_path }, session, signal) {
   return {
     code: 0,
     stdout: "",
-    stderr: `Removed ${data.removed}${branch}, merged in ${data.mergedIn}.
+    stderr: `Removed ${data.removed}${branch}, merged in ${data.mergedIn}.${result.message ? ` ${result.message}` : ""}
 `
   };
 }
@@ -106740,6 +106753,19 @@ class Server extends Protocol {
 }
 
 // src/mcp/server.ts
+import { fileURLToPath } from "node:url";
+var codexSession = "codex/sandbox-state-meta";
+var codexCall = object({ [codexSession]: object({ sandboxCwd: string2() }) });
+function sessionFolder(meta) {
+  const call = codexCall.safeParse(meta);
+  if (!call.success)
+    return;
+  try {
+    return fileURLToPath(call.data[codexSession].sandboxCwd);
+  } catch {
+    return;
+  }
+}
 function createPantryServer({
   tools,
   workspace,
@@ -106751,7 +106777,7 @@ function createPantryServer({
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length)
     throw new Error("Pantry tools must have unique names.");
-  const server = new Server({ name: "pantry", version, icons }, { capabilities: { tools: {} }, instructions });
+  const server = new Server({ name: "pantry", version, icons }, { capabilities: { tools: {}, experimental: { [codexSession]: {} } }, instructions });
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: tools.map(({ name, description, inputSchema, readOnly }) => ({
       name,
@@ -106765,7 +106791,10 @@ function createPantryServer({
     if (!tool)
       throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
-      const result = await tool.invoke(params.arguments ?? {}, { workspace, signal });
+      const result = await tool.invoke(params.arguments ?? {}, {
+        workspace: sessionFolder(params._meta) ?? workspace,
+        signal
+      });
       const text = typeof result === "string" ? result : JSON.stringify(result);
       return { content: [{ type: "text", text }] };
     } catch (error) {
@@ -106799,7 +106828,7 @@ else {
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
-        engine: createDeliverEngine({ run, workspace, inTurn }),
+        engine: createDeliverEngine({ run, inTurn }),
         host: harness,
         onUnexpectedError
       }),
@@ -106860,7 +106889,9 @@ async function answerWorktreeHook(event) {
   let input = "";
   for await (const text of process.stdin.setEncoding("utf8"))
     input += text;
-  const { code, stdout, stderr } = await worktreeHook(run, event, input, locate(process.cwd()));
+  if (event === "remove")
+    process.chdir(homedir3());
+  const { code, stdout, stderr } = await worktreeHook(run, event, input);
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;

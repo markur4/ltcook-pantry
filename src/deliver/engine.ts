@@ -34,22 +34,19 @@ const pullRequestName =
 
 export function createDeliverEngine({
   run,
-  workspace,
   inTurn = createTurns(),
 }: {
   run: Run;
-  workspace: string;
   /** Shared with other tools that change the same repositories. */
   inTurn?: ReturnType<typeof createTurns>;
 }): DeliverEngine<unknown> {
-  const home = locate(workspace);
-
   function act(
     work: (checkout: Checkout, beforeMutation: BeforeMutation) => Promise<DeliverResult>,
     place: string | undefined,
-    { signal, beforeMutation }: DeliverOperation<unknown>,
+    { workspace, signal, beforeMutation }: DeliverOperation<unknown>,
   ): Promise<DeliverResult> {
     return inTurn(signal, async () => {
+      const home = locate(workspace);
       const directory = place === undefined ? home : locate(place, home);
       return work(await Checkout.open(run, directory, signal), beforeMutation);
     });
@@ -89,6 +86,7 @@ export function createDeliverEngine({
         const { signal } = operation;
         const [, repository, number] = pullRequestName.exec(String(pullRequest)) ?? [];
         if (repository) {
+          const home = locate(operation.workspace);
           const place = named === undefined ? home : locate(named, home);
           const github = new GitHub({ run, place, signal }, repository);
           return inTurn(signal, () => anyPullRequest(github, Number(number), commentsSince));

@@ -63,6 +63,8 @@ export interface DeliverHost<Scope> {
 
 export interface DeliverOperation<Scope> {
   scope: Scope;
+  /** The checkout that the action is about when its input names none. */
+  workspace: string;
   signal: AbortSignal;
   /** Await this immediately before each change. It throws when the host no longer allows it. */
   beforeMutation(mutation: string): Promise<void>;
@@ -149,6 +151,7 @@ export function createDeliverTools<Scope>({
         }
         const result = await run({
           scope: opening.scope,
+          workspace,
           signal,
           async beforeMutation(mutation) {
             if (effect === 'read') throw new Error(`The read action "${name}" tried to mutate.`);

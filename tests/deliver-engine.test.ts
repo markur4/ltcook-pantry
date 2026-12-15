@@ -357,7 +357,6 @@ test('says when Git is missing, with the PATH that was searched', async () => {
     // > This folder holds the stand-in `gh` and no `git`.
     engine: createDeliverEngine({
       run: createRun({ ...process.env, PATH: at('bin') }, false),
-      workspace: repo,
     }),
     host: { authorize: async () => ({ allowed: true, scopeId: 'test', scope: undefined }) },
     onUnexpectedError: () => {},

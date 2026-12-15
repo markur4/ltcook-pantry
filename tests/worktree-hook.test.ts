@@ -2,7 +2,6 @@ import { afterEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { locate } from '../src/place/run.js';
 import { hookBranch, worktreeHook } from '../src/worktree/hook.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -85,22 +84,6 @@ test('removes a merged worktree and refuses one with unsaved work', async () => 
   expect(existsSync(directory)).toBe(false);
 });
 
-test('refuses to remove the worktree that its own process runs in', async () => {
-  const place = kitchen();
-  const directory = (
-    await hook(place, 'create', { name: 'feat/pie', cwd: place.repo })
-  ).stdout.trim();
-  const outcome = await worktreeHook(
-    place.run,
-    'remove',
-    JSON.stringify({ worktree_path: directory }),
-    locate(directory),
-  );
-  expect(outcome).toMatchObject({ code: 1, stdout: '' });
-  expect(outcome.stderr).toContain('SESSION_RUNS_THERE');
-  expect(existsSync(directory)).toBe(true);
-});
-
 test('says what is wrong with the input or the event', async () => {
   const place = kitchen();
   const unexpected = await hook(place, 'create', { cwd: place.repo });
@@ -116,9 +99,9 @@ test('says what is wrong with the input or the event', async () => {
 test('the packaged command reads standard input and prints only the folder', () => {
   const place = kitchen();
   const packaged = path.join(import.meta.dir, '../plugin/server/pantry.mjs');
-  const answer = (event: string, fields: object) =>
+  const answer = (event: string, fields: object, cwd = place.repo) =>
     spawnSync('node', [packaged, 'worktree-hook', event], {
-      cwd: place.repo,
+      cwd,
       env: place.env,
       input: JSON.stringify(fields),
       encoding: 'utf8',
@@ -126,7 +109,9 @@ test('the packaged command reads standard input and prints only the folder', () 
 
   const created = answer('create', { name: 'feat/pie', cwd: place.repo });
   expect(created).toMatchObject({ status: 0, stdout: `${place.at('worktrees/menu/feat/pie')}\n` });
-  expect(answer('remove', { worktree_path: created.stdout.trim() })).toMatchObject({
+  // > Claude Code starts the command in the worktree that it asks to remove.
+  const directory = created.stdout.trim();
+  expect(answer('remove', { worktree_path: directory, cwd: directory }, directory)).toMatchObject({
     status: 0,
     stdout: '',
   });

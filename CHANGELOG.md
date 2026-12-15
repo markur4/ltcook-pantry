@@ -91,6 +91,9 @@
   are now `git_deliver_status` and so on. `worktree_create` and `worktree_remove` are now
   `git_worktree_create` and `git_worktree_remove`. A permission rule that names an old
   tool needs the new name. The `worktree-hook` command keeps its name.
+- **Breaking:** 💥 For programs that use the pantry as a library, `createDeliverEngine` takes
+  no `workspace` any more. Each call brings its own in the context that `invoke` already
+  needs. Leave the option out.
 - The `design` skill settles questions while the Design is written. A finished
   Design lists only questions deferred to planning, and a Plan presented for
   approval has none.
@@ -173,6 +176,14 @@
 - When `git_deliver_merge` keeps a branch because a worktree uses it, its result now says
   to remove that worktree with `git_worktree_remove`.
   ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
+- In Codex, the tools work on the project that the session has open. Only two read-only
+  tools were tried. Before, they looked in the plugin's own folder and found no repository,
+  unless the agent named `checkout`.
+- The `worktree-hook remove` command removes a finished worktree when Claude Code asks for it.
+  It refused each time, because Claude Code starts it inside the worktree that the session
+  is leaving.
+- On Windows, the removal of a worktree also finishes when a program still runs in its
+  folder. Only the empty folder stays, and the result names it. The branch is deleted too.
 
 ### 🔒 Security
 

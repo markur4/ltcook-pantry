@@ -41,7 +41,7 @@ test('a program delivers one branch through its own host, and merges nothing', a
   const { env, repo, git, write, github } = kitchen({ remote: true });
   const run = createRun(env, false);
   const tools = createDeliverTools({
-    engine: createDeliverEngine({ run, workspace: repo }),
+    engine: createDeliverEngine({ run }),
     host: guard('pie', run),
   });
   const deliver = (action: string, input: object = {}) =>

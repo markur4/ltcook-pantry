@@ -107,7 +107,8 @@ codex plugin marketplace add markur4/ltcook-pantry
 codex plugin add pantry@ltcook-pantry
 ```
 
-Codex gets the skills and the server. A call to a tool from Codex is not tested yet.
+Codex gets the skills and the tools. They work on the project that the session has open.
+Only two read-only tools were tried so far.
 [More about Codex](docs/How-To-User-Guides.md#install-it-in-codex)
 
 ## Pi
