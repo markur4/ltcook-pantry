@@ -21,18 +21,20 @@ rule set before the runs asked for fewer turns or a lower cost. Haiku 5.5 called
 
 - **The rule was set before the runs:** ship Trace when the arm with the pantry answers at
   least as many questions correctly and has a lower median cost or fewer turns.
-- **Why it did not help:** each question quotes a message or names a folder or a test.
-  One `grep` for that text found the file, and one Read gave the answer. Claude Code
-  loads MCP tools on demand, so both runs that used Trace first spent a turn on loading
-  it, then called it twice and read no file.
-- **One run searched outside its workspace.** The `overlooked` run with Trace gave the
-  tool the path of a real checkout of the pantry. MCP tools run outside the sandbox and
-  can reach it. That checkout held the same commit as the fixture, so the answer stands.
-- **Only 6 of the 10 questions ran.** A run cost about 0.8 ct, and the budget was 20 runs
+- **Why it did not help:** plain search found the file in every run, with one to seven
+  Bash calls, so Trace had little to save. Claude Code loads MCP tools on demand, so both
+  runs that used Trace first spent a turn on loading it, then called it twice and opened
+  no file with Read or cat.
+- **One Trace call used a checkout outside its workspace.** The `overlooked` run gave the
+  tool the path of a real checkout of the pantry. That checkout held the same commit as
+  the fixture when the run started, so the answer stands. Other runs also searched
+  outside the workspace with Bash.
+- **Only 6 of the 10 questions ran.** A run cost about 0.7 ct, and the budget was 20 runs
   and 10 ct. `remote-ahead`, `session-test`, `staged-test` and `wsl-path` did not run.
 - **The arms differ in more than Trace.** The arm with the pantry also carries the other
   pantry tools and their instructions, so part of its extra cost is theirs.
-- **How sure this is:** one run per arm and question, on a code base of about 60 files.
+- **How sure this is:** one run per arm and question, on a fixture of 22 source and test
+  files.
 
 The cases and the tool are in commit `b10e163`. Each case ran with
 `evals/run.sh 'repo-trace-<case>' claude-haiku-5-5 1 0.02`. 12 sessions, 8.4 ct at list

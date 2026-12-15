@@ -441,13 +441,13 @@ The engine has three duties that the seam cannot check, so engine tests must:
   turns and 0.75 ct, without it 6.5 turns and 0.68 ct
   ([results](../evals/RESULTS.md#trace-on-haiku-55-2026-12-15)). Haiku 5.5 called Trace in
   2 of 6 runs, and these two saved no turn: Claude Code loads MCP tools on demand, so
-  each spent a turn on loading it first. In the other runs one `grep` for the quoted
-  message or the named folder found the file at once.
-- **Limits:** Only 6 of 10 questions ran, because a run cost about 0.8 ct and the budget
+  each spent a turn on loading it first. In the other runs, plain search took one to
+  seven Bash calls and found the file each time.
+- **Limits:** Only 6 of 10 questions ran, because a run cost about 0.7 ct and the budget
   was 10 ct, and each ran once per arm. The arm with the pantry also carries the other
-  pantry tools, so part of its extra cost is theirs. The code has about 60 files, and
-  only Haiku 5.5 was asked. Trace may still help in a large repository or with a model
-  that prefers it; that would need a new comparison.
+  pantry tools, so part of its extra cost is theirs. The fixture has 22 source and test
+  files, and only Haiku 5.5 was asked. Trace may still help in a large repository or
+  with a model that prefers it; that would need a new comparison.
 
 ### Shorten long shell output with a hook
 
