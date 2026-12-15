@@ -768,7 +768,7 @@ work. The next steps are:
 2. 🪟 Run a command of several lines in a session inside WSL, to finish
    [issue 56](https://github.com/markur4/ltcook-pantry/issues/56). The
    [guide](How-To-User-Guides.md#run-a-session-inside-wsl) for such sessions is written.
-3. 📦 Test the Deliver engine as a library, and the pantry on macOS
+3. 🍎 Run the checks once on macOS
    ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
 4. 📏 Measure sessions with and without the plugin
    ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). The dev

@@ -230,6 +230,7 @@ issues of this repository link to sections of the [Design](Design.md).
 | Change | Checks |
 | --- | --- |
 | Source under `src/` | [Run checks](#run-checks). Add a test for the changed behavior. |
+| A part that `exports` in `package.json` names | The same. Other programs depend on it, so a failure in `tests/library.test.ts` means that they break too. |
 | Skills, manifests or hooks | [Run checks](#run-checks) and [check the packaging](#check-the-packaging) |
 | Documentation | `bun test`, and the changed examples |
 | A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. |

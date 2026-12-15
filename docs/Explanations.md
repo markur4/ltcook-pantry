@@ -195,9 +195,14 @@ LTCook wires together:
   Claude Code it can be something much simpler.
 
 `createDeliverTools({ engine, host })` joins them into one tool per action, such as
-`deliver_status` or `deliver_push`. Another program can import the engine and supply its
-own host. No package entry names these files as supported yet
-([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
+`deliver_status` or `deliver_push`.
+
+Another program can bring its own host. `exports` in [`package.json`](../package.json)
+names the supported parts: the engine, the seam, `createRun`, which starts programs for
+the engine, and the dev routine list. They are TypeScript sources, so the program bundles
+them. Everything else is internal, also the functions behind the worktree tools, which no
+program has needed yet. [`tests/library.test.ts`](../tests/library.test.ts) uses the
+supported parts by these names.
 
 ### What the seam guarantees
 
