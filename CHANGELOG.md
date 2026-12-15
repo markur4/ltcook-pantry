@@ -176,14 +176,14 @@
 - When `git_deliver_merge` keeps a branch because a worktree uses it, its result now says
   to remove that worktree with `git_worktree_remove`.
   ([#18](https://github.com/markur4/ltcook-pantry/issues/18))
-- In Codex, the tools work on the project that the session has open. They looked in the
-  plugin's own folder and found no repository, unless the agent named `checkout`.
+- In Codex, the tools work on the project that the session has open. Only two read-only
+  tools were tried. Before, they looked in the plugin's own folder and found no repository,
+  unless the agent named `checkout`.
 - The `worktree-hook remove` command removes a finished worktree when Claude Code asks for it.
   It refused each time, because Claude Code starts it inside the worktree that the session
   is leaving.
 - On Windows, the removal of a worktree also finishes when a program still runs in its
-  folder. Only the empty folder stays, and the result names it. The branch was left behind
-  too.
+  folder. Only the empty folder stays, and the result names it. The branch is deleted too.
 
 ### 🔒 Security
 

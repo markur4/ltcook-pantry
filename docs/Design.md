@@ -262,7 +262,8 @@ place in the pantry are in the
 - **Tried with Claude Code itself:** On Linux in WSL, `EnterWorktree` and `claude --worktree`
   created worktrees at the agreed place, and `ExitWorktree` removed the clean ones and kept
   one with an unsaved file. On Windows, `EnterWorktree` created one, and the hook's command
-  removed it from Git Bash and from PowerShell.
+  removed it from Git Bash and from PowerShell. PowerShell itself stood in the folder: before
+  the change the removal stopped halfway there, and after it only the empty folder stayed.
 - **Limits:** The tool knows the folder in which the session started, and not one that the
   session moved to later. It does not look for other programs that use the worktree. From
   Windows, it sees an `AGENT_WORKTREES` in WSL only when the variable is set for every

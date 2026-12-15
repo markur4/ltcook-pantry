@@ -108,6 +108,7 @@ codex plugin add pantry@ltcook-pantry
 ```
 
 Codex gets the skills and the tools. They work on the project that the session has open.
+Only two read-only tools were tried so far.
 [More about Codex](docs/How-To-User-Guides.md#install-it-in-codex)
 
 ## Pi
