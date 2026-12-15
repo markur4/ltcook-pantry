@@ -102279,7 +102279,7 @@ async function serve(readLines) {
     child.stdin.end(input);
     child.on("error", () => finish(127));
     child.on("close", finish);
-    child.on("exit", (code) => setTimeout(finish, 200, code));
+    child.on("exit", (code) => setTimeout(() => setImmediate(finish, code), 200));
   });
   say({ ready: true });
 }
@@ -102292,13 +102292,15 @@ function createWslHelper({
   let opened;
   return async (command, options) => {
     for (;; ) {
-      const helper = await (opened ??= open());
+      const pending = opened ??= open();
+      const helper = await pending;
       options.signal.throwIfAborted();
       if (!helper)
         return;
       if (!helper.ended)
         return helper.run(command, options);
-      opened = undefined;
+      if (opened === pending)
+        opened = undefined;
     }
   };
   function open() {

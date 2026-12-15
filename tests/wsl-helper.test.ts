@@ -86,20 +86,32 @@ test('runs every command through one helper, also several at once', async () => 
 });
 
 test('passes on text of every kind unchanged', async () => {
-  const { sh } = kitchenInWsl();
+  const { sh, starts } = kitchenInWsl();
   // > Node.js itself would take U+2028 for the end of a line.
   const input = `"crème" \\n\u2028 'brûlée' $HOME\r\n${'🍮'.repeat(200_000)}\n`;
   expect((await sh('cat', { input })).stdout).toBe(input);
+  expect(starts()).toHaveLength(1);
+});
+
+test('keeps small and large outputs complete when they come at once', async () => {
+  const { sh } = kitchenInWsl();
+  const large = Array.from({ length: 4 }, () => sh(`head -c 8000000 /dev/zero | tr '\\0' '\\1'`));
+  const small = Array.from({ length: 20 }, (_, n) =>
+    sh(`sleep 0.${n % 10}; head -c 60000 /dev/zero | tr '\\0' x; echo end`),
+  );
+  for (const { stdout } of await Promise.all(small)) expect(stdout).toHaveLength(60_004);
+  for (const { stdout } of await Promise.all(large)) expect(stdout).toHaveLength(8_000_000);
 });
 
 test('reports a missing folder and a missing program as wsl.exe did', async () => {
-  const { run, directory } = kitchenInWsl();
+  const { run, directory, starts } = kitchenInWsl();
   const options = { signal: new AbortController().signal, timeoutSeconds: 10 };
   const nowhere = { distro: 'Fedora', directory: `${directory}/nowhere` };
   expect((await run(nowhere, 'true', [], options)).code).toBe(125);
   const missing = await run({ distro: 'Fedora', directory }, 'soup-nowhere', [], options);
   expect(missing.code).toBe(127);
   expect(missing.searched).toContain('the PATH of your interactive shell in WSL (Fedora)');
+  expect(starts()).toHaveLength(1);
 });
 
 test('ends a command at its time limit, when it is cancelled, and when it prints too much', async () => {
@@ -133,11 +145,14 @@ test('does not wait for a program that stays in the background', async () => {
 test('says so when the helper dies, and starts another one for the next command', async () => {
   const { sh, starts, helperPid, directory } = kitchenInWsl();
   const lost = sh('touch begun; sleep 1');
-  lost.catch(() => {});
+  const neighbour = sh('sleep 1');
+  for (const each of [lost, neighbour]) each.catch(() => {});
   await until(() => existsSync(path.join(directory, 'begun')));
   process.kill(helperPid(), 'SIGKILL');
   await expect(lost).rejects.toThrow('The helper inside WSL ended before the command did.');
-  expect((await sh('echo again')).stdout).toBe('again\n');
+  await expect(neighbour).rejects.toThrow('The helper inside WSL ended');
+  const again = await Promise.all([sh('echo again'), sh('echo again'), sh('echo again')]);
+  expect(again.map(({ stdout }) => stdout)).toEqual(['again\n', 'again\n', 'again\n']);
   expect(starts()).toHaveLength(2);
 });
 

@@ -302,15 +302,17 @@ place in the pantry are in the
 - **Decision:** The first command starts one small Node.js program inside the distribution,
   and every command goes through it. The server sends it as text with `node --eval`, so
   nothing is installed in WSL. Each line of JSON is one command or one answer.
-- **Same behavior:** The helper starts exactly what `wsl.exe --exec` started: `timeout` for
+- **Same behavior:** The helper starts what `wsl.exe --exec` started: `timeout` for
   the time limit and `env` for the folder and the variables. Exit codes and messages stay
-  the same.
+  the same. As with `wsl.exe`, a program that the command leaves in the background does not
+  hold up the answer, which then comes 0.2 s after the command ends.
 - **When it ends:** After 60 seconds without work, because it would keep WSL running, and
   when the server ends. A command that still runs then finishes, at the latest at its time
   limit. If the helper itself dies, the running commands fail with an error, so a tool that
   was changing something answers `unknown`. The next command starts a new helper.
 - **Without it:** If Node.js is missing inside WSL or does not start within 10 s, the server
-  starts `wsl.exe` for each command as before.
+  starts `wsl.exe` for each command as before, and does not try the helper again until it
+  restarts.
 - **Evidence:** The same calls on one computer, before and after. All but the last two use
   a small repository with a local remote.
 
