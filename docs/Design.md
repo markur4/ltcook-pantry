@@ -778,7 +778,11 @@ The engine has three duties that the seam cannot check, so engine tests must:
   A discovery updates the Design first and then the Plan. The sections for deferred and
   settled questions exist only until the Plan is presented, and the file tree moves from
   the Design to the Plan. At delivery, the decisions go where the repository keeps its
-  decisions, and the final Plan goes into the pull request.
+  decisions, or into the pull request when it has no such place. The final Plan goes
+  into the pull request.
+- **Alternative:** Keeping the question sections until the approval shows each question
+  with its source while the user decides. The Plan would then change right after it was
+  approved. Without them, the user approves exactly the text that stays.
 - **Trade-off:** An approved Plan can change. Its revision number rises, the approved
   revision stays retrievable, and a material change needs a new approval.
 - **Evidence:** Not measured with an eval. The two documents above are the only case.

@@ -86,8 +86,9 @@ List only the Tasks this Pass needs, in order. Keep this order where the Tasks
 exist:
 
 - Candidate assembly combines the implementation scopes. Before the final review,
-  it puts the final Design and Plan in their lasting place and then removes the
-  tracked working copies of `DESIGN.md`, `PLAN.md` and `TODO.md`.
+  it puts the final Design and Plan in their lasting place, and the evidence from
+  `TODO.md` in the pull request. Then it removes the tracked working copies of the
+  three files.
 - Final verification runs after the review and its fixes.
 - Cleanup follows confirmed target integration and preserved records.
 

@@ -46,8 +46,8 @@ A reader finds each decision in one of them and never has to compare the two.
 Planning and implementation can both bring up a new decision or show that an
 earlier one was wrong. Whatever the reason, update the Design first, then the
 parts of the Plan that depend on it, and only then continue the affected work.
-Raise the Plan's revision whenever its content changes. At the end, the two
-documents describe what was actually built and how.
+Raise the Plan's revision whenever its content changes. The final text of the two
+documents then describes what was actually built and how.
 
 A material change to the Design, the change scope or the authorization needs the
 user's approval again. Report a smaller change in your next message and continue.
@@ -57,8 +57,9 @@ a posted comment, and name that place in the Plan.
 Both documents outlive the work. Before their working copies leave the branch,
 put the Design's decisions where the repository keeps its decisions, for example
 in `docs/Design.md`, and the final Plan in the pull request. When the repository
-has no such place, the final Design goes into the pull request too. Whoever
-assembles the candidate checks that both texts are there.
+has no such place, the final Design goes into the pull request too. Open a draft
+pull request for this if there is none. Whoever assembles the candidate checks
+that both texts are there.
 
 ## Investigate the repository
 
@@ -195,7 +196,8 @@ Task that obtains it and say what each outcome changes.
 Settled Questions is a working section of the draft. Before you present the Plan,
 move each answer to the Design or to the Plan field that it affects, by the rule
 [above](#keep-the-design-and-the-plan-in-sync). Then delete the section, and delete
-Questions Deferred to Planning from the Design.
+Questions Deferred to Planning from the Design. The user then approves exactly the
+text that stays.
 
 Present the complete revision for approval of the included Passes. Present a
 fresh revision if the contents, scope or binding change before approval. After

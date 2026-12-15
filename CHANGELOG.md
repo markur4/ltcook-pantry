@@ -80,7 +80,8 @@
   approved Plan can now change: its revision rises, and a material change needs a new
   approval. The sections for deferred and settled questions are gone when a Plan is
   presented. Before the working copies leave the branch, the decisions go where the
-  repository keeps its decisions, and the final Plan goes into the pull request.
+  repository keeps its decisions, or into the pull request when it has no such place.
+  The final Plan goes into the pull request.
 - Each Task in a Plan names the classes, functions and commands it adds and uses. A
   core pattern that several Tasks share appears as a checked code example. The Plan
   always says which documentation changes.
