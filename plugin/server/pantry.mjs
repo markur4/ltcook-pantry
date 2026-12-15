@@ -14236,6 +14236,8 @@ function locate(directory, workspace, platform = process.platform) {
   return { directory };
 }
 function createRun(environment = process.env, lookup = {}) {
+  if (process.platform === "win32")
+    process.env.NoDefaultCurrentDirectoryInExePath = "1";
   const searchPaths = new Map;
   function searchPath(place) {
     const key = place.distro ?? "";

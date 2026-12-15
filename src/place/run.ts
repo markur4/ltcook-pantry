@@ -70,6 +70,10 @@ export function createRun(
   environment: NodeJS.ProcessEnv = process.env,
   lookup: ShellLookup | false = {},
 ): Run {
+  // !! Windows looks for a program in the working directory first, so a `just.exe` in an opened
+  // !! repository would run. The variable counts only in the environment of this process, so
+  // !! setting it in `environment` would not help.
+  if (process.platform === 'win32') process.env.NoDefaultCurrentDirectoryInExePath = '1';
   const searchPaths = new Map<string, Promise<SearchPath>>();
 
   /** Asked once per place, because start-up files can be slow. */

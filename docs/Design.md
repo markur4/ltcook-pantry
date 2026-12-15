@@ -301,6 +301,26 @@ The engine has three duties that the seam cannot check, so engine tests must:
   found in WSL. After it, `gh`, `just`, `rg` and `jq` are found too, and
   `deliver_status` shows the pull request.
 
+### Never start a program from the opened repository
+
+- **Context:** Windows looks for a program in the working directory before it looks
+  on the `PATH`. The pantry runs `just` in the opened repository when a session
+  starts, and `git` and `gh` when a Deliver tool runs. A repository could bring its own
+  `just.exe` and have it run.
+- **Decision:** The server sets `NoDefaultCurrentDirectoryInExePath` for itself on
+  Windows. Windows then looks only on the `PATH`. The programs that the server
+  starts inherit the variable.
+- **Rationale:** One variable covers every program. Listing dev routines promises to
+  run no code of the repository.
+- **Alternatives:** Resolving each program to an absolute path before it starts.
+  Relying on the harness, which not every harness justifies.
+- **Limit:** The harness itself starts `node` for the server and the session-start hook.
+  Where it looks for `node` is decided before the server runs.
+- **Evidence:** Tried on Windows with a harmless `just.exe` and `git.exe` in a folder and
+  the variable removed from the environment. Version 0.8.0 started the first at session
+  start and the second for `deliver_status`. This version starts neither. The test suite
+  runs on Linux and cannot cover this.
+
 ### Show the repository's dev routines unasked
 
 - **Context:** An agent has no memory of earlier sessions. It writes a new script
@@ -343,6 +363,45 @@ The engine has three duties that the seam cannot check, so engine tests must:
   command worked in PowerShell and in Git Bash.
 - **Rationale:** The shell tool already has permission rules, background runs and live
   output. A tool would have to repeat them.
+
+### Leave the file outline and Locate to Claude Code's own search
+
+- **Context:** LTCook has a tool that returns the signatures in a file, and one that
+  finds a symbol in the text of a repository.
+  [Issue 10](https://github.com/markur4/ltcook-pantry/issues/10) and
+  [issue 12](https://github.com/markur4/ltcook-pantry/issues/12) asked for a comparison
+  before either is ported.
+- **Decision:** Port neither. The README names language plugins for the case that text
+  search handles badly.
+- **Outline:** Plain search with one pattern per language returned less than LTCook's
+  outline for every file, and with line numbers, which the outline lacks. Three kinds
+  of files come back whole from the outline. The shares are of the file's characters:
+
+| File | Characters | LTCook's outline | Plain search | Language server |
+| --- | --- | --- | --- | --- |
+| TypeScript service | 14,626 | 24 % | 8 % | 58 % |
+| React component | 18,402 | 9 % | 3 % | 28 % |
+| Python module | 16,494 | 12 % | 3 % | 11 % |
+| Shell script | 13,693 | 8 % | 2 % | not tried |
+| `justfile` | 32,252 | whole file | 3 % | not tried |
+| Markdown | 71,204 | whole file | 1 % | not tried |
+| TOML | 2,680 | whole file | 14 % | not tried |
+
+- **Locate:** For four distinctive names, plain search and the language server found the
+  same 53 places. For the name `get`, plain search found 458 places, and 4 of them were
+  real. LTCook's Locate takes its labels from a text search too
+  ([issue 12](https://github.com/markur4/ltcook-pantry/issues/12)), so the same problem is
+  expected there. Locate itself was not run on these names. A language server does not
+  have the problem.
+- **TypeScript 7:** Anthropic's TypeScript plugin starts `typescript-language-server`,
+  which needs the `tsserver` program. TypeScript 7 no longer ships it. With TypeScript
+  5.9.3 in its place, the server found 1 of 16 and 3 of 31 references in LTCook.
+  TypeScript 7's own server, `tsc --lsp --stdio`, found all of them.
+- **Limits:** The sample is small: seven files and five names from repositories of one
+  author. The answers of the language servers count as the truth. No model took part, so
+  this shows what a search returns and not how well an agent uses it. A smaller result also says less: the search shows only the first line
+  of a long signature. The language servers were asked directly and not through Claude
+  Code's LSP tool.
 
 ### Call them dev routines
 
@@ -499,7 +558,8 @@ work. The next steps are:
    routine list is measured on Haiku 5.5 and, in a small test, Sonnet 5.5, and it
    stays. Deliver and the choice of tools are not,
    because the sandbox blocks `git`.
-2. 🔎 Compare LTCook's file outline, Trace and Locate with Claude Code's own search. Extract them only if they win.
+2. 🔎 Compare LTCook's Trace with Claude Code's own search, and port it only if it wins
+   ([issue 11](https://github.com/markur4/ltcook-pantry/issues/11)).
 3. 🗜️ Check whether Claude Code hooks can support output compression, LTCook's
    strongest measured result
    ([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)).
