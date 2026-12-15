@@ -88,7 +88,7 @@ exist:
 - Candidate assembly combines the implementation scopes. Before the final review,
   it puts the final Design and Plan in their lasting place, and the evidence from
   `TODO.md` in the pull request. Then it removes the tracked working copies of the
-  three files.
+  three files. Later Tasks record their evidence in the pull request.
 - Final verification runs after the review and its fixes.
 - Cleanup follows confirmed target integration and preserved records.
 

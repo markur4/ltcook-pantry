@@ -57,9 +57,9 @@ a posted comment, and name that place in the Plan.
 Both documents outlive the work. Before their working copies leave the branch,
 put the Design's decisions where the repository keeps its decisions, for example
 in `docs/Design.md`, and the final Plan in the pull request. When the repository
-has no such place, the final Design goes into the pull request too. Open a draft
-pull request for this if there is none. Whoever assembles the candidate checks
-that both texts are there.
+has no such place, the final Design goes into the pull request too. If the branch
+has no pull request yet, open the one that the Plan describes. Whoever assembles
+the candidate checks that both texts are there.
 
 ## Investigate the repository
 
