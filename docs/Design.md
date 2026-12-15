@@ -76,6 +76,13 @@ src/
 ├── dev-routines/
 │   ├── list.ts              Reads the dev routine sources and writes the list
 │   └── tool.ts              The `dev_routines_list` tool
+├── files/
+│   ├── inspect.ts           Overviews and exact reads of structured files
+│   └── tool.ts              The `file_inspect` tool
+├── web/
+│   ├── searxng.ts           Finds or starts SearXNG, and searches it
+│   ├── pages.ts             Reads pages as Markdown, and stores answers to read on
+│   └── tools.ts             The `web_search`, `web_fetch` and `web_content` tools
 └── mcp/
     ├── main.ts              Starts the server, or answers a hook
     ├── server.ts            Offers tools over MCP
@@ -487,6 +494,41 @@ The engine has three duties that the seam cannot check, so engine tests must:
   Whether the tool saves cost in a session stays open until sessions are measured
   ([issue 4](https://github.com/markur4/ltcook-pantry/issues/4)). Where installed, `jq` and
   `yq` were as short or shorter. To edit a file, Claude Code still needs Read.
+
+### Search the web through a SearXNG container that the server starts
+
+- **Context:** LTCook's web tools need LTCook's services and its secret store. In their
+  test, each side won one of two questions against Claude Code's WebSearch, and LTCook's
+  answer to the first came as a German page
+  ([issue 15](https://github.com/markur4/ltcook-pantry/issues/15)).
+- **Decision:** Ship `web_search`, `web_fetch` and `web_content`. They need either an
+  address in `PANTRY_SEARXNG_URL` or podman or Docker. Without an address, the first search
+  starts the container `pantry-searxng` from LTCook's pinned SearXNG image, on
+  `127.0.0.1:8890`, and waits up to 60 seconds for it. On Windows it runs in WSL. The
+  server lists the tools only where an address or a container engine is there. Answers
+  are stored in the server's memory, the newest 50.
+- **Why the server starts it:** the owner chose this over a container file that the user
+  starts. A failed start says why and names `PANTRY_SEARXNG_URL`.
+- **Why Defuddle:** it turns a page into Markdown without menus. It made 1,848
+  characters of the `just` manual's dumping page in 300 ms, and 297,211 of the Claude Code
+  hooks reference in about a second. It and `linkedom` load only with the first page,
+  because they quadruple the server file to 3.9 MB: a start of the server or the
+  session-start hook then takes about 135 instead of 92 ms, and 160 when loaded at once.
+- **Result:** both questions of issue 15 ran from WSL and from Windows. With the language
+  set to English, the hooks reference came first. Of the eight `just` sources, three in
+  WSL and two in Windows named `just --dump --dump-format json` or `just --json` in their
+  snippets. The engines answer differently each time: the first source in Windows was an
+  unrelated Stack Overflow question. The first
+  search from WSL created the container and answered in 6.7 seconds, and the one from
+  Windows started it again in 3.7 seconds. DuckDuckGo refused with a CAPTCHA, which the
+  answer named. Reading the hooks reference with `find` returned 8,051 characters of
+  excerpts in 1.2 to 1.6 seconds.
+- **Limits:** the tools are not compared with Claude Code's WebSearch and WebFetch. Some
+  sites turn programs away: Stack Overflow answered HTTP 403, so the answer says to take
+  another source. The pantry does not pretend to be a browser. GitHub sent the page of a
+  repository without its README: 279,414 characters of HTML with the file list only. Tables
+  with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
+  container until the next search.
 
 ### Shorten long shell output with a hook
 

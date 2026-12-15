@@ -53,7 +53,8 @@ test('the packaged server merges a branch and lists dev routines in the project 
     new StdioClientTransport({
       command: 'node',
       args: [packaged],
-      env: { ...env, CLAUDE_PROJECT_DIR: place },
+      // > An address lists the web tools without a container engine. Nothing answers on port 9.
+      env: { ...env, CLAUDE_PROJECT_DIR: place, PANTRY_SEARXNG_URL: 'http://127.0.0.1:9' },
     }),
   );
   try {
@@ -61,13 +62,15 @@ test('the packaged server merges a branch and lists dev routines in the project 
     expect(tools.map(({ name }) => name)).toEqual([
       ...['status', 'commit', 'push', 'pr', 'merge'].map((action) => `deliver_${action}`),
       ...['worktree_create', 'worktree_remove', 'dev_routines_list', 'file_inspect'],
+      ...['web_search', 'web_fetch', 'web_content'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
     const named = client
       .getInstructions()
-      ?.match(/\b(?:deliver|dev_routines|worktree|file)_[a-z]+\b/g);
+      ?.match(/\b(?:deliver|dev_routines|worktree|file|web)_[a-z]+\b/g);
     expect(named?.join(' ')).toBe(
-      'dev_routines_list worktree_create worktree_remove file_inspect deliver_status',
+      'dev_routines_list worktree_create worktree_remove file_inspect deliver_status ' +
+        'web_search web_fetch web_content',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
 

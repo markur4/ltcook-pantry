@@ -10,3 +10,7 @@ export const instructions = [
   '- For a JSON, YAML, TOML or Markdown file, file_inspect returns a small file whole, a large structured one as an overview, then one value, and one section of a long document.',
   '- deliver_status answers branch, changes, pull request and checks in one call.',
 ].join('\n');
+
+/** Added when the web tools are listed. */
+export const webInstructions =
+  '- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored.';
