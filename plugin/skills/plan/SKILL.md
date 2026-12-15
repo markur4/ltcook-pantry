@@ -9,7 +9,7 @@ Use Plan to decide how to implement the Design autonomously. A complete Plan
 anticipates foreseeable issues and is clear enough to execute. It does not try
 to predict _all_ possible issues or prescribe every Action.
 
-The [glossary](../design/references/glossary.md) defines the work terms that this
+The [`glossary`](../glossary/SKILL.md) skill defines the work terms that this
 method uses.
 
 ## Size the Plan to the change

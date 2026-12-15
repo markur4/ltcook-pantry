@@ -8,8 +8,8 @@ description: Work out what to build, why, and whether it is feasible before plan
 Use Design to decide what to implement, why, and whether it is feasible. Start
 with the user's intended outcome and acceptance criteria. Explore ideas and
 alternatives incrementally, and settle questions as they come up. Design also
-serves requests for advice on their own. The [glossary](references/glossary.md)
-defines Design, Plan, Pass, Task and the other work terms.
+serves requests for advice on their own. The [`glossary`](../glossary/SKILL.md)
+skill defines Design, Plan, Pass, Task and the other work terms.
 
 The numbered questions below are prompts for finding gaps. Answer the ones that
 affect a decision in this Design and skip the rest. The [Design

@@ -1,8 +1,39 @@
-# Contributing
+# Contributing to LTCook Pantry
 
-Read the [design](docs/Design.md) first. It explains what belongs here.
+These conventions apply to human contributors and coding agents. Start here for
+the normal contribution workflow. Use [Development](docs/Development.md) for
+detailed procedures.
 
-## Set up and check
+<br>
+
+---
+
+### Table of Contents
+
+1. [Before starting](#before-starting)
+2. [Quick start](#quick-start)
+3. [Working conventions](#working-conventions)
+   1. [Rules](#rules)
+   2. [Issues and roadmap](#issues-and-roadmap)
+   3. [Changelog and version](#changelog-and-version)
+4. [Documentation and built files](#documentation-and-built-files)
+5. [Before submitting](#before-submitting)
+
+---
+
+<br>
+
+# Before starting
+
+Read the [Design](docs/Design.md) first. It explains what belongs here and what was
+decided against. Check the [existing issues](https://github.com/markur4/ltcook-pantry/issues)
+before starting overlapping work. Coding agents must also follow [AGENTS.md](AGENTS.md).
+
+---
+
+<br>
+
+# Quick start
 
 Install [Bun](https://bun.sh) at the version named in `package.json`, then run:
 
@@ -13,66 +44,73 @@ bun run check
 bun test
 ```
 
-`bun run build` writes `plugin/server/pantry.mjs`, `plugin/THIRD_PARTY_NOTICES.md` and
-`plugin/LICENSE`. Commit them with the source change, because installing the plugin does
-not build anything. A test compares them with a fresh build.
+Commit the files that `bun run build` writes together with the source change. After
+changing anything under `plugin/` or `.claude-plugin/`, also
+[check the packaging](docs/Development.md#check-the-packaging).
 
-Check the packaging after changing anything under `plugin/` or `.claude-plugin/`:
+---
 
-```shell
-claude plugin validate --strict ./plugin
-claude plugin validate --strict .
-uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/plugin.schema.json plugin/plugin.json
-uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.schema.json plugin/mcp.json
-```
+<br>
 
-> [!NOTE]
-> Run the two `claude` checks from the system that holds the checkout. Reading a
-> WSL checkout from Windows makes the validator report ordinary directories as
-> symlinks, which fails `--strict`.
+# Working conventions
 
 ## Rules
 
 - **Prove a new component first.** Compare it with plain Claude Code in the
   [evals](evals/README.md), and record the result in
-  [evals/RESULTS.md](evals/RESULTS.md). Keep it when it scores at least 0.15
-  higher, or when the scores are within 0.15 and it costs at least 10 % less. Do not
-  keep it when the control case gets worse by 0.15 or more. The
-  [eval README](evals/README.md) has the full rule.
-- **Keep the [component page](docs/Components.md) current.** Update it in the same
-  change that closes an issue.
+  [evals/RESULTS.md](evals/RESULTS.md).
+  [Add a component](docs/Development.md#add-a-component) says when to keep it.
 - **Never depend on LTCook.** LTCook may depend on this repository.
 - **Keep skills self-contained.** Link only to files inside `plugin/`.
-- **Define a work term once**, in the
-  [glossary](plugin/skills/design/references/glossary.md). Skills and documents link
-  to it and never repeat a definition.
+- **Define a work term once**, under
+  [Domain terminology](docs/Explanations.md#domain-terminology). The `glossary` skill is
+  built from it. The [sync policy](docs/README.md#keep-the-glossary-and-its-skill-in-sync)
+  is strict, and a test enforces it.
+- **Name and describe tools for the model that chooses them.** Follow
+  [Add or change a tool](docs/Development.md#add-or-change-a-tool).
 - **Record copied material** in [PROVENANCE.md](PROVENANCE.md). The build writes the
   licenses of bundled packages itself, and it stops for a package without a license text.
 - **Use invented paths.** The repository is public, so an example names
-  `/home/cook` and never a real person's home folder. A test checks every tracked file.
+  `/home/cook` and never a real person's home folder. A test checks every tracked file
+  for home folders. Check names, addresses and other private details yourself.
 - **Update both manifests together**: `plugin/plugin.json` and
   `plugin/.claude-plugin/plugin.json`, and `plugin/mcp.json` and `plugin/.mcp.json`.
-- **Raise the version when the plugin changes**, in `package.json` and in both
-  plugin manifests. Claude Code keeps an installed copy while the version is the
-  same, so `claude plugin update` does not pick up a change that has no new
-  version.
 
-## Tools
+## Issues and roadmap
 
-A model chooses a tool by its name and description. A tool that only says what it
-does stays unused next to the built-in route the model already knows.
+Issues hold the evidence for planned work, and the
+[roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders them. Keep the
+[component tables](docs/References.md#components) current: update them in the same change
+that closes an issue.
 
-- **Name a tool `<area>_<action>`**, as in `deliver_status` and `dev_routines_list`.
-  One job per tool. No acronyms and no `ltcook_` prefix.
-- **Say "dev routine"** for a `just` recipe, a package script or a script in
-  `agents/dev/` that a repository keeps for a recurring job. Always use both words,
-  and never call it a workflow: that word already names how agents work, Claude
-  Code's Workflow scripts and GitHub Actions.
-- **Write a description in three parts:** what the tool returns, when it beats the
-  built-in route, and when to use something else.
-- **Keep the server instructions short.** `src/mcp/instructions.ts` says when to use
-  each tool family. A harness puts that text into every session.
-- **Return text as text.** A list or a report reaches the model as it is. An object
-  reaches it as JSON.
-- **Keep a hook thin.** A file under `plugin/hooks/` only starts a command of the
-  packaged server, so that other harnesses can call the same command.
+## Changelog and version
+
+Describe a notable change under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md). **Raise the
+version when the plugin changes**, in `package.json` and in both plugin manifests. Claude
+Code keeps an installed copy while the version is the same, so `claude plugin update` does
+not pick up a change that has no new version.
+[Publish a version](docs/Development.md#publish-a-version) has the steps.
+
+---
+
+<br>
+
+# Documentation and built files
+
+Update the documentation in the change that makes it wrong. Pick the owning page with
+[Choose a document](docs/README.md#choose-a-document) and follow the
+[documentation rules](docs/README.md#documentation-rules).
+
+Edit the source of a [built file](docs/Development.md#built-files), never the file itself.
+
+---
+
+<br>
+
+# Before submitting
+
+- The [checks](docs/Development.md#run-checks) pass, and the built files are committed.
+- The changelog, the version and the affected pages are updated.
+- A decision that still matters after the merge stands in the [Design](docs/Design.md),
+  with its evidence and its limits.
+- The pull request says what was checked and what was not.

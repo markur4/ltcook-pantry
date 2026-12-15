@@ -9,7 +9,7 @@ Use this method when the user explicitly wants an objective pursued through its
 agreed stopping conditions. Record the objective, pursuit strategy,
 constraints, success evidence, and stopping conditions in `GOAL.md` using the
 [Goal template](references/goal-template.md). The
-[glossary](../design/references/glossary.md) defines Pass, Task and the other work
+[`glossary`](../glossary/SKILL.md) skill defines Pass, Task and the other work
 terms. Ask about consequential ambiguity and reuse decisions the user has already
 made.
 
