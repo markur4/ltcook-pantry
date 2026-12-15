@@ -60,6 +60,9 @@ export interface SearxngOptions {
   local?: string;
 }
 
+/** The longest that one start may take from its first call: a download, a start and a wait. */
+const startLimit = 20 * 60_000;
+
 export function createSearxng({
   run,
   environment = process.env,
@@ -101,10 +104,12 @@ export function createSearxng({
             problem: `${engine} could not start the container ${CONTAINER}${where}: ${excerpt(created)}\nFix that, ${instead}`,
           };
       }
-      for (let tries = 0; tries < waitSeconds * 2; tries++) {
+      // > Counted by the clock, because a port that hangs makes each probe take seconds.
+      const until = Date.now() + waitSeconds * 1000;
+      do {
         if (await answers(local, signal)) return { url: local };
         await sleep(500, undefined, { signal });
-      }
+      } while (Date.now() < until);
       return {
         problem: `The container ${CONTAINER} runs${where}, but SearXNG did not answer at ${local} within ${waitSeconds} s. \`${engine} logs ${CONTAINER}\` shows why.`,
       };
@@ -140,12 +145,27 @@ export function createSearxng({
     async address(workspace, signal) {
       if (configured) return { url: configured };
       if (await answers(local, signal)) return { url: local };
-      starting ??= start(workspace, signal).finally(() => {
-        starting = undefined;
-      });
-      return starting;
+      // > The start belongs to no caller. A caller that gives up must not fail the others.
+      starting ??= start(workspace, AbortSignal.timeout(startLimit))
+        .catch((error: unknown) => ({
+          problem: `The pantry could not start ${CONTAINER}: ${error instanceof Error ? error.message : String(error)}`,
+        }))
+        .finally(() => {
+          starting = undefined;
+        });
+      return untilAborted(starting, signal);
     },
   };
+}
+
+/** Waits for a start that callers share, and stops waiting when this caller gives up. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 }
 
 async function answers(url: string, signal: AbortSignal): Promise<boolean> {
@@ -194,15 +214,16 @@ export async function search(
   signal: AbortSignal,
 ): Promise<Found> {
   const found: Found = { query, sources: [], answers: [], failed: [] };
-  const url = new URL('search', `${base}/`);
-  url.search = new URLSearchParams({
-    q: query,
-    format: 'json',
-    language,
-    safesearch: '0',
-  }).toString();
   let data: SearxngJson;
   try {
+    // > A malformed address is a problem for the agent, not an error of the server.
+    const url = new URL('search', `${base}/`);
+    url.search = new URLSearchParams({
+      q: query,
+      format: 'json',
+      language,
+      safesearch: '0',
+    }).toString();
     const response = await fetch(url, {
       headers: { accept: 'application/json' },
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),

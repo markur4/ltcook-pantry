@@ -525,8 +525,10 @@ The engine has three duties that the seam cannot check, so engine tests must:
   excerpts in 1.2 to 1.6 seconds.
 - **Limits:** the tools are not compared with Claude Code's WebSearch and WebFetch. Some
   sites turn programs away: Stack Overflow answered HTTP 403, so the answer says to take
-  another source. The pantry does not pretend to be a browser. A restart of WSL or the
-  computer stops the container until the next search.
+  another source. The pantry does not pretend to be a browser. GitHub sent the page of a
+  repository without its README: 279,414 characters of HTML with the file list only. Tables
+  with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
+  container until the next search.
 
 ### Shorten long shell output with a hook
 

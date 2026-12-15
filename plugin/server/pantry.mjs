@@ -112311,6 +112311,7 @@ function webAvailable(environment = process.env, platform = process.platform, us
   const folders = [...(environment.PATH ?? "").split(path5.delimiter), ...usual];
   return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync(path5.join(folder, name))));
 }
+var startLimit = 20 * 60000;
 function createSearxng({
   run,
   environment = process.env,
@@ -112347,11 +112348,12 @@ function createSearxng({
 Fix that, ${instead}`
           };
       }
-      for (let tries = 0;tries < waitSeconds * 2; tries++) {
+      const until = Date.now() + waitSeconds * 1000;
+      do {
         if (await answers(local, signal))
           return { url: local };
         await sleep(500, undefined, { signal });
-      }
+      } while (Date.now() < until);
       return {
         problem: `The container ${CONTAINER} runs${where}, but SearXNG did not answer at ${local} within ${waitSeconds} s. \`${engine} logs ${CONTAINER}\` shows why.`
       };
@@ -112381,12 +112383,22 @@ Fix that, ${instead}`
         return { url: configured };
       if (await answers(local, signal))
         return { url: local };
-      starting ??= start(workspace, signal).finally(() => {
+      starting ??= start(workspace, AbortSignal.timeout(startLimit)).catch((error) => ({
+        problem: `The pantry could not start ${CONTAINER}: ${error instanceof Error ? error.message : String(error)}`
+      })).finally(() => {
         starting = undefined;
       });
-      return starting;
+      return untilAborted(starting, signal);
     }
   };
+}
+function untilAborted(promise, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
 }
 async function answers(url, signal) {
   try {
@@ -112402,15 +112414,15 @@ async function answers(url, signal) {
 }
 async function search(base, query, { language, results }, signal) {
   const found = { query, sources: [], answers: [], failed: [] };
-  const url = new URL("search", `${base}/`);
-  url.search = new URLSearchParams({
-    q: query,
-    format: "json",
-    language,
-    safesearch: "0"
-  }).toString();
   let data;
   try {
+    const url = new URL("search", `${base}/`);
+    url.search = new URLSearchParams({
+      q: query,
+      format: "json",
+      language,
+      safesearch: "0"
+    }).toString();
     const response = await fetch(url, {
       headers: { accept: "application/json" },
       signal: AbortSignal.any([signal, AbortSignal.timeout(30000)])
@@ -112512,7 +112524,13 @@ async function readPage(address, signal) {
     return { problem: `${final} answered HTTP ${response.status}.${refused}` };
   }
   const type = response.headers.get("content-type") ?? "";
-  const bytes = await limited(response);
+  let bytes;
+  try {
+    bytes = await limited(response);
+  } catch (error) {
+    signal.throwIfAborted();
+    return { problem: `${final} did not finish: ${reason(error)}` };
+  }
   if (!bytes)
     return { problem: `${final} is larger than 5 MB.` };
   const text = decode2(bytes, type);
@@ -112703,7 +112721,7 @@ function createWebTools(searxng, store = createWebStore()) {
   return [
     {
       name: "web_search",
-      description: "Searches the web through SearXNG with up to four queries at once. Returns for each " + "query sources with title, address and snippet, and names the search engines that did " + "not answer. Results are in English unless `language` says otherwise. The answer is " + "stored as an id such as s1, which web_content reads again. Read a source with " + `web_fetch. Without ${ADDRESS_VARIABLE}, the first search starts a local SearXNG ` + "container, which takes up to a minute.",
+      description: "Searches the web through SearXNG with up to four queries at once. Returns for each " + "query sources with title, address and snippet, and names the search engines that did " + "not answer. Results are in English unless `language` says otherwise. The answer is " + "stored as an id such as s1, which web_content reads again. Read a source with " + `web_fetch. Without ${ADDRESS_VARIABLE}, the first search starts a local SearXNG ` + "container, which takes up to a minute. Unlike a built-in web search, it returns the " + "sources themselves, runs several queries in one call and is not limited to the United States. If it " + "says that SearXNG cannot start, use the built-in search.",
       inputSchema: schema2(searchInput),
       readOnly: true,
       async invoke(raw, { workspace, signal }) {
@@ -112723,7 +112741,7 @@ ${text}`;
     },
     {
       name: "web_fetch",
-      description: "Reads a web page over HTTP and returns its main text as Markdown, without navigation " + `and markup, ${PAGE.toLocaleString("en-US")} characters at a time. Text files come back ` + "as they are. With `find` it returns only the lines that hold the text, with their " + "surroundings. The page is stored as an id such as p2: web_content reads on or finds " + "more in it. Pages that need JavaScript stay empty.",
+      description: "Reads a web page over HTTP and returns its main text as Markdown, without navigation " + `and markup, ${PAGE.toLocaleString("en-US")} characters at a time. Text files come back ` + "as they are. With `find` it returns only the lines that hold the text, with their " + "surroundings. The page is stored as an id such as p2: web_content reads on or finds " + "more in it. Unlike a built-in fetch, it returns the words of the page, not a summary, so " + "they can be quoted. Pages that need JavaScript or a login stay empty: use another source.",
       inputSchema: schema2(fetchInput),
       readOnly: true,
       async invoke(raw, { signal }) {

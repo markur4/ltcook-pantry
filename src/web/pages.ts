@@ -51,7 +51,14 @@ export async function readPage(
     return { problem: `${final} answered HTTP ${response.status}.${refused}` };
   }
   const type = response.headers.get('content-type') ?? '';
-  const bytes = await limited(response);
+  let bytes: Uint8Array | undefined;
+  try {
+    bytes = await limited(response);
+  } catch (error) {
+    // > A download can break off, or time out, after the headers arrived.
+    signal.throwIfAborted();
+    return { problem: `${final} did not finish: ${reason(error)}` };
+  }
   if (!bytes) return { problem: `${final} is larger than 5 MB.` };
   const text = decode(bytes, type);
 

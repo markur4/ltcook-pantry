@@ -251,3 +251,70 @@ test('the store keeps only the newest answers', () => {
   expect(store.get('p1')).toBeUndefined();
   expect(store.get('p3')?.text).toBe('c');
 });
+
+test('a caller that gives up does not fail the others that wait for the same start', async () => {
+  let up = false;
+  const local = serve(() => (up ? new Response('OK') : new Response('starting', { status: 503 })));
+  let started!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    started = () => resolve();
+  });
+  const run = fakeRun(async (_, command, args) => {
+    if (args[0] === 'start') {
+      started();
+      return result(125);
+    }
+    await Bun.sleep(50);
+    up = true;
+    return result(0, 'a1b2c3');
+  });
+  const searxng = createSearxng({ run, environment: {}, platform: 'linux', local, waitSeconds: 5 });
+  const giving = new AbortController();
+  const first = searxng.address('/home/cook/pantry', giving.signal);
+  await reached;
+  const second = searxng.address('/home/cook/pantry', signal);
+  giving.abort();
+  expect(
+    await first.then(
+      () => false,
+      () => true,
+    ),
+  ).toBe(true);
+  expect(await second).toEqual({ url: local });
+});
+
+test('a download that breaks off is reported as text', async () => {
+  const fetched = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.error(new Error('connection reset'));
+        },
+      }),
+      { headers: { 'content-type': 'text/plain' } },
+    )) as unknown as typeof fetch;
+  try {
+    const searxng = createSearxng({
+      run: noCommand,
+      environment: { PANTRY_SEARXNG_URL: 'http://127.0.0.1:9' },
+    });
+    const [, read] = createWebTools(searxng);
+    expect(await read!.invoke({ url: 'https://example.org/notes.txt' }, context)).toBe(
+      'https://example.org/notes.txt did not finish: connection reset',
+    );
+  } finally {
+    globalThis.fetch = fetched;
+  }
+});
+
+test('a malformed SearXNG address is reported as text', async () => {
+  const searxng = createSearxng({
+    run: noCommand,
+    environment: { PANTRY_SEARXNG_URL: 'searx local' },
+  });
+  const [search] = createWebTools(searxng);
+  expect(await search!.invoke({ queries: ['soup'] }, context)).toStartWith(
+    '## soup\nSearXNG at searx local did not answer: ',
+  );
+});
