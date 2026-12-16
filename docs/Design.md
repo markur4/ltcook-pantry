@@ -610,6 +610,11 @@ place in the pantry are in the
 
 ### Search the web through a SearXNG container that the server starts
 
+> [!NOTE]
+> Since 0.25.0, LTCook's code searches and reads, and it replaced Defuddle and the
+> pantry's own reader ([decision](#use-ltcooks-web-code-in-place-of-a-rewrite)). The container
+> and its start are as decided here.
+
 - **Context:** LTCook's web tools need LTCook's services and its secret store. In their
   test, each side won one of two questions against Claude Code's WebSearch, and LTCook's
   answer to the first came as a German page
@@ -644,6 +649,60 @@ place in the pantry are in the
   repository without its README: 279,414 characters of HTML with the file list only. Tables
   with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
   container until the next search.
+
+### Use LTCook's web code in place of a rewrite
+
+- **Context:** the web tools of version 0.15.0 were new code. They lacked features that
+  LTCook had: filters by age and site, reading the sources with the search, several pages per
+  call, raw mode, exact and fuzzy search, GitHub repositories and issues, the block on private
+  addresses, and Crawl4AI for pages that need JavaScript. The pull request listed none of
+  these losses. The owner asked for LTCook's own code instead.
+- **Decision:** copy LTCook's `web.ts`, `web-mcp.mjs` and `searxng.mjs` with their tests, and
+  change only what ties them to LTCook. They use `pi-web-access`. The pantry keeps its tool
+  names, the ids such as `p2`, `web_verify`, the language setting and the start of SearXNG.
+- **Why a second program:** LTCook runs this code apart from the harness, with a short list of
+  environment variables, so that no key reaches it. The pantry keeps that. The program also
+  keeps 4.7 MB out of the server, which starts for every session.
+- **Why an own image for Crawl4AI:** the official one has 3.99 GB. It holds three browsers,
+  Chromium twice, compilers, and libraries that only the analysis with a language model
+  needs. The pantry's has 893 MB: one Chromium without windows, and nothing for models. It starts
+  in about three seconds and used 462 MB of memory after 32 pages.
+- **Why it waits for a page:** Crawl4AI takes the text once a page has loaded. Many pages are
+  still empty then, so the image changes that one place: it waits until the text stops growing,
+  for ten seconds at most. A profile on Bluesky went from 3 to 1,512 words, a package on
+  crates.io from 4 to 353, one on Docker Hub from 76 to 582 in most tries, and a page of Apple's documentation from at most 872 to 1,164. A page takes one to three seconds longer. Fewer than 20
+  words from the browser count as a page that could not be read.
+- **Why the browser keeps out of your network:** a public page can send a browser on to a
+  private address. Crawl4AI sends all of its browser's requests through a proxy that
+  refuses such addresses. A public page tried navigation, images, frames, `fetch` and
+  WebSocket against four private addresses: none of the 20 requests arrived. Without the
+  proxy, one did.
+- **Why not LTCook's version:** LTCook pinned Crawl4AI 0.9.0. By 2026-12-16 its project had
+  published 25 advisories that only later versions fix. Two matter for reading pages: Chromium
+  ran without checking certificates, and the Brotli decoder had a hole. The pantry has 0.9.6. A
+  container of an older image is replaced at its next use, so that a later fix arrives too.
+- **Why it is built on your computer:** a ready image would have to be published. The build
+  took 66 to 72 seconds here, without the download of the base image.
+- **Changed against LTCook:** a page shows 6,000 characters at first instead of 30,000,
+  answers are text instead of JSON, and results are in English unless the call says
+  otherwise. Each page has its own id instead of an index. Videos on YouTube are read as
+  plain pages: LTCook tried a Google login that its program never had. The program names
+  itself `ltcook-pantry` to sites, because the package's default names OpenAI and xAI.
+- **Changed against version 0.24.0:** private addresses are refused unless
+  `PANTRY_WEB_ALLOW_RANGES` allows them. The reasons of failed engines are LTCook's classes,
+  such as `blocked`, instead of the engine's words.
+- **Not brought back, open for the owner:** LTCook could also pass on the hosted service
+  Context7, which was off by default, and the browser control `agent-browser`. Its settings for
+  running its own services are gone too: the path of podman, a podman machine or connection, the
+  compose file and its program, and a tunnel through Paseo. A service somewhere else is named by
+  its address, in `PANTRY_SEARXNG_URL` or `PANTRY_CRAWL4AI_URL`. Its commands
+  `ltcook services start`, `stop`, `status` and `logs` are podman commands in the
+  [guide](How-To-User-Guides.md#look-after-the-two-containers).
+- **Limits:** the image reads pages only. Crawl4AI's extraction with a language model or by
+  grouping texts lacks its libraries, and neither LTCook nor the pantry calls it. The new
+  version is not compared with Claude Code's own tools, and the numbers of `web-researcher`
+  come from the earlier one. grep.app answered 2 of 5 trial searches with a timeout, and one
+  of these a moment later.
 
 ### Answer research questions with a subagent that checks its quotes
 

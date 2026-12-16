@@ -103,10 +103,12 @@ plugin/                      What a harness installs
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
 ├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
+├── server/web.mjs           LTCook's web program, built from src/web/ltcook/
 ├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
 ├── LICENSE                  Copy of the repository's license, built too
 └── skills/                  Agent Skills, shared by all harnesses
     ├── design/, plan/, goal/  The three methods with their templates
+    ├── web-lookup/, web-explore/  Check one source, or compare several
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
@@ -133,15 +135,21 @@ src/
 │   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
 │   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
 ├── web/
-│   ├── searxng.ts           Finds or starts SearXNG, and searches it
-│   ├── pages.ts             Reads pages as Markdown, and stores answers to read on
+│   ├── ltcook/              LTCook's web tools, copied: the program, its client and the search
+│   ├── public-code/         Search on grep.app and files from GitHub, copied too
+│   ├── reader.ts            Asks the program, and starts Crawl4AI when a page needs it
+│   ├── container.ts         Starts a service in a container, or builds its image first
+│   ├── searxng.ts           The SearXNG container, or your own address
+│   ├── crawl4ai.ts          The Crawl4AI container, with its recipe beside it
+│   ├── pages.ts             Stores answers to read on, and finds text in them
 │   ├── verify.ts            Finds a quote in a stored page, word for word
-│   └── tools.ts             The four web tools
+│   └── tools.ts             `web_search`, `web_fetch`, `web_content` and `web_verify`
 └── mcp/
     ├── main.ts              Starts the server, or answers a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
 build.ts                     Writes the built files of plugin/
+patches/                     Changes to packages, which `bun install` applies
 tests/                       Tests of the source, the packaged server and the documentation
 evals/                       Cases that compare Claude Code with and without the plugin, and a
                              count of the tools that agents choose

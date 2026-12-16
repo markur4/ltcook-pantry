@@ -3,14 +3,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Place, Run, RunResult } from '../src/place/run.js';
+import { CRAWL4AI_CONTAINER, CRAWL4AI_IMAGE, createCrawl4ai } from '../src/web/crawl4ai.js';
 import { createWebStore } from '../src/web/pages.js';
+import { createPublicCodeTools } from '../src/web/public-code/tools.js';
+import { createWebReader, type ReaderOptions, type WebReader } from '../src/web/reader.js';
 import { CONTAINER, createSearxng, IMAGE, PORT, webAvailable } from '../src/web/searxng.js';
 import { createWebTools } from '../src/web/tools.js';
 import { verifyQuote } from '../src/web/verify.js';
 
 const servers: { stop(force?: boolean): unknown }[] = [];
 const places: string[] = [];
-afterEach(() => {
+const readers: WebReader[] = [];
+afterEach(async () => {
+  for (const reader of readers.splice(0)) await reader.close();
   for (const server of servers.splice(0)) server.stop(true);
   for (const place of places.splice(0)) rmSync(place, { recursive: true, force: true });
 });
@@ -35,6 +40,22 @@ const noCommand = fakeRun(async () => {
   throw new Error('No command was expected.');
 });
 const signal = new AbortController().signal;
+const launcher = {
+  command: Bun.which('node')!,
+  entrypoint: path.join(import.meta.dir, '../plugin/server/web.mjs'),
+};
+/** The web tools with the packaged web program, which may read the stand-ins on this computer. */
+function webTools(searxng: string, options: Partial<ReaderOptions> = {}) {
+  const reader = createWebReader({
+    ...{ launcher, crawl4ai: undefined, allowRanges: '127.0.0.1/32' },
+    ...options,
+  });
+  readers.push(reader);
+  return createWebTools(
+    createSearxng({ run: noCommand, environment: { PANTRY_SEARXNG_URL: searxng } }),
+    reader,
+  );
+}
 const context = { workspace: '/home/cook/pantry', signal };
 const install =
   'Install podman, or set PANTRY_SEARXNG_URL to a SearXNG instance whose settings allow JSON output.';
@@ -63,11 +84,7 @@ test('web_search runs several queries, keeps distinct sources and names failed e
       ],
     });
   });
-  const searxng = createSearxng({
-    run: noCommand,
-    environment: { PANTRY_SEARXNG_URL: `${base}/` },
-  });
-  const [search, , content] = createWebTools(searxng);
+  const [search, , content] = webTools(`${base}/`);
   const reply = await search!.invoke(
     { queries: ['soup', 'broken'], language: 'de', results: 5 },
     context,
@@ -83,15 +100,21 @@ test('web_search runs several queries, keeps distinct sources and names failed e
       '   Salt and pepper.',
       '2. Bread',
       '   https://example.org/bread',
-      'Engines that did not answer: google (timeout), brave (too many requests)',
+      'Engines with problems: google (timeout), brave (rate limited)',
       '',
       '## broken',
-      `SearXNG at ${base} answered HTTP 403, which usually means its JSON output is off.`,
+      `SearXNG at ${base} gave no sources: SearXNG search error 403. This usually means that its JSON output is off.`,
     ].join('\n'),
   );
   expect(asked.get('soup')?.get('format')).toBe('json');
   expect(asked.get('soup')?.get('language')).toBe('de');
   expect(await content!.invoke({ id: 's1', find: 'bread' }, context)).toContain('2. Bread');
+  const second = (await content!.invoke({ id: 's1', queryIndex: 1 }, context)) as string;
+  expect(second).toContain('## broken');
+  expect(second).not.toContain('## soup');
+  expect(await content!.invoke({ id: 's1', queryIndex: 2 }, context)).toBe(
+    's1 has no query 2. It holds 2, counted from 0.',
+  );
   expect(await search!.invoke({ queries: ['broken'] }, context)).toStartWith('## broken\nSearXNG');
 });
 
@@ -150,7 +173,11 @@ test('a start that fails says why and what to install', async () => {
     run: fakeRun(async (place, command, args) => {
       places.push(place);
       if (command === 'wsl.exe') return result(0, 'Ubuntu\n');
-      return args[0] === 'run' ? result(125, '', 'Error: port 8890 is in use') : result(125);
+      return result(
+        125,
+        '',
+        args[0] === 'run' ? 'Error: port 8890 is in use' : 'Error: no such container',
+      );
     }),
     environment: {},
     platform: 'win32',
@@ -160,9 +187,36 @@ test('a start that fails says why and what to install', async () => {
   expect(await busy.address('\\\\wsl.localhost\\fedora\\home\\cook', signal)).toEqual({
     problem: `podman could not start the container ${CONTAINER} in WSL (fedora): Error: port 8890 is in use\nFix that, or set PANTRY_SEARXNG_URL to a SearXNG instance whose settings allow JSON output.`,
   });
-  expect(places.map((place) => place.distro)).toEqual(['fedora', 'fedora']);
+  expect(places.map((place) => place.distro)).toEqual(['fedora', 'fedora', 'fedora']);
   await busy.address('C:\\Users\\cook\\pantry', signal);
-  expect(places.slice(2).map((place) => place.distro)).toEqual([undefined, 'Ubuntu', 'Ubuntu']);
+  expect(places.slice(3).map((place) => place.distro)).toEqual([
+    undefined,
+    ...['Ubuntu', 'Ubuntu', 'Ubuntu'],
+  ]);
+});
+
+test('a container that another session creates at the same time is used, and a broken one says why', async () => {
+  let up = false;
+  const local = serve(() => new Response('OK', { status: up ? 200 : 503 }));
+  const taken = 'Error: the container name "pantry-searxng" is already in use';
+  const start = (existing: (asked: number) => ReturnType<typeof result>) => {
+    let asked = 0;
+    return createSearxng({
+      ...{ environment: {}, platform: 'linux', local, waitSeconds: 1 },
+      run: fakeRun(async (_, __, args) =>
+        args[0] === 'start' ? existing(++asked) : result(125, '', taken),
+      ),
+    }).address('/home/cook', signal);
+  };
+
+  const broken = await start(() => result(125, '', 'Error: port 8890 is in use'));
+  expect('problem' in broken && broken.problem).toContain('Error: port 8890 is in use\n');
+  const raced = await start((asked) => {
+    if (asked === 1) return result(125, '', 'Error: no such container');
+    up = true;
+    return result(0);
+  });
+  expect(raced).toEqual({ url: local });
 });
 
 test('the web tools are listed only where they can work', () => {
@@ -199,8 +253,7 @@ test('web_fetch turns a page into Markdown and stores it; web_content reads on a
       return new Response('%PDF-1.7', { headers: { 'content-type': 'application/pdf' } });
     return new Response('gone', { status: 404 });
   });
-  const searxng = createSearxng({ run: noCommand, environment: { PANTRY_SEARXNG_URL: base } });
-  const [, read, content] = createWebTools(searxng);
+  const [, read, content] = webTools(base);
 
   const page = (await read!.invoke({ url: `${base}/soup` }, context)) as string;
   expect(page).toStartWith(`p1: Soup (${base}/soup)\nCharacters 0 to `);
@@ -285,38 +338,27 @@ test('a caller that gives up does not fail the others that wait for the same sta
 });
 
 test('a download that breaks off is reported as text', async () => {
-  const fetched = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response(
-      new ReadableStream({
-        pull(controller) {
-          controller.error(new Error('connection reset'));
-        },
-      }),
-      { headers: { 'content-type': 'text/plain' } },
-    )) as unknown as typeof fetch;
-  try {
-    const searxng = createSearxng({
-      run: noCommand,
-      environment: { PANTRY_SEARXNG_URL: 'http://127.0.0.1:9' },
-    });
-    const [, read] = createWebTools(searxng);
-    expect(await read!.invoke({ url: 'https://example.org/notes.txt' }, context)).toBe(
-      'https://example.org/notes.txt did not finish: connection reset',
-    );
-  } finally {
-    globalThis.fetch = fetched;
-  }
+  const base = serve(
+    () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error('connection reset'));
+          },
+        }),
+        { headers: { 'content-type': 'text/plain' } },
+      ),
+  );
+  const [, read] = webTools(base);
+  expect(await read!.invoke({ url: `${base}/notes.txt` }, context)).toStartWith(
+    `${base}/notes.txt could not be read: `,
+  );
 });
 
 test('a malformed SearXNG address is reported as text', async () => {
-  const searxng = createSearxng({
-    run: noCommand,
-    environment: { PANTRY_SEARXNG_URL: 'searx local' },
-  });
-  const [search] = createWebTools(searxng);
+  const [search] = webTools('searx local');
   expect(await search!.invoke({ queries: ['soup'] }, context)).toStartWith(
-    '## soup\nSearXNG at searx local did not answer: ',
+    'SearXNG at searx local could not be asked: ',
   );
 });
 
@@ -330,8 +372,7 @@ test('web_verify finds quotes word for word and shows the longest part of one th
         { headers: { 'content-type': 'text/html' } },
       ),
   );
-  const searxng = createSearxng({ run: noCommand, environment: { PANTRY_SEARXNG_URL: base } });
-  const [, read, , verify] = createWebTools(searxng);
+  const [, read, , verify] = webTools(base);
   expect(await read!.invoke({ url: `${base}/hooks` }, context)).toContain(
     `[additionalContext](${base}/context)`,
   );
@@ -371,4 +412,246 @@ test('a lone < in a page hides none of the words after it', () => {
   ].join('\n');
   expect(verifyQuote(page, 'No blocking or decision control')).toMatchObject({ found: true });
   expect(verifyQuote(page, 'A tag and an arrow')).toMatchObject({ found: true });
+});
+
+const html = { 'content-type': 'text/html; charset=utf-8' };
+const article = (title: string, text: string) =>
+  new Response(
+    `<!doctype html><html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>${`${text} `.repeat(30)}</p></article></body></html>`,
+    { headers: html },
+  );
+
+test('a search narrows by age and site, and reads its sources on request', async () => {
+  let asked = new URLSearchParams();
+  const base = serve((request) => {
+    const url = new URL(request.url);
+    if (url.pathname !== '/search') return article('Soup', 'The cook stirs the soup.');
+    asked = url.searchParams;
+    return Response.json({
+      results: [
+        { url: `${base}/soup`, title: 'Soup', content: 'Stir.' },
+        { url: 'https://shop.example.org/ad', title: 'Ad', content: 'Buy.' },
+      ],
+    });
+  });
+  const [search, , content, verify] = webTools(base);
+  const reply = await search!.invoke(
+    {
+      queries: ['soup'],
+      recencyFilter: 'week',
+      domainFilter: ['-example.org'],
+      includeContent: true,
+    },
+    context,
+  );
+  expect(asked.get('time_range')).toBe('week');
+  expect(asked.get('language')).toBe('en');
+  expect(reply).toContain(`   ${base}/soup\n   Stir.\n   Page: p1, `);
+  expect(reply).not.toContain('Ad');
+  expect(await content!.invoke({ id: 'p1', find: 'stirs' }, context)).toContain(
+    '"stirs" in 1 line',
+  );
+  expect(
+    await verify!.invoke({ quotes: [{ id: 'p1', quote: 'the cook stirs the soup' }] }, context),
+  ).toStartWith('1 of 1 quotes found.');
+});
+
+test('web_fetch reads several pages, raw text and near matches', async () => {
+  const base = serve((request) => {
+    const { pathname } = new URL(request.url);
+    return pathname === '/gone'
+      ? new Response('gone', { status: 404 })
+      : article(pathname.slice(1), 'The crème brûlée rests for an hour.');
+  });
+  const [, read, content] = webTools(base);
+  const urls = [`${base}/soup`, `${base}/gone`, `${base}/cake`];
+  const all = (await read!.invoke({ urls }, context)) as string;
+  expect(all).toStartWith(`p1: soup (${base}/soup)`);
+  expect(all).toContain(`\n\n${base}/gone answered HTTP 404.\n\np2: cake (${base}/cake)`);
+
+  expect(await read!.invoke({ url: urls[0], mode: 'raw' }, context)).toContain('<article>');
+  const find = async (text: string, findMode?: string) =>
+    (await content!.invoke({ id: 'p1', find: text, findMode }, context)) as string;
+  expect(await find('CRÈME')).toContain('in 1 line');
+  expect(await find('CRÈME', 'exact')).toContain('0 matches, exact search.');
+  expect(await find('creme brule', 'fuzzy')).toMatch(/[1-9]\d* match(?:es)?, fuzzy search\./);
+  await expect(read!.invoke({ url: urls[0], urls }, context)).rejects.toThrow();
+});
+
+test('a private address is refused until the setting allows it', async () => {
+  const base = serve(() => article('Router', 'The password is soup.'));
+  const [, read] = webTools(base, { allowRanges: undefined });
+  expect(await read!.invoke({ url: base }, context)).toBe(
+    `${base} is a private address, which web_fetch does not read. PANTRY_WEB_ALLOW_RANGES can allow it, for example with 127.0.0.0/8.`,
+  );
+});
+
+/** A stand-in for Crawl4AI that answers only with the token of its container. */
+function crawl4aiStandIn() {
+  const state = { up: false, asked: [] as string[], token: '', words: 160 };
+  const local = serve((request) => {
+    if (!state.up) return new Response('starting', { status: 503 });
+    if (new URL(request.url).pathname === '/health') return new Response('OK');
+    if (request.headers.get('authorization') !== `Bearer ${state.token}`)
+      return new Response('no', { status: 401 });
+    state.asked.push(new URL(request.url).pathname);
+    const markdown = `# Menu\n\n${'The soup of the day needs a browser. '.repeat(20)}`;
+    const words = markdown.split(' ').slice(0, state.words);
+    return Response.json({ markdown: words.join(' '), success: true });
+  });
+  return { state, local };
+}
+
+test('a page that needs JavaScript starts Crawl4AI and comes back with its text', async () => {
+  const script = '<script>document.body.append("menu")</script>';
+  const base = serve(() => new Response(`<html><body>${script}</body></html>`, { headers: html }));
+  const { state, local } = crawl4aiStandIn();
+  const calls: string[] = [];
+  let recipe = '';
+  let old = '';
+  let built = false;
+  let online = true;
+  const run = Object.assign(
+    async (
+      _: Place,
+      command: string,
+      args: readonly string[],
+      { input = '' }: { input?: string } = {},
+    ) => {
+      calls.push(`${command} ${args[0]}`);
+      if (args[0] === 'start') return state.up ? result(0) : result(125, '', 'no such container');
+      if (args[0] === 'image') return result(built ? 0 : 125);
+      if (args[0] === 'build') {
+        if (!online) return result(125, '', 'no network');
+        recipe = input;
+        built = true;
+      }
+      if (args[0] === 'run') {
+        expect(args).toContain(CRAWL4AI_CONTAINER);
+        expect(args.at(-1)).toBe(CRAWL4AI_IMAGE);
+        state.token = args.find((each) => each.startsWith('CRAWL4AI_API_TOKEN='))!.split('=')[1]!;
+        state.up = true;
+      }
+      if (args.includes('{{.Config.Image}}')) return old ? result(0, `${old}\n`) : result(125);
+      if (args[0] === 'inspect') return result(0, `["A=b","CRAWL4AI_API_TOKEN=${state.token}"]`);
+      if (args[0] === 'rm') state.up = false;
+      return result(0);
+    },
+    { commandLine: async () => '' },
+  ) as unknown as Run;
+  const crawl4ai = createCrawl4ai({ run, environment: {}, platform: 'linux', local });
+  const [, read] = webTools(base, { crawl4ai });
+
+  expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
+  const steps = (...all: string[]) => all.map((each) => `podman ${each}`);
+  const started = steps('inspect', 'start', 'image', 'build', 'run', 'inspect');
+  expect(calls).toEqual(started);
+  expect(recipe).toContain('playwright install --only-shell chromium');
+  expect(state.token).toMatch(/^[0-9a-f]{48}$/);
+  // > The next page goes straight to the container.
+  await read!.invoke({ url: `${base}/other` }, context);
+  expect(calls).toEqual(started);
+  expect(state.asked).toEqual(['/md', '/md']);
+
+  // > A page that the browser found nearly empty was not read.
+  state.words = 3;
+  expect(await read!.invoke({ url: `${base}/empty` }, context)).toBe(
+    `${base}/empty could not be read: Could not extract readable content from HTML structure. Crawl4AI did not read it either: Crawl4AI md found only 4 words: "# Menu The soup"`,
+  );
+  state.words = 160;
+
+  // > After an update of the pantry, a running container of an older image makes way, but only
+  // > once the new image is there.
+  old = 'localhost/pantry-crawl4ai:0.0.1-1';
+  built = false;
+  online = false;
+  calls.length = 0;
+  const update = async () => {
+    const [, updated] = webTools(base, {
+      crawl4ai: createCrawl4ai({ run, environment: {}, platform: 'linux', local }),
+    });
+    expect(await updated!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
+  };
+  await update();
+  expect(calls).toEqual(steps('inspect', 'image', 'build', 'start', 'inspect'));
+  online = true;
+  calls.length = 0;
+  await update();
+  expect(calls).toEqual(
+    steps('inspect', 'image', 'build', 'rm', 'rmi', 'start', 'image', 'run', 'inspect'),
+  );
+});
+
+test('a Crawl4AI that is still being built, or is off, is named in the answer', async () => {
+  const base = serve((request) =>
+    new URL(request.url).pathname === '/menu'
+      ? new Response('<html><body><script>render()</script></body></html>', { headers: html })
+      : new Response('no robots', { status: 403 }),
+  );
+  const local = serve(() => new Response('down', { status: 503 }));
+  const run = fakeRun(async (_, __, args) => {
+    if (args[0] === 'build') await Bun.sleep(1_000);
+    return result(125, '', 'no network');
+  });
+  const building = createCrawl4ai({
+    ...{ run, environment: {}, platform: 'linux', local },
+    patienceSeconds: 0.1,
+  });
+  const [, read] = webTools(base, { crawl4ai: building });
+  expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain(
+    'Crawl4AI, which can read such pages, is still being prepared.',
+  );
+
+  expect(createCrawl4ai({ run, environment: { PANTRY_CRAWL4AI_URL: 'off' } })).toBeUndefined();
+  const [, plain] = webTools(base);
+  expect(await plain!.invoke({ url: `${base}/kitchen` }, context)).toBe(
+    `${base}/kitchen answered HTTP 403. The site refuses automated reads: take another source from the search.`,
+  );
+  const own = createCrawl4ai({
+    run: noCommand,
+    environment: { PANTRY_CRAWL4AI_URL: 'http://crawl.example/', CRAWL4AI_API_TOKEN: 'salt' },
+  });
+  expect(own).toEqual({ url: 'http://crawl.example', token: 'salt' });
+});
+
+test('public code is found on grep.app, and a file comes with the login of the GitHub CLI', async () => {
+  const fetched = globalThis.fetch;
+  const asked: string[] = [];
+  const match =
+    'Repository: cook/soup\nPath: src/pot.ts\nURL: https://github.com/cook/soup/blob/main/src/pot.ts\nLicense: MIT\n--- Snippet 1 (Line 1) ---\nstir(pot);';
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    return Response.json({ id: 1, result: { content: [{ type: 'text', text: match }] } });
+  }) as unknown as typeof fetch;
+  const commands: string[] = [];
+  const run = fakeRun(async (_, command, args) => {
+    commands.push([command, ...args].join(' '));
+    return result(
+      0,
+      'HTTP/2.0 200 OK\nContent-Type: application/vnd.github.raw+json\r\n\r\nsalt\npepper\nstir(pot);\n',
+    );
+  });
+  const store = createWebStore();
+  try {
+    const [search, read] = createPublicCodeTools(run, store, {});
+    const reply = await search!.invoke({ query: 'stir(', repo: 'cook/soup' }, context);
+    expect(reply).toStartWith('s1: stir(\n');
+    expect(reply).toContain('stir(pot);');
+    expect(asked).toEqual(['https://mcp.grep.app/']);
+
+    const url = 'https://github.com/cook/soup/blob/main/src/pot.ts';
+    expect(await read!.invoke({ url, startLine: 2 }, context)).toBe(
+      `p2: cook/soup/src/pot.ts at main, lines 2 to 3 of 3 (${url})\nCharacters 0 to 17 of 17.\n\npepper\nstir(pot);`,
+    );
+    expect(commands[0]).toContain(
+      'gh api --hostname github.com repos/cook/soup/contents/src/pot.ts',
+    );
+    expect(await read!.invoke({ repo: 'cook/soup', path: '../pot' }, context)).toStartWith(
+      'The file could not be read: ',
+    );
+    expect(store.get('p2')?.text).toContain('pepper');
+  } finally {
+    globalThis.fetch = fetched;
+  }
+  expect(createPublicCodeTools(run, store, { PANTRY_PUBLIC_CODE_SEARCH: 'off' })).toEqual([]);
 });

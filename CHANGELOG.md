@@ -87,8 +87,27 @@
   worktrees that changed last with their last commit and uncommitted files, the three open
   pull requests that were updated last, and up to six other busy Claude Code sessions. The
   hook fetches first, with the GitHub CLI's login.
+- The web tools run LTCook's own code and can do what it could
+  ([decision](docs/Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). `web_search` takes
+  `recencyFilter`, `domainFilter` and `includeContent`. `web_fetch` takes up to five `urls`,
+  `mode: "raw"` and `findMode`, and reads GitHub repositories, issues and pull requests.
+  `web_content` takes `queryIndex` and `findMode`.
+- `web_fetch` reads pages that need JavaScript with Crawl4AI. The first such page builds its
+  image of 893 MB, less than a quarter of the official one, and starts the container `pantry-crawl4ai`.
+  It waits until a page's text stops growing, which the official image does not.
+  `PANTRY_CRAWL4AI_URL` names another instance, or turns it off.
+- `web_code_search` finds code in public repositories through grep.app, and `web_code_fetch`
+  reads a file from GitHub. `PANTRY_PUBLIC_CODE_SEARCH=off` removes both.
+- The skills `web-lookup` and `web-explore`, which were LTCook's.
 
 ### 🛠️ Changed
+
+- The tools need Node.js 22.19 or newer.
+- A search names failed engines by class, such as `blocked` or `rate limited`, and sends a
+  query again to other engines when the failed ones left no results. Snippets are no longer
+  cut at 300 characters.
+- The server keeps the newest 200 web answers instead of 50, and `web_content` returns up to
+  100,000 characters instead of 40,000.
 
 - **Breaking:** 💥 `workflows_list` is now `dev_routines_list`, without an alias.
   The list and the documents say "dev routines" in place of "dev workflows". A
@@ -197,6 +216,10 @@
   without a word, as if there were none.
 
 ### 🔒 Security
+
+- `web_fetch` refuses private addresses such as `127.0.0.1`, so that a web page cannot lead an
+  agent to a service in your network. `PANTRY_WEB_ALLOW_RANGES` allows ranges.
+- Searching and reading run in a program that gets none of the harness's keys.
 
 - On Windows, the pantry no longer starts a program that lies in the opened
   repository. A `just.exe` there ran when a session started, and a `git.exe` or
