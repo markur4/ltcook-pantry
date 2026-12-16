@@ -336,8 +336,8 @@ Six tools work together on one store of answers inside the server:
    yourself that asks many others. Without an address in `PANTRY_SEARXNG_URL`, the first
    search starts it in a container.
 2. `web_fetch` reads pages and turns their HTML into Markdown. A page that needs JavaScript
-   or refuses the plain request goes to [Crawl4AI](https://docs.crawl4ai.com), a browser
-   that the server starts in a second container when a page needs it first.
+   or refuses the plain request goes to [Lightpanda](https://lightpanda.io), a small browser
+   without windows. The server runs it in a container that lasts for one page.
 3. `web_content` reads a stored answer on from an offset, or finds words in it.
 4. `web_verify` checks quotes word for word against the stored pages.
 5. `web_code_search` finds code in public repositories through [grep.app](https://grep.app),
@@ -346,8 +346,8 @@ Six tools work together on one store of answers inside the server:
 
 Searching and reading is LTCook's code. It runs as a program of its own,
 `plugin/server/web.mjs`, which the server starts with the first call and which gets none of
-the harness's keys. The addresses of pages go to their site and to your own Crawl4AI, never
-to a reading service of others ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)).
+the harness's keys. The addresses of pages go to their site and to the browser on your
+computer, never to a reading service of others ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)).
 
 The store holds the newest 200 answers until the server stops, so a quote can be checked
 only in the session that fetched its page. The server offers the six tools only where an

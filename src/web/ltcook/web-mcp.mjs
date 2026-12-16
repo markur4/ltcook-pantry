@@ -7,6 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Value } from 'typebox/value';
 import { findContent } from '../../../node_modules/pi-web-access/content-find.ts';
+import { extractWithCrawl4ai } from '../../../node_modules/pi-web-access/crawl4ai.ts';
 import { deleteResult, storeResult } from '../../../node_modules/pi-web-access/storage.ts';
 import { runWithProxy } from '../../../node_modules/pi-web-access/utils.ts';
 import {
@@ -89,6 +90,21 @@ function wholePages(pages) {
   }));
 }
 
+/** Reads pages in the browser without asking over plain HTTP first. */
+async function renderPages(urls, signal) {
+  const pages = await Promise.all(
+    urls.map(async (url) => {
+      try {
+        return await extractWithCrawl4ai(url, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        return { url, error: error instanceof Error ? error.message : String(error) };
+      }
+    }),
+  );
+  return { content: [], structuredContent: { pages: wholePages(pages) } };
+}
+
 function errorResult(text) {
   return { content: [{ type: 'text', text }], isError: true };
 }
@@ -153,7 +169,8 @@ async function search(args, signal) {
 }
 
 async function fetchPage(args, signal) {
-  const { findText, findMode = 'case-insensitive', fullText, ...fetchArgs } = args;
+  const { findText, findMode = 'case-insensitive', fullText, rendered, ...fetchArgs } = args;
+  if (rendered) return renderPages(fetchArgs.urls ?? [fetchArgs.url], signal);
   const mode = fetchArgs.mode ?? settings.fetchModes.defaultMode;
   if (mode !== 'readable' && mode !== 'raw')
     return errorResult('The LTCook web fetch mode must be readable or raw.');
@@ -161,7 +178,7 @@ async function fetchPage(args, signal) {
     await core.fetchContent({ ...fetchArgs, mode }, signal),
   );
   const responseId = structuredContent?.responseId;
-  // > A page that failed is an answer too: the caller may start Crawl4AI and ask again.
+  // > A page that failed is an answer too: the caller says what went wrong.
   if (fullText && structuredContent?.urls?.length)
     return { content, structuredContent: { pages: wholePages(structuredContent.urls) } };
   if (isError) return { content, isError };

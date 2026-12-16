@@ -18,7 +18,8 @@ import { createFileInspectTool } from '../files/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
 import { repositoryState } from '../repository/state.js';
 import { worktreeHook } from '../worktree/hook.js';
-import { createCrawl4ai } from '../web/crawl4ai.js';
+import { createBrowser } from '../web/browser.js';
+import { createLightpanda } from '../web/lightpanda.js';
 import { createWebReader } from '../web/reader.js';
 import { createSearxng, webAvailable } from '../web/searxng.js';
 import { createWebStore } from '../web/pages.js';
@@ -76,13 +77,14 @@ else {
 }
 
 function webTools() {
+  const allowRanges = process.env.PANTRY_WEB_ALLOW_RANGES;
   const reader = createWebReader({
     launcher: {
       command: process.execPath,
       entrypoint: fileURLToPath(new URL('./web.mjs', import.meta.url)),
     },
-    crawl4ai: createCrawl4ai({ run }),
-    allowRanges: process.env.PANTRY_WEB_ALLOW_RANGES,
+    browser: createBrowser(createLightpanda({ run, allowRanges })),
+    allowRanges,
   });
   // > The web program and its folder must not outlive the server. The harness closes standard
   // > input first. A running commit or push still ends on its own.

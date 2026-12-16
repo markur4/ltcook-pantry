@@ -1,8 +1,8 @@
 /**
- * Asks LTCook's web program for sources and pages. It starts Crawl4AI once a page needs it, and
- * asks for that page again.
+ * Asks LTCook's web program for sources and pages. The program reads a page over plain HTTP, and
+ * sends it to the browser when that gives too little.
  */
-import type { Crawl4ai } from './crawl4ai.js';
+import { CRAWL4AI_VARIABLE, type Browser } from './browser.js';
 import {
   WebToolService,
   type QueryResult,
@@ -19,48 +19,51 @@ export interface SearchOptions {
   includeContent?: boolean;
 }
 
+/** `readable` is the main text, `raw` what the server sent, `rendered` the text in a browser. */
+export type ReadMode = 'readable' | 'raw' | 'rendered';
+
+/** A page, and why it has no text or not all of it, as sentences for the agent. */
+export type ReadPage = WebPage & { problem?: string };
+
 export interface WebReader {
   search(
     searxngUrl: string,
     options: SearchOptions,
     workspace: string,
     signal: AbortSignal,
-  ): Promise<{ queries: QueryResult[]; pages: WebPage[] }>;
-  read(
-    urls: string[],
-    mode: 'readable' | 'raw',
-    workspace: string,
-    signal: AbortSignal,
-  ): Promise<WebPage[]>;
+  ): Promise<{ queries: QueryResult[]; pages: ReadPage[] }>;
+  read(urls: string[], mode: ReadMode, workspace: string, signal: AbortSignal): Promise<ReadPage[]>;
   close(): Promise<void>;
 }
 
 export interface ReaderOptions {
   /** The program that `bun run build` makes of `ltcook/web-mcp.mjs`, and the Node.js to run it. */
   launcher: { command: string; entrypoint: string };
-  crawl4ai: Crawl4ai | undefined;
+  /** Undefined when the user turned the browser off. */
+  browser: Browser | undefined;
   /** Private address ranges that pages may be read from. */
   allowRanges?: string;
   environment?: NodeJS.ProcessEnv;
 }
 
-/** How pi-web-access begins its line about Crawl4AI. It asked only because plain HTTP failed. */
-const CRAWL4AI_FAILED = 'Crawl4AI fallback failed: ';
-
 export function createWebReader({
   launcher,
-  crawl4ai,
+  browser,
   allowRanges,
   environment = process.env,
 }: ReaderOptions): WebReader {
   let searxngUrl = '';
-  let token = crawl4ai?.token;
+  let browserAddress: { url: string; token?: string } | undefined;
   const configuration = (): WebConfiguration => ({
     searxngUrl,
-    crawl4aiUrl: crawl4ai?.url,
-    crawl4aiToken: token,
+    crawl4aiUrl: browserAddress?.url,
+    crawl4aiToken: browserAddress?.token,
     allowRanges,
   });
+  const explained = (page: WebPage): ReadPage => {
+    const problem = problemOf(page, browser?.name);
+    return problem ? { ...page, problem } : page;
+  };
   const service = new WebToolService(launcher, configuration, environment);
 
   // > A program reads its settings once. New settings get a new program under the next number,
@@ -72,6 +75,7 @@ export function createWebReader({
     signal: AbortSignal,
     work: (context: { agentId: string; workspaceRoot: string; signal: AbortSignal }) => Promise<T>,
   ): Promise<T> {
+    browserAddress = await browser?.address(workspace);
     const agentId = String(generation);
     running.set(agentId, (running.get(agentId) ?? 0) + 1);
     try {
@@ -90,57 +94,6 @@ export function createWebReader({
     if (!running.get(old)) void service.disposeAgent(old).catch(() => {});
   }
 
-  async function fetchPages(
-    urls: string[],
-    mode: 'readable' | 'raw',
-    workspace: string,
-    signal: AbortSignal,
-  ): Promise<WebPage[]> {
-    const groups: string[][] = [];
-    for (let at = 0; at < urls.length; at += 5) groups.push(urls.slice(at, at + 5));
-    const pages: WebPage[] = [];
-    for (const group of groups) {
-      const answer = await call(workspace, signal, (context) =>
-        service.call(context, 'ltcook_web_fetch', { urls: group, mode, fullText: true }),
-      );
-      pages.push(...(answer.pages ?? []));
-    }
-    return pages;
-  }
-
-  /** Reads the pages that plain HTTP could not read again, once Crawl4AI runs. */
-  async function withCrawl4ai(
-    pages: WebPage[],
-    mode: 'readable' | 'raw',
-    workspace: string,
-    signal: AbortSignal,
-  ): Promise<WebPage[]> {
-    const waiting = pages.filter((page) => page.error?.includes(CRAWL4AI_FAILED));
-    // > An answer from Crawl4AI, such as a page that blocks robots, is final.
-    const unreachable = waiting.filter(
-      (page) => !/Crawl4AI md (?!error (?:401|503))/.test(page.error!),
-    );
-    if (unreachable.length === 0 || !crawl4ai?.start) return pages;
-    const started = await crawl4ai.start(workspace, signal);
-    if ('problem' in started)
-      return pages.map((page) =>
-        unreachable.includes(page)
-          ? { ...page, error: `${firstLine(page.error!)}\n${CRAWL4AI_FAILED}${started.problem}` }
-          : page,
-      );
-    if (started.token !== token) {
-      token = started.token;
-      renew();
-    }
-    const again = await fetchPages(
-      unreachable.map((page) => page.url),
-      mode,
-      workspace,
-      signal,
-    );
-    return pages.map((page) => again[unreachable.indexOf(page)] ?? page);
-  }
-
   return {
     async search(url, { includeContent, ...options }, workspace, signal) {
       if (url !== searxngUrl) {
@@ -154,23 +107,41 @@ export function createWebReader({
           fullText: true,
         }),
       );
-      const pages = await withCrawl4ai(answer.pages ?? [], 'readable', workspace, signal);
-      return { queries: answer.queries, pages };
+      return { queries: answer.queries, pages: (answer.pages ?? []).map(explained) };
     },
     async read(urls, mode, workspace, signal) {
-      const pages = await fetchPages(urls, mode, workspace, signal);
-      return withCrawl4ai(pages, mode, workspace, signal);
+      if (mode === 'rendered' && !browser)
+        return urls.map((url) => ({
+          ...{ url, title: '', content: '' },
+          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off.`,
+        }));
+      const pages: WebPage[] = [];
+      for (let at = 0; at < urls.length; at += 5) {
+        const group = urls.slice(at, at + 5);
+        const answer = await call(workspace, signal, (context) =>
+          service.call(context, 'ltcook_web_fetch', {
+            ...{ urls: group, fullText: true },
+            ...(mode === 'rendered' ? { rendered: true } : { mode }),
+          }),
+        );
+        pages.push(...(answer.pages ?? []));
+      }
+      return pages.map(explained);
     },
-    close: () => service.close(),
+    async close() {
+      browser?.close();
+      await service.close();
+    },
   };
 }
 
-const firstLine = (text: string) => text.split('\n', 1)[0]!;
+/** How pi-web-access begins what it says about the browser, which it knows as Crawl4AI. */
+const BROWSER_FAILED = /^Crawl4AI (?:fallback failed: (?:Crawl4AI md )?|md )(?:unsuccessful: )?/;
 
-/** Why a page has no text, or not all of it, as one sentence or two for the agent. */
-export function problemOf({ url, status, error }: WebPage): string | undefined {
+function problemOf({ url, status, error }: WebPage, browser = 'The browser'): string | undefined {
   if (!error && !(status && status >= 400)) return undefined;
-  const first = firstLine(error ?? '');
+  const lines = (error ?? '').split('\n');
+  const first = lines[0]!;
   // > The package ends this sentence with advice on settings that the pantry does not have.
   if (/^Blocked internal/.test(first))
     return `${url} is a private address, which web_fetch does not read. PANTRY_WEB_ALLOW_RANGES can allow it, for example with 127.0.0.0/8.`;
@@ -180,11 +151,11 @@ export function problemOf({ url, status, error }: WebPage): string | undefined {
       ? 'an image'
       : /^Unsupported content type: (.+)$/.exec(first)?.[1];
   if (type) return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text.`;
-  const crawl4ai = error
-    ?.split('\n')
-    .find((line) => line.startsWith(CRAWL4AI_FAILED))
-    ?.slice(CRAWL4AI_FAILED.length);
-  const after = crawl4ai ? ` Crawl4AI did not read it either: ${crawl4ai}` : '';
+  const refused = lines.find((line) => BROWSER_FAILED.test(line))?.replace(BROWSER_FAILED, '');
+  // > In the mode `rendered`, only the browser was asked.
+  if (refused !== undefined && BROWSER_FAILED.test(first))
+    return `${url} could not be read. ${browser}: ${refused}`;
+  const after = refused === undefined ? '' : ` ${browser} did not read it either: ${refused}`;
   if (status && [401, 403, 429].includes(status))
     return `${url} answered HTTP ${status}. The site refuses automated reads: take another source from the search.${after}`;
   if (status && status >= 400) return `${url} answered HTTP ${status}.${after}`;

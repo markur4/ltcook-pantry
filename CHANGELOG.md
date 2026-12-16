@@ -92,10 +92,14 @@
   `recencyFilter`, `domainFilter` and `includeContent`. `web_fetch` takes up to five `urls`,
   `mode: "raw"` and `findMode`, and reads GitHub repositories, issues and pull requests.
   `web_content` takes `queryIndex` and `findMode`.
-- `web_fetch` reads pages that need JavaScript with Crawl4AI. The first such page builds its
-  image of 893 MB, less than a quarter of the official one, and starts the container `pantry-crawl4ai`.
-  It waits until a page's text stops growing, which the official image does not.
-  `PANTRY_CRAWL4AI_URL` names another instance, or turns it off.
+- `web_fetch` reads pages that need JavaScript with Lightpanda, a small browser. Its image is a
+  download of 60 MB, each page gets a container of its own, and nothing runs between pages. On
+  64 test pages it read nearly as many as the Crawl4AI image of 0.25.0, and faster
+  ([decision](docs/Design.md#read-pages-that-need-javascript-with-lightpanda)). It replaces that
+  image of 893 MB, and removes that container and image when
+  it is downloaded. `PANTRY_CRAWL4AI_URL` names a Crawl4AI of your own, or turns the browser off.
+- `web_fetch` takes `mode: "rendered"`, which reads a page in the browser at once. Use it when a
+  page came back with only a part of its text.
 - `web_code_search` finds code in public repositories through grep.app, and `web_code_fetch`
   reads a file from GitHub. `PANTRY_PUBLIC_CODE_SEARCH=off` removes both.
 - The skills `web-lookup` and `web-explore`, which were LTCook's.

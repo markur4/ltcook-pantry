@@ -57,13 +57,11 @@ versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect
 - The test calls the service directly. Its case on LTCook's tool catalog is left out, because
   the pantry has no such catalog.
 
-The pinned SearXNG image comes from LTCook's `containers/compose.yaml`, and the settings of
-Crawl4AI from `containers/templates/crawl4ai.yml`. The recipe in
-`src/web/crawl4ai.Containerfile` is new. It installs Crawl4AI 0.9.6 (Apache-2.0) from its
-source on the user's computer and changes how long it waits for a page, so the plugin contains
-nothing of it.
+The pinned SearXNG image comes from LTCook's `containers/compose.yaml`.
+`src/web/lightpanda.ts` and `src/web/browser.ts` are new. They run Lightpanda (AGPL-3.0)
+unmodified from its official image, so the plugin contains nothing of it.
 `patches/pi-web-access@0.47.0.patch` changes how that package (MIT) completes links, and
-makes a page with fewer than 20 words from Crawl4AI an error.
+makes a page with fewer than 20 words from the browser an error.
 
 `src/web/public-code/client.ts` is a copy from `@nicknisi/pi-codesearch` 0.3.4 (MIT), which
 LTCook used. Its licenses lie beside it. `tests/web-public-code.test.ts` is the package's
