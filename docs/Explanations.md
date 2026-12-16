@@ -346,8 +346,9 @@ Six tools work together on one store of answers inside the server:
 
 Searching and reading is LTCook's code. It runs as a program of its own,
 `plugin/server/web.mjs`, which the server starts with the first call and which gets none of
-the harness's keys. The addresses of pages go to their site and to the browser on your
-computer, never to a reading service of others ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)).
+the harness's keys. The addresses of pages go to their site and to the browser that reads
+them, Lightpanda on your computer or your own Crawl4AI, never to a reading service of others
+([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)).
 
 The store holds the newest 200 answers until the server stops, so a quote can be checked
 only in the session that fetched its page. The server offers the six tools only where an

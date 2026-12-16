@@ -29,11 +29,13 @@ export interface LightpandaOptions {
 /** What the container may do: a page runs the code of strangers. */
 const locked = [
   ...['--cap-drop', 'all', '--security-opt', 'no-new-privileges', '--read-only'],
-  ...['--memory', '1g', '--pids-limit', '256'],
+  ...['--memory', '512m', '--pids-limit', '256'],
   // !! Lightpanda reports its use to its makers unless this is set.
   ...['--env', 'LIGHTPANDA_DISABLE_TELEMETRY=true'],
 ];
 const instead = 'or set PANTRY_CRAWL4AI_URL to a Crawl4AI instance, or to off.';
+/** Pages read at once. Others wait, so that several agents together do not fill the memory. */
+const AT_ONCE = 4;
 /** Below this many characters a page may still be filling itself. */
 const SHORT = 500;
 
@@ -114,6 +116,22 @@ export function createLightpanda({
     }
   }
 
+  let reading = 0;
+  const waiting: (() => void)[] = [];
+  async function inTurn<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+    if (reading >= AT_ONCE) await new Promise<void>((begin) => waiting.push(begin));
+    else reading++;
+    try {
+      signal.throwIfAborted();
+      return await work();
+    } finally {
+      // > A page that waits takes this turn over, so the count stays.
+      const next = waiting.shift();
+      if (next) next();
+      else reading--;
+    }
+  }
+
   async function open(
     { place, engine }: Engine,
     url: string,
@@ -167,19 +185,22 @@ export function createLightpanda({
 
   return {
     async read(url, workspace, signal) {
+      // > The address becomes the last argument of the engine, so only a web address may pass.
+      const target = URL.parse(url);
+      if (!target || !/^https?:$/.test(target.protocol))
+        return { problem: 'the address is not an http or https address.' };
       const engine = await prepared(workspace, signal);
       if ('problem' in engine) return engine;
-      const started = Date.now();
-      const first = await open(engine, url, 'networkidle', signal);
-      const short = 'problem' in first ? false : first.markdown.length < SHORT;
-      if (!short || Date.now() - started > 10_000) return first;
-      // > This waits for timers too, and takes up to 12 seconds.
-      const second = await open(engine, url, 'done', signal);
-      return !('problem' in second) &&
-        !('problem' in first) &&
-        second.markdown.length > first.markdown.length
-        ? second
-        : first;
+      return inTurn(signal, async () => {
+        const started = Date.now();
+        const first = await open(engine, target.href, 'networkidle', signal);
+        if ('problem' in first || first.markdown.length >= SHORT) return first;
+        if (Date.now() - started > 10_000) return first;
+        // > This waits for timers too, and takes up to 12 seconds.
+        const second = await open(engine, target.href, 'done', signal);
+        if ('problem' in second) return first;
+        return second.markdown.length > first.markdown.length ? second : first;
+      });
     },
   };
 }

@@ -70,7 +70,8 @@ export function createBrowser(
             response.end(JSON.stringify(body));
           });
       });
-      server.once('error', reject);
+      // > An error after the start, such as a failed accept, must not end the pantry's server.
+      server.on('error', reject);
       server.listen(0, '127.0.0.1', () =>
         resolve(`http://127.0.0.1:${(server!.address() as AddressInfo).port}`),
       );

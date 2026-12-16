@@ -715,14 +715,16 @@ place in the pantry are in the
   It is the first one to try again when that changes.
 - **Why a container for each page:** a page runs the code of strangers. A container of its own
   adds 0.6 seconds, keeps nothing for the next page, and needs no memory between pages. It may
-  not write to its disk, has no privileges and at most 1 GB of memory.
+  not write to its disk, has no privileges and at most 512 MB of memory. Seven heavy pages needed
+  42 to 179 MB each. At most four are read at once, and others wait for their turn.
 - **Why the browser keeps out of your network:** a public page can send a browser on to a
   private address. Lightpanda refuses these. Tried were the address itself, a name that leads
   to one, its IPv6 form, `fetch`, a script that changes the page, and a redirect: none arrived.
   `PANTRY_WEB_ALLOW_RANGES` opens the same ranges for the browser and for plain HTTP.
 - **Why it waits until the network is quiet:** that gave the same text in both rounds. Two
   faster settings lost text. Waiting for every timer took 12.6 seconds a page, so only a page
-  that shows fewer than 500 characters gets that.
+  that shows fewer than 500 characters within ten seconds gets that. The Crawl4AI image waited
+  until the text stopped growing, and Lightpanda has no such setting.
 - **Why `rendered`:** on 13 of the 64 pages, plain HTTP found some text and reported no error,
   but 44 % to 97 % of the words that the browser shows were missing. The program cannot know
   that, but an agent that misses something can, and then asks the browser at once.

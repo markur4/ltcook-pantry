@@ -75,7 +75,8 @@ export function createWebReader({
     signal: AbortSignal,
     work: (context: { agentId: string; workspaceRoot: string; signal: AbortSignal }) => Promise<T>,
   ): Promise<T> {
-    browserAddress = await browser?.address(workspace);
+    // > Without its address, plain HTTP and the search still work.
+    browserAddress = await browser?.address(workspace).catch(() => undefined);
     const agentId = String(generation);
     running.set(agentId, (running.get(agentId) ?? 0) + 1);
     try {

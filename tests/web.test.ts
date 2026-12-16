@@ -546,6 +546,35 @@ test('a page that needs JavaScript is read by Lightpanda in a locked container',
   expect(asked).toHaveLength(3);
 });
 
+test('at most four pages are read at once, and only web addresses', async () => {
+  let reading = 0;
+  let most = 0;
+  const run = fakeRun(async (_, __, args) => {
+    if (args[0] !== 'run') return result(0);
+    most = Math.max(most, ++reading);
+    await Bun.sleep(20);
+    reading--;
+    return rendered({});
+  });
+  const lightpanda = createLightpanda({ run, platform: 'linux' });
+  const { signal } = new AbortController();
+  const read = (url: string) => lightpanda.read(url, '/home/cook/pantry', signal);
+  const urls = Array.from({ length: 10 }, (_, page) => `https://example.org/${page}`);
+  const pages = await Promise.all(urls.map(read));
+  expect(pages).toEqual(urls.map(() => ({ title: 'Menu', markdown: soup.trim() })));
+  expect(most).toBe(4);
+  for (const url of ['--help', 'file:///etc/passwd'])
+    expect(await read(url)).toEqual({ problem: 'the address is not an http or https address.' });
+});
+
+test('search and plain pages work when the browser has no address', async () => {
+  const base = serve(() => article('Menu', 'Only the first course.'));
+  const { browser } = lightpandaWith(() => rendered({}));
+  const address = () => Promise.reject(new Error('listen EPERM'));
+  const [, read] = webTools(base, { browser: { ...browser!, address } });
+  expect(await read!.invoke({ url: base }, context)).toContain('Only the first course.');
+});
+
 test('a caller that gives up ends the container of its page', async () => {
   const stop = new AbortController();
   const { asked, browser } = lightpandaWith(async (args) => {

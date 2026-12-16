@@ -17687,7 +17687,7 @@ ${page.markdown}`;
           response.end(JSON.stringify(body));
         });
       });
-      server.once("error", reject);
+      server.on("error", reject);
       server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`));
       server.unref();
     });
@@ -17836,10 +17836,11 @@ async function answers(url, signal) {
 var LIGHTPANDA_IMAGE = "docker.io/lightpanda/browser@sha256:fcb78f955450b80cf8cdf4fbf8687bfebd8fcc4ace6b887805b1fdd0502e1b3d";
 var locked = [
   ...["--cap-drop", "all", "--security-opt", "no-new-privileges", "--read-only"],
-  ...["--memory", "1g", "--pids-limit", "256"],
+  ...["--memory", "512m", "--pids-limit", "256"],
   ...["--env", "LIGHTPANDA_DISABLE_TELEMETRY=true"]
 ];
 var instead = "or set PANTRY_CRAWL4AI_URL to a Crawl4AI instance, or to off.";
+var AT_ONCE = 4;
 var SHORT = 500;
 function createLightpanda({
   run,
@@ -17901,6 +17902,24 @@ Fix that, ${instead}`
       };
     }
   }
+  let reading = 0;
+  const waiting = [];
+  async function inTurn(signal, work) {
+    if (reading >= AT_ONCE)
+      await new Promise((begin) => waiting.push(begin));
+    else
+      reading++;
+    try {
+      signal.throwIfAborted();
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next)
+        next();
+      else
+        reading--;
+    }
+  }
   async function open({ place, engine }, url, until, signal) {
     const name = `pantry-lightpanda-${randomBytes3(4).toString("hex")}`;
     const end = () => {
@@ -17940,16 +17959,24 @@ Fix that, ${instead}`
   }
   return {
     async read(url, workspace, signal) {
+      const target = URL.parse(url);
+      if (!target || !/^https?:$/.test(target.protocol))
+        return { problem: "the address is not an http or https address." };
       const engine = await prepared(workspace, signal);
       if ("problem" in engine)
         return engine;
-      const started = Date.now();
-      const first = await open(engine, url, "networkidle", signal);
-      const short = "problem" in first ? false : first.markdown.length < SHORT;
-      if (!short || Date.now() - started > 1e4)
-        return first;
-      const second = await open(engine, url, "done", signal);
-      return !("problem" in second) && !("problem" in first) && second.markdown.length > first.markdown.length ? second : first;
+      return inTurn(signal, async () => {
+        const started = Date.now();
+        const first = await open(engine, target.href, "networkidle", signal);
+        if ("problem" in first || first.markdown.length >= SHORT)
+          return first;
+        if (Date.now() - started > 1e4)
+          return first;
+        const second = await open(engine, target.href, "done", signal);
+        if ("problem" in second)
+          return first;
+        return second.markdown.length > first.markdown.length ? second : first;
+      });
     }
   };
 }
@@ -26306,7 +26333,9 @@ function createWebReader({
   let generation = 0;
   const running = new Map;
   async function call(workspace, signal, work) {
-    browserAddress = await browser?.address(workspace);
+    browserAddress = await browser?.address(workspace).catch(() => {
+      return;
+    });
     const agentId = String(generation);
     running.set(agentId, (running.get(agentId) ?? 0) + 1);
     try {
