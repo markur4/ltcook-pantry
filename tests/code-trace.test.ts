@@ -303,16 +303,15 @@ test('lines alone list every match of an expression, with the function around it
   const { write, ask } = traced({ colgrep: false });
   write('src/oven.ts', 'export function heat() {\n  return turn_on(200);\n}\n');
   write('src/cook.py', 'def cook():\n    turn_on(180)\n    turn_off()\n');
-  write('.env', 'turn_on=secret\n');
   write('package-lock.json', 'turn_on\n');
   expect(await ask({ lines: ['turn_\\w+\\(', '!off'] })).toBe(
     'turn_\\w+\\( !off: 2 lines in 2 files.\n' +
       '  src/cook.py: cook\n    2: turn_on(180)\n' +
       '  src/oven.ts: heat\n    2: return turn_on(200);',
   );
-  const all = await ask({ lines: ['^turn'] });
-  expect(all).not.toContain('secret');
-  expect(all).toContain('in generated files or data: package-lock.json 1 line');
+  expect(await ask({ lines: ['^turn'] })).toContain(
+    'in generated files or data: package-lock.json 1 line',
+  );
   expect(await ask({ lines: ['turn'], paths: ['src/*.py'] })).toContain('2 lines in 1 file.');
   expect(await ask({ lines: ['nowhere'] })).toBe('nowhere: 0 lines in 0 files.');
   expect(ask({ lines: ['!turn'] })).rejects.toThrow('lines to find');
@@ -320,7 +319,7 @@ test('lines alone list every match of an expression, with the function around it
   write('src/many.ts', 'turn_on(1);\n'.repeat(2_000));
   const many = await ask({ lines: ['turn_on'] });
   expect(many.length).toBeLessThan(9_500);
-  expect(many).toContain('2,003 lines in 4 files');
+  expect(many).toContain('2,002 lines in 3 files');
   expect(many).toContain('Shortened:');
 });
 
@@ -336,10 +335,22 @@ test('a secret is never shown, and packages and submodules are named as such', a
   expect(answer).toContain('token: hidden, because the file may hold secrets');
   expect(answer).toContain('in generated files or data: dist/oven.js 1 line');
   expect(answer).toContain('Submodules are not read.');
-  expect(answer).toContain('longer names with it, which are not shown: .env.');
-  write('.env.local', 'KEY=gratinabc123\n');
-  expect(await ask({ names: ['gratin'] })).toStartWith(
-    'gratin: no file contains it in any spelling. Files that may hold secrets have longer names with it, which are not shown: .env.local.',
+  expect(answer).toContain('.env:2');
+
+  // > The answer must be the same for a right guess and a wrong one.
+  write('.env', 'KEY=gratinabc-123\n');
+  const guessed = async (asked: (guess: string) => Record<string, unknown>) => {
+    const [right, wrong] = [await ask(asked('gratina')), await ask(asked('gratinx'))];
+    expect(wrong).toBe(right.replaceAll('gratina', 'gratinx'));
+    return right;
+  };
+  expect(await guessed((guess) => ({ names: [guess] }))).toContain(
+    'Not searched for parts of longer words, because they may hold secrets: .env, config/.env.local.ts',
+  );
+  await guessed((guess) => ({ names: [`KEY=${guess}`] }));
+  await guessed((guess) => ({ names: ['KEY'], lines: [guess] }));
+  expect(await guessed((guess) => ({ lines: [`KEY=${guess}`] }))).toContain(
+    '0 lines in 0 files.\n\nNot searched with `lines`, because they may hold secrets: .env',
   );
 });
 

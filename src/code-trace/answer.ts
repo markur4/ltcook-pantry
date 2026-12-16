@@ -1,7 +1,7 @@
 /** Writes what is known about a name as text. A long answer gives up details, and never places. */
 import { oneLine, type Block } from '../code/code.js';
 import { blockText, lengthOf, linesIn, plural, spanOf } from '../code/outline.js';
-import { holdsSecrets, isTest } from '../code/repository.js';
+import { holdsSecrets, isTest, type Source } from '../code/repository.js';
 import type { Definition, Found, Link, Place, Places } from './places.js';
 import type { Spellings } from './spelling.js';
 
@@ -431,15 +431,20 @@ function tree({ definitions }: Found, { places, steps, allows, follow }: View): 
   return [`${up ? 'called or used by' : 'calls'}, up to ${plural(steps, 'step')}`, ...lines];
 }
 
-/** Says that a file with secrets has longer names, without showing them. */
-export function hiddenIn({ hidden }: Spellings, view: View): string {
-  const files = [...hidden].filter((file) => view.allows(file, 0));
+/**
+ * Says which files with secrets were not searched. It must not depend on what they hold, because
+ * one question after the other could otherwise guess a secret.
+ */
+export function unsearched(sources: readonly Source[], { allows }: View, what: string): string[] {
+  const files = sources.filter(({ file }) => holdsSecrets(file) && allows(file, 0));
+  const shown = files.slice(0, 5).map(({ file }) => file);
+  const more = files.length > 5 ? `, and ${files.length - 5} more` : '';
   return files.length > 0
-    ? ` Files that may hold secrets have longer names with it, which are not shown: ${files.join(', ')}.`
-    : '';
+    ? [`Not searched ${what}, because they may hold secrets: ${shown.join(', ')}${more}`]
+    : [];
 }
 
-function spelled({ same, longer, files, hidden }: Spellings, view: View, level: Level): string[] {
+function spelled({ same, longer, files }: Spellings, view: View, level: Level): string[] {
   const forms = [...same].map(([form, places]): [string, [string, number[]][]] => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -471,8 +476,7 @@ function spelled({ same, longer, files, hidden }: Spellings, view: View, level: 
         ]
       : []),
     ...(named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(', ')}`] : []),
-    ...(hidden.size > 0 ? [hiddenIn({ same, longer, files, hidden }, view).trim()] : []),
-  ].filter(Boolean);
+  ];
 }
 
 // -- Short forms

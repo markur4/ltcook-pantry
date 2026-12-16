@@ -639,10 +639,10 @@ place in the pantry are in the
 | Outline through the program `brief`, at most 12 files of 32 KB each, without lines | Every file of a folder, with lines. Parsers for JavaScript, TypeScript and Python. The other languages are read by their lines, which is less exact |
 | Locate: up to four names, three places per kind | Up to eight names, every place |
 | Modes `hybrid`, `semantic`, `exact`, `literal` and `regex` | `names`, `question`, or `lines` alone for a regular expression |
-| Four fields to include or exclude lines, two for plain text and two for regular expressions | `lines`, where `!` leaves out. Plain text needs `\\` before signs such as `.` and `(`. JavaScript's regular expressions with a limit of 3 seconds, in place of RE2, which is fast for every expression |
+| Four fields to include or exclude lines, two for plain text and two for regular expressions | `lines`, where `!` leaves out. All are JavaScript's regular expressions, so a dot is written as `\.`. They share 3 seconds per call, because they lack RE2's guarantee to finish fast |
 | A limit for the number of results | The answer has a fixed size. What does not fit loses its text first, and then shows only the number of lines for each file or folder |
 | A connection is an import, a re-export, a wrapper, a call or a shared text | A wrapper is shown as a call, and a shared text as the list of its places |
-| Folders such as `dist` and `node_modules`, and files that often hold secrets, are left out | What Git ignores is not read. When Git tracks such a folder, its lines are counted, and those of secrets show no text. `build`, `target` and `coverage` are read when Git tracks them |
+| Folders such as `dist` and `node_modules`, and files that often hold secrets, are left out | What Git ignores is not read. Otherwise the lines of such a folder are counted, except for `build`, `target` and `coverage`, which are read. Files with secrets are searched for exact names only, and show line numbers without text |
 | Refuses an answer when a file changes during the call | Reads all files at once, and does not check again |
 | Marks in the data for what is missing: search cut off, connection not found, deadline, filter too expensive | Sentences in the answer for what was shortened, left out or could not be read |
 | A report with the number of paths and places that a filter rejected | The number of lines that the filter leaves out |

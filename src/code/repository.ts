@@ -79,7 +79,7 @@ function sourcesOf(output: string): Source[] {
 
 /** Files that often hold secrets. Their lines are counted, but neither shown nor stored. */
 export const holdsSecrets = (file: string) =>
-  /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(
+  /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf|\.s3cfg|\.\w+_history|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(
     file,
   );
 

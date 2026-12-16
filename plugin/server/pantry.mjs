@@ -34970,7 +34970,7 @@ function sourcesOf(output) {
   return sources.map(({ file, lines }) => ({ file, text: lines.join(`
 `) }));
 }
-var holdsSecrets = (file) => /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(file);
+var holdsSecrets = (file) => /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf|\.s3cfg|\.\w+_history|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(file);
 var LARGEST = 512 * 1024;
 var foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\.cache)\//;
 var isGenerated = ({ file, text }) => foreign.test(file) || /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) || text.length > LARGEST || text.length / text.split(`
@@ -35486,11 +35486,13 @@ function tree({ definitions }, { places, steps, allows, follow }) {
     return [];
   return [`${up ? "called or used by" : "calls"}, up to ${plural(steps, "step")}`, ...lines];
 }
-function hiddenIn({ hidden }, view) {
-  const files = [...hidden].filter((file) => view.allows(file, 0));
-  return files.length > 0 ? ` Files that may hold secrets have longer names with it, which are not shown: ${files.join(", ")}.` : "";
+function unsearched(sources, { allows }, what) {
+  const files = sources.filter(({ file }) => holdsSecrets(file) && allows(file, 0));
+  const shown = files.slice(0, 5).map(({ file }) => file);
+  const more = files.length > 5 ? `, and ${files.length - 5} more` : "";
+  return files.length > 0 ? [`Not searched ${what}, because they may hold secrets: ${shown.join(", ")}${more}`] : [];
 }
-function spelled({ same, longer, files, hidden }, view, level) {
+function spelled({ same, longer, files }, view, level) {
   const forms = [...same].map(([form, places]) => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -35511,9 +35513,8 @@ function spelled({ same, longer, files, hidden }, view, level) {
     ...more.length > 0 ? [
       `longer names: ${more.slice(0, LONGER).map(([form, count]) => `${form} ${count}`).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`
     ] : [],
-    ...named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(", ")}`] : [],
-    ...hidden.size > 0 ? [hiddenIn({ same, longer, files, hidden }, view).trim()] : []
-  ].filter(Boolean);
+    ...named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(", ")}`] : []
+  ];
 }
 function brief(places, level) {
   const files = groupBy(places, ({ file }) => file);
@@ -36532,7 +36533,7 @@ function patternOf(name) {
 function spellingsOf(sources, name) {
   const pattern = patternOf(name);
   const words = wordsIn(name).join(" ");
-  const found = { same: new Map, longer: new Map, files: [], hidden: new Set };
+  const found = { same: new Map, longer: new Map, files: [] };
   for (const { file, text } of sources) {
     if (file.match(pattern))
       found.files.push(file);
@@ -36545,9 +36546,7 @@ function spellingsOf(sources, name) {
       if (form === name)
         continue;
       if (wordsIn(form).join(" ") !== words) {
-        if (holdsSecrets(file))
-          found.hidden.add(file);
-        else
+        if (!holdsSecrets(file))
           found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
         continue;
       }
@@ -36619,7 +36618,7 @@ class Tracer {
     };
     const { names = [], question, to } = asked;
     const parts = missing ? [
-      `"${asked.base}" is no revision that this branch shares a commit with, so no file comes first.`
+      where.code === 0 ? `"${asked.base}" is no revision that this branch shares a commit with, so no file comes first.` : "Outside of Git nothing is known about changes, so no file comes first."
     ] : [];
     for (const name of names)
       parts.push(this.aboutOne(name, asked, view, sources, names.length));
@@ -36628,6 +36627,8 @@ class Tracer {
         parts.push(wayText(places, name, to));
     if (names.length === 0 && question === undefined)
       parts.push(aboutLines(asked.lines ?? [], places.matching(matching), view, LISTS));
+    if (asked.lines)
+      parts.push(...unsearched(sources, view, "with `lines`"));
     if (question !== undefined) {
       const remote = await this.run(top, "git", ["config", "--get", "remote.origin.url"], options);
       const repository = remote.stdout.trim() || shared || top.directory;
@@ -36663,7 +36664,8 @@ ${aboutName(found, undefined, view, most)}`;
     if (nothing && spellings.same.size + spellings.longer.size === 0) {
       const close = this.similar.byWords(sources, name, 3).map(({ file, line, end, name }) => `  ${file}:${line}-${end}${name ? ` ${name}` : ""}`);
       return [
-        `${name}: no file contains it in any spelling.${hiddenIn(spellings, view)}`,
+        `${name}: no file contains it in any spelling.`,
+        ...unsearched(sources, view, "for parts of longer words"),
         ...close.length > 0 ? ["Places that share words with it:", ...close] : [],
         "Say what it does with question to search by meaning."
       ].join(`
@@ -36755,7 +36757,7 @@ function filterOf(sources, { paths, lines = [] }) {
   });
   if (rules.length === 0)
     return { allows: inPath, matching: () => [], holds: ({ file }) => inPath(file) };
-  const fits = fittingLines(rules, sources.filter(({ file }) => inPath(file)));
+  const fits = fittingLines(rules, sources.filter(({ file }) => inPath(file) && !holdsSecrets(file)));
   const fitting = (file, line) => fits.get(file)?.has(line) ?? false;
   return {
     allows: (file, line) => inPath(file) && (line === 0 || fitting(file, line)),
@@ -36787,7 +36789,9 @@ function fittingLines(rules, sources) {
       const has = (line) => (wanted?.has(line) ?? true) && !out.has(line);
       return [sources[at].file, { wanted, out, has }];
     }));
-  } catch {
+  } catch (error) {
+    if (error.code !== "ERR_SCRIPT_EXECUTION_TIMEOUT")
+      throw error;
     const own = rules.map(({ out, pattern }) => `${out ? "!" : ""}${pattern.source}`).join(" ");
     throw new Refusal(`lines: ${own} took longer than ${PATIENCE2 / 1000} seconds for ${sources.length} files. ` + "Name a part with paths, or write it without nested repetition.");
   }

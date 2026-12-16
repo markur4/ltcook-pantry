@@ -3,9 +3,16 @@ import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { blockAt, oneLine } from '../code/code.js';
-import { CodeReader, isTest, pathFilter, readSources, type Source } from '../code/repository.js';
+import {
+  CodeReader,
+  holdsSecrets,
+  isTest,
+  pathFilter,
+  readSources,
+  type Source,
+} from '../code/repository.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
-import { aboutFile, aboutLines, aboutName, codeOf, hiddenIn, type View } from './answer.js';
+import { aboutFile, aboutLines, aboutName, codeOf, unsearched, type View } from './answer.js';
 import type { Colgrep } from './colgrep.js';
 import { Places, type Definition } from './places.js';
 import { SimilarPlaces } from './similar.js';
@@ -90,13 +97,16 @@ export class Tracer {
     const { names = [], question, to } = asked;
     const parts = missing
       ? [
-          `"${asked.base}" is no revision that this branch shares a commit with, so no file comes first.`,
+          where.code === 0
+            ? `"${asked.base}" is no revision that this branch shares a commit with, so no file comes first.`
+            : 'Outside of Git nothing is known about changes, so no file comes first.',
         ]
       : [];
     for (const name of names) parts.push(this.aboutOne(name, asked, view, sources, names.length));
     if (to !== undefined) for (const name of names) parts.push(wayText(places, name, to));
     if (names.length === 0 && question === undefined)
       parts.push(aboutLines(asked.lines ?? [], places.matching(matching), view, LISTS));
+    if (asked.lines) parts.push(...unsearched(sources, view, 'with `lines`'));
     if (question !== undefined) {
       // > Every clone of a repository names the same remote, so they can share one index.
       const remote = await this.run(top, 'git', ['config', '--get', 'remote.origin.url'], options);
@@ -142,7 +152,8 @@ export class Tracer {
         .byWords(sources, name, 3)
         .map(({ file, line, end, name }) => `  ${file}:${line}-${end}${name ? ` ${name}` : ''}`);
       return [
-        `${name}: no file contains it in any spelling.${hiddenIn(spellings!, view)}`,
+        `${name}: no file contains it in any spelling.`,
+        ...unsearched(sources, view, 'for parts of longer words'),
         ...(close.length > 0 ? ['Places that share words with it:', ...close] : []),
         'Say what it does with question to search by meaning.',
       ].join('\n');
@@ -280,7 +291,7 @@ function filterOf(sources: readonly Source[], { paths, lines = [] }: Question): 
     return { allows: inPath, matching: () => [], holds: ({ file }) => inPath(file) };
   const fits = fittingLines(
     rules,
-    sources.filter(({ file }) => inPath(file)),
+    sources.filter(({ file }) => inPath(file) && !holdsSecrets(file)),
   );
   const fitting = (file: string, line: number) => fits.get(file)?.has(line) ?? false;
   return {
@@ -336,7 +347,8 @@ function fittingLines(
         return [sources[at]!.file, { wanted, out, has }];
       }),
     );
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
     const own = rules.map(({ out, pattern }) => `${out ? '!' : ''}${pattern.source}`).join(' ');
     throw new Refusal(
       `lines: ${own} took longer than ${PATIENCE / 1000} seconds for ${sources.length} files. ` +
