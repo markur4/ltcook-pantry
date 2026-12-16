@@ -1315,7 +1315,7 @@ place in the pantry are in the
   alone" was dropped as the meaning of E3, because it fitted none of five small issues: even a tiny
   fix is useful by itself.
 - **Limits:** One small model and 29 issues show unclear sentences, not how well agents follow the rules
-  in daily work. Five sentences were corrected after the last test. No tool checks a title.
+  in daily work. Four sentences were corrected after the last test. No tool checks a title.
 - **Trade-offs:** The skill grew from 2,000 to about 5,300 characters. "Small" and "clear" remain a
   judgment.
 
