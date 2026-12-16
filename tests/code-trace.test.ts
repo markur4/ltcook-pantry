@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { readCode } from '../src/code/code.js';
 import { createColgrep } from '../src/code-trace/colgrep.js';
 import { KeywordIndex } from '../src/code-trace/keywords.js';
-import { piecesOf } from '../src/code-trace/pieces.js';
+import { piecesOf, piecesOfCode } from '../src/code-trace/pieces.js';
 import { createCodeTraceTool } from '../src/code-trace/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -35,6 +36,15 @@ function traced({ colgrep = true, patience = 30 } = {}) {
 
 const part = (answer: string, title: string) =>
   answer.split('\n').slice(answer.split('\n').findIndex((line) => line.startsWith(title)));
+
+/** The places of one list of the answer to a question. */
+const listed = (answer: string, title: string) => {
+  const lines = part(answer, title).slice(1);
+  return lines.slice(
+    0,
+    lines.findIndex((line) => !line.startsWith('  ')),
+  );
+};
 
 // == Names
 
@@ -429,7 +439,8 @@ test('a limit shortens each list and counts the rest, with changed files first',
   );
   expect(await ask({ names: ['src/pan.ts'], limit: 2 })).toContain('imported by, 2 of 5\n');
   const found = await ask({ question: 'Where do we cook with heat?', limit: 2 });
-  expect(found.match(/^\S+:\d+-\d+/gm)).toHaveLength(2);
+  for (const title of ['code', 'documents', 'tests and examples'])
+    expect(listed(found, title)).toHaveLength(2);
 });
 
 test('a function that one file defines again says that its callers may mean either', async () => {
@@ -664,7 +675,7 @@ test('a question finds places that avoid the name, and says when ColGREP is miss
   expect(similar).not.toContain('src/oven.ts');
   expect(similar).not.toContain('src/soup.ts');
   expect(await ask({ question: 'stove that is hot' })).toStartWith(
-    'Best places for "stove that is hot", one per file (found by words only',
+    'Places that may fit "stove that is hot", the best first in each list (found by words only',
   );
 });
 
@@ -687,18 +698,112 @@ test('a question names files without the name first, and each only once', async 
   expect(files.slice(2)).toEqual(['src/oven.ts']);
 });
 
-test('more places are only named, and tests come after the code unless they are asked for', async () => {
+test('a question alone gets a short choice, with documents and tests in lists of their own', async () => {
   const { write, ask } = traced({ colgrep: false });
-  write('tests/soup.test.ts', "test('stir the soup', () => {}); // stir the soup, stir the soup\n");
-  for (let pot = 0; pot < 9; pot++)
-    write(`src/pot-${pot}.ts`, `export function pot${pot}() {\n  return 'stir the soup';\n}\n`);
-  const answer = await ask({ question: 'stir the soup' });
-  expect(answer.match(/^src\/pot-\d\.ts:1-3/gm)).toHaveLength(8);
-  expect(answer).toMatch(
-    /\nLess likely: src\/pot-\d\.ts:1 pot\d, menu\.md:1, tests\/soup\.test\.ts:1 test\nThese/,
+  const pot = (at: number) =>
+    `/** Stirs the soup in pot ${at}. Then it rests. */\nexport function pot${at}() {\n  return ${at};\n}\n`;
+  write('src/pots.ts', Array.from({ length: 9 }, (_, at) => pot(at)).join('\n'));
+  for (let at = 9; at < 20; at++) write(`src/pot-${at}.ts`, pot(at));
+  write('src/oven.ts', 'export function heat() {}\n');
+  for (let at = 0; at < 9; at++) {
+    const section = `## Stir the soup ${at}\n\nHow to stir the soup.\n\n`;
+    write(`docs/${at}.md`, section.repeat(3));
+    write(`tests/${at}.test.ts`, `test('stirs the soup ${at}', () => {});\n`);
+  }
+
+  const answer = await ask({ question: 'Where do we stir the soup?' });
+  const code = listed(answer, 'code');
+  expect(code).toHaveLength(15);
+  expect(code).toContain('  src/pots.ts:2-4 pot0 | Stirs the soup in pot 0.');
+  expect(code.filter((line) => line.startsWith('  src/pots.ts')).length).toBeGreaterThan(3);
+  const documents = listed(answer, 'documents');
+  expect(documents).toHaveLength(8);
+  expect(documents[0]).toMatch(/^ {2}docs\/\d\.md:\d+-\d+ Stir the soup \d$/);
+  expect(new Set(documents.map((line) => line.split(':')[0])).size).toBeGreaterThan(3);
+  expect(listed(answer, 'tests and examples')).toHaveLength(5);
+  expect(answer).not.toContain('oven.ts');
+  expect(answer).toMatch(/ names: \["pot\d+"\], /);
+
+  const asked = await ask({ question: 'Which test covers how to stir the soup?' });
+  expect(listed(asked, 'tests and examples')).toHaveLength(9);
+  const only = await ask({ question: 'stir the soup', paths: ['docs/**'] });
+  expect(only).not.toContain('\ncode\n');
+  expect(listed(only, 'documents')).toHaveLength(15);
+  expect(only).toEndWith('or a section of a document with file_inspect and its heading.');
+  expect(await ask({ question: 'zebra' })).toStartWith('Nothing fits "zebra" (searched by words');
+});
+
+test('a template of a document counts as one, and a script without names has no name to ask for', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('AGENTS.md.tmpl', '# Rules\n\nWash the pans.\n\n## Stove\n\nClean the stove.\n');
+  expect(listed(await ask({ question: 'clean the stove' }), 'documents')[0]).toBe(
+    '  AGENTS.md.tmpl:5-7 Stove',
   );
-  const tests = await ask({ question: 'which test covers how to stir the soup' });
-  expect(tests.split('\n')[1]).toStartWith('tests/soup.test.ts:1');
+  write('kitchen.sh', 'brew install ripgrep\n');
+  const script = await ask({ question: 'install ripgrep' });
+  expect(listed(script, 'code')).toEqual(['  kitchen.sh:1 | brew install ripgrep']);
+  expect(script).not.toContain('names:');
+  expect(script).toContain('\nThese are guesses. Read the lines of a place, or a section');
+});
+
+test('a place of the choice says what it is, by its comment or by the line that fits best', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write(
+    'a.ts',
+    `import { salt } from './salt.js';
+import { pepper } from './pepper.js';
+import { soup } from './soup.js';
+
+// == Soup
+// Pours soup on plates.
+export const ladle = 1;
+
+// == Salt
+/**
+ * Seasons the soup, but
+ * only once. Nobody likes it twice.
+ * @param soup In a pot.
+ */
+export function season(soup: Soup) {
+  salt(soup);
+}
+
+export function serve(guests: number) {
+  const plates = guests + 1;
+  return pour(soup, plates); // < a plate for the cook
+}
+`,
+  );
+  write(
+    'b.py',
+    `class Soup:
+    @cached
+    def taste(
+        self,
+    ) -> str:
+        """Tell how the soup tastes.
+
+        Twice."""
+        return "soup"
+`,
+  );
+  const answer = await ask({ question: 'plates of soup' });
+  expect(listed(answer, 'code').toSorted()).toEqual([
+    '  a.ts:15-17 season | Seasons the soup, but only once.',
+    '  a.ts:19-22 serve | return pour(soup, plates); // < a plate for the cook',
+    '  a.ts:7 ladle | Pours soup on plates.',
+    '  b.py:1-9 Soup | class Soup',
+    '  b.py:2-9 Soup.taste | Tell how the soup tastes.',
+  ]);
+});
+
+test('paths decide whose code comes back when several functions share a name', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  for (const at of [1, 2, 3, 4])
+    write(`src/${at}.ts`, `export function run() {\n  go(${at});\n}\n`);
+  expect(await ask({ names: ['run'] })).not.toContain('go(4)');
+  const chosen = await ask({ names: ['run'], paths: ['src/4.ts'] });
+  expect(chosen).toContain('src/4.ts:1-3 run\n1 | export function run() {\n2 |   go(4);');
 });
 
 test('ColGREP adds places without a common word, and indexes each piece once for all worktrees', async () => {
@@ -761,7 +866,7 @@ test('an index that is not ready costs only its half of the answer, and a damage
   rmSync(home('log'));
 
   writeFileSync(home('damaged'), '');
-  expect(await ask({ question: 'ovenState' })).toContain('warmth.ts:1-1 warmth');
+  expect(await ask({ question: 'ovenState' })).toContain('warmth.ts:1 warmth');
   expect(log()).toEqual(['init sessions=1 added=0', 'clear', 'init sessions=1 added=2']);
 
   // > Another session that updates the index does not stop this one from reading it.
@@ -777,10 +882,10 @@ test('an index that is not ready costs only its half of the answer, and a damage
   writeFileSync(home('slow'), '');
   for (const file of readdirSync(home('.'))) if (/^[0-9a-f]{32}$/.test(file)) rmSync(home(file));
   expect(await ask({ question: 'soup' })).toContain(
-    'by words only, because ColGREP is still indexing this repository, so ask again in a minute):\nmenu.md:1-1',
+    'by words only, because ColGREP is still indexing this repository, so ask again in a minute):\ndocuments\n  menu.md:1',
   );
   await Bun.sleep(2_000);
-  expect(await ask({ question: 'ovenState' })).toContain('warmth.ts:1-1 warmth');
+  expect(await ask({ question: 'ovenState' })).toContain('warmth.ts:1 warmth');
 });
 
 // == Parts
@@ -816,6 +921,58 @@ test('a file is split into named pieces that hold every line exactly once', asyn
     const missed = own.filter((text, at) => text.trim() && !covered.includes(at + 1));
     expect(missed).toEqual([]);
     expect(Math.max(...pieces.map(({ line, end }) => end - line + 1))).toBeLessThanOrEqual(60);
+  }
+});
+
+test('a parsed file is split into what it declares, and only imports, blank lines and brackets are left out', async () => {
+  const pieces = (file: string, text: string) =>
+    piecesOfCode(file, text.split('\n'), readCode(file, text)!);
+  const inner = (name: string) =>
+    `  function ${name}() {\n${`    ${name}();\n`.repeat(9)}  }\n  after_${name}();`;
+  const steps = '  step();\n'.repeat(80);
+  const text =
+    "import { a } from './a.js';\nimport {\n  b,\n  c,\n} from './b.js';\n\n" +
+    `// Cooks.\nexport function cook() {\n${inner('heat')}\n${inner('cool')}\n${steps}}\n\nconst pan = 1;\n` +
+    'start();\nstart();\ncook();\n';
+  const found = pieces('a.ts', text);
+  expect(found.map(({ name }) => name)).toEqual([
+    'cook',
+    'cook',
+    'cook.heat',
+    'cook.cool',
+    'pan',
+    '',
+  ]);
+  // > The long function keeps its own lines, also those between and after its inner functions.
+  expect(found[0]!.text).toStartWith(
+    '// Cooks.\nexport function cook() {\n  after_heat();\n  after_cool();',
+  );
+  expect(found[0]!.text).not.toContain('    heat();');
+  expect(found.at(-1)!.text).toBe('start();\nstart();\ncook();\n');
+
+  const short = pieces('b.ts', 'export function a() {}\nstart();\nexport function b() {}\n});\n');
+  expect(short.map((piece) => [piece.name, piece.line])).toEqual([
+    ['a', 1],
+    ['', 2],
+    ['b', 3],
+  ]);
+  expect(pieces('c.py', 'print("hi")').map(({ line }) => line)).toEqual([1]);
+
+  const root = path.join(import.meta.dir, '..');
+  for (const file of ['src/code-trace/trace.ts', 'src/place/run.ts', 'tests/kitchen.ts']) {
+    const own = await Bun.file(path.join(root, file)).text();
+    const held = pieces(file, own)
+      .map((piece) => piece.text)
+      .join('\n');
+    const missed = own
+      .split('\n')
+      .filter(
+        (line) =>
+          /\p{L}/u.test(line) &&
+          !held.includes(line) &&
+          !/^(?:import|\} from|  (?:type )?\w+,$)/.test(line),
+      );
+    expect(missed).toEqual([]);
   }
 });
 

@@ -30,6 +30,59 @@ answer names it.
 - **How:** `bun evals/code-trace/renames.ts` for the first row. The other rows come partly from private repositories, so
   their script is not part of this one. Both without a model.
 
+## `code_trace` with only a question, 2026-12-16
+
+**The short choice of 0.31.0 names a right place more often than the answer before, and is shorter. No
+agent has used it yet, so nothing shows that it saves turns or text.** These tests call no model.
+
+**Past commits.** The question is the message of a commit, and a place is right when that commit changed it.
+Both versions saw the repository as it was before the commit and ranked by words only. "Known" are LTCook
+Classic, AppRC and a private repository, which were also used to choose the ranking. "New" are the pantry,
+buildben, graphigs and datamodel-workflow, which nobody had used for that.
+
+| Commits that changed | Version | Known: first, first 5, whole list | New: first, first 5, whole list |
+| --- | --- | --- | --- |
+| Code (180 known, 153 new) | Before | 12 %, 34 %, 52 % | 8 %, 32 %, 56 % |
+| | 0.31.0 | 23 %, 58 %, 73 % | 21 %, 48 %, 74 % |
+| Documents (161 known, 69 new) | Before | 17 %, 42 %, 60 % | 23 %, 59 %, 72 % |
+| | 0.31.0 | 19 %, 58 %, 65 % | 28 %, 68 %, 77 % |
+| Tests (158 known, 24 new) | Before | 0 %, 1 %, 1 % | 4 % in the whole list |
+| | 0.31.0 | 16 %, 34 %, 34 % | 33 %, 63 %, 63 % |
+
+The whole list had 22 places before. Now it has 15 of the code, 8 of documents and 5 of tests, and each
+share counts the places of its own list.
+
+**Described functions.** A model had described 94 functions without their names. The whole tool got these
+descriptions as questions.
+
+| | Before, by words | 0.31.0, by words | Before, with ColGREP | 0.31.0, with ColGREP |
+| --- | --- | --- | --- | --- |
+| The function comes first | 26 % | 36 % | 27 % | 33 % |
+| Among the first three | 36 % | 56 % | 41 % | 57 % |
+| In the list | 43 % | 80 % | 45 % | 83 % |
+| Its file is in the answer | 89 % | 90 % | 89 % | 91 % |
+| Characters, median | 4,482 | 3,704 | 4,560 | 3,680 |
+
+- **Of these 94, 47 were held out** and had no part in choosing the ranking. The function was in the list for 47 % of
+  them before and for 77 % now, by words.
+- **The gain is the function, not the file.** The file was nearly always there before too. The answer now
+  names the right function in it.
+- **ColGREP added little:** three more functions of 94 in the list, and three fewer in the first place. On 21 commits
+  it added none to the list.
+- **How much ColGREP counts:** On the same 21 commits, a right place was among the first five in 71 % of the cases
+  when words count twice as much, and in 38 % with a place from each ranking in turn, as before. On the 94
+  descriptions, the two ways differed by at most three functions of 47 there.
+- **For names the old ranking stays:** Of 21 files that past renames changed, the ranking by functions found 10 to 11 and
+  the one by blocks 12 to 13.
+- **The second call works:** For 301 of 304 listed functions, the name with `paths` showed the code of exactly this
+  function. Before `paths` decided it, 293 did.
+- **Speed:** 0.4 to 2.1 seconds for the first question in a repository, and up to 0.1 seconds after that, by words.
+- **Limits:** A commit message is not a question that somebody asked, and a model wrote the descriptions. A
+  function that a commit did not change can be a good answer too. The measurement with documents ignores
+  that the answer takes at most two sections from each.
+- **How:** [`commits.ts`](code-trace/commits.ts) for the commits. The descriptions come partly from a private
+  repository and are not published.
+
 ## The complete list of a folder, 2026-12-16
 
 **With new server instructions, all 11 agents listed the folder with `file_inspect`. Haiku 5.5 still

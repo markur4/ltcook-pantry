@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.30.0",
+  version: "0.32.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -30475,7 +30475,7 @@ function parse4(text) {
 
 // src/code-trace/trace.ts
 import { existsSync } from "node:fs";
-import { posix as posix4 } from "node:path";
+import { posix as posix5 } from "node:path";
 
 // node_modules/re2js/build/index.js
 /*!
@@ -41701,7 +41701,7 @@ function sourcesOf(output) {
 var holdsSecrets = (file) => /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf|\.s3cfg|\.\w+_history|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(file);
 var LARGEST = 512 * 1024;
 var foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\.cache)\//;
-var isGenerated = ({ file, text }) => foreign.test(file) || /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) || text.length > LARGEST || text.length / text.split(`
+var isGenerated = ({ file, text }) => foreign.test(file) || /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|pylock(?:\.[\w-]+)?\.toml|go\.sum)$/.test(file) || text.length > LARGEST || text.length / text.split(`
 `).length >= 300;
 var isWritten = (source) => !holdsSecrets(source.file) && !isGenerated(source);
 var isTest = (file) => /(?:^|\/)(?:tests?|__tests__|specs?)\/|(?:^|\/)test_[^/]+$|(?:^|\/)conftest\.py$|[._-](?:test|spec)\.[^/]+$/.test(file);
@@ -41994,6 +41994,138 @@ function aroundLine(file, line, most) {
   return cutLines(where, numbered(file.text, start, end), start, most);
 }
 
+// src/code-trace/keywords.ts
+var stop = new Set(("a an and are as at be by can do does for from has have how if in into is it its not of on or " + "our that the their then there they this to was we what when where which who why will with you your").split(" "));
+function wordsIn(text) {
+  return text.replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+function terms(text) {
+  return wordsIn(text).flatMap((word) => {
+    if (word.length < 2 || stop.has(word))
+      return [];
+    return [word.length > 5 ? word.replace(/(?:ing|ed|es|s)$/, "") : word];
+  });
+}
+
+class KeywordIndex {
+  counted;
+  having = new Map;
+  average;
+  constructor(pieces) {
+    this.counted = pieces.map((piece) => {
+      const words = terms(`${piece.text}
+${piece.file}
+${`${piece.name} `.repeat(3)}`);
+      const times = new Map;
+      for (const word of words)
+        times.set(word, (times.get(word) ?? 0) + 1);
+      for (const word of times.keys())
+        this.having.set(word, (this.having.get(word) ?? 0) + 1);
+      return { piece, length: words.length, times };
+    });
+    const total = this.counted.reduce((sum, { length }) => sum + length, 0);
+    this.average = total / (this.counted.length || 1);
+  }
+  rank(question) {
+    const wanted = [...new Set(terms(question))].map((word) => [word, this.rarity(word)]);
+    return this.counted.map(({ piece, length, times }) => {
+      const damping = 1.2 * (0.25 + 0.75 * length / this.average);
+      const score = wanted.reduce((sum, [word, rarity]) => {
+        const count = times.get(word) ?? 0;
+        return sum + rarity * count * 2.2 / (count + damping);
+      }, 0);
+      return { piece, score };
+    }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ piece }) => piece);
+  }
+  telling(piece, question, most) {
+    const wanted = new Set(terms(question));
+    const lines = piece.text.split(`
+`).map((text) => ({ text, words: [...new Set(terms(text))] }));
+    const first = Math.max(0, lines.findIndex(({ text }) => /\p{L}{2}/u.test(text)));
+    const scored = lines.map(({ words }, at) => ({
+      at,
+      shared: words.filter((word) => wanted.has(word)).length,
+      rarity: words.reduce((sum, word) => sum + this.rarity(word), 0)
+    }));
+    const best = scored.filter(({ at, rarity }) => at > first && rarity > 0).sort((a, b) => b.shared - a.shared || b.rarity - a.rarity);
+    return [first, ...best.slice(0, most - 1).map(({ at }) => at)].sort((a, b) => a - b);
+  }
+  rarity(word) {
+    const having = this.having.get(word) ?? 0;
+    return Math.log(1 + (this.counted.length - having + 0.5) / (having + 0.5));
+  }
+}
+
+// src/code-trace/spelling.ts
+function patternOf(name) {
+  const words = wordsIn(name);
+  const literal = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const gap = "(?:[ \\t_./-]{0,2}|[ \\t]*\\n[ \\t]*(?:[*#>|;]+|//+|--)?[ \\t]*)";
+  return new RegExp(words.length > 0 ? words.join(gap) : literal, "giu");
+}
+function spellingsOf(sources, name) {
+  const pattern = patternOf(name);
+  const words = wordsIn(name).join(" ");
+  const found = {
+    ...{ same: new Map, longer: new Map, inside: new Map },
+    ...{ lines: new Map, generated: new Map, files: [] }
+  };
+  const whole = new Map;
+  for (const source of sources) {
+    const { file, text } = source;
+    if (file.match(pattern))
+      found.files.push(file);
+    const own = new Set;
+    let generated;
+    let lineAt;
+    for (const { index, 0: match } of text.matchAll(pattern)) {
+      const end = index + match.length;
+      const before = /[\p{L}\p{N}_$-]*$/u.exec(text.slice(Math.max(0, index - 60), index))?.[0];
+      const after = /^[\p{L}\p{N}_$-]*/u.exec(text.slice(end, end + 60))?.[0];
+      const written = `${before ?? ""}${match}${after ?? ""}`.replace(/\s+[*#>|;/-]*\s*/g, " ").replace(/^-+|-+$/g, "");
+      const form = written === name && match.includes(`
+`) ? `${name} (across two lines)` : written;
+      generated ??= isGenerated(source);
+      lineAt ??= lineCounter(text);
+      const line = lineAt(index);
+      if (form === name) {
+        if (generated)
+          own.add(line);
+        continue;
+      }
+      if (wordsIn(form).join(" ") !== words) {
+        if (holdsSecrets(file))
+          continue;
+        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
+        if (!whole.has(form))
+          whole.set(form, holdsWords(form, words));
+        if (whole.get(form))
+          own.add(line);
+        else
+          found.inside.set(form, (found.inside.get(form) ?? 0) + 1);
+        continue;
+      }
+      own.add(line);
+      const files = found.same.get(form) ?? new Map;
+      const lines = files.get(file) ?? [];
+      if (lines.at(-1) !== line)
+        files.set(file, [...lines, line]);
+      found.same.set(form, files);
+    }
+    if (own.size === 0)
+      continue;
+    if (generated)
+      found.generated.set(file, own.size);
+    else
+      found.lines.set(file, own);
+  }
+  return found;
+}
+function holdsWords(form, words) {
+  const own = ` ${wordsIn(form).join(" ")} `;
+  return ["", "s", "es"].some((ending) => own.includes(` ${words}${ending} `));
+}
+
 // src/code-trace/answer.ts
 var WITH_SIGNATURE = 8;
 var WITH_TEXT = 8;
@@ -42001,6 +42133,8 @@ var WITH_CALL = 12;
 var MANY_TESTS = 15;
 var CALLS = 15;
 var LONGER = 10;
+var BY_KIND = 4 / 9;
+var MOST_BY_KIND = 1000;
 function firstOf(all, { changed, limit }) {
   const rank = ({ file }) => Number(changed.has(file));
   return all.length > limit ? all.toSorted((a, b) => rank(b) - rank(a)).slice(0, limit) : [...all];
@@ -42016,14 +42150,30 @@ var notes = {
 function aboutName(found, spellings, view, most) {
   let text = "";
   const deep = view.steps > 1 && found.definitions.length > 0 ? stepsOf(found, view, most / 2) : [];
-  for (const level of [0, 1, 2, 3, 4]) {
-    const lines = listed(found, spellings, view, level, deep);
+  const others = othersOf(found, spellings, view);
+  const { full, short } = byKind(found, spellings, others, view, most * BY_KIND);
+  const attempts = [0, 1, 2, 3, 4].flatMap((level) => [
+    ...level === 0 && full ? [{ level, sorted: full }] : [],
+    ...level < 3 && short ? [{ level, sorted: short }] : [],
+    { level, sorted: undefined }
+  ]);
+  for (const { level, sorted } of attempts) {
+    const lines = listed(found, spellings, others, sorted, view, level, deep);
     text = [...lines, ...notes[level] ? [notes[level]] : []].join(`
 `);
     if (lengthOf(lines) <= most)
       break;
   }
   return text;
+}
+function othersOf(found, spellings, view) {
+  const own = new Set([
+    ...found.places.map(({ file, line }) => `${file}:${line}`),
+    ...found.definitions.map(({ file, block }) => `${file}:${block.start}`)
+  ]);
+  const all = [...spellings?.lines ?? []].flatMap(([file, lines]) => [...lines].filter((line) => !own.has(`${file}:${line}`)).map((line) => ({ file, line })));
+  const places = all.filter(({ file, line }) => view.allows(file, line));
+  return { places, left: all.length - places.length };
 }
 function stepsOf(found, view, most) {
   for (let steps = view.steps;; steps--) {
@@ -42093,12 +42243,12 @@ function aboutLines(rules, { places: all, generated }, view, most) {
   return lines.join(`
 `);
 }
-function listed(found, spellings, view, level, deep) {
+function listed(found, spellings, others, byKind, view, level, deep) {
   const { name, definitions } = found;
   const allowed = ({ file, line }) => view.allows(file, line);
   const places = found.places.filter(allowed);
   const elsewhere = found.elsewhere.filter(allowed);
-  const left = found.places.length + found.elsewhere.length - places.length - elsewhere.length;
+  const left = found.places.length + found.elsewhere.length - places.length - elsewhere.length + others.left;
   const all = new Set([
     ...places.map(({ file, line }) => `${file}:${line}`),
     ...definitions.map(({ file, block }) => `${file}:${block.start}`)
@@ -42118,7 +42268,7 @@ function listed(found, spellings, view, level, deep) {
   const few = level === 0 && listedCalls <= WITH_CALL;
   const callers = (title, own) => few ? withCalls(entitled(title, own, view), firstOf(own, view), found, view) : group(title, own);
   return [
-    (all.size + left === 0 && found.generated.size > 0 ? `${name}: nothing that a person wrote contains it.` : `${name}: ${plural(all.size, "line")} in ${plural(files.size, "file")}.`) + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
+    (all.size + others.places.length + left === 0 && found.generated.size > 0 ? `${name}: nothing that a person wrote contains it.` : `${name}: ${sizeOf(all.size, files.size, others)}`) + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
     ...declared2(definitions, view),
     ...upwards ? [...deep, ...callers("may be called by", unlinked)] : [
       ...callers("called by", called),
@@ -42128,17 +42278,30 @@ function listed(found, spellings, view, level, deep) {
     ],
     ...group("tests", tests, level === 0 && tests.length > MANY_TESTS ? 1 : level),
     ...tests.some((place) => isOpen(place, found)) ? ["  (? = may mean another thing)"] : [],
-    ...imports.length > 0 ? [importedIn(imports, view, level)] : [],
+    ...imports.length > 0 ? [importedIn(imports, view, level, byKind !== undefined)] : [],
     ...group("in strings", places.filter(({ file, kind }) => kind === "string" && !isTest(file))),
-    ...mentions(found, places.filter(({ file, kind }) => kind === "text" || kind === "string" && isTest(file)), view, level),
+    ...byKind ?? mentions(found, places.filter(isMention), view, level),
     ...deep.length > 0 && !upwards ? deep : calls(found, view),
-    ...spellings ? spelled(spellings, view, isWord(name) ? 2 : level) : [],
+    ...spellings && !byKind ? spelled(spellings, view, isWord(name) ? 2 : level) : [],
+    ...others.places.length > 0 && !byKind ? ["  Too many to show. Name a part with paths to see where they stand."] : [],
+    ...spellings ? namedLike(spellings, view) : [],
     ...elsewhere.length > 0 ? [
       `${plural(elsewhere.length, "place")} of something else with this name: ${brief(elsewhere, level)}`
     ] : [],
-    ...generatedIn(found, view)
+    ...generatedIn(byKind && spellings ? { generated: withOthers(found, spellings) } : found, view)
   ];
 }
+function sizeOf(lines, files, { places }) {
+  const more = plural(places.length, "line");
+  const within = plural(new Set(places.map(({ file }) => file)).size, "file");
+  if (places.length === 0)
+    return `${plural(lines, "line")} in ${plural(files, "file")}.`;
+  if (lines === 0)
+    return `${more} in ${within}, all with another spelling or a longer name.`;
+  return `${plural(lines, "line")} in ${plural(files, "file")}. Also ${more} in ${within} with another spelling or a longer name.`;
+}
+var isMention = ({ file, kind }) => kind === "text" || kind === "string" && isTest(file);
+var withOthers = ({ generated }, spellings) => new Map([...generated, ...spellings.generated]);
 function generatedIn({ generated }, view) {
   const own = [...generated].filter(([file]) => view.allows(file, 0));
   if (own.length === 0)
@@ -42211,9 +42374,11 @@ var titled = (file, { changed }) => changed.has(file) ? `${file} (changed)` : fi
 function sorted(files, { changed }) {
   return [...files].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)));
 }
-function importedIn(imports, view, level) {
+function importedIn(imports, view, level, each) {
   const files = sorted(groupBy(imports, ({ file }) => file), view).map(([file]) => file);
-  const named = level === 0 && files.length <= 6 ? `: ${files.join(", ")}` : "";
+  const shown = each ? files.slice(0, view.limit) : level === 0 && files.length <= 6 ? files : [];
+  const rest = shown.length < files.length ? `, and ${files.length - shown.length} more` : "";
+  const named = shown.length > 0 ? `: ${shown.join(", ")}${rest}` : "";
   return `imported in ${plural(files.length, "file")}${named}`;
 }
 function mayUse(places, view, level) {
@@ -42253,6 +42418,80 @@ function mentions(found, all, view, level) {
     ...files.map(([file, own]) => `  ${titled(file, view)}: ${level === 3 ? plural(own.length, "line") : spans(own)}`),
     ...rest
   ];
+}
+var kinds = [
+  ["symbol", "symbols"],
+  ["prose", "prose"],
+  ["path", "paths"],
+  ["heading", "links to headings"],
+  ["address", "web addresses"]
+];
+function byKind(found, spellings, others, view, most) {
+  const { name, definitions } = found;
+  const mentioned = found.places.filter((place) => isMention(place) && view.allows(place.file, place.line));
+  const places = [...mentioned, ...others.places].sort((a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line);
+  if (places.length > MOST_BY_KIND)
+    return {};
+  const own = definitions[0]?.block.name ?? name;
+  const pattern = patternOf(spellings ? name : own);
+  const declared = definitions.length > 0 && !isWord(own) ? own : undefined;
+  const byKinds = groupBy(places, ({ file, line }) => holdsSecrets(file) ? "symbol" : view.places.kinds.of(file, line, pattern, declared));
+  const written = (withText) => kinds.flatMap(([kind, title]) => {
+    const all = byKinds.get(kind) ?? [];
+    if (all.length === 0)
+      return [];
+    if (kind === "address" && all.length < places.length + found.places.length - mentioned.length)
+      return [
+        `${title}, only counted: ${plural(all.length, "line")} in ${plural(new Set(all.map(({ file }) => file)).size, "file")}`
+      ];
+    const size = all.length > view.limit ? entitled(title, all, view) : `${title}, ${plural(all.length, "line")}`;
+    const files = sorted(groupBy(firstOf(all, view), ({ file }) => file), view);
+    return [
+      size,
+      ...files.flatMap(([file, own]) => placesIn(file, own, withText ? pattern : undefined, view))
+    ];
+  });
+  const full = [
+    ...written(true),
+    ...spellings ? counted("longer names that have it inside of another word", spellings.inside, view) : []
+  ];
+  const short = [
+    ...written(false),
+    ...spellings ? counted("other spellings", sizes(spellings.same), view) : [],
+    ...spellings ? counted("longer names", spellings.longer, view) : []
+  ];
+  return {
+    ...lengthOf(full) <= most ? { full } : {},
+    ...lengthOf(short) <= most ? { short } : {}
+  };
+}
+function placesIn(file, places, pattern, view) {
+  const title = `  ${titled(file, view)}`;
+  if (holdsSecrets(file))
+    return [`${title}:${spans(places)}: hidden, because the file may hold secrets`];
+  if (!pattern)
+    return [`${title}: ${spans(places)}`];
+  const text = view.places.textOf(file).split(`
+`);
+  const lines = places.map(({ line }) => line).map((line) => `${line}: ${around(text[line - 1] ?? "", pattern)}`);
+  return lines.length === 1 ? [`${title}:${lines[0]}`] : [title, ...lines.map((line) => `    ${line}`)];
+}
+function around(line, pattern) {
+  const at = line.search(pattern);
+  return oneLine(at > 90 ? `…${line.slice(at - 40)}` : line, 120);
+}
+var sizes = (forms) => new Map([...forms].map(([form, files]) => [
+  form,
+  [...files.values()].reduce((sum, lines) => sum + lines.length, 0)
+]));
+function counted(title, forms, { limit }) {
+  if (forms.size === 0)
+    return [];
+  const all = [...forms].sort((a, b) => b[1] - a[1]);
+  const most = Math.min(LONGER, limit);
+  const more = all.length > most ? `, and ${all.length - most} more` : "";
+  const shown = all.slice(0, most).map(([form, count]) => `${form} ${count}`);
+  return [`${title}: ${shown.join(", ")}${more}`];
 }
 function calls({ definitions }, view) {
   const own = definitions.filter(({ block }) => block.kind === "function" || block.kind === "class");
@@ -42305,7 +42544,7 @@ function unsearched(sources, { allows }, what) {
   const more = files.length > 5 ? `, and ${files.length - 5} more` : "";
   return files.length > 0 ? [`Not searched ${what}, because they may hold secrets: ${shown.join(", ")}${more}`] : [];
 }
-function spelled({ same, longer, files }, view, level) {
+function spelled({ same, longer }, view, level) {
   const forms = [...same].map(([form, places]) => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -42318,17 +42557,14 @@ function spelled({ same, longer, files }, view, level) {
     const where = level < 2 ? places.slice(0, view.limit).map(([file, own]) => `${file}:${own.join(",")}`).join(", ") + (places.length > view.limit ? `, and ${places.length - view.limit} more files` : "") : `${plural(count, "line")} in ${plural(places.length, "file")}`;
     return `  ${form}: ${where}`;
   });
-  const more = [...longer].sort((a, b) => b[1] - a[1]);
-  const most = Math.min(LONGER, view.limit);
-  const rest = more.length - most;
-  const named = files.filter((file) => view.allows(file, 0));
   return [
     ...lines.length > 0 ? ["other spellings", ...lines] : [],
-    ...more.length > 0 ? [
-      `longer names: ${more.slice(0, most).map(([form, count]) => `${form} ${count}`).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`
-    ] : [],
-    ...named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(", ")}`] : []
+    ...counted("longer names", longer, view)
   ];
+}
+function namedLike({ files }, view) {
+  const named = files.filter((file) => view.allows(file, 0));
+  return named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(", ")}`] : [];
 }
 function brief(places, level) {
   const files = groupBy(places, ({ file }) => file);
@@ -42390,11 +42626,323 @@ function codeOf(places, targets, most, total = targets.length) {
   ];
 }
 
+// src/code-trace/pieces.ts
+var LONGEST2 = 60;
+var SHORTEST = 6;
+var isProse = (file) => /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
+var isDocument = (file) => isProse(file.replace(/\.tmpl$/i, ""));
+function piecesOf(file, lines, prose = isProse(file)) {
+  const ranges = prose ? sections(lines) : blocks(lines, 0, lines.length, -1);
+  return ranges.flatMap(([from, to]) => {
+    let [start, end] = [from, to];
+    while (start < end && blank(lines[start]))
+      start++;
+    while (end > start && blank(lines[end - 1]))
+      end--;
+    if (start === end)
+      return [];
+    const own = lines.slice(start, end);
+    const name = prose ? heading2(own[0]) : declared3(own);
+    return [{ file, line: start + 1, end, name, text: own.join(`
+`) }];
+  });
+}
+var LONG_FUNCTION = 70;
+var SMALL = 5;
+var comment3 = /^\s*(?:\/\/|\/?\*|#|@)/;
+var imports = /^[ \t]*(?:import\b(?:[^'"]*?from)?\s*['"][^'"\n]*['"];?|from\s+\S+\s+import\s+(?:\([^)]*\)|.*)|import\s+[\w., ]+)[ \t]*$/gm;
+function piecesOfCode(file, lines, { blocks }) {
+  const tests = blocks.filter(({ kind }) => kind === "test");
+  const holds = (outer, { start, end }) => outer.start <= start && outer.end >= end;
+  const own = blocks.filter((block) => block.kind === "test" || block.kind !== "field" && !tests.some((each) => holds(each, block)));
+  const pieces = [];
+  let taken = 0;
+  const between = (end) => {
+    const text = lines.slice(taken, end).join(`
+`);
+    if (/[\p{L}\p{N}]/u.test(text.replace(imports, "")))
+      pieces.push({ file, line: taken + 1, end, name: "", text });
+  };
+  for (const block of own) {
+    const { start, end, path } = block;
+    if (start <= taken && sizeOf2(block) < SMALL)
+      continue;
+    let first = start;
+    while (first > 1 && comment3.test(lines[first - 2]))
+      first--;
+    if (first > taken)
+      between(first - 1);
+    taken = Math.max(taken, end);
+    const inner = sizeOf2(block) > LONGEST2 ? own.filter((each) => each !== block && holds(block, each) && sizeOf2(each) >= SMALL) : [];
+    const kept = Array.from({ length: end - first + 1 }, (_, at) => first + at).filter((line) => !inner.some((each) => each.start <= line && each.end >= line));
+    for (let at = 0;at < kept.length; at += LONG_FUNCTION) {
+      const part = kept.slice(at, at + LONG_FUNCTION);
+      const text = part.map((line) => lines[line - 1]).join(`
+`);
+      pieces.push({ file, line: part[0], end: part.at(-1), name: path, text });
+    }
+  }
+  between(lines.length);
+  return pieces;
+}
+var sizeOf2 = ({ start, end }) => end - start + 1;
+var blank = (line) => !line?.trim();
+var indentOf2 = (line) => line.length - line.trimStart().length;
+var heading2 = (line) => /^#{1,6}\s+(.*)/.exec(line)?.[1]?.trim() ?? "";
+function blocks(lines, start, end, outer) {
+  if (end - start <= LONGEST2)
+    return [[start, end]];
+  let level = Infinity;
+  for (let at = start;at < end; at++) {
+    const indent = indentOf2(lines[at]);
+    if (!blank(lines[at]) && indent > outer)
+      level = Math.min(level, indent);
+  }
+  if (level === Infinity)
+    return cut(lines, start, end);
+  const starts = [start];
+  for (let at = start + 1;at < end; at++)
+    if (blank(lines[at - 1]) && /[\p{L}\p{N}]/u.test(lines[at]) && indentOf2(lines[at]) <= level) {
+      if (at - starts.at(-1) >= SHORTEST)
+        starts.push(at);
+    }
+  return starts.flatMap((from, index) => blocks(lines, from, starts[index + 1] ?? end, level));
+}
+function sections(lines) {
+  const starts = [0];
+  let fence;
+  lines.forEach((line, at) => {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark && !fence)
+      fence = mark;
+    else if (mark && fence && mark.startsWith(fence))
+      fence = undefined;
+    else if (!fence && at > 0 && /^#{1,6}\s/.test(line))
+      starts.push(at);
+  });
+  return starts.flatMap((from, index) => cut(lines, from, starts[index + 1] ?? lines.length));
+}
+function cut(lines, start, end) {
+  const ranges = [];
+  while (end - start > LONGEST2) {
+    let at = start + LONGEST2;
+    while (at > start + SHORTEST && !blank(lines[at - 1]))
+      at--;
+    if (at === start + SHORTEST)
+      at = start + LONGEST2;
+    ranges.push([start, at]);
+    start = at;
+  }
+  return [...ranges, [start, end]];
+}
+var declaration = /\b(?:function\*?|class|interface|type|enum|namespace|def|fn|func|struct|trait|impl|module|mod|const|let|var|val|sub|proc|object|table|view)\s+([\p{L}_$][\p{L}\p{N}_$]*)/u;
+var assigned = /^\s*(?:[a-z]+\s+)*["']?([\p{L}_$][\p{L}\p{N}_$.-]*)["']?(?:\s[^:=(]*)?\s*[:=(]/u;
+function declared3(lines) {
+  const code = lines.filter((line) => !/^\s*(?:\/\/|\/?\*|#(?!\s*define)|--|;|@|""")/.test(line));
+  for (const pattern of [declaration, assigned])
+    for (const line of code.slice(0, 12)) {
+      const name = pattern.exec(line)?.[1];
+      if (name)
+        return name;
+    }
+  return "";
+}
+
+// src/code-trace/choice.ts
+var MANY = 15;
+var DOCUMENTS = 8;
+var TESTS = 5;
+var PER_DOCUMENT = 2;
+var WIDE = 110;
+function choiceText(question, { code, documents, tests, how }, places, limit) {
+  const asked = /\btests?\b/i.test(question);
+  const alone = code.length === 0;
+  const lists = [
+    ["code", code, MANY],
+    ["documents", alone ? documents : firstOfEach(documents), alone ? MANY : DOCUMENTS],
+    ["tests and examples", tests, alone || asked ? MANY : TESTS]
+  ];
+  const filled = lists.filter(([, pieces]) => pieces.length > 0);
+  if (filled.length === 0)
+    return `Nothing fits "${question}" (searched ${how}).`;
+  const wanted = new Set(terms(question));
+  const example = code.find(({ name }) => name)?.name;
+  return [
+    `Places that may fit "${question}", the best first in each list (found ${how}):`,
+    ...filled.flatMap(([title, pieces, most]) => [
+      title,
+      ...pieces.slice(0, Math.min(most, limit)).map((piece) => `  ${entry(piece, wanted, places)}`)
+    ]),
+    example === undefined ? "These are guesses. Read the lines of a place, or a section of a document with file_inspect and its heading." : `These are guesses. Call code_trace again with a name from here, such as names: ["${example}"], to see its code, who calls it and what it calls. Where several share that name, add the file with paths.`
+  ].join(`
+`);
+}
+function firstOfEach(documents) {
+  const times = new Map;
+  return documents.filter(({ file }) => {
+    const before = times.get(file) ?? 0;
+    times.set(file, before + 1);
+    return before < PER_DOCUMENT;
+  });
+}
+function entry(piece, wanted, places) {
+  const { file, line, end, name } = piece;
+  const block = places.code(file)?.blocks.find(({ path, start, end: last }) => path === name && start <= end && last >= line);
+  const head = `${file}:${spanOf(block ?? { start: line, end })}${name ? ` ${oneLine(name, WIDE)}` : ""}`;
+  const text = isHeading(piece) || block?.kind === "test" ? "" : gist(piece, block, wanted, places);
+  return text ? `${head} | ${text}` : head;
+}
+var isHeading = ({ name, text }) => name !== "" && /^#{1,6}\s/.test(text);
+function gist({ file, line, text }, block, wanted, places) {
+  const lines = places.textOf(file).split(`
+`);
+  const said = sentenceOf(commentAt(lines, block?.start ?? line)) || (block && /\.pyi?$/i.test(file) ? sentenceOf(docstringOf(lines, block)) : "");
+  if (said)
+    return oneLine(said, WIDE);
+  const shared = (own) => new Set(terms(own).filter((word) => wanted.has(word))).size;
+  const own = text.split(`
+`).filter((each) => /\p{L}{2}/u.test(each));
+  const first = block?.signature ?? own[0] ?? "";
+  return oneLine(unframed(own.reduce((a, b) => shared(b) > shared(a) ? b : a, first)), WIDE);
+}
+function commentAt(lines, line) {
+  let from = line - 1;
+  while (from > 0 && comment3.test(lines[from - 1]))
+    from--;
+  let to = from;
+  while (to < lines.length && comment3.test(lines[to]))
+    to++;
+  const own = lines.slice(from, to).filter((each) => !/^\s*(?:@|(?:\/\/|#)\s*==)/.test(each));
+  return own.slice(Math.max(0, own.findLastIndex((each) => /^\s*\/\*/.test(each))));
+}
+function docstringOf(lines, { start, end }) {
+  const own = lines.slice(start - 1, end);
+  const below = own.slice(own.findIndex((each) => /:\s*(?:#.*)?$/.test(each)) + 1).join(`
+`);
+  const text = /^\s*[rRuU]?("""|''')([\s\S]*?)\1/.exec(below)?.[2] ?? "";
+  return text.split(`
+`);
+}
+function sentenceOf(lines) {
+  const text = lines.map(unframed).filter(Boolean).join(" ");
+  const tag = text.search(/(?:^|\s)[@:]\w+/);
+  const said = tag < 0 ? text : text.slice(0, tag);
+  return /^.*?[.!?](?=\s|$)/.exec(said)?.[0] ?? said;
+}
+var unframed = (line) => comment3.test(line) ? line.replace(/^\s*(?:\/\*+|\*+\/|\*|\/\/+|#+!?)/, "").replace(/\*\/\s*$/, "").replace(/^[\s=\->!?*]+/, "").trim() : line.trim();
+
 // src/code-trace/places.ts
-import { posix as posix3 } from "node:path";
+import { posix as posix4 } from "node:path";
+
+// src/code-trace/kinds.ts
+import { posix } from "node:path";
+var isDocument2 = (file) => /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
+var codeLike = /[\p{L}\p{N}]_[\p{L}\p{N}]|^\p{Ll}[\p{Ll}\p{N}]*\p{Lu}|^--\p{L}/u;
+
+class Kinds {
+  codeOf;
+  named = new Set;
+  endings = new Set;
+  byFile;
+  texts = new Map;
+  constructor(sources, codeOf) {
+    this.codeOf = codeOf;
+    this.byFile = new Map(sources.map((source) => [source.file, source]));
+    for (const { file } of sources) {
+      const ending = posix.extname(file);
+      if (ending)
+        this.endings.add(ending);
+      for (const part of file.split("/"))
+        this.named.add(part);
+      this.named.add(posix.basename(file, ending));
+    }
+  }
+  of(file, line, pattern, declared) {
+    const { lines, starts } = this.textOf(file);
+    const own = lines[line - 1] ?? "";
+    const text = `${own}
+${lines[line] ?? ""}`;
+    let kind;
+    for (const { index, 0: match } of text.matchAll(pattern)) {
+      if (index > own.length)
+        break;
+      kind = this.at(file, line, { text, index, match, start: starts[line - 1] }, declared);
+      if (kind !== "address")
+        return kind;
+    }
+    return kind ?? "prose";
+  }
+  at(file, line, { text, index, match, start }, declared) {
+    const end = index + match.length;
+    const before = text.slice(0, index);
+    const after = text.slice(end);
+    const head = /[\p{L}\p{N}_$]*$/u.exec(before)[0];
+    const dashes = /-*$/.exec(before.slice(0, index - head.length))[0];
+    const form = `${head}${match}${/^[\p{L}\p{N}_$]*/u.exec(after)[0]}`;
+    const severalWords = /\s/.test(match);
+    const code = this.codeOf(file);
+    const at = start + index;
+    const comment = code?.comments.some(([from, to]) => from <= at && at < to) ?? false;
+    if (code && !comment && !severalWords && [at - head.length, at].some((each) => code.uses.has(each)))
+      return "symbol";
+    const left = /[^\s"'`<>()[\]{},;|*]*$/.exec(before)[0];
+    const word = `${left}${match}${/^[^\s"'`<>()[\]{},;|*]*/.exec(after)[0]}`;
+    if (/:\/\/|^www\./.test(word))
+      return "address";
+    const document = isDocument2(file);
+    if (document && left.includes("#") && before.endsWith(`](${left}`))
+      return "heading";
+    if (this.isPath(word.replace(/(?::\d+)*[.:!?]*$/, "")))
+      return "path";
+    if (severalWords)
+      return "prose";
+    if (form === declared || codeLike.test(`${dashes}${form}`))
+      return "symbol";
+    const quoted = /`[^`]*$/.test(before.replace(/`[^`]*`/g, "")) && /^[^`\n]*`/.test(after);
+    if (document || comment)
+      return quoted || this.textOf(file).fenced.has(line - 1) ? "symbol" : "prose";
+    if (/["'`][^"'`\s]*$/.test(before) && /^[^"'`\s]*["'`]/.test(after))
+      return "symbol";
+    if (code)
+      return code.read === "parsed" || /["'`][^"'`]*$/.test(before) ? "prose" : "symbol";
+    return /\p{L}[,;]?\s+\S*$/u.test(before) || /^\S*[ \t]+\p{L}/u.test(after) ? "prose" : "symbol";
+  }
+  isPath(word) {
+    if (this.endings.has(posix.extname(word)))
+      return true;
+    if (!/[^/]\/|\/[^/]/.test(word))
+      return false;
+    return /^[./~]/.test(word) || word.split("/").some((part) => this.named.has(part));
+  }
+  textOf(file) {
+    const known = this.texts.get(file);
+    if (known)
+      return known;
+    const lines = (this.byFile.get(file)?.text ?? "").split(`
+`);
+    const starts = [];
+    const fenced = new Set;
+    let start = 0;
+    let fence = "";
+    for (const [at, line] of lines.entries()) {
+      starts.push(start);
+      start += line.length + 1;
+      const own = /^[\s>*-]*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+      if (fence && own.startsWith(fence))
+        fence = "";
+      else if (fence)
+        fenced.add(at);
+      else
+        fence = own;
+    }
+    const text = { lines, starts, fenced };
+    this.texts.set(file, text);
+    return text;
+  }
+}
 
 // src/code-trace/packages.ts
-import { posix } from "node:path";
+import { posix as posix2 } from "node:path";
 
 class Packages {
   aliases = [];
@@ -42406,7 +42954,7 @@ class Packages {
       const settings = parsed(text);
       if (!settings)
         continue;
-      const folder = posix.dirname(file);
+      const folder = posix2.dirname(file);
       if (kind === "package")
         this.addPackage(folder, settings);
       else
@@ -42433,7 +42981,7 @@ class Packages {
     const { name, exports, imports, source, types, module, main } = settings;
     const add = (alias, targets, within) => {
       const paths = targets.flatMap(textsIn).flatMap((each) => {
-        const target = posix.join(folder, each);
+        const target = posix2.join(folder, each);
         return [
           target,
           ...["src/", ""].map((to) => target.replace(/\b(?:dist|build|lib|out)\//, to))
@@ -42448,7 +42996,7 @@ class Packages {
       return;
     const parts = entries(exports, ".");
     for (const [part, target] of parts)
-      add(posix.join(name, part), [target]);
+      add(posix2.join(name, part), [target]);
     const whole = parts.length > 0 ? [] : [exports];
     add(name, [...whole, source, types, module, main, "index", "src/index"]);
     add(`${name}/*`, ["*", "src/*"]);
@@ -42461,7 +43009,7 @@ class Packages {
     for (const [name, targets] of Object.entries(options.paths))
       this.aliases.push({
         ...{ within: folder, name },
-        paths: textsIn(targets).map((each) => posix.join(folder, base, each))
+        paths: textsIn(targets).map((each) => posix2.join(folder, base, each))
       });
   }
 }
@@ -42482,7 +43030,7 @@ function parsed(text) {
 }
 
 // src/code-trace/resolve.ts
-import { posix as posix2 } from "node:path";
+import { posix as posix3 } from "node:path";
 var sameTarget = (a, b) => a.file === b.file && a.block?.start === b.block?.start && a.block?.path === b.block?.path;
 var DEEPEST = 12;
 
@@ -42669,7 +43217,7 @@ class Resolver {
   submodule(file, name) {
     if (!/(?:^|\/)__init__\.pyi?$/.test(file))
       return;
-    const folder = posix2.dirname(file);
+    const folder = posix3.dirname(file);
     const found = [`${folder}/${name}.py`, `${folder}/${name}/__init__.py`].find((each) => this.files.has(each));
     return found ? { file: found } : undefined;
   }
@@ -42685,7 +43233,7 @@ class Resolver {
   }
   scriptModule(from, module) {
     if (module.startsWith("."))
-      return this.scriptFile(posix2.join(posix2.dirname(from), module)) ?? undefined;
+      return this.scriptFile(posix3.join(posix3.dirname(from), module)) ?? undefined;
     for (const path of this.packages.find(from, module)) {
       const found = this.scriptFile(path);
       if (found)
@@ -42694,14 +43242,14 @@ class Resolver {
     const alias = /^[@~]\/(.+)$/.exec(module)?.[1];
     if (!alias)
       return;
-    for (let folder = posix2.dirname(from);; folder = posix2.dirname(folder)) {
-      const found = this.scriptFile(posix2.join(folder, alias)) ?? this.scriptFile(posix2.join(folder, "src", alias));
+    for (let folder = posix3.dirname(from);; folder = posix3.dirname(folder)) {
+      const found = this.scriptFile(posix3.join(folder, alias)) ?? this.scriptFile(posix3.join(folder, "src", alias));
       if (found || folder === "." || folder === "/")
         return found;
     }
   }
   scriptFile(base) {
-    const extension = posix2.extname(base);
+    const extension = posix3.extname(base);
     const stem = base.slice(0, base.length - extension.length);
     const sources = {
       ".js": [".ts", ".tsx"],
@@ -42714,23 +43262,23 @@ class Resolver {
       base,
       ...(sources[extension] ?? []).map((each) => stem + each),
       ...all.map((each) => base + each),
-      ...all.map((each) => posix2.join(base, `index${each}`))
+      ...all.map((each) => posix3.join(base, `index${each}`))
     ].find((file) => this.files.has(file));
   }
   pythonModule(from, module) {
     const [, dots = "", rest = ""] = /^(\.*)(.*)$/.exec(module) ?? [];
     const parts = rest.split(".").filter(Boolean);
     if (dots) {
-      let folder = posix2.dirname(from);
+      let folder = posix3.dirname(from);
       for (let up = 1;up < dots.length; up++)
-        folder = posix2.dirname(folder);
-      const base = posix2.join(folder, ...parts);
-      return [`${base}.py`, `${base}.pyi`, posix2.join(base, "__init__.py")].find((file) => this.files.has(file));
+        folder = posix3.dirname(folder);
+      const base = posix3.join(folder, ...parts);
+      return [`${base}.py`, `${base}.pyi`, posix3.join(base, "__init__.py")].find((file) => this.files.has(file));
     }
     const found = (this.modules.get(parts.at(-1)) ?? []).filter((file) => {
       const own = moduleParts(file);
       const root = file.split("/").slice(0, own.length - parts.length).join("/");
-      const inside = this.files.has(posix2.join(root, "__init__.py")) && own.length > parts.length;
+      const inside = this.files.has(posix3.join(root, "__init__.py")) && own.length > parts.length;
       return !inside && parts.every((part, at) => own[own.length - parts.length + at] === part);
     });
     if (found.length < 2)
@@ -42763,6 +43311,7 @@ class Places {
   reader;
   checkout;
   resolver;
+  kinds;
   byFile;
   found = new Map;
   defined = new Map;
@@ -42773,6 +43322,7 @@ class Places {
     this.checkout = checkout;
     this.byFile = new Map(sources.map((source) => [source.file, source]));
     this.written = sources.filter((source) => !isGenerated(source));
+    this.kinds = new Kinds(this.written, (file) => this.code(file));
     this.resolver = new Resolver(this.written.map(({ file }) => file), (file) => this.code(file), new Packages(this.written));
   }
   code(file) {
@@ -42825,7 +43375,7 @@ class Places {
     const definitions = this.written.flatMap(({ file, text }) => {
       if (!own || !text.includes(own))
         return [];
-      const isModule = posix3.basename(file, posix3.extname(file)) === around.split(".").at(-1);
+      const isModule = posix4.basename(file, posix4.extname(file)) === around.split(".").at(-1);
       return (this.code(file)?.blocks ?? []).filter(({ kind, name: each, path }) => each === own && kind !== "test" && (!around || path === name || path.endsWith(`.${name}`) || isModule && path === own)).map((block) => ({ file, block }));
     });
     const rank = ({ file }) => isTest(file) ? 2 : /\.(?:d\.ts|pyi)$/.test(file) ? 1 : 0;
@@ -42911,7 +43461,7 @@ class Places {
     const use = code.uses.get(index) ?? (quoted ? code.uses.get(index - 1) : undefined);
     const declares = use?.kind === "definition";
     const usedAs = !use || use.kind === "definition" || use.kind === "key" ? "use" : use.kind;
-    if (declares && definitions.some((each) => each.file === file && around(each.block, line) && each.block.name === use.name))
+    if (declares && definitions.some((each) => each.file === file && around2(each.block, line) && each.block.name === use.name))
       return;
     if (code.read === "lines") {
       const called = /^[\p{L}\p{N}_$]+[!?]?\s*\(/u.test(text.slice(index, index + 200));
@@ -42931,7 +43481,7 @@ class Places {
     if (meaning === "unknown") {
       const plain = use.of === undefined && usedAs !== "import";
       const members = definitions.every(({ block }) => block.path.includes("."));
-      const taken = code.locals.some((each) => each.taken && each.name === use.name && around(each, line));
+      const taken = code.locals.some((each) => each.taken && each.name === use.name && around2(each, line));
       const dotted = use.of !== undefined || taken;
       return { ...place, dotted, kind: plain && members && !taken ? "elsewhere" : usedAs };
     }
@@ -42993,8 +43543,8 @@ class Places {
   }
   defaultImports(found, own) {
     const stems = found.definitions.map(({ file }) => {
-      const stem = posix3.basename(file).replace(/\..*$/, "");
-      return stem === "index" ? posix3.basename(posix3.dirname(file)) : stem;
+      const stem = posix4.basename(file).replace(/\..*$/, "");
+      return stem === "index" ? posix4.basename(posix4.dirname(file)) : stem;
     });
     for (const source of this.written) {
       if (!stems.some((stem) => source.text.includes(stem)))
@@ -43055,7 +43605,7 @@ class Places {
   callsOf({ file, block }) {
     const links = new Map;
     for (const use of this.code(file)?.uses.values() ?? []) {
-      if (use.kind !== "call" || !around(block, use.line))
+      if (use.kind !== "call" || !around2(block, use.line))
         continue;
       const meaning = this.resolver.meaningOf(file, use);
       let target = typeof meaning === "object" ? meaning : undefined;
@@ -43122,7 +43672,7 @@ var builtIn = new Set([
   ...("append extend insert remove pop clear index count sort reverse copy get items update setdefault " + "popitem format strip lstrip rstrip lower upper title startswith endswith find encode decode " + "splitlines isdigit union difference intersection discard read write close readline readlines seek " + "flush log error warn info debug print parse stringify next send on once emit").split(" ")
 ]);
 var language = (file) => languageOf(file) ?? "other";
-var around = ({ start, end }, line) => start <= line && line <= end;
+var around2 = ({ start, end }, line) => start <= line && line <= end;
 var weight = ({ kind, of }) => ["text", "string", "import", "use", "call"].indexOf(kind) * 2 + (of === undefined ? 0 : 1);
 var word = "[\\p{L}\\p{N}_$]";
 function wholePattern(text) {
@@ -43133,153 +43683,12 @@ function wholePattern(text) {
   return new RegExp(`${before}${escaped}${after}`, "gu");
 }
 
-// src/code-trace/keywords.ts
-var stop = new Set(("a an and are as at be by can do does for from has have how if in into is it its not of on or " + "our that the their then there they this to was we what when where which who why will with you your").split(" "));
-function wordsIn(text) {
-  return text.replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-}
-function terms(text) {
-  return wordsIn(text).flatMap((word) => {
-    if (word.length < 2 || stop.has(word))
-      return [];
-    return [word.length > 5 ? word.replace(/(?:ing|ed|es|s)$/, "") : word];
-  });
-}
-
-class KeywordIndex {
-  counted;
-  having = new Map;
-  average;
-  constructor(pieces) {
-    this.counted = pieces.map((piece) => {
-      const words = terms(`${piece.text}
-${piece.file}
-${`${piece.name} `.repeat(3)}`);
-      const times = new Map;
-      for (const word of words)
-        times.set(word, (times.get(word) ?? 0) + 1);
-      for (const word of times.keys())
-        this.having.set(word, (this.having.get(word) ?? 0) + 1);
-      return { piece, length: words.length, times };
-    });
-    const total = this.counted.reduce((sum, { length }) => sum + length, 0);
-    this.average = total / (this.counted.length || 1);
-  }
-  rank(question) {
-    const wanted = [...new Set(terms(question))].map((word) => [word, this.rarity(word)]);
-    return this.counted.map(({ piece, length, times }) => {
-      const damping = 1.2 * (0.25 + 0.75 * length / this.average);
-      const score = wanted.reduce((sum, [word, rarity]) => {
-        const count = times.get(word) ?? 0;
-        return sum + rarity * count * 2.2 / (count + damping);
-      }, 0);
-      return { piece, score };
-    }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ piece }) => piece);
-  }
-  telling(piece, question, most) {
-    const wanted = new Set(terms(question));
-    const lines = piece.text.split(`
-`).map((text) => ({ text, words: [...new Set(terms(text))] }));
-    const first = Math.max(0, lines.findIndex(({ text }) => /\p{L}{2}/u.test(text)));
-    const scored = lines.map(({ words }, at) => ({
-      at,
-      shared: words.filter((word) => wanted.has(word)).length,
-      rarity: words.reduce((sum, word) => sum + this.rarity(word), 0)
-    }));
-    const best = scored.filter(({ at, rarity }) => at > first && rarity > 0).sort((a, b) => b.shared - a.shared || b.rarity - a.rarity);
-    return [first, ...best.slice(0, most - 1).map(({ at }) => at)].sort((a, b) => a - b);
-  }
-  rarity(word) {
-    const having = this.having.get(word) ?? 0;
-    return Math.log(1 + (this.counted.length - having + 0.5) / (having + 0.5));
-  }
-}
-
-// src/code-trace/pieces.ts
-var LONGEST2 = 60;
-var SHORTEST = 6;
-function piecesOf(file, lines) {
-  const prose = /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
-  const ranges = prose ? sections(lines) : blocks(lines, 0, lines.length, -1);
-  return ranges.flatMap(([from, to]) => {
-    let [start, end] = [from, to];
-    while (start < end && blank(lines[start]))
-      start++;
-    while (end > start && blank(lines[end - 1]))
-      end--;
-    if (start === end)
-      return [];
-    const own = lines.slice(start, end);
-    const name = prose ? heading2(own[0]) : declared3(own);
-    return [{ file, line: start + 1, end, name, text: own.join(`
-`) }];
-  });
-}
-var blank = (line) => !line?.trim();
-var indentOf2 = (line) => line.length - line.trimStart().length;
-var heading2 = (line) => /^#{1,6}\s+(.*)/.exec(line)?.[1]?.trim() ?? "";
-function blocks(lines, start, end, outer) {
-  if (end - start <= LONGEST2)
-    return [[start, end]];
-  let level = Infinity;
-  for (let at = start;at < end; at++) {
-    const indent = indentOf2(lines[at]);
-    if (!blank(lines[at]) && indent > outer)
-      level = Math.min(level, indent);
-  }
-  if (level === Infinity)
-    return cut(lines, start, end);
-  const starts = [start];
-  for (let at = start + 1;at < end; at++)
-    if (blank(lines[at - 1]) && /[\p{L}\p{N}]/u.test(lines[at]) && indentOf2(lines[at]) <= level) {
-      if (at - starts.at(-1) >= SHORTEST)
-        starts.push(at);
-    }
-  return starts.flatMap((from, index) => blocks(lines, from, starts[index + 1] ?? end, level));
-}
-function sections(lines) {
-  const starts = [0];
-  let fence;
-  lines.forEach((line, at) => {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (mark && !fence)
-      fence = mark;
-    else if (mark && fence && mark.startsWith(fence))
-      fence = undefined;
-    else if (!fence && at > 0 && /^#{1,6}\s/.test(line))
-      starts.push(at);
-  });
-  return starts.flatMap((from, index) => cut(lines, from, starts[index + 1] ?? lines.length));
-}
-function cut(lines, start, end) {
-  const ranges = [];
-  while (end - start > LONGEST2) {
-    let at = start + LONGEST2;
-    while (at > start + SHORTEST && !blank(lines[at - 1]))
-      at--;
-    if (at === start + SHORTEST)
-      at = start + LONGEST2;
-    ranges.push([start, at]);
-    start = at;
-  }
-  return [...ranges, [start, end]];
-}
-var declaration = /\b(?:function\*?|class|interface|type|enum|namespace|def|fn|func|struct|trait|impl|module|mod|const|let|var|val|sub|proc|object|table|view)\s+([\p{L}_$][\p{L}\p{N}_$]*)/u;
-var assigned = /^\s*(?:[a-z]+\s+)*["']?([\p{L}_$][\p{L}\p{N}_$.-]*)["']?(?:\s[^:=(]*)?\s*[:=(]/u;
-function declared3(lines) {
-  const code = lines.filter((line) => !/^\s*(?:\/\/|\/?\*|#(?!\s*define)|--|;|@|""")/.test(line));
-  for (const pattern of [declaration, assigned])
-    for (const line of code.slice(0, 12)) {
-      const name = pattern.exec(line)?.[1];
-      if (name)
-        return name;
-    }
-  return "";
-}
-
 // src/code-trace/similar.ts
 var ASKED = 1000;
 var LINES = 4;
+var DAMPING = 30;
+var MEANING = 0.5;
+var isTrial = (file) => isTest(file) || /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file);
 
 class SimilarPlaces {
   colgrep;
@@ -43287,45 +43696,90 @@ class SimilarPlaces {
   constructor(colgrep) {
     this.colgrep = colgrep;
   }
-  async find({
-    place,
-    repository,
-    sources
-  }, question, {
+  async fitting({ place, repository, sources }, question, {
+    holds,
+    codeOf,
+    signal
+  }) {
+    const { pieces, words } = this.read(sources, "functions", codeOf);
+    const asked = [place, repository, pieces, question, Math.min(pieces.length, ASKED)];
+    const byMeaning = await this.colgrep.similar(...asked, signal);
+    const all = joined([
+      { pieces: words.rank(question).filter(holds), weight: 1 },
+      { pieces: "pieces" in byMeaning ? byMeaning.pieces.filter(holds) : [], weight: MEANING }
+    ]);
+    const written = all.filter(({ file }) => !isDocument(file));
+    return {
+      code: written.filter(({ file }) => !isTrial(file)),
+      documents: all.filter(({ file }) => isDocument(file)),
+      tests: written.filter(({ file }) => isTrial(file)),
+      how: howFound(byMeaning)
+    };
+  }
+  async find({ place, repository, sources }, question, {
     named,
     holds,
     most,
     signal
   }) {
-    const { pieces, words } = this.read(sources);
+    const { pieces, words } = this.read(sources, "blocks");
     const asked = [place, repository, pieces, question, Math.min(pieces.length, ASKED)];
     const byMeaning = await this.colgrep.similar(...asked, signal);
-    const open = (piece) => holds(piece) && !named?.(piece.text);
+    const open = (piece) => holds(piece) && !named(piece.text);
     const ranked = alternate("pieces" in byMeaning ? byMeaning.pieces.filter(open) : [], words.rank(question).filter(open));
-    const withName = new Set(named ? sources.filter(({ text }) => named(text)).map(({ file }) => file) : []);
+    const withName = new Set(sources.filter(({ text }) => named(text)).map(({ file }) => file));
     const best = onePerFile(ranked);
     const news = best.filter(({ file }) => !withName.has(file));
-    const all = [...news, ...best.filter(({ file }) => withName.has(file))];
-    const late = ({ file }) => !named && !/\btests?\b/i.test(question) && isTest(file);
-    const found = [...all.filter((each) => !late(each)), ...all.filter(late)].slice(0, most);
+    const found = [...news, ...best.filter(({ file }) => withName.has(file))].slice(0, most);
     return {
       best: found.map((piece) => ({ piece, lines: words.telling(piece, question, LINES) })),
-      how: "pieces" in byMeaning ? `by meaning and by words${byMeaning.partly ? ", while the index still lacks the newest changes" : ""}` : `by words only, because ${byMeaning.problem}`
+      how: howFound(byMeaning)
     };
   }
   byWords(sources, text, most) {
-    return onePerFile(this.read(sources).words.rank(text)).slice(0, most);
+    return onePerFile(this.read(sources, "blocks").words.rank(text)).slice(0, most);
   }
-  read(sources) {
+  read(sources, by, codeOf = () => {
+    return;
+  }) {
     const { last } = this;
     const unchanged = last?.sources.length === sources.length && last.sources.every(({ file, text }, at) => file === sources[at].file && text === sources[at].text);
-    if (last && unchanged)
-      return last;
-    const pieces = sources.filter(isWritten).flatMap(({ file, text }) => piecesOf(file, text.split(`
-`)));
-    this.last = { sources, pieces, words: new KeywordIndex(pieces) };
-    return this.last;
+    const kept = last && unchanged ? last : this.last = { sources };
+    if (kept[by])
+      return kept[by];
+    const pieces = sources.filter(isWritten).flatMap(({ file, text }) => {
+      const lines = text.split(`
+`);
+      if (by === "blocks")
+        return piecesOf(file, lines);
+      const code = codeOf(file);
+      return code?.read === "parsed" ? piecesOfCode(file, lines, code) : piecesOf(file, lines, isDocument(file));
+    });
+    return kept[by] = { pieces, words: new KeywordIndex(pieces) };
   }
+}
+var howFound = (byMeaning) => ("pieces" in byMeaning) ? `by meaning and by words${byMeaning.partly ? ", while the index still lacks the newest changes" : ""}` : `by words only, because ${byMeaning.problem}`;
+function joined(rankings) {
+  const all = new Map;
+  for (const { pieces, weight } of rankings) {
+    const places = new Map;
+    for (const piece of pieces) {
+      const key = `${piece.file}\x00${isDocument(piece.file) ? piece.line : piece.name || piece.line}`;
+      if (!places.has(key))
+        places.set(key, piece);
+    }
+    [...places].forEach(([key, piece], at) => {
+      const part = weight / (DAMPING + at);
+      const { score, most, piece: own } = all.get(key) ?? { score: 0, most: 0, piece };
+      const better = part > most;
+      all.set(key, {
+        piece: better ? piece : own,
+        score: score + part,
+        most: better ? part : most
+      });
+    });
+  }
+  return [...all.values()].sort((a, b) => b.score - a.score).map(({ piece }) => piece);
 }
 function alternate(first, second) {
   const turns = Math.max(first.length, second.length);
@@ -43337,50 +43791,10 @@ function onePerFile(pieces) {
   return pieces.filter(({ file }) => !seen.has(file) && seen.add(file));
 }
 
-// src/code-trace/spelling.ts
-function patternOf(name) {
-  const words = wordsIn(name);
-  const literal = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const gap = "(?:[ \\t_./-]{0,2}|[ \\t]*\\n[ \\t]*(?:[*#>|;]+|//+|--)?[ \\t]*)";
-  return new RegExp(words.length > 0 ? words.join(gap) : literal, "giu");
-}
-function spellingsOf(sources, name) {
-  const pattern = patternOf(name);
-  const words = wordsIn(name).join(" ");
-  const found = { same: new Map, longer: new Map, files: [] };
-  for (const { file, text } of sources) {
-    if (file.match(pattern))
-      found.files.push(file);
-    let lineAt;
-    for (const { index, 0: match } of text.matchAll(pattern)) {
-      const end = index + match.length;
-      const before = /[\p{L}\p{N}_$-]*$/u.exec(text.slice(Math.max(0, index - 60), index))?.[0];
-      const after = /^[\p{L}\p{N}_$-]*/u.exec(text.slice(end, end + 60))?.[0];
-      const form = `${before ?? ""}${match}${after ?? ""}`.replace(/\s+[*#>|;/-]*\s*/g, " ").replace(/^-+|-+$/g, "");
-      if (form === name)
-        continue;
-      if (wordsIn(form).join(" ") !== words) {
-        if (!holdsSecrets(file))
-          found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
-        continue;
-      }
-      lineAt ??= lineCounter(text);
-      const line = lineAt(index);
-      const files = found.same.get(form) ?? new Map;
-      const lines = files.get(file) ?? [];
-      if (lines.at(-1) !== line)
-        files.set(file, [...lines, line]);
-      found.same.set(form, files);
-    }
-  }
-  return found;
-}
-
 // src/code-trace/trace.ts
 var LISTS = 9000;
 var CODE = 6000;
-var SIMILAR = { withName: 12, withoutName: 8 };
-var MORE = 14;
+var SIMILAR = 12;
 var WITH_LINKS = 4;
 var FARTHEST = 8;
 
@@ -43488,7 +43902,9 @@ ${aboutName(found, undefined, view, most)}`;
     const text = aboutName(found, spellings, view, Math.floor(LISTS / count));
     const most = Math.floor(CODE / count);
     const own = definitions.filter(({ file }) => !isTest(file));
-    const ranked = code === "none" ? [] : own.length > 0 ? own : definitions;
+    const usable = own.length > 0 ? own : definitions;
+    const inPaths = usable.filter(({ file }) => view.allows(file, 0));
+    const ranked = code === "none" ? [] : [...new Set([...inPaths, ...usable])];
     const targets = ranked.slice(0, 2);
     const users = code === "callers" ? this.callers(view, targets) : [];
     const first = firstOf(users, view);
@@ -43505,20 +43921,24 @@ ${aboutName(found, undefined, view, most)}`;
   }
   async aboutQuestion(question, names, repository) {
     const { top, sources, view, holds, signal } = repository;
-    const patterns = names.map(patternOf);
-    const named = (text) => patterns.some((pattern) => text.search(pattern) >= 0);
     const searched = sources.filter(({ file }) => view.allows(file, 0));
-    const { best, how } = await this.similar.find({ place: top, repository: repository.repository, sources: searched }, [...names, question].join(". "), {
-      ...names.length > 0 ? { named } : {},
+    const where = { place: top, repository: repository.repository, sources: searched };
+    if (names.length === 0) {
+      const codeOf = (file) => view.places.code(file);
+      const fitting = await this.similar.fitting(where, question, { holds, codeOf, signal });
+      return choiceText(question, fitting, view.places, view.limit);
+    }
+    const patterns = names.map(patternOf);
+    const { best, how } = await this.similar.find(where, [...names, question].join(". "), {
+      named: (text) => patterns.some((pattern) => text.search(pattern) >= 0),
       holds,
-      most: Math.min(view.limit, names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE),
+      most: Math.min(view.limit, SIMILAR),
       signal
     });
     if (best.length === 0)
       return `Nothing fits "${question}" (searched ${how}).`;
-    const title = names.length > 0 ? `Places that may belong to it without its name, the best one per file (found ${how}):` : `Best places for "${question}", one per file (found ${how}):`;
-    const detailed = names.length > 0 ? best.length : SIMILAR.withoutName;
-    const shown = best.slice(0, detailed).map(({ piece, lines }, at) => {
+    const title = `Places that may belong to it without its name, the best one per file (found ${how}):`;
+    const shown = best.map(({ piece, lines }, at) => {
       const { file, line, end, name, text } = piece;
       const code = view.places.code(file);
       const block = code && blockAt(code, line + lines[0], ({ kind }) => kind !== "field");
@@ -43534,12 +43954,8 @@ ${aboutName(found, undefined, view, most)}`;
       ].join(`
 `);
     });
-    const hint = names.length > 0 ? "These are guesses. If one uses another word for it, ask for that word with names." : "These are guesses. Ask for a name from here with names to see all its places.";
-    const more = best.slice(detailed).map(({ piece: { file, line, name } }) => {
-      return `${file}:${line}${name ? ` ${name}` : ""}`;
-    });
-    const rest = more.length > 0 ? [`Less likely: ${more.join(", ")}`] : [];
-    return [title, ...shown, ...rest, hint].join(`
+    const hint = "These are guesses. If one uses another word for it, ask for that word with names.";
+    return [title, ...shown, hint].join(`
 `);
   }
   async changedSince(place, base, signal) {
@@ -43555,7 +43971,7 @@ ${aboutName(found, undefined, view, most)}`;
   }
 }
 function withTests(sources, changed) {
-  const stem = (file) => posix4.basename(file, posix4.extname(file)).replace(/^test_|[._-](?:test|spec)$/, "");
+  const stem = (file) => posix5.basename(file, posix5.extname(file)).replace(/^test_|[._-](?:test|spec)$/, "");
   const stems = new Set([...changed].filter((file) => !isTest(file)).map(stem));
   const tests = sources.filter(({ file }) => isTest(file) && stems.has(stem(file)));
   return new Set([...changed, ...tests.map(({ file }) => file)]);
@@ -43653,8 +44069,8 @@ function linksOf(places, target) {
 // src/code-trace/tool.ts
 var text = string2().trim().min(1);
 var input = strictObject({
-  names: array(text.max(200)).min(1).max(8).optional().describe("Functions, classes, methods such as `Order.save`, settings, routes, exact texts, or the " + "path of a file to see what imports it. " + "Several in one call are cheaper than one by one."),
-  question: text.max(1000).optional().describe("What the code does, when you do not know its name. With names, it also finds places " + "that belong to them under other words."),
+  names: array(text.max(200)).min(1).max(8).optional().describe("Functions, classes, methods such as `Order.save`, settings, terms, routes, exact texts, or the " + "path of a file to see what imports it. " + "Several in one call are cheaper than one by one."),
+  question: text.max(1000).optional().describe("What the code does, when you do not know its name. Returns a short choice of names to " + "call again with. With names, it also finds places that belong to them under other words."),
   steps: int().min(1).max(8).optional().describe("Follow callers of callers this far. 8 mostly reaches the commands, routes and events " + "where a flow starts. Defaults to 1."),
   follow: _enum(["callers", "calls"]).optional().describe("Where `steps` go. `calls` shows what it calls, and what that calls."),
   to: text.max(200).optional().describe("Show by which calls each name reaches this one."),
@@ -43662,7 +44078,7 @@ var input = strictObject({
   paths: array(text).min(1).max(12).optional().describe("List only places in these globs, such as `src/**`. `!tests/**` leaves out."),
   lines: array(text.max(500)).min(1).max(12).optional().describe("List only places whose line matches a regular expression (RE2). `!` leaves out. Without names " + "and question, list every line that matches, with the function around it."),
   base: text.optional().describe("List files first that changed since this revision."),
-  limit: int().min(1).max(200).optional().describe("Show at most this many places per list, and count the rest. Defaults to all."),
+  limit: int().min(1).max(200).optional().describe("Show at most this many places per list, and count the rest. Defaults to all. A question " + "alone gets a short choice, and what that leaves out is not counted."),
   checkout: text.optional().describe("Absolute path of another checkout or worktree.")
 }).refine(({ names, question, lines = [] }) => names !== undefined || question !== undefined || lines.some((line) => !line.startsWith("!")), { message: "Give names, a question, or lines to find." }).refine(({ names, to }) => to === undefined || names !== undefined, {
   message: "`to` needs names to start from."
@@ -43671,7 +44087,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
   const tracer = new Tracer(run, colgrep);
   return {
     name: "code_trace",
-    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, mentions in documents, other " + "spellings, and what it calls. Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it " + "finds code whose name you do not know. The list is complete unless the answer says " + "otherwise, so no second search is needed. It reads the repository or folder, and follows " + "imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
+    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, what it calls, and every other " + "place, also of other spellings and longer names, as symbol, prose, path or link. " + "Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it " + "names functions, documents and tests that may fit, and you call it again with one of the " + "names. For a name, the list is complete unless the answer says " + "otherwise, so no second search is needed. It reads the repository or folder, and follows " + "imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
@@ -44087,7 +44503,7 @@ class GitHub {
 
 // src/deliver/comments.ts
 var author = object({ login: string2() }).nullable();
-var comment3 = object({
+var comment4 = object({
   fullDatabaseId: string2(),
   author,
   viewerDidAuthor: boolean2(),
@@ -44120,7 +44536,7 @@ var conversation = object({
   headRefOid: string2(),
   headRefName: string2(),
   headRepository: object({ nameWithOwner: string2() }).nullable(),
-  comments: object({ totalCount: number2(), nodes: array(comment3) }),
+  comments: object({ totalCount: number2(), nodes: array(comment4) }),
   reviews: object({ totalCount: number2(), nodes: array(review) })
 });
 var commentFields = "fullDatabaseId author { login } viewerDidAuthor body createdAt lastEditedAt url";
@@ -44216,7 +44632,7 @@ async function findNamed(caller, pullRequest, name) {
   const page = object({
     comments: object({
       pageInfo: object({ hasPreviousPage: boolean2(), startCursor: string2().nullable() }),
-      nodes: array(comment3)
+      nodes: array(comment4)
     })
   });
   let before = null;
@@ -44447,7 +44863,7 @@ function createDeliverEngine({
         body: string2().trim().min(1).max(65000).describe("Markdown. Replaces the whole earlier text."),
         pullRequest: number2().int().positive().optional().describe("Number of the pull request. Defaults to the branch's. Name it after a merge.")
       }),
-      run: (input, operation) => act((checkout, beforeMutation) => comment4(checkout, input, beforeMutation), input.checkout, operation)
+      run: (input, operation) => act((checkout, beforeMutation) => comment5(checkout, input, beforeMutation), input.checkout, operation)
     }),
     merge: defineDeliverAction({
       description: "Merge the current branch with a merge commit, then remove the merged branch. Use it in place of `gh pr merge` and `git merge`: only the commit you verified is merged, and a branch is removed only while it still ends there. Uses the pull request, or a local merge when the repository has no remote. Repeat it to finish an interrupted cleanup. A local branch with its own worktree stays, and `branchKeptAt` names that worktree. For a squash or a rebase, use `gh pr merge`.",
@@ -44697,7 +45113,7 @@ async function openPullRequest2(checkout, input, beforeMutation) {
     return { status: "success", data: describe2(opened) };
   return refused(created, "PR_NOT_OPENED");
 }
-async function comment4(checkout, { name, body, pullRequest }, beforeMutation) {
+async function comment5(checkout, { name, body, pullRequest }, beforeMutation) {
   const branch = await checkout.branch();
   const { github } = await requireGitHub(checkout, branch);
   const number = pullRequest ?? (branch ? (await github.pullRequest(branch))?.number : undefined) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch ?? "This checkout"} has no pull request. Open one, or name its number.`);
@@ -45057,7 +45473,7 @@ var SMALL_INPUT_BYTES = 2 * 1024 * 1024;
 var MAX_RESPONSE_BYTES = 16000;
 var CURSOR_SPACE = 128;
 var MEGABYTE = 1024 * 1024;
-var SMALL = { megabytes: 1024, seconds: 10 };
+var SMALL2 = { megabytes: 1024, seconds: 10 };
 var LARGE = { megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)), seconds: 60 };
 var LARGEST2 = {
   json: 400 * MEGABYTE,
@@ -45183,7 +45599,7 @@ async function isFolder(where) {
     return;
   }))?.isDirectory() ?? false;
 }
-async function sizeOf(file, where) {
+async function sizeOf3(file, where) {
   let found;
   try {
     found = await stat(where);
@@ -45207,7 +45623,7 @@ async function startOf(where) {
   }
 }
 async function readSnapshot(file, where, largest) {
-  await sizeOf(file, where);
+  await sizeOf3(file, where);
   let bytes;
   const before = await stampOf(where).catch(() => {
     return;
@@ -45251,7 +45667,7 @@ async function readSnapshot(file, where, largest) {
   return { bytes, ...before };
 }
 function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) {
-  const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL;
+  const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL2;
   return new Promise((resolve) => {
     const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", worker], {
       cwd: path4.dirname(worker),
@@ -45324,7 +45740,7 @@ function createFileInspectTool({
       return folders.read(place, { folder: file, match, paths: query.paths, most }, signal);
     }
     const budgetCharacters = estimateCharacters(maxOutputTokens ?? TOKENS);
-    const bytes = await sizeOf(file, where);
+    const bytes = await sizeOf3(file, where);
     const mayBeSmall = bytes < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
       const { bytes } = await readSnapshot(file, where, WHOLE * 4);
@@ -47706,7 +48122,7 @@ function markdownHeadings(text) {
 // src/overview/docs.ts
 var most = { documents: 150, bytes: 1024 * 1024, characters: 80 };
 var isMarkdown = (file) => /\.(?:md|mdx|markdown)$/i.test(file);
-var isDocument = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
+var isDocument3 = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
 async function readDocuments(root, folders) {
   const found = await Promise.all(folders.map(async (folder) => {
     const entries = await readdir4(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
@@ -47725,7 +48141,7 @@ async function filesBelow(root, folder, depth = 0) {
   const entries = await readdir4(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
   const isReadme = (name) => /^(?:readme|index)\./i.test(name);
   const sorted = entries.filter(({ name }) => !/^(?:[._]|node_modules$)/.test(name)).sort((a, b) => Number(isReadme(b.name)) - Number(isReadme(a.name)) || (a.name < b.name ? -1 : 1));
-  const files = sorted.filter((entry) => entry.isFile() && isDocument(entry.name));
+  const files = sorted.filter((entry) => entry.isFile() && isDocument3(entry.name));
   const folders = depth < 4 ? sorted.filter((entry) => entry.isDirectory()) : [];
   const below = folders.map(({ name }) => filesBelow(root, `${folder}/${name}`, depth + 1));
   return [...files.map(({ name }) => `${folder}/${name}`), ...(await Promise.all(below)).flat()];
@@ -58687,7 +59103,7 @@ var instructions = [
   '- Before you write a script or a long shell command, read the dev routines shown at session start, or call repo_env_overview. Run an existing dev routine when one fits. It also names the installed programs, the variables that the repository uses, and the documents in docs/ with their headings. Before you rely on what others may have changed, call it with `parts: ["state"]`: it shows the distance from the remote, the worktrees, the open pull requests and the busy agents.',
   "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
-  "- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and other spellings. With a question, it finds code whose name you do not know.",
+  "- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and every other place, also in prose, paths and longer names. When you do not know the name, ask it a question: it lists functions that may fit, and you call it again with one of their names.",
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
   "- To see what a folder of code or a source file declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. It also reads single functions by name. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole."
 ].join(`

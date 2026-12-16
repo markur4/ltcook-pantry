@@ -660,7 +660,7 @@ place in the pantry are in the
 | Refuses an answer when a file changes during the call | Reads all files at once, and does not check again |
 | Marks in the data for what is missing: search cut off, connection not found, deadline, filter too expensive | Sentences in the answer for what was shortened, left out or could not be read |
 | A report with the number of paths and places that a filter rejected | The number of lines that the filter leaves out |
-| After a description, a second search for the first name it found, and the way to the next places | The four best places show who calls them and what they call |
+| After a description, a second search for the first name it found, and the way to the next places | [A short choice](#answer-a-question-with-a-short-choice-of-functions), from which the agent asks for a name |
 | Locate opens the code around a line | `file_inspect` with `around` |
 | Trace shows the code of every place | The code of the definition, and that of the callers on request |
 | Up to three steps down, in JavaScript and TypeScript | Up to eight steps up or down, also in Python |
@@ -692,7 +692,38 @@ place in the pantry are in the
   edit. In LTCook Classic, reading the files at each call took 0.2 seconds for a rare name, 1.1 for `get`,
   and 4 seconds for eight steps.
 - **Agreed by the owner** on 2026-12-16: the differences in the table, after RE2 and the limit had
-  come back.
+  come back. Until version 0.30.0, the four best places for a question showed who calls them and what they
+  call.
+
+### Answer a question with a short choice of functions
+
+- **Context:** With only a `question`, `code_trace` showed one place for each of 22 files. The first eight
+  came with up to four lines of their text, and four of them with their callers and calls. Agents opened
+  the files anyway and were not faster with it
+  ([issue 84](https://github.com/markur4/ltcook-pantry/issues/84)).
+- **Decision:** The answer is a choice, with one line for each place: 15 functions of the code, also
+  several of one file, and then 8 sections of documents and 5 tests or examples. The agent calls the tool
+  again with a name from it.
+- **Why not more code at once:** In 180 past commits, with the message as the question, a function that the
+  commit changed stood in the first place in 23 % and among the first 15 in 73 %. Code for the first few places
+  would mostly be the wrong code.
+- **Each function is ranked on its own.** The version before ranked blocks of up to 60 lines and kept the best
+  one of each file. It listed a right place for 52 % of the same commits. In four repositories that nobody
+  had used while building this, the share rose from 56 % to 74 %
+  ([results](../evals/RESULTS.md#code_trace-with-only-a-question-2026-12-16)).
+- **Lists of their own for documents and tests:** Both repeat the words of a question. In one list with the
+  code they pushed it down, and tests that came after all code were nearly never seen.
+- **Words count twice as much as ColGREP.** On 94 described functions the weight made hardly a difference. On
+  21 commits, a right place was among the first five in 71 % of the cases. With a place from each ranking in
+  turn, as before, it was in 38 %.
+- **Calls with names keep their ranking.** In a test with renames, the ranking by functions found 10 to 11 of
+  21 files, and the one by blocks 12 to 13.
+- **What the answer no longer shows:** the lines of each place, the callers and calls of the best four, and
+  the names of further files. The second call shows the code, the callers and the calls of the function that
+  the agent chose.
+- **Limits:** No agent has been tested with the new answer, so nothing shows yet that it saves turns. A
+  commit message is not a question that somebody asked, and a function that a commit changed is not
+  the only right one.
 
 ### List every place of a name, sorted by what it is there
 

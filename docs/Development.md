@@ -187,6 +187,7 @@ src/
 │   ├── spelling.ts          The other spellings of a name, and the longer names with it
 │   ├── kinds.ts             Tells a symbol from prose, a path and a link
 │   ├── answer.ts            Writes the answer within a number of characters
+│   ├── choice.ts            Writes the short choice for a question without a name
 │   ├── similar.ts           Joins both rankings for a question
 │   ├── keywords.ts          Ranks by shared words
 │   ├── colgrep.ts           Ranks by meaning, with ColGREP

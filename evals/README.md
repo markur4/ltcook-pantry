@@ -65,6 +65,13 @@ Both scripts call no model and cost nothing. They start the parser that `bun run
   Read and Grep on eight tasks over real files. It rebuilds what Read and Grep return and counts
   the characters of each route.
 
+## Measure the answer to a question without a model
+
+`bun evals/code-trace/commits.ts <checkout>...` calls no model. It takes up to 60 past commits of each kind and
+repository, asks `code_trace` for the message in the state before the commit, and counts how often
+a place that the commit changed is among the first. It ranks by words only, so it needs no
+ColGREP. Three repositories take two to three minutes. Run it before and after a change to the ranking.
+
 ## Compare the names of variables with Bash
 
 `bun evals/overview-variables/compare.ts 2000` calls no model. It writes 2,000 random `.envrc`

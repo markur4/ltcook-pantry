@@ -485,7 +485,7 @@ links to headings, 4 lines
 | By which calls one function reaches another | `names: ["main"]` and `to: "save"` |
 | The code of the callers too | `names` and `code: "callers"` |
 | Which files import a file | `names: ["src/code/code.ts"]` |
-| Code whose name you do not know | `question: "Where are old worktrees cleaned up?"` |
+| Code whose name you do not know | `question: "Where are old worktrees cleaned up?"`, then `names` with [one from the answer](#find-code-whose-name-you-do-not-know) |
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
 | Where a frequent name stands, when the answer says "Too many to show" | `names` and `paths` with one folder |
 | Only a part of the repository | `paths: ["src/**"]`, or `["!tests/**"]` to leave tests out |
@@ -502,6 +502,30 @@ links to headings, 4 lines
   the answer says so.
 - **Permission:** It only reads, so you can allow it with
   `mcp__plugin_pantry_pantry__code_trace`.
+
+### Find code whose name you do not know
+
+Describe what the code does. The agent calls `code_trace` with your question and gets a short choice. It
+then calls the tool again with the name that fits, and gets the code, the callers and the calls. This is a
+part of the answer for `{ "question": "How is a long answer shortened so that it fits?" }` in the
+pantry, without ColGREP and with 24 of its 28 places left out:
+
+```text
+Places that may fit "How is a long answer shortened so that it fits?", the best first in each list (found by words only, because ColGREP is not installed):
+code
+  src/files/inspect/engine.ts:1085-1096 showBeginning | Fills what is left of the answer with the beginning of a text that did not fit.
+  src/code-trace/answer.ts:75-83 stepsOf | As many steps as fit.
+documents
+  docs/Explanations.md:397-431 Code tracing
+tests and examples
+  tests/code-trace.test.ts:533-549 a long list gives up details, never places, and always says so
+These are guesses. Call code_trace again with a name from here, such as names: ["showBeginning"], to see its code, who calls it and what it calls. Where several share that name, add the file with paths.
+```
+
+- **The words after the name** are the first sentence of its comment. Without a comment, they are the line
+  that shares most words with the question.
+- **The best place is often not the first one**, so read the whole choice.
+- **For more documents or tests**, name their folder with `paths`, such as `["docs/**"]`.
 
 ## Search and read the web
 
