@@ -442,6 +442,12 @@ place in the pantry are in the
   in 35 of 35 runs, and in 22 of 35 without the pantry ([results](../evals/RESULTS.md#repository-overview-2026-12-16)).
 - **Every part is on by default.** `PANTRY_OVERVIEW_SKIP` switches parts off. An agent that
   lacks a fact does not know that it could switch it on.
+- **An agent can ask for single parts.** `parts` names them, and each then gets more room. The
+  variable and the input answer two questions: the variable says what every session starts
+  with, before an agent can ask, and `parts` says what an agent needs now. A part that is asked
+  for is therefore shown although the variable switches it off. `state` is not shown unasked,
+  because it waits for the remote. A part that has nothing to show says so, so that silence
+  never looks like an answer.
 - **Length:** The hook has 10,000 characters in Claude Code, and the overview gets 7,000 of
   them. The headings go first, because the file names alone still lead to a document.
 - **Alternatives:** A tool for each part, which would add five descriptions to every session.
@@ -451,8 +457,8 @@ place in the pantry are in the
   context pays for it at each session start and compaction.
 - **Limits:** The benefit of the system line, the programs and the variables is not measured.
   Codex has not been tried with the hook, and it runs a plugin's hooks only after the user
-  trusts them. The state of the repository comes only from the hook, so Codex lacks it without
-  that trust. `.env` files in other subfolders are not listed. macOS is not tried.
+  trusts them. Without that trust, an agent in Codex has to ask for the overview and for the
+  state of the repository. `.env` files in other subfolders are not listed. macOS is not tried.
 
 ### Show the repository's dev routines unasked
 
@@ -487,7 +493,16 @@ place in the pantry are in the
   state has no folder map. The logs do not show how often an outdated checkout did harm.
 - **Decision:** The session-start hook prints the distance from the remote, the worktrees,
   the three open pull requests that were updated last, and the busy Claude Code sessions.
-  It has no tool of its own. `git_deliver_status` answers for one branch later on.
+  `repo_env_overview` shows the same text again with `parts: ["state"]`.
+- **Refresh on request:** The first version had no tool for the state. It told the agent to
+  check again, and no tool could do that: `git_deliver_status` knows one branch and no other
+  agent. The heading now names the call.
+- **The session that asks:** It is busy too, and must not appear as another agent. The hook
+  receives the session's ID. The tool does not, and the ID changes with `/clear`, so the tool
+  leaves out the session whose process has started it.
+- **Marked as read-only:** The tool changes no file of the checkout. `state` updates the
+  remote-tracking branches that it compares, as the hook does at every session start without
+  asking. An approval for each look would keep agents from looking.
 - **Ask first, then fetch:** The hook first asks the remote for the newest commit of each
   branch, which took 0.8 s for a repository of 280 MB. It then fetches only the branches that
   it compares, for at most 5 s. In that repository the fetch of `main` alone took 25 s, so no
@@ -508,7 +523,7 @@ place in the pantry are in the
 - **Titles from outside:** Anyone can open a pull request in a public repository. Its title
   would enter every session without being asked for, so it is shown only for owners,
   members and collaborators.
-- **Alternatives:** A tool on request, which an agent calls only when it already suspects
+- **Alternatives:** Only a tool on request, which an agent calls only when it already suspects
   something. Codex sessions from their log files, left out until somebody misses them.
 - **Trade-offs:** The text has about 1,000 to 1,900 characters in the repositories tried,
   per session start and compaction. The hook takes about 1 to 1.5 s in WSL, and about as

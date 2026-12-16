@@ -11,9 +11,9 @@ import { readVariables, variableLevels, variableLines } from './variables.js';
 /** The variable that names the parts to leave out. */
 export const SKIP_VARIABLE = 'PANTRY_OVERVIEW_SKIP';
 
-/** The parts that somebody can switch off. `state` is only shown when a session starts. */
-const parts = ['programs', 'variables', 'routines', 'docs', 'state'] as const;
-type Part = (typeof parts)[number];
+/** The parts that somebody can switch off or ask for. `state` is read by `repositoryState`. */
+export const parts = ['programs', 'variables', 'routines', 'docs', 'state'] as const;
+export type Part = (typeof parts)[number];
 
 /** The parts named in a text such as `programs, docs`. */
 export function skippedParts(text = ''): { skip: ReadonlySet<Part>; unknown: string[] } {
@@ -67,7 +67,7 @@ export async function readOverview({
   return { system, programs, variables, routines, docs };
 }
 
-/** The most that the variables may take of the budget. */
+/** The most that the variables may take of the budget when other parts need room too. */
 const variableShare = 0.4;
 
 /**
@@ -80,20 +80,22 @@ export function overviewText(
 ): { text: string; shortened: boolean } {
   const wanted = filter?.trim().toLowerCase() || undefined;
   const direnv = programs && programs.found.includes('direnv');
-  const room = Math.floor(budget * variableShare);
-  const variableTexts = variableLevels.map((most) =>
+  const opening = [
+    ['Overview of this repository and its environment.', ...system].join('\n'),
+    programs ? programLines(programs, wanted).join('\n') : '',
+  ].filter(Boolean);
+  // > Each part ends with an empty line.
+  const size = (texts: readonly string[]) => texts.reduce((sum, text) => sum + text.length + 2, 0);
+  const shared = routines || docs.documents.length;
+  const room = shared ? Math.floor(budget * variableShare) : budget - size(opening);
+  const levels = shared ? variableLevels : [Infinity, 200, ...variableLevels];
+  const variableTexts = levels.map((most) =>
     variableLines(variables, { wanted, direnv, most }).join('\n'),
   );
   const named =
     variableTexts.find((text) => text.length <= room) ??
     cut(variableTexts.at(-1)!, room, 'More variables are not listed.');
-  const facts = [
-    ['Overview of this repository and its environment.', ...system].join('\n'),
-    programs ? programLines(programs, wanted).join('\n') : '',
-    named,
-  ].filter(Boolean);
-  // > Each part ends with an empty line.
-  const size = (texts: readonly string[]) => texts.reduce((sum, text) => sum + text.length + 2, 0);
+  const facts = [...opening, named].filter(Boolean);
 
   const documents = documentLevels.map((level) => documentLines(docs, level, wanted).join('\n'));
   const names = documents.at(-1)!;

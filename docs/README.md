@@ -57,7 +57,7 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [Glossary skill](Explanations.md#the-three-methods) | `plugin/skills/glossary/SKILL.md` | The built skill that gives agents the work terms. |
 | [Repository overview](Explanations.md#repository-overview) | `repo_env_overview` in `src/overview/` | What an agent should know before it starts: the system, programs, names of environment variables, dev routines and documents. |
 | [Dev routine](Explanations.md#dev-routines) | `just` recipe, package script, command of a Python project, or script in a folder such as `agents/dev/` or `scripts/` | A command that a repository keeps for a recurring job. |
-| [Repository state](Explanations.md#repository-state) | `src/repository/` | Where the branch, the worktrees, the pull requests and the busy agents of a repository stand when a session starts. |
+| [Repository state](Explanations.md#repository-state) | `src/repository/` | Where the branch, the worktrees, the pull requests and the busy agents of a repository stand, when a session starts and later on request. |
 | [Session-start hook](Explanations.md#the-server) | `plugin/hooks/hooks.json` | Puts the repository overview and the repository state into the context of a Claude Code session. |
 | [Deliver](Explanations.md#deliver) | The six `git_deliver_*` tools in `src/deliver/` | Commit, push, pull request, comment and merge by fixed rules. |
 | [Seam, engine and host](Explanations.md#engine-host-and-seam) | `src/deliver/seam.ts`, `src/deliver/engine.ts` | The contract of Deliver, the part that delivers, and the part that says who may. |

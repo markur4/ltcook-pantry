@@ -167,8 +167,9 @@ that a document answers its question. The pantry therefore shows it an overview 
 
 1. The **session-start hook** puts the overview into the context when a Claude Code session
    starts, resumes, is cleared or is compacted.
-2. The tool **`repo_env_overview`** returns the same overview on request, longer and
-   optionally filtered.
+2. The tool **`repo_env_overview`** returns the same overview on request, longer, and
+   optionally only some `parts` of it or what contains a text. It also refreshes the
+   [repository state](#repository-state).
 
 | Part | What it says | Where it comes from |
 | --- | --- | --- |
@@ -190,11 +191,13 @@ that a document answers its question. The pantry therefore shows it an overview 
   direnv's hook. Plain `bash -c`, which agents often use, has no such hook, and can then run
   another Python than your terminal. The overview names the command that always loads it.
 - **Every part is on by default.** [`PANTRY_OVERVIEW_SKIP`](References.md#environment-variables)
-  switches single parts off.
+  switches single parts off, which saves room in every session. An agent that names such a
+  part in `parts` still gets it.
 - **It stays short.** When the text gets too long, the headings of the documents go first, and
   then the comments and parameters of the dev routines. Headings come back where this leaves
-  room. The variables never take more than 40 % of the space. The text then says that the
-  tool shows more.
+  room. The variables never take more than 40 % of the space, unless the dev routines are left
+  out and no documents are shown. When something is missing, the text says that the tool shows
+  more, and the tool says that fewer parts show more.
 
 The [example](EXAMPLES.md#the-overview-without-claude-code) shows a complete text, and the
 [Design](Design.md#show-the-repository-and-its-environment-in-one-overview) has the reasons.
@@ -226,7 +229,8 @@ Design explains [why it comes unasked](Design.md#show-the-repositorys-dev-routin
 An agent sees the files in front of it, but not that they are outdated or that another
 agent is changing the same repository. The session-start hook therefore prints the
 repository state after the [overview](#repository-overview), when a session starts, resumes,
-is cleared or is compacted:
+is cleared or is compacted. Later, and in a harness without the hook, an agent gets it from
+`repo_env_overview` with `parts: ["state"]`:
 
 | Part | What it says | Where it comes from |
 | --- | --- | --- |
@@ -235,15 +239,15 @@ is cleared or is compacted:
 | Pull requests | The three open ones that were updated last, drafts included | GitHub CLI |
 | Busy agents | Up to six other busy Claude Code sessions, since when, and where each was started | The files that Claude Code keeps per session |
 
-- **It changes while you work.** The text carries its time and asks the agent to check
-  again. `git_deliver_status` gives the newest facts about one branch.
+- **It changes while you work.** The text carries its time and names the call that refreshes
+  it. `git_deliver_status` gives the checks and comments of one branch.
 - **A session's folder does not say where it works.** A session that was started in one
   repository often works in another. The list therefore names the busy sessions that the
-  hook can find, those of this repository first. It finds the sessions on the other side of
-  WSL only when the repository or the hook runs in WSL. The worktrees show where files change.
+  pantry can find, those of this repository first. It finds the sessions on the other side of
+  WSL only when the repository or the pantry runs in WSL. The worktrees show where files change.
 - **Only Claude Code sessions have a name here.** Codex, Pi and people leave their trace in
   the dates of the worktrees.
-- **An outdated checkout is named, also when the fetch is too slow.** The hook first asks the
+- **An outdated checkout is named, also when the fetch is too slow.** The pantry first asks the
   remote for its newest commits, and fetches only the branches that it compares. In a large
   repository this can take longer than a session start may wait. The text then says
   "behind" or "at least 13 commits behind", and tells the agent to run `git fetch`.
