@@ -58,7 +58,8 @@ export function createLocalService({
 }: LocalServiceOptions): LocalService {
   // > Calls that arrive while the container starts wait for the same start.
   let starting: Promise<Address> | undefined;
-  // > A container outlives an update of the pantry, so its image is looked at once.
+  // > A container outlives an update of the pantry, so its image is looked at once. A service without
+  // > a Containerfile keeps its container, and its image is never looked at.
   let current = !containerfile;
 
   async function start(workspace: string, signal: AbortSignal): Promise<Address> {
@@ -82,10 +83,12 @@ export function createLocalService({
             signal,
             timeoutSeconds: 60,
           });
-          const text = /no such container/i.test(again.stderr) ? failed.text : excerpt(again);
+          const { step, what, text } = /no such container/i.test(again.stderr)
+            ? failed
+            : { step: 'start', what: `container ${container}`, text: excerpt(again) };
           if (again.code !== 0)
             return {
-              problem: `${engine} could not ${failed.step} the ${failed.what}${where}: ${text}\nFix that, ${instead}`,
+              problem: `${engine} could not ${step} the ${what}${where}: ${text}\nFix that, ${instead}`,
             };
         }
       }
@@ -116,6 +119,8 @@ export function createLocalService({
     );
     const used = shown.stdout.trim();
     if (shown.code !== 0 || !used || used === image) return;
+    // > Without a new image, the earlier container goes on, for example while GitHub is away.
+    if (await build(place, engine, signal)) return;
     await run(place, engine, ['rm', '--force', container], limits);
     // !! Only an image that the pantry built. Another container may still need it, then it stays.
     if (used.startsWith(image.slice(0, image.lastIndexOf(':') + 1)))

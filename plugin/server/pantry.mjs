@@ -17680,10 +17680,10 @@ function createLocalService({
             signal,
             timeoutSeconds: 60
           });
-          const text = /no such container/i.test(again.stderr) ? failed.text : excerpt(again);
+          const { step, what, text } = /no such container/i.test(again.stderr) ? failed : { step: "start", what: `container ${container}`, text: excerpt(again) };
           if (again.code !== 0)
             return {
-              problem: `${engine} could not ${failed.step} the ${failed.what}${where}: ${text}
+              problem: `${engine} could not ${step} the ${what}${where}: ${text}
 Fix that, ${instead}`
             };
         }
@@ -17707,6 +17707,8 @@ Fix that, ${instead}`
     const shown = await run(place, engine, ["inspect", "--format", "{{.Config.Image}}", container], limits);
     const used = shown.stdout.trim();
     if (shown.code !== 0 || !used || used === image)
+      return;
+    if (await build(place, engine, signal))
       return;
     await run(place, engine, ["rm", "--force", container], limits);
     if (used.startsWith(image.slice(0, image.lastIndexOf(":") + 1)))

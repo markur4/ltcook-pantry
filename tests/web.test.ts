@@ -509,6 +509,8 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
   const calls: string[] = [];
   let recipe = '';
   let old = '';
+  let built = false;
+  let online = true;
   const run = Object.assign(
     async (
       _: Place,
@@ -517,8 +519,13 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
       { input = '' }: { input?: string } = {},
     ) => {
       calls.push(`${command} ${args[0]}`);
-      if (args[0] === 'start' || args[0] === 'image') return result(125);
-      if (args[0] === 'build') recipe = input;
+      if (args[0] === 'start') return state.up ? result(0) : result(125, '', 'no such container');
+      if (args[0] === 'image') return result(built ? 0 : 125);
+      if (args[0] === 'build') {
+        if (!online) return result(125, '', 'no network');
+        recipe = input;
+        built = true;
+      }
       if (args[0] === 'run') {
         expect(args).toContain(CRAWL4AI_CONTAINER);
         expect(args.at(-1)).toBe(CRAWL4AI_IMAGE);
@@ -553,14 +560,26 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
   );
   state.words = 160;
 
-  // > After an update of the pantry, a running container of an older image makes way.
+  // > After an update of the pantry, a running container of an older image makes way, but only
+  // > once the new image is there.
   old = 'localhost/pantry-crawl4ai:0.0.1-1';
+  built = false;
+  online = false;
   calls.length = 0;
-  const [, updated] = webTools(base, {
-    crawl4ai: createCrawl4ai({ run, environment: {}, platform: 'linux', local }),
-  });
-  expect(await updated!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
-  expect(calls).toEqual(steps('inspect', 'rm', 'rmi', 'start', 'image', 'build', 'run', 'inspect'));
+  const update = async () => {
+    const [, updated] = webTools(base, {
+      crawl4ai: createCrawl4ai({ run, environment: {}, platform: 'linux', local }),
+    });
+    expect(await updated!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
+  };
+  await update();
+  expect(calls).toEqual(steps('inspect', 'image', 'build', 'start', 'inspect'));
+  online = true;
+  calls.length = 0;
+  await update();
+  expect(calls).toEqual(
+    steps('inspect', 'image', 'build', 'rm', 'rmi', 'start', 'image', 'run', 'inspect'),
+  );
 });
 
 test('a Crawl4AI that is still being built, or is off, is named in the answer', async () => {

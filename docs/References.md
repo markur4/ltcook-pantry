@@ -222,7 +222,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Stored web answers | The newest 200, until the server stops |
 | A quote for `web_verify` | At least three words |
 | SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. After the start, the first search waits up to 60 seconds for it to answer. A start that downloads the image takes longer. A SearXNG on `127.0.0.1` that you named gets 10 seconds to become ready. |
-| Crawl4AI container | Named `pantry-crawl4ai`, answers on `127.0.0.1:11236` and reads two pages at a time. A page waits up to 50 seconds for the container, and up to ten for its own text to stop growing. Fewer than 20 words count as not read. The image is `localhost/pantry-crawl4ai:0.9.6-1`. An update of the pantry with another image replaces both. |
+| Crawl4AI container | Named `pantry-crawl4ai`, answers on `127.0.0.1:11236` and reads two pages at a time. A page waits up to 50 seconds for the container, and up to ten for its own text to stop growing. Fewer than 20 words count as not read. The image is `localhost/pantry-crawl4ai:0.9.6-1`. An update of the pantry with another image replaces this container. SearXNG keeps its container across updates, so `podman rm -f pantry-searxng` makes the next search start one from the pinned image. |
 | File for `web_code_fetch` | 2 MiB, text only |
 
 <br>
