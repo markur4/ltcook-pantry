@@ -155,9 +155,10 @@ replaces a table of your own:
 ```markdown
 ## Work terms
 
-Design, Plan, Pass-Preparation, Pass, Task, Step and Action have fixed meanings. The
+Design, Plan, Pass-Preparation, Job, Pass, Task, Step and Action have fixed meanings. The
 `pantry:glossary` skill defines them, and no other file does. Read it before you plan,
-assign, review or report work. In Pi the skill is called `glossary`.
+assign, review or report work, and before you open an issue or a pull request. In Pi the
+skill is called `glossary`.
 ```
 
 The [guide](How-To-User-Guides.md#use-the-work-terms-in-your-own-instructions) explains

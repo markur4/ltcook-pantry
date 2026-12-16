@@ -17,7 +17,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
-## [0.32.0] - 2026-12-16
+## [0.33.0] - 2026-12-16
 
 ### ✨ Added
 
@@ -30,12 +30,32 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 - A `code_trace` answer shows the text of these places while they fit in about 4,000 characters. After that it
   shows line numbers, and then the counts of before. A typical answer about a function grows by a fifth.
-- `code_trace` only counts web addresses, unless nothing else has the name.
+- `code_trace` only counts web addresses, unless nothing else has the name, and other spellings in lock files.
 
 ### 🐛 Fixed
 
 - `code_trace` finds a name of several words also where a line break splits it, when you ask for it exactly as it is written.
 - `code_trace` and `file_inspect` treat `pylock.toml` as a generated file, like other lock files.
+
+## [0.32.0] - 2026-12-16
+
+### ✨ Added
+
+- The glossary defines **Job**: everything from your approval until the work is Done, Failed or
+  cancelled. It also says when to split a Pass and what the labels `effort/E1` to `effort/E3` mean.
+- The glossary sets one form for the titles of pull requests. Those of a Plan with several Passes
+  begin with the Plan and the Pass, such as `[Plan #84 | Pass 2 of 4]`, and the Plan has an issue
+  that lists them.
+- The `plan` skill looks for open issues about the same files and includes the small ones.
+
+### 🛠️ Changed
+
+- **Breaking:** 💥 A **Pass** is a change that is merged on its own, and a **Task** is a part of it. A
+  Plan starts with one Pass and splits it only for one of three reasons. Before, a split was allowed
+  whenever parts could be integrated independently. If your repository explains the effort labels by
+  how well issues can be batched, replace that text with a link to the glossary. Then check the open
+  issues: the old `effort/E1`, which deserved its own Pass, is `effort/E2` now. Only an issue that
+  needs several Passes is `effort/E1`.
 
 ## [0.31.0] - 2026-12-16
 

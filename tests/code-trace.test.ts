@@ -530,8 +530,8 @@ test('every spelling of a name is listed, also across a line break and in new fi
   );
   expect(guarded.replaceAll('"s3cret"', '')).not.toContain('=s3cret');
   const word = await ask({ names: ['heat'] });
-  expect(word).toContain('\nother spellings in files that may hold secrets: HEAT 1');
-  expect(word).not.toContain('.env:');
+  expect(word).toEndWith('\nother spellings\n  HEAT: 1 line in 1 file');
+  expect(word).not.toMatch(/\.env:|secrets/);
   expect(await ask({ names: ['oven state'] })).toContain('.env:1-2: hidden, because');
   expect(await ask({ names: ['freezer'] })).toStartWith(
     'freezer: no file contains it in any spelling.',

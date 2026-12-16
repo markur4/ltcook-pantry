@@ -11,6 +11,7 @@ Progress and evidence go in `TODO.md`, not in this Plan.
 -->
 
 - **Design:** <Authoritative Design reference and revision>
+- **Issue:** <With several Passes: the Plan's own issue, whose number stands in the title of every pull request. Otherwise the issue that the Pass closes, if there is one>
 - **Revision:** <Exact revision of this text>
 - **Status:** <Draft / Presented for approval / Approved>
 - **Approved revision:** <After approval: the revision, and the commit or comment that keeps it>
@@ -60,7 +61,7 @@ Progress and evidence go in `TODO.md`, not in this Plan.
 - **Git Strategy:** <Branch and worktree strategy; worktree path, by default `$AGENT_WORKTREES/<repo>/<branch>`>
 - **Commits:** <Commit boundaries, conventions, and signing requirements>
 - **Push:** <Remote, branch, and push strategy>
-- **PR:** <Draft PR and review strategy>
+- **PR:** <Title, draft PR and review strategy>
 - **Merge:** <Merge conditions and authorization>
 - **Release:** <Versioning, changelog, migration, and deployment decisions>
 - **User Availability:** <Required approvals, signing, and expected interaction>

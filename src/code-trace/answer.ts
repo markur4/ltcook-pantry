@@ -526,20 +526,9 @@ function byKind(
         ),
       ];
     });
-  const hidden = [...(spellings?.same ?? [])].flatMap(([form, files]): [string, number][] => {
-    const own = others.places.filter(
-      (place) => guarded(place) && files.get(place.file)?.includes(place.line),
-    );
-    return own.length > 0 ? [[form, own.length]] : [];
-  });
-  const built = (file: string, line: number) =>
-    (spellings?.generated.has(file) ?? false) && !isLockFile(file) && view.allows(file, line);
   const full = [
     ...written(true),
-    ...counted('other spellings in files that may hold secrets', new Map(hidden), view),
-    ...(spellings && !isWord(name)
-      ? formsIn('other spellings in generated files', spellings, { ...view, allows: built }, 0)
-      : []),
+    ...(spellings ? unlisted(name, spellings, view) : []),
     ...(spellings
       ? counted('longer names that have it inside of another word', spellings.inside, view)
       : []),
@@ -549,6 +538,23 @@ function byKind(
     .map((level) => [...written(false), ...(spellings ? spelled(spellings, view, level) : [])])
     .find((lines) => lengthOf(lines) <= most);
   return { ...(lengthOf(full) <= most ? { full } : {}), ...(short ? { short } : {}) };
+}
+
+/**
+ * The other spellings in files whose lines are not shown. Those of an everyday word are counted for
+ * all files together, so that nothing tells whether one of them may hold secrets.
+ */
+function unlisted(name: string, spellings: Spellings, view: View): string[] {
+  const { same, generated } = spellings;
+  if (!isWord(name)) {
+    const allows = (file: string, line: number) =>
+      generated.has(file) && !isLockFile(file) && view.allows(file, line);
+    return formsIn('other spellings in generated files', spellings, { ...view, allows }, 0);
+  }
+  const files = [...same.values()].flatMap((places) => [...places.keys()]);
+  return files.some((file) => generated.has(file) || holdsSecrets(file))
+    ? formsIn('other spellings', spellings, view, 2)
+    : [];
 }
 
 /** The lines of a file with secrets, and which of them have another spelling than the one asked for. */
