@@ -15,7 +15,7 @@ keeps deferred work at the end. Follow the
    2. [P2 / E2 - Explain how the parts that an agent names work together](#issue-90)
    3. [P2 / E2 - Find every place of a rename](#issue-85)
    4. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
-   5. [P3 / E2 - Show that a question saves agents work](#issue-84)
+   5. [P3 / E2 - Make agents ask when they do not know a name](#issue-84)
    6. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
@@ -72,13 +72,12 @@ keeps deferred work at the end. Follow the
 
 <a id="issue-84"></a>
 
-## P3 / E2 [Feature] - _Show that a question saves agents work_
+## P3 / E2 [Feature] - _Make agents ask when they do not know a name_
 
-- **Problem:** `code_trace` with only a `question` returns a short choice of names since version
-  0.31.0. It names a right function more often than before, but no agent has been tested with it. The one
-  existing eval case also asks the agent to explain three long files, so it can hardly show a gain.
-- **Expected outcome:** Agents that ask `code_trace` a question need fewer turns or less text for
-  equally good answers, measured with questions that only ask where something is.
+- **Problem:** Haiku 5.5 asked `code_trace` a question in 1 of 22 runs. When told to, it needed a third fewer
+  turns than without the pantry, but no fewer than with the longer answer before 0.31.0.
+- **Expected outcome:** Agents ask `code_trace` by themselves when they do not know a name, and answer as
+  often correctly as without it, in fewer turns.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/84
 
 <a id="issue-19"></a>

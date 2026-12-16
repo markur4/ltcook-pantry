@@ -67,10 +67,44 @@ instructions named it in place of several `cat`, `sed -n` or `grep`.
 - **Cost:** 18 runs for $0.79 at list prices.
 - **Limits:** Few runs, one task for a folder, and two for several files. Opus 5.5 did not try the draft.
 
+## `code_trace` with only a question, with agents, 2026-12-16
+
+**Agents that began with a question to `code_trace` needed about a third fewer turns and half the text.
+The short choice of 0.31.0 was not better at this than the answer of 0.30.0, and without being told to,
+Haiku 5.5 hardly ever asked.**
+
+22 questions about LTCook Classic and AppRC that only ask where something is, one run of Haiku 5.5 for each question and
+arm. 12 describe a function without its name, drawn at random from those not used for choosing the ranking.
+10 are messages of past commits, and the agent had to say where the change belongs. A script checked whether
+the answer names a right function. "Told" means that the prompt said to start by asking `code_trace` a question.
+
+| Arm | Right function | Turns | Characters read | Cost per run | Asked only a question |
+| --- | --- | --- | --- | --- | --- |
+| Without the pantry | 21 of 22 | 9.3 | 37,704 | 1.09 ct | – |
+| 0.30.0 | 17 of 22 | 9.4 | 28,385 | 1.06 ct | 2 of 22 |
+| 0.31.0 | 17 of 22 | 10.6 | 30,946 | 1.17 ct | 1 of 22 |
+| 0.30.0, told | 18 of 22 | 6.5 | 13,835 | 0.77 ct | 22 of 22 |
+| 0.31.0, told | 19 of 22 | 6.1 | 17,357 | 0.79 ct | 22 of 22 |
+
+- **The rule was set before the runs:** 0.31.0 saves work if it is right about as often and needs at least 10 % fewer
+  turns or less text than both other arms. It does not meet the rule, because it did not beat 0.30.0.
+- **Told, 0.31.0 against no pantry:** 35 % fewer turns (95 % range 23 to 45) and 54 % less text (46 to 62).
+- **Told, 0.31.0 against 0.30.0:** 6 % fewer turns (from 27 % fewer to 20 % more) and 25 % more text (from 4 % less to
+  67 % more). So no difference is shown. The second call is the likely reason for the text: 19 of 22 agents
+  made one with a name, against 6 of 22 with 0.30.0.
+- **Right answers:** The arms with the pantry were right less often than the one without. With one run for
+  each question this may be chance, but it is not shown that the answers are equally good. For the 12
+  descriptions, 0.31.0 told and no pantry were right in all 12, and 0.30.0 told in 10.
+- **The two arms that were told** were added after a trial with one question, in which no agent used the tool.
+- **Limits:** One model and one run for each question and arm. A commit can have more right places than those it
+  changed. The search index was complete before each run.
+- **Cost:** 110 runs for $1.07 at list prices.
+- **How:** `claude -p` with a shell and isolated settings, as for the runs with a shell below.
+
 ## `code_trace` with only a question, 2026-12-16
 
-**The short choice of 0.31.0 names a right place more often than the answer before, and is shorter. No
-agent has used it yet, so nothing shows that it saves turns or text.** These tests call no model.
+**The short choice of 0.31.0 names a right place more often than the answer before, and is shorter.
+With agents, it was not better than that answer ([results](#code_trace-with-only-a-question-with-agents-2026-12-16)).** These tests call no model.
 
 **Past commits.** The question is the message of a commit, and a place is right when that commit changed it.
 Both versions saw the repository as it was before the commit and ranked by words only. "Known" are LTCook
