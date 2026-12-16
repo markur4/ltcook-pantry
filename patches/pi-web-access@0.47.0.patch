@@ -13,7 +13,7 @@ index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed
  	} catch (err) {
  		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
-index c958782dd414f0eb4176e27587ba9b14f389da74..62f7e15c98e3178a33c0f5df99cc6153c19ff8ec 100644
+index c958782dd414f0eb4176e27587ba9b14f389da74..d1de21bf4fc62f26c3234f66da6578ef931c97af 100644
 --- a/extract.ts
 +++ b/extract.ts
 @@ -1127,7 +1127,7 @@ export async function extractContent(
