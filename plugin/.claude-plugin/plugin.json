@@ -1,6 +1,6 @@
 {
   "name": "pantry",
-  "version": "0.34.0",
+  "version": "0.34.1",
   "description": "Design, plan and goal methods, an overview of the repository at session start, and tools that commit, push and merge by fixed rules.",
   "author": { "name": "markur4" },
   "repository": "https://github.com/markur4/ltcook-pantry",

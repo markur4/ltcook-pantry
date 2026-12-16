@@ -17,6 +17,13 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.34.1] - 2026-12-16
+
+### 🐛 Fixed
+
+- The glossary says what happens with an `effort/E2` issue that asks only for an answer or a decision and changes no
+  file: the answer in the issue takes the place of the Pass. Before, such an issue needed a Pass with nothing to merge.
+
 ## [0.34.0] - 2026-12-16
 
 ### ✨ Added
