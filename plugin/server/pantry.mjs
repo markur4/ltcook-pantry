@@ -14702,7 +14702,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.26.0",
+  version: "0.27.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -14711,7 +14711,7 @@ var package_default = {
     "./deliver/comments": "./src/deliver/comments.ts",
     "./deliver/engine": "./src/deliver/engine.ts",
     "./deliver/seam": "./src/deliver/seam.ts",
-    "./dev-routines/tool": "./src/dev-routines/tool.ts",
+    "./overview/tool": "./src/overview/tool.ts",
     "./place/run": "./src/place/run.ts"
   },
   scripts: {
@@ -16343,309 +16343,6 @@ function merged(data, left) {
   return left.length ? { status: "partial", code: "MERGED_CLEANUP_LEFT", data: { ...data, left } } : { status: "success", data };
 }
 
-// src/dev-routines/list.ts
-import { access, readdir, readFile as readFile2 } from "node:fs/promises";
-import path3 from "node:path";
-var levels = ["full", "signatures", "names"];
-async function listDevRoutines({
-  run,
-  place,
-  signal,
-  filter,
-  budget = 6000
-}) {
-  const root = await checkoutRoot(place) ?? place;
-  const within = relative(root, place.directory);
-  const found = await Promise.all((within ? [within, ""] : [""]).map((folder) => sourcesIn(run, root, folder, signal)));
-  const wanted = filter?.trim().toLowerCase();
-  const sources = found.flat().filter(({ title }, index, all) => all.findIndex((other) => other.title === title) === index).map((source) => !wanted || source.title.toLowerCase().includes(wanted) ? source : { ...source, entries: select(source.entries, wanted) }).filter(({ entries, problem }) => entries.length > 0 || problem !== undefined);
-  if (sources.length === 0)
-    return wanted ? { text: `No dev routine matches "${filter}".`, shortened: false } : undefined;
-  const there = await run.commandLine(root, "<command>");
-  const opening = [
-    "Dev routines in this repository. Check here before you write a script.",
-    ...root.distro ? [`The repository is inside WSL. From this session, run a command there with: ${there}`] : within ? [
-      `This session is in ${within}/. Run a command from the root with: cd "${root.directory}"; <command>`
-    ] : []
-  ];
-  let text = "";
-  for (const level of levels) {
-    const closing = {
-      full: [],
-      signatures: ["Comments are left out to save space. A filter shows them."],
-      names: ["Parameters and comments are left out to save space. A filter shows them."]
-    }[level];
-    text = [...opening, ...sources.flatMap((source) => render(source, level)), ...closing].join(`
-`);
-    if (text.length <= budget)
-      return { text, shortened: level !== "full" };
-  }
-  const cut = text.slice(0, budget - 60);
-  return {
-    text: `${cut.slice(0, cut.lastIndexOf(`
-`))}
-The list is cut here. A filter shows the rest.`,
-    shortened: true
-  };
-}
-async function checkoutRoot(place) {
-  const { dirname } = place.distro ? path3.posix : path3;
-  let { directory } = place;
-  for (;; ) {
-    const here = { ...place, directory };
-    const isRoot = await access(hostPath(here, ".git")).then(() => true, () => false);
-    if (isRoot)
-      return here;
-    if (dirname(directory) === directory)
-      return;
-    directory = dirname(directory);
-  }
-}
-function relative(place, target) {
-  return (place.distro ? path3.posix : path3).relative(place.directory, target).replaceAll(path3.sep, "/");
-}
-var inFolder = (folder) => folder ? `, in ${folder}/` : "";
-async function sourcesIn(run, root, folder, signal) {
-  let files = [];
-  let just;
-  try {
-    files = await readdir(hostPath(root, folder));
-  } catch (error) {
-    const title = folder ? `${folder}/justfile` : "justfile";
-    if (!isMissing(error))
-      just = { title, entries: [], problem: "The folder cannot be read." };
-  }
-  const justfile = files.find((name) => /^\.?justfile$/i.test(name));
-  if (justfile)
-    just = await justSource(run, root, folder, signal, justfile);
-  const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 && !entry.folder.startsWith("..") ? [entry.folder] : []);
-  const manager = managerOf(files) ?? (folder ? managerOf(await readdir(hostPath(root, "")).catch(() => [])) : undefined) ?? "npm";
-  const [agents, ...packages] = await Promise.all([
-    agentSource(root, folder),
-    ...[folder, ...modules].map((name) => packageSource(root, name, manager))
-  ]);
-  return [just, ...packages, agents].filter((source) => source !== undefined);
-}
-function managerOf(files) {
-  return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
-}
-async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path3.posix : path3).join(place.directory, name);
-  const place = { ...root, directory: join(root, folder) };
-  const title = folder ? `${folder}/${justfile}` : justfile;
-  const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
-    signal,
-    timeoutSeconds: 20
-  });
-  const [result, dumped] = await Promise.all([
-    just("--list", "--list-submodules"),
-    just("--dump", "--dump-format", "json")
-  ]);
-  const firstError = result.stderr.split(`
-`).find((line) => line.trim()) ?? "";
-  const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not answer within 20 s." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
-  return problem === undefined ? {
-    title,
-    runWith: `just <recipe>${inFolder(folder)}`,
-    entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout))
-  } : { title, entries: [], problem };
-}
-var moduleSchema = object({
-  source: string2().nullish(),
-  modules: record(string2(), lazy(() => moduleSchema)).optional()
-});
-function moduleFiles(root, dump) {
-  const files = new Map;
-  const visit = ({ modules = {} }, above) => {
-    for (const [name, module] of Object.entries(modules)) {
-      const names = [...above, name];
-      if (module.source)
-        files.set(names.join(" "), relative(root, module.source));
-      visit(module, names);
-    }
-  };
-  try {
-    visit(moduleSchema.parse(JSON.parse(dump)), []);
-  } catch {}
-  return files;
-}
-function parseJustList(list, folder, moduleFiles) {
-  const entries = [];
-  const modules = [];
-  let above;
-  for (const line of list.split(`
-`)) {
-    const indent = line.length - line.trimStart().length;
-    const text = line.trim();
-    if (!text || indent === 0)
-      continue;
-    const depth = Math.round(indent / 4);
-    modules.splice(Math.max(depth - 1, 0));
-    if (text.startsWith("#"))
-      above = text.replace(/^#\s*/, "");
-    else if (/^\[.*\]$/.test(text))
-      entries.push({ kind: "group", depth, text });
-    else if (/^[A-Za-z_][\w-]*:$/.test(text)) {
-      modules.push(text.slice(0, -1));
-      const file = moduleFiles.get(modules.join(" "));
-      entries.push({
-        ...{ kind: "module", depth },
-        text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path3.posix.join(folder, ...modules)
-      });
-    } else {
-      const [own = "", ...comment] = text.split(/\s+# /);
-      const described = comment.join(" # ") || above;
-      const signature = [...modules, own].join(" ");
-      const name = [...modules, own.split(/\s/)[0]].join(" ");
-      entries.push({ kind: "devRoutine", depth, name, signature, comment: described });
-      above = undefined;
-    }
-  }
-  return entries;
-}
-var packageFile = object({
-  scripts: record(string2(), unknown()).optional(),
-  packageManager: string2().optional()
-});
-async function packageSource(place, folder, manager) {
-  const title = folder ? `${folder}/package.json` : "package.json";
-  let text;
-  try {
-    text = await readFile2(hostPath(place, folder, "package.json"), "utf8");
-  } catch (error) {
-    return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
-  }
-  let read;
-  try {
-    read = packageFile.parse(JSON.parse(text));
-  } catch {
-    return { title, entries: [], problem: "It is not a valid package file." };
-  }
-  const names = Object.keys(read.scripts ?? {});
-  if (names.length === 0)
-    return;
-  const program = read.packageManager?.split("@")[0] || manager;
-  return {
-    title,
-    runWith: `${program} run <script>${inFolder(folder)}`,
-    namesOnly: true,
-    entries: names.map((name) => ({ kind: "devRoutine", depth: 1, name, signature: name }))
-  };
-}
-async function agentSource(root, folder) {
-  const title = folder ? `${folder}/agents/dev/` : "agents/dev/";
-  let files;
-  try {
-    files = await readdir(hostPath(root, title), { withFileTypes: true });
-  } catch (error) {
-    return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
-  }
-  const scripts = files.filter((file) => file.isFile() && !/^\.|\.(?:md|txt|json|ya?ml|toml|lock)$/i.test(file.name)).map(({ name }) => name).sort();
-  if (scripts.length === 0)
-    return;
-  const entries = await Promise.all(scripts.map(async (name) => {
-    const comment = await firstComment(hostPath(root, title, name));
-    return { kind: "devRoutine", depth: 1, name, signature: name, comment };
-  }));
-  return { title, runWith: `agents/dev/<file>${inFolder(folder)}`, entries };
-}
-async function firstComment(file) {
-  const start = (await readFile2(file, "utf8").catch(() => "")).slice(0, 2000);
-  let metadata = false;
-  for (const line of start.split(`
-`).slice(0, 20)) {
-    const text = line.trim();
-    if (/^#\s*\/\/\//.test(text))
-      metadata = !metadata;
-    if (!text || text.startsWith("#!") || metadata || /^#\s*\/\/\//.test(text))
-      continue;
-    const comment = /^(?:#+|\/\/+|\/\*+|\*|"""|'''|--|<#)\s*(.*?)\s*(?:\*\/|"""|''')?$/.exec(text);
-    if (!comment)
-      return;
-    if (comment[1])
-      return comment[1];
-  }
-  return;
-}
-function isMissing(error) {
-  const code = error.code;
-  return code === "ENOENT" || code === "ENOTDIR";
-}
-function select(entries, wanted) {
-  const kept = new Set;
-  const above = [];
-  for (const entry of entries) {
-    while (above.length > 0) {
-      const heading = above.at(-1);
-      const holds = heading.depth < entry.depth || heading.depth === entry.depth && heading.kind === "group" && entry.kind !== "group";
-      if (holds)
-        break;
-      above.pop();
-    }
-    if (entry.kind !== "devRoutine") {
-      above.push(entry);
-      continue;
-    }
-    const lines = [`${entry.signature} ${entry.comment ?? ""}`, ...above.map(({ text }) => text)];
-    if (lines.some((line) => line.toLowerCase().includes(wanted)))
-      for (const line of [...above, entry])
-        kept.add(line);
-  }
-  return entries.filter((entry) => kept.has(entry));
-}
-function render(source, level) {
-  const { title, runWith, entries, problem } = source;
-  const head = problem === undefined ? `${title}, run with: ${runWith}` : `${title}: unknown. ${problem}`;
-  const indent = (depth) => "    ".repeat(depth);
-  if (level !== "names" && !source.namesOnly)
-    return [
-      head,
-      ...entries.map((entry) => {
-        if (entry.kind !== "devRoutine")
-          return indent(entry.depth) + entry.text;
-        const comment = level === "full" && entry.comment ? `  # ${entry.comment}` : "";
-        return indent(entry.depth) + entry.signature + comment;
-      })
-    ];
-  const lines = [];
-  for (const entry of entries) {
-    const last = lines.at(-1);
-    if (entry.kind !== "devRoutine") {
-      const takes = entry.kind === "module" ? entry.depth + 1 : entry.depth;
-      lines.push({ depth: entry.depth, text: entry.text, names: [], takes });
-    } else if (last?.takes === entry.depth)
-      last.names.push(entry.name);
-    else
-      lines.push({ depth: entry.depth, text: "", names: [entry.name], takes: entry.depth });
-  }
-  return [
-    head,
-    ...lines.map(({ depth, text, names }) => indent(depth) + [text, names.join(", ")].filter(Boolean).join(" "))
-  ];
-}
-
-// src/dev-routines/tool.ts
-var input = strictObject({
-  checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
-  filter: string2().min(1).optional().describe("Keep the dev routines whose name, parameters, comment, group or source contain this text.")
-});
-function createDevRoutinesTool(run) {
-  return {
-    name: "dev_routines_list",
-    description: "Returns the repository's dev routines as text: `just` recipes with parameters, comments, " + "groups and modules, package scripts, and the scripts in `agents/dev/`, with the command " + "that runs them from this session and the file that defines them. Call it before you write " + "a script or a long shell command, and when the list from the session start is gone or you " + "need a filter. It beats reading the files yourself: modules are resolved, private recipes " + "are hidden, and no code of the repository runs. It only lists. Start a dev routine with " + "your shell tool.",
-    inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
-    readOnly: true,
-    async invoke(raw, { workspace, signal }) {
-      const { checkout, filter } = input.parse(raw);
-      const home = locate(workspace);
-      const place = checkout === undefined ? home : locate(checkout, home);
-      const list = await listDevRoutines({ run, place, signal, filter });
-      return list?.text ?? `No justfile, package scripts or agents/dev/ scripts were found in ${place.directory} or at the root of its repository.`;
-    }
-  };
-}
-
 // src/files/tool.ts
 import { execFile } from "node:child_process";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -16653,7 +16350,7 @@ import { isUtf8 } from "node:buffer";
 import { constants, existsSync } from "node:fs";
 import { open as open2, stat } from "node:fs/promises";
 import { totalmem } from "node:os";
-import path4 from "node:path";
+import path3 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/files/inspect/token-estimation.ts
@@ -16713,7 +16410,7 @@ var LARGEST = {
 };
 var selectors = array(string2().min(1).max(MAX_INSPECT_SELECTOR_LENGTH)).min(1).max(MAX_INSPECT_SELECTORS);
 var line = int().min(1);
-var input2 = strictObject({
+var input = strictObject({
   file: string2().min(1).describe("Path of the file, relative to the project directory or absolute."),
   mode: _enum(["auto", "structure", "get", "select", "find", "profile", "aggregate"]).optional().describe("Needed only for `structure` (shape without values), `select` (rows that a filter accepts, " + "with `fields`), `profile` (missing, empty, distinct and common values, numbers) and " + "`aggregate` (count, min, max, sum, mean). Otherwise it follows from the other inputs."),
   paths: selectors.optional().describe('What to read: `jobs.test.steps[0]`, `packages["node_modules/yaml"].version`, ' + "`package[name=pydantic].version`, with `*` for every key or item. Each line of JSONL is " + "`$[n]`, each row of CSV `$.rows[n]`. With select and aggregate also a filter, as in " + '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`.'),
@@ -16752,7 +16449,7 @@ function formatOf(file, bytes, override) {
     return override;
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
     return "toml";
-  switch (path4.extname(file).toLowerCase()) {
+  switch (path3.extname(file).toLowerCase()) {
     case ".json":
       return "json";
     case ".jsonl":
@@ -16862,7 +16559,7 @@ function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) 
   const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL;
   return new Promise((resolve) => {
     const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", worker], {
-      cwd: path4.dirname(worker),
+      cwd: path3.dirname(worker),
       env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
       timeout: Math.min(seconds, mostSeconds) * 1000,
       maxBuffer: MAX_RESPONSE_BYTES + 512,
@@ -16983,10 +16680,10 @@ function createFileInspectTool({
   return {
     name: "file_inspect",
     description: "Explores a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, also a huge one, without " + `reading it whole. With only \`file\`, a file under ${WHOLE.toLocaleString("en-US")} ` + "characters comes back whole, and a larger one as an overview: its fields, counts and the " + "paths to use next, or the headings of Markdown. Then read exact values with `paths`, " + "search with `match`, filter rows with mode `select`, and summarize with `profile` or " + "`aggregate`. Answers are JSON and name the source lines. Use it in place of jq, yq, " + "xmllint or a script, and in place of reading a large file. It never writes. To edit a " + "file, Read it first, as editing requires.",
-    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const request = input2.parse(raw);
+      const request = input.parse(raw);
       if (active >= MAX_WORKERS)
         return "file_inspect is busy with other files. Try again.";
       active++;
@@ -17003,13 +16700,4351 @@ function createFileInspectTool({
   };
 }
 
+// src/overview/overview.ts
+import { access as access3 } from "node:fs/promises";
+
+// src/dev-routines/list.ts
+import { readdir as readdir2, readFile as readFile3 } from "node:fs/promises";
+import path5 from "node:path";
+
+// src/place/root.ts
+import { access } from "node:fs/promises";
+import path4 from "node:path";
+async function checkoutRoot(place) {
+  const { dirname } = place.distro ? path4.posix : path4;
+  let { directory } = place;
+  for (;; ) {
+    const here = { ...place, directory };
+    const isRoot = await access(hostPath(here, ".git")).then(() => true, () => false);
+    if (isRoot)
+      return here;
+    if (dirname(directory) === directory)
+      return;
+    directory = dirname(directory);
+  }
+}
+function relative(place, target) {
+  return (place.distro ? path4.posix : path4).relative(place.directory, target).replaceAll(path4.sep, "/");
+}
+function isMissing(error) {
+  const code = error.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+// src/dev-routines/scripts.ts
+import { readdir, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+async function textOf(where) {
+  const small = await stat2(where).then(({ size }) => size <= 256 * 1024, () => false);
+  return small ? readFile2(where, "utf8").catch(() => "") : "";
+}
+async function agentSource(root, folder) {
+  const title = folder ? `${folder}/agents/dev/` : "agents/dev/";
+  let files;
+  try {
+    files = await readdir(hostPath(root, title), { withFileTypes: true });
+  } catch (error) {
+    return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
+  }
+  const scripts = files.filter((file) => file.isFile() && !/^\.|\.(?:md|txt|json|ya?ml|toml|lock)$/i.test(file.name)).map(({ name }) => name).sort();
+  if (scripts.length === 0)
+    return;
+  const entries = await Promise.all(scripts.map(async (name) => {
+    const text = await textOf(hostPath(root, title, name));
+    return { kind: "devRoutine", depth: 1, name, signature: name, comment: firstComment(text) };
+  }));
+  return { title, runWith: `agents/dev/<file>${inFolder(folder)}`, entries };
+}
+var scriptFolders = ["scripts", "script", "tools", "bin", "dev", "maintenance"];
+var mostScripts = 60;
+function pythonOf(files, pyproject) {
+  if (files.includes("uv.lock") || /^\s*\[tool\.uv\b/m.test(pyproject))
+    return { script: "uv run ", command: "uv run " };
+  for (const name of ["poetry", "pdm"])
+    if (files.includes(`${name}.lock`))
+      return { script: `${name} run python `, command: `${name} run ` };
+  return { script: "python3 ", command: "" };
+}
+async function scriptSources(root, folder, { python, manager, callers }) {
+  const starts = {
+    ...{ ".sh": "bash ", ".bash": "bash ", ".zsh": "zsh ", ".fish": "fish ", "": "" },
+    ...{ ".py": python.script, ".rb": "ruby ", ".pl": "perl ", ".R": "Rscript " },
+    ...{ ".js": "node ", ".mjs": "node ", ".cjs": "node ", ".ps1": "pwsh " },
+    ...{ ".ts": manager === "bun" ? "bun " : "node " }
+  };
+  const perFolder = await Promise.all(scriptFolders.map(async (name) => {
+    const here = folder ? `${folder}/${name}` : name;
+    const files = await readdir(hostPath(root, here), { withFileTypes: true }).catch(() => []);
+    const candidates = files.filter((file) => file.isFile() && starts[extension(file.name)] !== undefined).map((file) => file.name).filter((file) => !/^[._]|^test_|[._](?:test|spec)\./.test(file)).filter((file) => !callers.includes(`${name}/${file}`)).sort();
+    const read = await Promise.all(candidates.slice(0, mostScripts).map(async (file) => {
+      const text = await textOf(hostPath(root, here, file));
+      return { file, type: extension(file), text };
+    }));
+    const scripts = read.filter(({ type, text }) => isProgram(type, text));
+    const types = [...new Set(scripts.map(({ type }) => type))];
+    return types.map((type) => ({
+      title: `${here}/${type && `*${type}`}`,
+      runWith: `${starts[type]}${name}/<file>${inFolder(folder)}`,
+      entries: scripts.filter((script) => script.type === type).map(({ file, text }) => ({
+        ...{ kind: "devRoutine", depth: 1, name: file, signature: file },
+        comment: firstComment(text)
+      }))
+    }));
+  }));
+  return perFolder.flat();
+}
+var extension = (file) => /\.[^.]+$/.exec(file)?.[0] ?? "";
+function isProgram(type, text) {
+  if (text.startsWith("#!"))
+    return true;
+  if (type === ".py")
+    return /^if __name__ == ["']__main__["']/m.test(text);
+  if (/^\.[cm]?[jt]s$/.test(type))
+    return !/^(?:export\b|module\.exports\b)/m.test(text);
+  return type !== "" && text !== "";
+}
+function firstComment(text) {
+  let metadata = false;
+  for (const raw of text.slice(0, 2000).split(`
+`).slice(0, 20)) {
+    const line = raw.trim();
+    if (/^#\s*\/\/\//.test(line))
+      metadata = !metadata;
+    if (!line || metadata || /^#(?:!|\s*\/\/\/|.*\bcoding[:=])/.test(line))
+      continue;
+    const comment = /^(?:#+|\/\/+|\/\*+|\*|"""|'''|--|<#)\s*(.*?)\s*(?:\*\/|"""|''')?$/.exec(line);
+    if (!comment)
+      return;
+    if (comment[1])
+      return comment[1];
+  }
+  return;
+}
+function pythonSources(folder, pyproject, python) {
+  const tables = [
+    { table: "project.scripts", runWith: `${python.command}<command>` },
+    { table: "tool.poetry.scripts", runWith: `${python.command}<command>` },
+    { table: "tool.poe.tasks", runWith: `${python.command}poe <task>` },
+    { table: "tool.pdm.scripts", runWith: "pdm run <script>" }
+  ];
+  return tables.flatMap(({ table, runWith }) => {
+    const entries = tableEntries(pyproject, table).map(([name, value]) => ({
+      ...{ kind: "devRoutine", depth: 1, name, signature: name },
+      comment: /^["']([\w.]+:[\w.]+)["']/.exec(value)?.[1]
+    }));
+    const title = `${folder ? `${folder}/` : ""}pyproject.toml [${table}]`;
+    return entries.length ? [{ title, runWith: runWith + inFolder(folder), entries }] : [];
+  });
+}
+function tableEntries(text, table) {
+  const found = new Map;
+  let inside = false;
+  for (const line of text.split(/\r?\n/)) {
+    const header = /^\s*\[([^[\]]+)\]\s*(?:#.*)?$/.exec(line)?.[1]?.trim();
+    if (header) {
+      inside = header === table;
+      const own = header.startsWith(`${table}.`) && header.slice(table.length + 1);
+      if (own)
+        found.set(own.split(".")[0].replace(/["']/g, ""), "");
+      continue;
+    }
+    const entry = inside && /^(?:"([^"]+)"|'([^']+)'|([\w-]+))(?:\.[\w.-]+)?\s*=\s*(.*)$/.exec(line);
+    if (entry)
+      found.set(entry[1] ?? entry[2] ?? entry[3], entry[4]);
+  }
+  return [...found];
+}
+
+// src/dev-routines/list.ts
+var levels = ["full", "signatures", "names"];
+async function readDevRoutines({
+  run,
+  root,
+  folders,
+  signal
+}) {
+  const found = await Promise.all(folders.map((folder) => sourcesIn(run, root, folder, signal)));
+  return found.flat().filter(({ title }, index, all) => all.findIndex((other) => other.title === title) === index);
+}
+function listDevRoutines(found, {
+  filter,
+  budget = 6000
+} = {}) {
+  const wanted = filter?.trim().toLowerCase();
+  const sources = found.map((source) => !wanted || source.title.toLowerCase().includes(wanted) ? source : { ...source, entries: select(source.entries, wanted) }).filter(({ entries, problem }) => entries.length > 0 || problem !== undefined);
+  if (sources.length === 0)
+    return wanted ? { text: `No dev routine matches "${filter}".`, shortened: false } : undefined;
+  const opening = "Dev routines in this repository. Check here before you write a script.";
+  let text = "";
+  for (const level of levels) {
+    const closing = {
+      full: [],
+      signatures: ["Comments are left out to save space. A filter shows them."],
+      names: ["Parameters and comments are left out to save space. A filter shows them."]
+    }[level];
+    text = [opening, ...sources.flatMap((source) => render(source, level)), ...closing].join(`
+`);
+    if (text.length <= budget)
+      return { text, shortened: level !== "full" };
+  }
+  const cut = text.slice(0, budget - 60);
+  return {
+    text: `${cut.slice(0, cut.lastIndexOf(`
+`))}
+The list is cut here. A filter shows the rest.`,
+    shortened: true
+  };
+}
+var inFolder = (folder) => folder ? `, in ${folder}/` : "";
+async function sourcesIn(run, root, folder, signal) {
+  let files = [];
+  let just;
+  let recipes = "";
+  try {
+    files = await readdir2(hostPath(root, folder));
+  } catch (error) {
+    const title = folder ? `${folder}/justfile` : "justfile";
+    if (!isMissing(error))
+      just = { title, entries: [], problem: "The folder cannot be read." };
+  }
+  const justfile = files.find((name) => /^\.?justfile$/i.test(name));
+  if (justfile)
+    ({ just, recipes } = await justSource(run, root, folder, signal, justfile));
+  const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 && !entry.folder.startsWith("..") ? [entry.folder] : []);
+  const above = folder ? await readdir2(hostPath(root, "")).catch(() => []) : [];
+  const manager = managerOf(files) ?? managerOf(above) ?? "npm";
+  const read = (name) => readFile3(hostPath(root, folder, name), "utf8").catch(() => "");
+  const [pyproject, packageFile] = await Promise.all([
+    read("pyproject.toml"),
+    read("package.json")
+  ]);
+  const python = pythonOf([...files, ...above], pyproject);
+  const callers = `${recipes}
+${packageFile}`;
+  const [agents, scripts, ...packages] = await Promise.all([
+    agentSource(root, folder),
+    scriptSources(root, folder, { python, manager, callers }),
+    ...[folder, ...modules].map((name) => packageSource(root, name, manager))
+  ]);
+  return [
+    just,
+    ...packages,
+    ...pythonSources(folder, pyproject, python),
+    agents,
+    ...scripts
+  ].filter((source) => source !== undefined);
+}
+function managerOf(files) {
+  return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
+}
+async function justSource(run, root, folder, signal, justfile) {
+  const join = (place, name) => (place.distro ? path5.posix : path5).join(place.directory, name);
+  const place = { ...root, directory: join(root, folder) };
+  const title = folder ? `${folder}/${justfile}` : justfile;
+  const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
+    signal,
+    timeoutSeconds: 20
+  });
+  const [result, dumped] = await Promise.all([
+    just("--list", "--list-submodules"),
+    just("--dump", "--dump-format", "json")
+  ]);
+  const firstError = result.stderr.split(`
+`).find((line) => line.trim()) ?? "";
+  const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not answer within 20 s." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
+  const source = problem === undefined ? {
+    title,
+    runWith: `just <recipe>${inFolder(folder)}`,
+    entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout))
+  } : { title, entries: [], problem };
+  return { just: source, recipes: dumped.stdout };
+}
+var moduleSchema = object({
+  source: string2().nullish(),
+  modules: record(string2(), lazy(() => moduleSchema)).optional()
+});
+function moduleFiles(root, dump) {
+  const files = new Map;
+  const visit = ({ modules = {} }, above) => {
+    for (const [name, module] of Object.entries(modules)) {
+      const names = [...above, name];
+      if (module.source)
+        files.set(names.join(" "), relative(root, module.source));
+      visit(module, names);
+    }
+  };
+  try {
+    visit(moduleSchema.parse(JSON.parse(dump)), []);
+  } catch {}
+  return files;
+}
+function parseJustList(list, folder, moduleFiles) {
+  const entries = [];
+  const modules = [];
+  let above;
+  for (const line of list.split(`
+`)) {
+    const indent = line.length - line.trimStart().length;
+    const text = line.trim();
+    if (!text || indent === 0)
+      continue;
+    const depth = Math.round(indent / 4);
+    modules.splice(Math.max(depth - 1, 0));
+    if (text.startsWith("#"))
+      above = text.replace(/^#\s*/, "");
+    else if (/^\[.*\]$/.test(text))
+      entries.push({ kind: "group", depth, text });
+    else if (/^[A-Za-z_][\w-]*:$/.test(text)) {
+      modules.push(text.slice(0, -1));
+      const file = moduleFiles.get(modules.join(" "));
+      entries.push({
+        ...{ kind: "module", depth },
+        text: file ? `${text} (${file})` : text,
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path5.posix.join(folder, ...modules)
+      });
+    } else {
+      const [own = "", ...comment] = text.split(/\s+# /);
+      const described = comment.join(" # ") || above;
+      const signature = [...modules, own].join(" ");
+      const name = [...modules, own.split(/\s/)[0]].join(" ");
+      entries.push({ kind: "devRoutine", depth, name, signature, comment: described });
+      above = undefined;
+    }
+  }
+  return entries;
+}
+var packageFile = object({
+  scripts: record(string2(), unknown()).optional(),
+  packageManager: string2().optional()
+});
+async function packageSource(place, folder, manager) {
+  const title = folder ? `${folder}/package.json` : "package.json";
+  let text;
+  try {
+    text = await readFile3(hostPath(place, folder, "package.json"), "utf8");
+  } catch (error) {
+    return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
+  }
+  let read;
+  try {
+    read = packageFile.parse(JSON.parse(text));
+  } catch {
+    return { title, entries: [], problem: "It is not a valid package file." };
+  }
+  const names = Object.keys(read.scripts ?? {});
+  if (names.length === 0)
+    return;
+  const program = read.packageManager?.split("@")[0] || manager;
+  return {
+    title,
+    runWith: `${program} run <script>${inFolder(folder)}`,
+    namesOnly: true,
+    entries: names.map((name) => ({ kind: "devRoutine", depth: 1, name, signature: name }))
+  };
+}
+function select(entries, wanted) {
+  const kept = new Set;
+  const above = [];
+  for (const entry of entries) {
+    while (above.length > 0) {
+      const heading = above.at(-1);
+      const holds = heading.depth < entry.depth || heading.depth === entry.depth && heading.kind === "group" && entry.kind !== "group";
+      if (holds)
+        break;
+      above.pop();
+    }
+    if (entry.kind !== "devRoutine") {
+      above.push(entry);
+      continue;
+    }
+    const lines = [`${entry.signature} ${entry.comment ?? ""}`, ...above.map(({ text }) => text)];
+    if (lines.some((line) => line.toLowerCase().includes(wanted)))
+      for (const line of [...above, entry])
+        kept.add(line);
+  }
+  return entries.filter((entry) => kept.has(entry));
+}
+function render(source, level) {
+  const { title, runWith, entries, problem } = source;
+  const head = problem === undefined ? `${title}, run with: ${runWith}` : `${title}: unknown. ${problem}`;
+  const indent = (depth) => "    ".repeat(depth);
+  if (level !== "names" && !source.namesOnly)
+    return [
+      head,
+      ...entries.map((entry) => {
+        if (entry.kind !== "devRoutine")
+          return indent(entry.depth) + entry.text;
+        const comment = level === "full" && entry.comment ? `  # ${entry.comment}` : "";
+        return indent(entry.depth) + entry.signature + comment;
+      })
+    ];
+  const lines = [];
+  for (const entry of entries) {
+    const last = lines.at(-1);
+    if (entry.kind !== "devRoutine") {
+      const takes = entry.kind === "module" ? entry.depth + 1 : entry.depth;
+      lines.push({ depth: entry.depth, text: entry.text, names: [], takes });
+    } else if (last?.takes === entry.depth)
+      last.names.push(entry.name);
+    else
+      lines.push({ depth: entry.depth, text: "", names: [entry.name], takes: entry.depth });
+  }
+  return [
+    head,
+    ...lines.map(({ depth, text, names }) => indent(depth) + [text, names.join(", ")].filter(Boolean).join(" "))
+  ];
+}
+
+// src/overview/docs.ts
+import { readdir as readdir3, readFile as readFile4, stat as stat3 } from "node:fs/promises";
+
+// node_modules/@lezer/common/dist/index.js
+var DefaultBufferLength = 1024;
+var nextPropID = 0;
+
+class Range {
+  constructor(from, to) {
+    this.from = from;
+    this.to = to;
+  }
+}
+
+class NodeProp {
+  constructor(config = {}) {
+    this.id = nextPropID++;
+    this.perNode = !!config.perNode;
+    this.deserialize = config.deserialize || (() => {
+      throw new Error("This node type doesn't define a deserialize function");
+    });
+    this.combine = config.combine || null;
+  }
+  add(match) {
+    if (this.perNode)
+      throw new RangeError("Can't add per-node props to node types");
+    if (typeof match != "function")
+      match = NodeType.match(match);
+    return (type) => {
+      let result = match(type);
+      return result === undefined ? null : [this, result];
+    };
+  }
+}
+NodeProp.closedBy = new NodeProp({ deserialize: (str) => str.split(" ") });
+NodeProp.openedBy = new NodeProp({ deserialize: (str) => str.split(" ") });
+NodeProp.group = new NodeProp({ deserialize: (str) => str.split(" ") });
+NodeProp.isolate = new NodeProp({ deserialize: (value) => {
+  if (value && value != "rtl" && value != "ltr" && value != "auto")
+    throw new RangeError("Invalid value for isolate: " + value);
+  return value || "auto";
+} });
+NodeProp.contextHash = new NodeProp({ perNode: true });
+NodeProp.lookAhead = new NodeProp({ perNode: true });
+NodeProp.mounted = new NodeProp({ perNode: true });
+
+class MountedTree {
+  constructor(tree, overlay, parser, bracketed = false) {
+    this.tree = tree;
+    this.overlay = overlay;
+    this.parser = parser;
+    this.bracketed = bracketed;
+  }
+  static get(tree) {
+    return tree && tree.props && tree.props[NodeProp.mounted.id];
+  }
+}
+var noProps = Object.create(null);
+
+class NodeType {
+  constructor(name, props, id, flags = 0) {
+    this.name = name;
+    this.props = props;
+    this.id = id;
+    this.flags = flags;
+  }
+  static define(spec) {
+    let props = spec.props && spec.props.length ? Object.create(null) : noProps;
+    let flags = (spec.top ? 1 : 0) | (spec.skipped ? 2 : 0) | (spec.error ? 4 : 0) | (spec.name == null ? 8 : 0);
+    let type = new NodeType(spec.name || "", props, spec.id, flags);
+    if (spec.props)
+      for (let src of spec.props) {
+        if (!Array.isArray(src))
+          src = src(type);
+        if (src) {
+          if (src[0].perNode)
+            throw new RangeError("Can't store a per-node prop on a node type");
+          props[src[0].id] = src[1];
+        }
+      }
+    return type;
+  }
+  prop(prop) {
+    return this.props[prop.id];
+  }
+  get isTop() {
+    return (this.flags & 1) > 0;
+  }
+  get isSkipped() {
+    return (this.flags & 2) > 0;
+  }
+  get isError() {
+    return (this.flags & 4) > 0;
+  }
+  get isAnonymous() {
+    return (this.flags & 8) > 0;
+  }
+  is(name) {
+    if (typeof name == "string") {
+      if (this.name == name)
+        return true;
+      let group = this.prop(NodeProp.group);
+      return group ? group.indexOf(name) > -1 : false;
+    }
+    return this.id == name;
+  }
+  static match(map) {
+    let direct = Object.create(null);
+    for (let prop in map)
+      for (let name of prop.split(" "))
+        direct[name] = map[prop];
+    return (node) => {
+      for (let groups = node.prop(NodeProp.group), i = -1;i < (groups ? groups.length : 0); i++) {
+        let found = direct[i < 0 ? node.name : groups[i]];
+        if (found)
+          return found;
+      }
+    };
+  }
+}
+NodeType.none = new NodeType("", Object.create(null), 0, 8);
+
+class NodeSet {
+  constructor(types) {
+    this.types = types;
+    for (let i = 0;i < types.length; i++)
+      if (types[i].id != i)
+        throw new RangeError("Node type ids should correspond to array positions when creating a node set");
+  }
+  extend(...props) {
+    let newTypes = [];
+    for (let type of this.types) {
+      let newProps = null;
+      for (let source of props) {
+        let add = source(type);
+        if (add) {
+          if (!newProps)
+            newProps = Object.assign({}, type.props);
+          let value = add[1], prop = add[0];
+          if (prop.combine && prop.id in newProps)
+            value = prop.combine(newProps[prop.id], value);
+          newProps[prop.id] = value;
+        }
+      }
+      newTypes.push(newProps ? new NodeType(type.name, newProps, type.id, type.flags) : type);
+    }
+    return new NodeSet(newTypes);
+  }
+}
+var CachedNode = new WeakMap;
+var CachedInnerNode = new WeakMap;
+var IterMode;
+(function(IterMode) {
+  IterMode[IterMode["ExcludeBuffers"] = 1] = "ExcludeBuffers";
+  IterMode[IterMode["IncludeAnonymous"] = 2] = "IncludeAnonymous";
+  IterMode[IterMode["IgnoreMounts"] = 4] = "IgnoreMounts";
+  IterMode[IterMode["IgnoreOverlays"] = 8] = "IgnoreOverlays";
+  IterMode[IterMode["EnterBracketed"] = 16] = "EnterBracketed";
+})(IterMode || (IterMode = {}));
+
+class Tree {
+  constructor(type, children, positions, length, props) {
+    this.type = type;
+    this.children = children;
+    this.positions = positions;
+    this.length = length;
+    this.props = null;
+    if (props && props.length) {
+      this.props = Object.create(null);
+      for (let [prop, value] of props)
+        this.props[typeof prop == "number" ? prop : prop.id] = value;
+    }
+  }
+  toString() {
+    let mounted = MountedTree.get(this);
+    if (mounted && !mounted.overlay)
+      return mounted.tree.toString();
+    let children = "";
+    for (let ch of this.children) {
+      let str = ch.toString();
+      if (str) {
+        if (children)
+          children += ",";
+        children += str;
+      }
+    }
+    return !this.type.name ? children : (/\W/.test(this.type.name) && !this.type.isError ? JSON.stringify(this.type.name) : this.type.name) + (children.length ? "(" + children + ")" : "");
+  }
+  cursor(mode = 0) {
+    return new TreeCursor(this.topNode, mode);
+  }
+  cursorAt(pos, side = 0, mode = 0) {
+    let scope = CachedNode.get(this) || this.topNode;
+    let cursor = new TreeCursor(scope);
+    cursor.moveTo(pos, side);
+    CachedNode.set(this, cursor._tree);
+    return cursor;
+  }
+  get topNode() {
+    return new TreeNode(this, 0, 0, null);
+  }
+  resolve(pos, side = 0) {
+    let node = resolveNode(CachedNode.get(this) || this.topNode, pos, side, false);
+    CachedNode.set(this, node);
+    return node;
+  }
+  resolveInner(pos, side = 0) {
+    let node = resolveNode(CachedInnerNode.get(this) || this.topNode, pos, side, true);
+    CachedInnerNode.set(this, node);
+    return node;
+  }
+  resolveStack(pos, side = 0) {
+    return stackIterator(this, pos, side);
+  }
+  iterate(spec) {
+    let { enter, leave, from = 0, to = this.length } = spec;
+    let mode = spec.mode || 0, anon = (mode & IterMode.IncludeAnonymous) > 0;
+    for (let c = this.cursor(mode | IterMode.IncludeAnonymous);; ) {
+      let entered = false;
+      if (c.from <= to && c.to >= from && (!anon && c.type.isAnonymous || enter(c) !== false)) {
+        if (c.firstChild())
+          continue;
+        entered = true;
+      }
+      for (;; ) {
+        if (entered && leave && (anon || !c.type.isAnonymous))
+          leave(c);
+        if (c.nextSibling())
+          break;
+        if (!c.parent())
+          return;
+        entered = true;
+      }
+    }
+  }
+  prop(prop) {
+    return !prop.perNode ? this.type.prop(prop) : this.props ? this.props[prop.id] : undefined;
+  }
+  get propValues() {
+    let result = [];
+    if (this.props)
+      for (let id in this.props)
+        result.push([+id, this.props[id]]);
+    return result;
+  }
+  balance(config = {}) {
+    return this.children.length <= 8 ? this : balanceRange(NodeType.none, this.children, this.positions, 0, this.children.length, 0, this.length, (children, positions, length) => new Tree(this.type, children, positions, length, this.propValues), config.makeTree || ((children, positions, length) => new Tree(NodeType.none, children, positions, length)));
+  }
+  static build(data) {
+    return buildTree(data);
+  }
+}
+Tree.empty = new Tree(NodeType.none, [], [], 0);
+
+class FlatBufferCursor {
+  constructor(buffer, index) {
+    this.buffer = buffer;
+    this.index = index;
+  }
+  get id() {
+    return this.buffer[this.index - 4];
+  }
+  get start() {
+    return this.buffer[this.index - 3];
+  }
+  get end() {
+    return this.buffer[this.index - 2];
+  }
+  get size() {
+    return this.buffer[this.index - 1];
+  }
+  get pos() {
+    return this.index;
+  }
+  next() {
+    this.index -= 4;
+  }
+  fork() {
+    return new FlatBufferCursor(this.buffer, this.index);
+  }
+}
+
+class TreeBuffer {
+  constructor(buffer, length, set) {
+    this.buffer = buffer;
+    this.length = length;
+    this.set = set;
+  }
+  get type() {
+    return NodeType.none;
+  }
+  toString() {
+    let result = [];
+    for (let index = 0;index < this.buffer.length; ) {
+      result.push(this.childString(index));
+      index = this.buffer[index + 3];
+    }
+    return result.join(",");
+  }
+  childString(index) {
+    let id = this.buffer[index], endIndex = this.buffer[index + 3];
+    let type = this.set.types[id], result = type.name;
+    if (/\W/.test(result) && !type.isError)
+      result = JSON.stringify(result);
+    index += 4;
+    if (endIndex == index)
+      return result;
+    let children = [];
+    while (index < endIndex) {
+      children.push(this.childString(index));
+      index = this.buffer[index + 3];
+    }
+    return result + "(" + children.join(",") + ")";
+  }
+  findChild(startIndex, endIndex, dir, pos, side) {
+    let { buffer } = this, pick = -1;
+    for (let i = startIndex;i != endIndex; i = buffer[i + 3]) {
+      if (checkSide(side, pos, buffer[i + 1], buffer[i + 2])) {
+        pick = i;
+        if (dir > 0)
+          break;
+      }
+    }
+    return pick;
+  }
+  slice(startI, endI, from) {
+    let b = this.buffer;
+    let copy = new Uint16Array(endI - startI), len = 0;
+    for (let i = startI, j = 0;i < endI; ) {
+      copy[j++] = b[i++];
+      copy[j++] = b[i++] - from;
+      let to = copy[j++] = b[i++] - from;
+      copy[j++] = b[i++] - startI;
+      len = Math.max(len, to);
+    }
+    return new TreeBuffer(copy, len, this.set);
+  }
+}
+function checkSide(side, pos, from, to) {
+  switch (side) {
+    case -2:
+      return from < pos;
+    case -1:
+      return to >= pos && from < pos;
+    case 0:
+      return from < pos && to > pos;
+    case 1:
+      return from <= pos && to > pos;
+    case 2:
+      return to > pos;
+    case 4:
+      return true;
+  }
+}
+function resolveNode(node, pos, side, overlays) {
+  var _a;
+  while (node.from == node.to || (side < 1 ? node.from >= pos : node.from > pos) || (side > -1 ? node.to <= pos : node.to < pos)) {
+    let parent = !overlays && node instanceof TreeNode && node.index < 0 ? null : node.parent;
+    if (!parent)
+      return node;
+    node = parent;
+  }
+  let mode = overlays ? 0 : IterMode.IgnoreOverlays;
+  if (overlays)
+    for (let scan = node, parent = scan.parent;parent; scan = parent, parent = scan.parent) {
+      if (scan instanceof TreeNode && scan.index < 0 && ((_a = parent.enter(pos, side, mode)) === null || _a === undefined ? undefined : _a.from) != scan.from)
+        node = parent;
+    }
+  for (;; ) {
+    let inner = node.enter(pos, side, mode);
+    if (!inner)
+      return node;
+    node = inner;
+  }
+}
+
+class BaseNode {
+  cursor(mode = 0) {
+    return new TreeCursor(this, mode);
+  }
+  getChild(type, before = null, after = null) {
+    let r = getChildren(this, type, before, after);
+    return r.length ? r[0] : null;
+  }
+  getChildren(type, before = null, after = null) {
+    return getChildren(this, type, before, after);
+  }
+  resolve(pos, side = 0) {
+    return resolveNode(this, pos, side, false);
+  }
+  resolveInner(pos, side = 0) {
+    return resolveNode(this, pos, side, true);
+  }
+  matchContext(context) {
+    return matchNodeContext(this.parent, context);
+  }
+  enterUnfinishedNodesBefore(pos) {
+    let scan = this.childBefore(pos), node = this;
+    while (scan) {
+      let last = scan.lastChild;
+      if (!last || last.to != scan.to)
+        break;
+      if (last.type.isError && last.from == last.to) {
+        node = scan;
+        scan = last.prevSibling;
+      } else {
+        scan = last;
+      }
+    }
+    return node;
+  }
+  get node() {
+    return this;
+  }
+  get next() {
+    return this.parent;
+  }
+}
+
+class TreeNode extends BaseNode {
+  constructor(_tree, from, index, _parent) {
+    super();
+    this._tree = _tree;
+    this.from = from;
+    this.index = index;
+    this._parent = _parent;
+  }
+  get type() {
+    return this._tree.type;
+  }
+  get name() {
+    return this._tree.type.name;
+  }
+  get to() {
+    return this.from + this._tree.length;
+  }
+  nextChild(i, dir, pos, side, mode = 0) {
+    for (let parent = this;; ) {
+      for (let { children, positions } = parent._tree, e = dir > 0 ? children.length : -1;i != e; i += dir) {
+        let next = children[i], start = positions[i] + parent.from, mounted;
+        if (!(mode & IterMode.EnterBracketed && next instanceof Tree && (mounted = MountedTree.get(next)) && !mounted.overlay && mounted.bracketed && pos >= start && pos <= start + next.length) && !checkSide(side, pos, start, start + next.length))
+          continue;
+        if (next instanceof TreeBuffer) {
+          if (mode & IterMode.ExcludeBuffers)
+            continue;
+          let index = next.findChild(0, next.buffer.length, dir, pos - start, side);
+          if (index > -1)
+            return new BufferNode(new BufferContext(parent, next, i, start), null, index);
+        } else if (mode & IterMode.IncludeAnonymous || (!next.type.isAnonymous || hasChild(next))) {
+          let mounted;
+          if (!(mode & IterMode.IgnoreMounts) && (mounted = MountedTree.get(next)) && !mounted.overlay)
+            return new TreeNode(mounted.tree, start, i, parent);
+          let inner = new TreeNode(next, start, i, parent);
+          return mode & IterMode.IncludeAnonymous || !inner.type.isAnonymous ? inner : inner.nextChild(dir < 0 ? next.children.length - 1 : 0, dir, pos, side, mode);
+        }
+      }
+      if (mode & IterMode.IncludeAnonymous || !parent.type.isAnonymous)
+        return null;
+      if (parent.index >= 0)
+        i = parent.index + dir;
+      else
+        i = dir < 0 ? -1 : parent._parent._tree.children.length;
+      parent = parent._parent;
+      if (!parent)
+        return null;
+    }
+  }
+  get firstChild() {
+    return this.nextChild(0, 1, 0, 4);
+  }
+  get lastChild() {
+    return this.nextChild(this._tree.children.length - 1, -1, 0, 4);
+  }
+  childAfter(pos) {
+    return this.nextChild(0, 1, pos, 2);
+  }
+  childBefore(pos) {
+    return this.nextChild(this._tree.children.length - 1, -1, pos, -2);
+  }
+  prop(prop) {
+    return this._tree.prop(prop);
+  }
+  enter(pos, side, mode = 0) {
+    let mounted;
+    if (!(mode & IterMode.IgnoreOverlays) && (mounted = MountedTree.get(this._tree)) && mounted.overlay) {
+      let rPos = pos - this.from, enterBracketed = mode & IterMode.EnterBracketed && mounted.bracketed;
+      for (let { from, to } of mounted.overlay) {
+        if ((side > 0 || enterBracketed ? from <= rPos : from < rPos) && (side < 0 || enterBracketed ? to >= rPos : to > rPos))
+          return new TreeNode(mounted.tree, mounted.overlay[0].from + this.from, -1, this);
+      }
+    }
+    return this.nextChild(0, 1, pos, side, mode);
+  }
+  nextSignificantParent() {
+    let val = this;
+    while (val.type.isAnonymous && val._parent)
+      val = val._parent;
+    return val;
+  }
+  get parent() {
+    return this._parent ? this._parent.nextSignificantParent() : null;
+  }
+  get nextSibling() {
+    return this._parent && this.index >= 0 ? this._parent.nextChild(this.index + 1, 1, 0, 4) : null;
+  }
+  get prevSibling() {
+    return this._parent && this.index >= 0 ? this._parent.nextChild(this.index - 1, -1, 0, 4) : null;
+  }
+  get tree() {
+    return this._tree;
+  }
+  toTree() {
+    return this._tree;
+  }
+  toString() {
+    return this._tree.toString();
+  }
+}
+function getChildren(node, type, before, after) {
+  let cur = node.cursor(), result = [];
+  if (!cur.firstChild())
+    return result;
+  if (before != null)
+    for (let found = false;!found; ) {
+      found = cur.type.is(before);
+      if (!cur.nextSibling())
+        return result;
+    }
+  for (;; ) {
+    if (after != null && cur.type.is(after))
+      return result;
+    if (cur.type.is(type))
+      result.push(cur.node);
+    if (!cur.nextSibling())
+      return after == null ? result : [];
+  }
+}
+function matchNodeContext(node, context, i = context.length - 1) {
+  for (let p = node;i >= 0; p = p.parent) {
+    if (!p)
+      return false;
+    if (!p.type.isAnonymous) {
+      if (context[i] && context[i] != p.name)
+        return false;
+      i--;
+    }
+  }
+  return true;
+}
+
+class BufferContext {
+  constructor(parent, buffer, index, start) {
+    this.parent = parent;
+    this.buffer = buffer;
+    this.index = index;
+    this.start = start;
+  }
+}
+
+class BufferNode extends BaseNode {
+  get name() {
+    return this.type.name;
+  }
+  get from() {
+    return this.context.start + this.context.buffer.buffer[this.index + 1];
+  }
+  get to() {
+    return this.context.start + this.context.buffer.buffer[this.index + 2];
+  }
+  constructor(context, _parent, index) {
+    super();
+    this.context = context;
+    this._parent = _parent;
+    this.index = index;
+    this.type = context.buffer.set.types[context.buffer.buffer[index]];
+  }
+  child(dir, pos, side) {
+    let { buffer } = this.context;
+    let index = buffer.findChild(this.index + 4, buffer.buffer[this.index + 3], dir, pos - this.context.start, side);
+    return index < 0 ? null : new BufferNode(this.context, this, index);
+  }
+  get firstChild() {
+    return this.child(1, 0, 4);
+  }
+  get lastChild() {
+    return this.child(-1, 0, 4);
+  }
+  childAfter(pos) {
+    return this.child(1, pos, 2);
+  }
+  childBefore(pos) {
+    return this.child(-1, pos, -2);
+  }
+  prop(prop) {
+    return this.type.prop(prop);
+  }
+  enter(pos, side, mode = 0) {
+    if (mode & IterMode.ExcludeBuffers)
+      return null;
+    let { buffer } = this.context;
+    let index = buffer.findChild(this.index + 4, buffer.buffer[this.index + 3], side > 0 ? 1 : -1, pos - this.context.start, side);
+    return index < 0 ? null : new BufferNode(this.context, this, index);
+  }
+  get parent() {
+    return this._parent || this.context.parent.nextSignificantParent();
+  }
+  externalSibling(dir) {
+    return this._parent ? null : this.context.parent.nextChild(this.context.index + dir, dir, 0, 4);
+  }
+  get nextSibling() {
+    let { buffer } = this.context;
+    let after = buffer.buffer[this.index + 3];
+    if (after < (this._parent ? buffer.buffer[this._parent.index + 3] : buffer.buffer.length))
+      return new BufferNode(this.context, this._parent, after);
+    return this.externalSibling(1);
+  }
+  get prevSibling() {
+    let { buffer } = this.context;
+    let parentStart = this._parent ? this._parent.index + 4 : 0;
+    if (this.index == parentStart)
+      return this.externalSibling(-1);
+    return new BufferNode(this.context, this._parent, buffer.findChild(parentStart, this.index, -1, 0, 4));
+  }
+  get tree() {
+    return null;
+  }
+  toTree() {
+    let children = [], positions = [];
+    let { buffer } = this.context;
+    let startI = this.index + 4, endI = buffer.buffer[this.index + 3];
+    if (endI > startI) {
+      let from = buffer.buffer[this.index + 1];
+      children.push(buffer.slice(startI, endI, from));
+      positions.push(0);
+    }
+    return new Tree(this.type, children, positions, this.to - this.from);
+  }
+  toString() {
+    return this.context.buffer.childString(this.index);
+  }
+}
+function iterStack(heads) {
+  if (!heads.length)
+    return null;
+  let pick = 0, picked = heads[0];
+  for (let i = 1;i < heads.length; i++) {
+    let node = heads[i];
+    if (node.from > picked.from || node.to < picked.to) {
+      picked = node;
+      pick = i;
+    }
+  }
+  let next = picked instanceof TreeNode && picked.index < 0 ? null : picked.parent;
+  let newHeads = heads.slice();
+  if (next)
+    newHeads[pick] = next;
+  else
+    newHeads.splice(pick, 1);
+  return new StackIterator(newHeads, picked);
+}
+
+class StackIterator {
+  constructor(heads, node) {
+    this.heads = heads;
+    this.node = node;
+  }
+  get next() {
+    return iterStack(this.heads);
+  }
+}
+function stackIterator(tree, pos, side) {
+  let inner = tree.resolveInner(pos, side), layers = null;
+  for (let scan = inner instanceof TreeNode ? inner : inner.context.parent;scan; scan = scan.parent) {
+    if (scan.index < 0) {
+      let parent = scan.parent;
+      (layers || (layers = [inner])).push(parent.resolve(pos, side));
+      scan = parent;
+    } else {
+      let mount = MountedTree.get(scan.tree);
+      if (mount && mount.overlay && mount.overlay[0].from <= pos && mount.overlay[mount.overlay.length - 1].to >= pos) {
+        let root = new TreeNode(mount.tree, mount.overlay[0].from + scan.from, -1, scan);
+        (layers || (layers = [inner])).push(resolveNode(root, pos, side, false));
+      }
+    }
+  }
+  return layers ? iterStack(layers) : inner;
+}
+
+class TreeCursor {
+  get name() {
+    return this.type.name;
+  }
+  constructor(node, mode = 0) {
+    this.buffer = null;
+    this.stack = [];
+    this.index = 0;
+    this.bufferNode = null;
+    this.mode = mode & ~IterMode.EnterBracketed;
+    if (node instanceof TreeNode) {
+      this.yieldNode(node);
+    } else {
+      this._tree = node.context.parent;
+      this.buffer = node.context;
+      for (let n = node._parent;n; n = n._parent)
+        this.stack.unshift(n.index);
+      this.bufferNode = node;
+      this.yieldBuf(node.index);
+    }
+  }
+  yieldNode(node) {
+    if (!node)
+      return false;
+    this._tree = node;
+    this.type = node.type;
+    this.from = node.from;
+    this.to = node.to;
+    return true;
+  }
+  yieldBuf(index, type) {
+    this.index = index;
+    let { start, buffer } = this.buffer;
+    this.type = type || buffer.set.types[buffer.buffer[index]];
+    this.from = start + buffer.buffer[index + 1];
+    this.to = start + buffer.buffer[index + 2];
+    return true;
+  }
+  yield(node) {
+    if (!node)
+      return false;
+    if (node instanceof TreeNode) {
+      this.buffer = null;
+      return this.yieldNode(node);
+    }
+    this.buffer = node.context;
+    return this.yieldBuf(node.index, node.type);
+  }
+  toString() {
+    return this.buffer ? this.buffer.buffer.childString(this.index) : this._tree.toString();
+  }
+  enterChild(dir, pos, side) {
+    if (!this.buffer)
+      return this.yield(this._tree.nextChild(dir < 0 ? this._tree._tree.children.length - 1 : 0, dir, pos, side, this.mode));
+    let { buffer } = this.buffer;
+    let index = buffer.findChild(this.index + 4, buffer.buffer[this.index + 3], dir, pos - this.buffer.start, side);
+    if (index < 0)
+      return false;
+    this.stack.push(this.index);
+    return this.yieldBuf(index);
+  }
+  firstChild() {
+    return this.enterChild(1, 0, 4);
+  }
+  lastChild() {
+    return this.enterChild(-1, 0, 4);
+  }
+  childAfter(pos) {
+    return this.enterChild(1, pos, 2);
+  }
+  childBefore(pos) {
+    return this.enterChild(-1, pos, -2);
+  }
+  enter(pos, side, mode = this.mode) {
+    if (!this.buffer)
+      return this.yield(this._tree.enter(pos, side, mode));
+    return mode & IterMode.ExcludeBuffers ? false : this.enterChild(1, pos, side);
+  }
+  parent() {
+    if (!this.buffer)
+      return this.yieldNode(this.mode & IterMode.IncludeAnonymous ? this._tree._parent : this._tree.parent);
+    if (this.stack.length)
+      return this.yieldBuf(this.stack.pop());
+    let parent = this.mode & IterMode.IncludeAnonymous ? this.buffer.parent : this.buffer.parent.nextSignificantParent();
+    this.buffer = null;
+    return this.yieldNode(parent);
+  }
+  sibling(dir) {
+    if (!this.buffer)
+      return !this._tree._parent ? false : this.yield(this._tree.index < 0 ? null : this._tree._parent.nextChild(this._tree.index + dir, dir, 0, 4, this.mode));
+    let { buffer } = this.buffer, d = this.stack.length - 1;
+    if (dir < 0) {
+      let parentStart = d < 0 ? 0 : this.stack[d] + 4;
+      if (this.index != parentStart)
+        return this.yieldBuf(buffer.findChild(parentStart, this.index, -1, 0, 4));
+    } else {
+      let after = buffer.buffer[this.index + 3];
+      if (after < (d < 0 ? buffer.buffer.length : buffer.buffer[this.stack[d] + 3]))
+        return this.yieldBuf(after);
+    }
+    return d < 0 ? this.yield(this.buffer.parent.nextChild(this.buffer.index + dir, dir, 0, 4, this.mode)) : false;
+  }
+  nextSibling() {
+    return this.sibling(1);
+  }
+  prevSibling() {
+    return this.sibling(-1);
+  }
+  atLastNode(dir) {
+    let index, parent, { buffer } = this;
+    if (buffer) {
+      if (dir > 0) {
+        if (this.index < buffer.buffer.buffer.length)
+          return false;
+      } else {
+        for (let i = 0;i < this.index; i++)
+          if (buffer.buffer.buffer[i + 3] < this.index)
+            return false;
+      }
+      ({ index, parent } = buffer);
+    } else {
+      ({ index, _parent: parent } = this._tree);
+    }
+    for (;parent; { index, _parent: parent } = parent) {
+      if (index > -1)
+        for (let i = index + dir, e = dir < 0 ? -1 : parent._tree.children.length;i != e; i += dir) {
+          let child = parent._tree.children[i];
+          if (this.mode & IterMode.IncludeAnonymous || child instanceof TreeBuffer || !child.type.isAnonymous || hasChild(child))
+            return false;
+        }
+    }
+    return true;
+  }
+  move(dir, enter) {
+    if (enter && this.enterChild(dir, 0, 4))
+      return true;
+    for (;; ) {
+      if (this.sibling(dir))
+        return true;
+      if (this.atLastNode(dir) || !this.parent())
+        return false;
+    }
+  }
+  next(enter = true) {
+    return this.move(1, enter);
+  }
+  prev(enter = true) {
+    return this.move(-1, enter);
+  }
+  moveTo(pos, side = 0) {
+    while (this.from == this.to || (side < 1 ? this.from >= pos : this.from > pos) || (side > -1 ? this.to <= pos : this.to < pos))
+      if (!this.parent())
+        break;
+    while (this.enterChild(1, pos, side)) {}
+    return this;
+  }
+  get node() {
+    if (!this.buffer)
+      return this._tree;
+    let cache = this.bufferNode, result = null, depth = 0;
+    if (cache && cache.context == this.buffer) {
+      scan:
+        for (let index = this.index, d = this.stack.length;d >= 0; ) {
+          for (let c = cache;c; c = c._parent)
+            if (c.index == index) {
+              if (index == this.index)
+                return c;
+              result = c;
+              depth = d + 1;
+              break scan;
+            }
+          index = this.stack[--d];
+        }
+    }
+    for (let i = depth;i < this.stack.length; i++)
+      result = new BufferNode(this.buffer, result, this.stack[i]);
+    return this.bufferNode = new BufferNode(this.buffer, result, this.index);
+  }
+  get tree() {
+    return this.buffer ? null : this._tree._tree;
+  }
+  iterate(enter, leave) {
+    for (let depth = 0;; ) {
+      let mustLeave = false;
+      if (this.type.isAnonymous || enter(this) !== false) {
+        if (this.firstChild()) {
+          depth++;
+          continue;
+        }
+        if (!this.type.isAnonymous)
+          mustLeave = true;
+      }
+      for (;; ) {
+        if (mustLeave && leave)
+          leave(this);
+        mustLeave = this.type.isAnonymous;
+        if (!depth)
+          return;
+        if (this.nextSibling())
+          break;
+        this.parent();
+        depth--;
+        mustLeave = true;
+      }
+    }
+  }
+  matchContext(context) {
+    if (!this.buffer)
+      return matchNodeContext(this.node.parent, context);
+    let { buffer } = this.buffer, { types } = buffer.set;
+    for (let i = context.length - 1, d = this.stack.length - 1;i >= 0; d--) {
+      if (d < 0)
+        return matchNodeContext(this._tree, context, i);
+      let type = types[buffer.buffer[this.stack[d]]];
+      if (!type.isAnonymous) {
+        if (context[i] && context[i] != type.name)
+          return false;
+        i--;
+      }
+    }
+    return true;
+  }
+}
+function hasChild(tree) {
+  return tree.children.some((ch) => ch instanceof TreeBuffer || !ch.type.isAnonymous || hasChild(ch));
+}
+function buildTree(data) {
+  var _a;
+  let { buffer, nodeSet, maxBufferLength = DefaultBufferLength, reused = [], minRepeatType = nodeSet.types.length } = data;
+  let cursor = Array.isArray(buffer) ? new FlatBufferCursor(buffer, buffer.length) : buffer;
+  let types = nodeSet.types;
+  let contextHash = 0, lookAhead = 0;
+  function takeNode(parentStart, minPos, children, positions, inRepeat, depth) {
+    let { id, start, end, size } = cursor;
+    if (size < 0) {
+      cursor.next();
+      if (size == -1) {
+        let node = reused[id];
+        children.push(node);
+        positions.push(start - parentStart);
+        return;
+      } else if (size == -3) {
+        contextHash = id;
+        return;
+      } else if (size == -4) {
+        lookAhead = id;
+        return;
+      } else {
+        throw new RangeError(`Unrecognized record size: ${size}`);
+      }
+    }
+    let type = types[id], node, buffer;
+    let startPos = start - parentStart;
+    if (end - start <= maxBufferLength && (buffer = findBufferSize(cursor.pos - minPos, inRepeat))) {
+      let data = new Uint16Array(buffer.size - buffer.skip);
+      let endPos = cursor.pos - buffer.size, index = data.length;
+      while (cursor.pos > endPos)
+        index = copyToBuffer(buffer.start, data, index);
+      node = new TreeBuffer(data, end - buffer.start, nodeSet);
+      startPos = buffer.start - parentStart;
+    } else {
+      let lookAheadAtStart = lookAhead, contextAtStart = contextHash;
+      let endPos = cursor.pos - size;
+      cursor.next();
+      let localChildren = [], localPositions = [];
+      let localInRepeat = id >= minRepeatType ? id : -1;
+      let lastGroup = 0, lastEnd = end, groupLookAhead = lookAheadAtStart;
+      while (cursor.pos > endPos) {
+        if (localInRepeat >= 0 && cursor.id == localInRepeat && cursor.size >= 0) {
+          if (cursor.end <= lastEnd - maxBufferLength) {
+            makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextHash);
+            lastGroup = localChildren.length;
+            lastEnd = cursor.end;
+            groupLookAhead = lookAhead;
+          }
+          cursor.next();
+        } else if (depth > 2500) {
+          takeFlatNode(start, endPos, localChildren, localPositions);
+        } else {
+          if (localInRepeat >= 0 && cursor.size == -1 && reused[cursor.id].type == nodeSet.types[localInRepeat]) {
+            if (lastGroup < localChildren.length)
+              makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextHash);
+            lastGroup = localChildren.length + 1;
+            lastEnd = cursor.start;
+            groupLookAhead = lookAhead;
+          }
+          takeNode(start, endPos, localChildren, localPositions, localInRepeat, depth + 1);
+        }
+      }
+      if (localInRepeat >= 0 && lastGroup > 0 && lastGroup < localChildren.length)
+        makeRepeatLeaf(localChildren, localPositions, start, lastGroup, start, lastEnd, localInRepeat, groupLookAhead, contextHash);
+      localChildren.reverse();
+      localPositions.reverse();
+      if (localInRepeat > -1 && lastGroup > 0) {
+        let make = makeBalanced(type);
+        node = balanceRange(type, localChildren, localPositions, 0, localChildren.length, 0, end - start, make, make);
+      } else {
+        node = makeTree(type, localChildren, localPositions, end - start, lookAheadAtStart - end, contextAtStart);
+      }
+    }
+    children.push(node);
+    positions.push(startPos);
+  }
+  function takeFlatNode(parentStart, minPos, children, positions) {
+    let nodes = [];
+    let nodeCount = 0, stopAt = -1;
+    while (cursor.pos > minPos) {
+      let { id, start, end, size } = cursor;
+      if (size > 4) {
+        cursor.next();
+      } else if (stopAt > -1 && start < stopAt) {
+        break;
+      } else {
+        if (stopAt < 0)
+          stopAt = end - maxBufferLength;
+        nodes.push(id, start, end);
+        nodeCount++;
+        cursor.next();
+      }
+    }
+    if (nodeCount) {
+      let buffer = new Uint16Array(nodeCount * 4);
+      let start = nodes[nodes.length - 2];
+      for (let i = nodes.length - 3, j = 0;i >= 0; i -= 3) {
+        buffer[j++] = nodes[i];
+        buffer[j++] = nodes[i + 1] - start;
+        buffer[j++] = nodes[i + 2] - start;
+        buffer[j++] = j;
+      }
+      children.push(new TreeBuffer(buffer, nodes[2] - start, nodeSet));
+      positions.push(start - parentStart);
+    }
+  }
+  function makeBalanced(type) {
+    return (children, positions, length) => {
+      var _a;
+      let lookAhead = 0, lastI = children.length - 1, last, lookAheadProp;
+      if (lastI >= 0 && (last = children[lastI]) instanceof Tree) {
+        if (!lastI && last.type == type && last.length == length)
+          return last;
+        if (lookAheadProp = last.prop(NodeProp.lookAhead))
+          lookAhead = positions[lastI] + last.length + lookAheadProp - length;
+      }
+      let contextHash = 0;
+      for (let i = 0;i < children.length; i++)
+        if (children[i] instanceof Tree) {
+          contextHash = (_a = children[i].prop(NodeProp.contextHash)) !== null && _a !== undefined ? _a : 0;
+          break;
+        }
+      return makeTree(type, children, positions, length, lookAhead, contextHash);
+    };
+  }
+  function makeRepeatLeaf(children, positions, base, i, from, to, type, lookAhead, contextHash) {
+    let localChildren = [], localPositions = [];
+    while (children.length > i) {
+      localChildren.push(children.pop());
+      localPositions.push(positions.pop() + base - from);
+    }
+    children.push(makeTree(nodeSet.types[type], localChildren, localPositions, to - from, lookAhead - to, contextHash));
+    positions.push(from - base);
+  }
+  function makeTree(type, children, positions, length, lookAhead, contextHash, props) {
+    if (contextHash) {
+      let pair = [NodeProp.contextHash, contextHash];
+      props = props ? [pair].concat(props) : [pair];
+    }
+    if (lookAhead > 25) {
+      let pair = [NodeProp.lookAhead, lookAhead];
+      props = props ? [pair].concat(props) : [pair];
+    }
+    return new Tree(type, children, positions, length, props);
+  }
+  function findBufferSize(maxSize, inRepeat) {
+    let fork = cursor.fork();
+    let size = 0, start = 0, skip = 0, minStart = fork.end - maxBufferLength;
+    let result = { size: 0, start: 0, skip: 0 };
+    scan:
+      for (let minPos = fork.pos - maxSize;fork.pos > minPos; ) {
+        let nodeSize = fork.size;
+        if (fork.id == inRepeat && nodeSize >= 0) {
+          result.size = size;
+          result.start = start;
+          result.skip = skip;
+          skip += 4;
+          size += 4;
+          fork.next();
+          continue;
+        }
+        let startPos = fork.pos - nodeSize;
+        if (nodeSize < 0 || startPos < minPos || fork.start < minStart)
+          break;
+        let localSkipped = fork.id >= minRepeatType ? 4 : 0;
+        let nodeStart = fork.start;
+        fork.next();
+        while (fork.pos > startPos) {
+          if (fork.size < 0) {
+            if (fork.size == -3 || fork.size == -4)
+              localSkipped += 4;
+            else
+              break scan;
+          } else if (fork.id >= minRepeatType) {
+            localSkipped += 4;
+          }
+          fork.next();
+        }
+        start = nodeStart;
+        size += nodeSize;
+        skip += localSkipped;
+      }
+    if (inRepeat < 0 || size == maxSize) {
+      result.size = size;
+      result.start = start;
+      result.skip = skip;
+    }
+    return result.size > 4 ? result : undefined;
+  }
+  function copyToBuffer(bufferStart, buffer, index) {
+    let { id, start, end, size } = cursor;
+    cursor.next();
+    if (size >= 0 && id < minRepeatType) {
+      let startIndex = index;
+      if (size > 4) {
+        let endPos = cursor.pos - (size - 4);
+        while (cursor.pos > endPos)
+          index = copyToBuffer(bufferStart, buffer, index);
+      }
+      buffer[--index] = startIndex;
+      buffer[--index] = end - bufferStart;
+      buffer[--index] = start - bufferStart;
+      buffer[--index] = id;
+    } else if (size == -3) {
+      contextHash = id;
+    } else if (size == -4) {
+      lookAhead = id;
+    }
+    return index;
+  }
+  let children = [], positions = [];
+  while (cursor.pos > 0)
+    takeNode(data.start || 0, data.bufferStart || 0, children, positions, -1, 0);
+  let length = (_a = data.length) !== null && _a !== undefined ? _a : children.length ? positions[0] + children[0].length : 0;
+  return new Tree(types[data.topID], children.reverse(), positions.reverse(), length);
+}
+var nodeSizeCache = new WeakMap;
+function nodeSize(balanceType, node) {
+  if (!balanceType.isAnonymous || node instanceof TreeBuffer || node.type != balanceType)
+    return 1;
+  let size = nodeSizeCache.get(node);
+  if (size == null) {
+    size = 1;
+    for (let child of node.children) {
+      if (child.type != balanceType || !(child instanceof Tree)) {
+        size = 1;
+        break;
+      }
+      size += nodeSize(balanceType, child);
+    }
+    nodeSizeCache.set(node, size);
+  }
+  return size;
+}
+function balanceRange(balanceType, children, positions, from, to, start, length, mkTop, mkTree) {
+  let total = 0;
+  for (let i = from;i < to; i++)
+    total += nodeSize(balanceType, children[i]);
+  let maxChild = Math.ceil(total * 1.5 / 8);
+  let localChildren = [], localPositions = [];
+  function divide(children, positions, from, to, offset) {
+    for (let i = from;i < to; ) {
+      let groupFrom = i, groupStart = positions[i], groupSize = nodeSize(balanceType, children[i]);
+      i++;
+      for (;i < to; i++) {
+        let nextSize = nodeSize(balanceType, children[i]);
+        if (groupSize + nextSize >= maxChild)
+          break;
+        groupSize += nextSize;
+      }
+      if (i == groupFrom + 1) {
+        if (groupSize > maxChild) {
+          let only = children[groupFrom];
+          divide(only.children, only.positions, 0, only.children.length, positions[groupFrom] + offset);
+          continue;
+        }
+        localChildren.push(children[groupFrom]);
+      } else {
+        let length = positions[i - 1] + children[i - 1].length - groupStart;
+        localChildren.push(balanceRange(balanceType, children, positions, groupFrom, i, groupStart, length, null, mkTree));
+      }
+      localPositions.push(groupStart + offset - start);
+    }
+  }
+  divide(children, positions, from, to, 0);
+  return (mkTop || mkTree)(localChildren, localPositions, length);
+}
+class Parser {
+  startParse(input, fragments, ranges) {
+    if (typeof input == "string")
+      input = new StringInput(input);
+    ranges = !ranges ? [new Range(0, input.length)] : ranges.length ? ranges.map((r) => new Range(r.from, r.to)) : [new Range(0, 0)];
+    return this.createParse(input, fragments || [], ranges);
+  }
+  parse(input, fragments, ranges) {
+    let parse = this.startParse(input, fragments, ranges);
+    for (;; ) {
+      let done = parse.advance();
+      if (done)
+        return done;
+    }
+  }
+}
+
+class StringInput {
+  constructor(string) {
+    this.string = string;
+  }
+  get length() {
+    return this.string.length;
+  }
+  chunk(from) {
+    return this.string.slice(from);
+  }
+  get lineChunks() {
+    return false;
+  }
+  read(from, to) {
+    return this.string.slice(from, to);
+  }
+}
+var stoppedInner = new NodeProp({ perNode: true });
+
+// node_modules/@lezer/highlight/dist/index.js
+var nextTagID = 0;
+
+class Tag {
+  constructor(name, set, base, modified) {
+    this.name = name;
+    this.set = set;
+    this.base = base;
+    this.modified = modified;
+    this.id = nextTagID++;
+  }
+  toString() {
+    let { name } = this;
+    for (let mod of this.modified)
+      if (mod.name)
+        name = `${mod.name}(${name})`;
+    return name;
+  }
+  static define(nameOrParent, parent) {
+    let name = typeof nameOrParent == "string" ? nameOrParent : "?";
+    if (nameOrParent instanceof Tag)
+      parent = nameOrParent;
+    if (parent === null || parent === undefined ? undefined : parent.base)
+      throw new Error("Can not derive from a modified tag");
+    let tag = new Tag(name, [], null, []);
+    tag.set.push(tag);
+    if (parent)
+      for (let t of parent.set)
+        tag.set.push(t);
+    return tag;
+  }
+  static defineModifier(name) {
+    let mod = new Modifier(name);
+    return (tag) => {
+      if (tag.modified.indexOf(mod) > -1)
+        return tag;
+      return Modifier.get(tag.base || tag, tag.modified.concat(mod).sort((a, b) => a.id - b.id));
+    };
+  }
+}
+var nextModifierID = 0;
+
+class Modifier {
+  constructor(name) {
+    this.name = name;
+    this.instances = [];
+    this.id = nextModifierID++;
+  }
+  static get(base, mods) {
+    if (!mods.length)
+      return base;
+    let exists = mods[0].instances.find((t) => t.base == base && sameArray(mods, t.modified));
+    if (exists)
+      return exists;
+    let set = [], tag = new Tag(base.name, set, base, mods);
+    for (let m of mods)
+      m.instances.push(tag);
+    let configs = powerSet(mods);
+    for (let parent of base.set)
+      if (!parent.modified.length)
+        for (let config of configs)
+          set.push(Modifier.get(parent, config));
+    return tag;
+  }
+}
+function sameArray(a, b) {
+  return a.length == b.length && a.every((x, i) => x == b[i]);
+}
+function powerSet(array) {
+  let sets = [[]];
+  for (let i = 0;i < array.length; i++) {
+    for (let j = 0, e = sets.length;j < e; j++) {
+      sets.push(sets[j].concat(array[i]));
+    }
+  }
+  return sets.sort((a, b) => b.length - a.length);
+}
+function styleTags(spec) {
+  let byName = Object.create(null);
+  for (let prop in spec) {
+    let tags = spec[prop];
+    if (!Array.isArray(tags))
+      tags = [tags];
+    for (let part of prop.split(" "))
+      if (part) {
+        let pieces = [], mode = 2, rest = part;
+        for (let pos = 0;; ) {
+          if (rest == "..." && pos > 0 && pos + 3 == part.length) {
+            mode = 1;
+            break;
+          }
+          let m = /^"(?:[^"\\]|\\.)*?"|[^\/!]+/.exec(rest);
+          if (!m)
+            throw new RangeError("Invalid path: " + part);
+          pieces.push(m[0] == "*" ? "" : m[0][0] == '"' ? JSON.parse(m[0]) : m[0]);
+          pos += m[0].length;
+          if (pos == part.length)
+            break;
+          let next = part[pos++];
+          if (pos == part.length && next == "!") {
+            mode = 0;
+            break;
+          }
+          if (next != "/")
+            throw new RangeError("Invalid path: " + part);
+          rest = part.slice(pos);
+        }
+        let last = pieces.length - 1, inner = pieces[last];
+        if (!inner)
+          throw new RangeError("Invalid path: " + part);
+        let rule = new Rule(tags, mode, last > 0 ? pieces.slice(0, last) : null);
+        byName[inner] = rule.sort(byName[inner]);
+      }
+  }
+  return ruleNodeProp.add(byName);
+}
+var ruleNodeProp = new NodeProp({
+  combine(a, b) {
+    let cur, root, take;
+    while (a || b) {
+      if (!a || b && a.depth <= b.depth) {
+        take = b;
+        b = b.next;
+      } else {
+        take = a;
+        a = a.next;
+      }
+      if (cur && cur.mode == take.mode && !take.context && !cur.context)
+        continue;
+      let copy = new Rule(take.tags, take.mode, take.context);
+      if (cur)
+        cur.next = copy;
+      else
+        root = copy;
+      cur = copy;
+    }
+    return root;
+  }
+});
+
+class Rule {
+  constructor(tags, mode, context, next) {
+    this.tags = tags;
+    this.mode = mode;
+    this.context = context;
+    this.next = next;
+  }
+  get opaque() {
+    return this.mode == 0;
+  }
+  get inherit() {
+    return this.mode == 1;
+  }
+  sort(other) {
+    if (!other || other.depth < this.depth) {
+      this.next = other;
+      return this;
+    }
+    other.next = this.sort(other.next);
+    return other;
+  }
+  get depth() {
+    return this.context ? this.context.length : 0;
+  }
+}
+Rule.empty = new Rule([], 2, null);
+function tagHighlighter(tags, options) {
+  let map = Object.create(null);
+  for (let style of tags) {
+    if (!Array.isArray(style.tag))
+      map[style.tag.id] = style.class;
+    else
+      for (let tag of style.tag)
+        map[tag.id] = style.class;
+  }
+  let { scope, all = null } = options || {};
+  return {
+    style: (tags) => {
+      let cls = all;
+      for (let tag of tags) {
+        for (let sub of tag.set) {
+          let tagClass = map[sub.id];
+          if (tagClass) {
+            cls = cls ? cls + " " + tagClass : tagClass;
+            break;
+          }
+        }
+      }
+      return cls;
+    },
+    scope
+  };
+}
+var t = Tag.define;
+var comment3 = t();
+var name = t();
+var typeName = t(name);
+var propertyName = t(name);
+var literal2 = t();
+var string3 = t(literal2);
+var number3 = t(literal2);
+var content = t();
+var heading = t(content);
+var keyword = t();
+var operator = t();
+var punctuation = t();
+var bracket = t(punctuation);
+var meta2 = t();
+var tags = {
+  comment: comment3,
+  lineComment: t(comment3),
+  blockComment: t(comment3),
+  docComment: t(comment3),
+  name,
+  variableName: t(name),
+  typeName,
+  tagName: t(typeName),
+  propertyName,
+  attributeName: t(propertyName),
+  className: t(name),
+  labelName: t(name),
+  namespace: t(name),
+  macroName: t(name),
+  literal: literal2,
+  string: string3,
+  docString: t(string3),
+  character: t(string3),
+  attributeValue: t(string3),
+  number: number3,
+  integer: t(number3),
+  float: t(number3),
+  bool: t(literal2),
+  regexp: t(literal2),
+  escape: t(literal2),
+  color: t(literal2),
+  url: t(literal2),
+  keyword,
+  self: t(keyword),
+  null: t(keyword),
+  atom: t(keyword),
+  unit: t(keyword),
+  modifier: t(keyword),
+  operatorKeyword: t(keyword),
+  controlKeyword: t(keyword),
+  definitionKeyword: t(keyword),
+  moduleKeyword: t(keyword),
+  operator,
+  derefOperator: t(operator),
+  arithmeticOperator: t(operator),
+  logicOperator: t(operator),
+  bitwiseOperator: t(operator),
+  compareOperator: t(operator),
+  updateOperator: t(operator),
+  definitionOperator: t(operator),
+  typeOperator: t(operator),
+  controlOperator: t(operator),
+  punctuation,
+  separator: t(punctuation),
+  bracket,
+  angleBracket: t(bracket),
+  squareBracket: t(bracket),
+  paren: t(bracket),
+  brace: t(bracket),
+  content,
+  heading,
+  heading1: t(heading),
+  heading2: t(heading),
+  heading3: t(heading),
+  heading4: t(heading),
+  heading5: t(heading),
+  heading6: t(heading),
+  contentSeparator: t(content),
+  list: t(content),
+  quote: t(content),
+  emphasis: t(content),
+  strong: t(content),
+  link: t(content),
+  monospace: t(content),
+  strikethrough: t(content),
+  inserted: t(),
+  deleted: t(),
+  changed: t(),
+  invalid: t(),
+  meta: meta2,
+  documentMeta: t(meta2),
+  annotation: t(meta2),
+  processingInstruction: t(meta2),
+  definition: Tag.defineModifier("definition"),
+  constant: Tag.defineModifier("constant"),
+  function: Tag.defineModifier("function"),
+  standard: Tag.defineModifier("standard"),
+  local: Tag.defineModifier("local"),
+  special: Tag.defineModifier("special")
+};
+for (let name in tags) {
+  let val = tags[name];
+  if (val instanceof Tag)
+    val.name = name;
+}
+var classHighlighter = tagHighlighter([
+  { tag: tags.link, class: "tok-link" },
+  { tag: tags.heading, class: "tok-heading" },
+  { tag: tags.emphasis, class: "tok-emphasis" },
+  { tag: tags.strong, class: "tok-strong" },
+  { tag: tags.keyword, class: "tok-keyword" },
+  { tag: tags.atom, class: "tok-atom" },
+  { tag: tags.bool, class: "tok-bool" },
+  { tag: tags.url, class: "tok-url" },
+  { tag: tags.labelName, class: "tok-labelName" },
+  { tag: tags.inserted, class: "tok-inserted" },
+  { tag: tags.deleted, class: "tok-deleted" },
+  { tag: tags.literal, class: "tok-literal" },
+  { tag: tags.string, class: "tok-string" },
+  { tag: tags.number, class: "tok-number" },
+  { tag: [tags.regexp, tags.escape, tags.special(tags.string)], class: "tok-string2" },
+  { tag: tags.variableName, class: "tok-variableName" },
+  { tag: tags.local(tags.variableName), class: "tok-variableName tok-local" },
+  { tag: tags.definition(tags.variableName), class: "tok-variableName tok-definition" },
+  { tag: tags.special(tags.variableName), class: "tok-variableName2" },
+  { tag: tags.definition(tags.propertyName), class: "tok-propertyName tok-definition" },
+  { tag: tags.typeName, class: "tok-typeName" },
+  { tag: tags.namespace, class: "tok-namespace" },
+  { tag: tags.className, class: "tok-className" },
+  { tag: tags.macroName, class: "tok-macroName" },
+  { tag: tags.propertyName, class: "tok-propertyName" },
+  { tag: tags.operator, class: "tok-operator" },
+  { tag: tags.comment, class: "tok-comment" },
+  { tag: tags.meta, class: "tok-meta" },
+  { tag: tags.invalid, class: "tok-invalid" },
+  { tag: tags.punctuation, class: "tok-punctuation" }
+]);
+
+// node_modules/@lezer/markdown/dist/index.js
+class CompositeBlock {
+  static create(type, value, from, parentHash, end) {
+    let hash = parentHash + (parentHash << 8) + type + (value << 4) | 0;
+    return new CompositeBlock(type, value, from, hash, end, [], []);
+  }
+  constructor(type, value, from, hash, end, children, positions) {
+    this.type = type;
+    this.value = value;
+    this.from = from;
+    this.hash = hash;
+    this.end = end;
+    this.children = children;
+    this.positions = positions;
+    this.blankFirstLine = false;
+    this.hashProp = [[NodeProp.contextHash, hash]];
+  }
+  addChild(child, pos) {
+    if (child.prop(NodeProp.contextHash) != this.hash)
+      child = new Tree(child.type, child.children, child.positions, child.length, this.hashProp);
+    this.children.push(child);
+    this.positions.push(pos);
+  }
+  toTree(nodeSet, end = this.end) {
+    let last = this.children.length - 1;
+    if (last >= 0)
+      end = Math.max(end, this.positions[last] + this.children[last].length + this.from);
+    return new Tree(nodeSet.types[this.type], this.children, this.positions, end - this.from).balance({
+      makeTree: (children, positions, length) => new Tree(NodeType.none, children, positions, length, this.hashProp)
+    });
+  }
+}
+var Type;
+(function(Type) {
+  Type[Type["Document"] = 1] = "Document";
+  Type[Type["CodeBlock"] = 2] = "CodeBlock";
+  Type[Type["FencedCode"] = 3] = "FencedCode";
+  Type[Type["Blockquote"] = 4] = "Blockquote";
+  Type[Type["HorizontalRule"] = 5] = "HorizontalRule";
+  Type[Type["BulletList"] = 6] = "BulletList";
+  Type[Type["OrderedList"] = 7] = "OrderedList";
+  Type[Type["ListItem"] = 8] = "ListItem";
+  Type[Type["ATXHeading1"] = 9] = "ATXHeading1";
+  Type[Type["ATXHeading2"] = 10] = "ATXHeading2";
+  Type[Type["ATXHeading3"] = 11] = "ATXHeading3";
+  Type[Type["ATXHeading4"] = 12] = "ATXHeading4";
+  Type[Type["ATXHeading5"] = 13] = "ATXHeading5";
+  Type[Type["ATXHeading6"] = 14] = "ATXHeading6";
+  Type[Type["SetextHeading1"] = 15] = "SetextHeading1";
+  Type[Type["SetextHeading2"] = 16] = "SetextHeading2";
+  Type[Type["HTMLBlock"] = 17] = "HTMLBlock";
+  Type[Type["LinkReference"] = 18] = "LinkReference";
+  Type[Type["Paragraph"] = 19] = "Paragraph";
+  Type[Type["CommentBlock"] = 20] = "CommentBlock";
+  Type[Type["ProcessingInstructionBlock"] = 21] = "ProcessingInstructionBlock";
+  Type[Type["Escape"] = 22] = "Escape";
+  Type[Type["Entity"] = 23] = "Entity";
+  Type[Type["HardBreak"] = 24] = "HardBreak";
+  Type[Type["Emphasis"] = 25] = "Emphasis";
+  Type[Type["StrongEmphasis"] = 26] = "StrongEmphasis";
+  Type[Type["Link"] = 27] = "Link";
+  Type[Type["Image"] = 28] = "Image";
+  Type[Type["InlineCode"] = 29] = "InlineCode";
+  Type[Type["HTMLTag"] = 30] = "HTMLTag";
+  Type[Type["Comment"] = 31] = "Comment";
+  Type[Type["ProcessingInstruction"] = 32] = "ProcessingInstruction";
+  Type[Type["Autolink"] = 33] = "Autolink";
+  Type[Type["HeaderMark"] = 34] = "HeaderMark";
+  Type[Type["QuoteMark"] = 35] = "QuoteMark";
+  Type[Type["ListMark"] = 36] = "ListMark";
+  Type[Type["LinkMark"] = 37] = "LinkMark";
+  Type[Type["EmphasisMark"] = 38] = "EmphasisMark";
+  Type[Type["CodeMark"] = 39] = "CodeMark";
+  Type[Type["CodeText"] = 40] = "CodeText";
+  Type[Type["CodeInfo"] = 41] = "CodeInfo";
+  Type[Type["LinkTitle"] = 42] = "LinkTitle";
+  Type[Type["LinkLabel"] = 43] = "LinkLabel";
+  Type[Type["URL"] = 44] = "URL";
+})(Type || (Type = {}));
+
+class LeafBlock {
+  constructor(start, content) {
+    this.start = start;
+    this.content = content;
+    this.marks = [];
+    this.parsers = [];
+  }
+}
+
+class Line {
+  constructor() {
+    this.text = "";
+    this.baseIndent = 0;
+    this.basePos = 0;
+    this.depth = 0;
+    this.markers = [];
+    this.pos = 0;
+    this.indent = 0;
+    this.next = -1;
+  }
+  forward() {
+    if (this.basePos > this.pos)
+      this.forwardInner();
+  }
+  forwardInner() {
+    let newPos = this.skipSpace(this.basePos);
+    this.indent = this.countIndent(newPos, this.pos, this.indent);
+    this.pos = newPos;
+    this.next = newPos == this.text.length ? -1 : this.text.charCodeAt(newPos);
+  }
+  skipSpace(from) {
+    return skipSpace(this.text, from);
+  }
+  reset(text) {
+    this.text = text;
+    this.baseIndent = this.basePos = this.pos = this.indent = 0;
+    this.forwardInner();
+    this.depth = 1;
+    while (this.markers.length)
+      this.markers.pop();
+  }
+  moveBase(to) {
+    this.basePos = to;
+    this.baseIndent = this.countIndent(to, this.pos, this.indent);
+  }
+  moveBaseColumn(indent) {
+    this.baseIndent = indent;
+    this.basePos = this.findColumn(indent);
+  }
+  addMarker(elt) {
+    this.markers.push(elt);
+  }
+  countIndent(to, from = 0, indent = 0) {
+    for (let i = from;i < to; i++)
+      indent += this.text.charCodeAt(i) == 9 ? 4 - indent % 4 : 1;
+    return indent;
+  }
+  findColumn(goal) {
+    let i = 0;
+    for (let indent = 0;i < this.text.length && indent < goal; i++)
+      indent += this.text.charCodeAt(i) == 9 ? 4 - indent % 4 : 1;
+    return i;
+  }
+  scrub() {
+    if (!this.baseIndent)
+      return this.text;
+    let result = "";
+    for (let i = 0;i < this.basePos; i++)
+      result += " ";
+    return result + this.text.slice(this.basePos);
+  }
+}
+function skipForList(bl, cx, line) {
+  if (line.pos == line.text.length || bl != cx.block && line.indent >= cx.stack[line.depth + 1].value + line.baseIndent)
+    return true;
+  if (line.indent >= line.baseIndent + 4)
+    return false;
+  let size = (bl.type == Type.OrderedList ? isOrderedList : isBulletList)(line, cx, false);
+  return size > 0 && (bl.type != Type.BulletList || isHorizontalRule(line, cx, false) < 0) && line.text.charCodeAt(line.pos + size - 1) == bl.value;
+}
+var DefaultSkipMarkup = {
+  [Type.Blockquote](bl, cx, line) {
+    if (line.next != 62)
+      return false;
+    line.markers.push(elt(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1));
+    line.moveBase(line.pos + (space(line.text.charCodeAt(line.pos + 1)) ? 2 : 1));
+    bl.end = cx.lineStart + line.text.length;
+    return true;
+  },
+  [Type.ListItem](bl, _cx, line) {
+    if (line.next < 0 ? bl.blankFirstLine && bl.children.length == 1 : line.indent < line.baseIndent + bl.value)
+      return false;
+    line.moveBaseColumn(line.baseIndent + bl.value);
+    return true;
+  },
+  [Type.OrderedList]: skipForList,
+  [Type.BulletList]: skipForList,
+  [Type.Document]() {
+    return true;
+  }
+};
+function space(ch) {
+  return ch == 32 || ch == 9 || ch == 10 || ch == 13;
+}
+function skipSpace(line, i = 0) {
+  while (i < line.length && space(line.charCodeAt(i)))
+    i++;
+  return i;
+}
+function skipSpaceBack(line, i, to) {
+  while (i > to && space(line.charCodeAt(i - 1)))
+    i--;
+  return i;
+}
+function isFencedCode(line) {
+  if (line.next != 96 && line.next != 126)
+    return -1;
+  let pos = line.pos + 1;
+  while (pos < line.text.length && line.text.charCodeAt(pos) == line.next)
+    pos++;
+  if (pos < line.pos + 3)
+    return -1;
+  if (line.next == 96) {
+    for (let i = pos;i < line.text.length; i++)
+      if (line.text.charCodeAt(i) == 96)
+        return -1;
+  }
+  return pos;
+}
+function isBlockquote(line) {
+  return line.next != 62 ? -1 : line.text.charCodeAt(line.pos + 1) == 32 ? 2 : 1;
+}
+function isHorizontalRule(line, cx, breaking) {
+  if (line.next != 42 && line.next != 45 && line.next != 95)
+    return -1;
+  let count = 1;
+  for (let pos = line.pos + 1;pos < line.text.length; pos++) {
+    let ch = line.text.charCodeAt(pos);
+    if (ch == line.next)
+      count++;
+    else if (!space(ch))
+      return -1;
+  }
+  if (breaking && line.next == 45 && isSetextUnderline(line) > -1 && line.depth == cx.stack.length && cx.parser.leafBlockParsers.indexOf(DefaultLeafBlocks.SetextHeading) > -1)
+    return -1;
+  return count < 3 ? -1 : 1;
+}
+function inList(cx, type) {
+  for (let i = cx.stack.length - 1;i >= 0; i--)
+    if (cx.stack[i].type == type)
+      return true;
+  return false;
+}
+function isBulletList(line, cx, breaking) {
+  return (line.next == 45 || line.next == 43 || line.next == 42) && (line.pos == line.text.length - 1 || space(line.text.charCodeAt(line.pos + 1))) && (!breaking || inList(cx, Type.BulletList) || line.skipSpace(line.pos + 2) < line.text.length) ? 1 : -1;
+}
+function isOrderedList(line, cx, breaking) {
+  let { pos, next } = line;
+  for (;; ) {
+    if (next >= 48 && next <= 57)
+      pos++;
+    else
+      break;
+    if (pos == line.text.length)
+      return -1;
+    next = line.text.charCodeAt(pos);
+  }
+  if (pos == line.pos || pos > line.pos + 9 || next != 46 && next != 41 || pos < line.text.length - 1 && !space(line.text.charCodeAt(pos + 1)) || breaking && !inList(cx, Type.OrderedList) && (line.skipSpace(pos + 1) == line.text.length || pos > line.pos + 1 || line.next != 49))
+    return -1;
+  return pos + 1 - line.pos;
+}
+function isAtxHeading(line) {
+  if (line.next != 35)
+    return -1;
+  let pos = line.pos + 1;
+  while (pos < line.text.length && line.text.charCodeAt(pos) == 35)
+    pos++;
+  if (pos < line.text.length && !space(line.text.charCodeAt(pos)))
+    return -1;
+  let size = pos - line.pos;
+  return size > 6 ? -1 : size;
+}
+function isSetextUnderline(line) {
+  if (line.next != 45 && line.next != 61 || line.indent >= line.baseIndent + 4)
+    return -1;
+  let pos = line.pos + 1;
+  while (pos < line.text.length && line.text.charCodeAt(pos) == line.next)
+    pos++;
+  let end = pos;
+  while (pos < line.text.length && space(line.text.charCodeAt(pos)))
+    pos++;
+  return pos == line.text.length ? end : -1;
+}
+var EmptyLine = /^[ \t]*$/;
+var CommentEnd = /-->/;
+var ProcessingEnd = /\?>/;
+var HTMLBlockStyle = [
+  [/^<(?:script|pre|style|textarea)(?:\s|>|$)/i, /<\/(?:script|pre|style|textarea)>/i],
+  [/^\s*<!--/, CommentEnd],
+  [/^\s*<\?/, ProcessingEnd],
+  [/^\s*<![A-Z]/, />/],
+  [/^\s*<!\[CDATA\[/, /\]\]>/],
+  [/^\s*<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/i, EmptyLine],
+  [/^\s*(?:<\/[a-z][\w-]*\s*>|<[a-z][\w-]*(\s+[a-z:_][\w-.]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*>)\s*$/i, EmptyLine]
+];
+function isHTMLBlock(line, _cx, breaking) {
+  if (line.next != 60)
+    return -1;
+  let rest = line.text.slice(line.pos);
+  for (let i = 0, e = HTMLBlockStyle.length - (breaking ? 1 : 0);i < e; i++)
+    if (HTMLBlockStyle[i][0].test(rest))
+      return i;
+  return -1;
+}
+function getListIndent(line, pos) {
+  let indentAfter = line.countIndent(pos, line.pos, line.indent);
+  let skipped = line.skipSpace(pos);
+  let indented = line.countIndent(skipped, pos, indentAfter);
+  return indented >= indentAfter + 5 || skipped == line.text.length ? indentAfter + 1 : indented;
+}
+function addCodeText(marks, from, to) {
+  let last = marks.length - 1;
+  if (last >= 0 && marks[last].to == from && marks[last].type == Type.CodeText)
+    marks[last].to = to;
+  else
+    marks.push(elt(Type.CodeText, from, to));
+}
+var DefaultBlockParsers = {
+  LinkReference: undefined,
+  IndentedCode(cx, line) {
+    let base = line.baseIndent + 4;
+    if (line.indent < base)
+      return false;
+    let start = line.findColumn(base);
+    let from = cx.lineStart + start, to = cx.lineStart + line.text.length;
+    let marks = [], pendingMarks = [];
+    addCodeText(marks, from, to);
+    while (cx.nextLine() && line.depth >= cx.stack.length) {
+      if (line.pos == line.text.length) {
+        addCodeText(pendingMarks, cx.lineStart - 1, cx.lineStart);
+        for (let m of line.markers)
+          pendingMarks.push(m);
+      } else if (line.indent < base) {
+        break;
+      } else {
+        if (pendingMarks.length) {
+          for (let m of pendingMarks) {
+            if (m.type == Type.CodeText)
+              addCodeText(marks, m.from, m.to);
+            else
+              marks.push(m);
+          }
+          pendingMarks = [];
+        }
+        addCodeText(marks, cx.lineStart - 1, cx.lineStart);
+        for (let m of line.markers)
+          marks.push(m);
+        to = cx.lineStart + line.text.length;
+        let codeStart = cx.lineStart + line.findColumn(line.baseIndent + 4);
+        if (codeStart < to)
+          addCodeText(marks, codeStart, to);
+      }
+    }
+    if (pendingMarks.length) {
+      pendingMarks = pendingMarks.filter((m) => m.type != Type.CodeText);
+      if (pendingMarks.length)
+        line.markers = pendingMarks.concat(line.markers);
+    }
+    cx.addNode(cx.buffer.writeElements(marks, -from).finish(Type.CodeBlock, to - from), from);
+    return true;
+  },
+  FencedCode(cx, line) {
+    let fenceEnd = isFencedCode(line);
+    if (fenceEnd < 0)
+      return false;
+    let from = cx.lineStart + line.pos, ch = line.next, len = fenceEnd - line.pos;
+    let infoFrom = line.skipSpace(fenceEnd), infoTo = skipSpaceBack(line.text, line.text.length, infoFrom);
+    let marks = [elt(Type.CodeMark, from, from + len)];
+    if (infoFrom < infoTo)
+      marks.push(elt(Type.CodeInfo, cx.lineStart + infoFrom, cx.lineStart + infoTo));
+    for (let first = true, empty = true, hasLine = false;cx.nextLine() && line.depth >= cx.stack.length; first = false) {
+      let i = line.pos;
+      if (line.indent - line.baseIndent < 4)
+        while (i < line.text.length && line.text.charCodeAt(i) == ch)
+          i++;
+      if (i - line.pos >= len && line.skipSpace(i) == line.text.length) {
+        for (let m of line.markers)
+          marks.push(m);
+        if (empty && hasLine)
+          addCodeText(marks, cx.lineStart - 1, cx.lineStart);
+        marks.push(elt(Type.CodeMark, cx.lineStart + line.pos, cx.lineStart + i));
+        cx.nextLine();
+        break;
+      } else {
+        hasLine = true;
+        if (!first) {
+          addCodeText(marks, cx.lineStart - 1, cx.lineStart);
+          empty = false;
+        }
+        for (let m of line.markers)
+          marks.push(m);
+        let textStart = cx.lineStart + line.basePos, textEnd = cx.lineStart + line.text.length;
+        if (textStart < textEnd) {
+          addCodeText(marks, textStart, textEnd);
+          empty = false;
+        }
+      }
+    }
+    cx.addNode(cx.buffer.writeElements(marks, -from).finish(Type.FencedCode, cx.prevLineEnd() - from), from);
+    return true;
+  },
+  Blockquote(cx, line) {
+    let size = isBlockquote(line);
+    if (size < 0)
+      return false;
+    cx.startContext(Type.Blockquote, line.pos);
+    cx.addNode(Type.QuoteMark, cx.lineStart + line.pos, cx.lineStart + line.pos + 1);
+    line.moveBase(line.pos + size);
+    return null;
+  },
+  HorizontalRule(cx, line) {
+    if (isHorizontalRule(line, cx, false) < 0)
+      return false;
+    let from = cx.lineStart + line.pos;
+    cx.nextLine();
+    cx.addNode(Type.HorizontalRule, from);
+    return true;
+  },
+  BulletList(cx, line) {
+    let size = isBulletList(line, cx, false);
+    if (size < 0)
+      return false;
+    if (cx.block.type != Type.BulletList)
+      cx.startContext(Type.BulletList, line.basePos, line.next);
+    let newBase = getListIndent(line, line.pos + 1);
+    cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
+    cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
+    line.moveBaseColumn(newBase);
+    cx.block.blankFirstLine = newBase >= line.text.length;
+    return null;
+  },
+  OrderedList(cx, line) {
+    let size = isOrderedList(line, cx, false);
+    if (size < 0)
+      return false;
+    if (cx.block.type != Type.OrderedList)
+      cx.startContext(Type.OrderedList, line.basePos, line.text.charCodeAt(line.pos + size - 1));
+    let newBase = getListIndent(line, line.pos + size);
+    cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
+    cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
+    line.moveBaseColumn(newBase);
+    cx.block.blankFirstLine = newBase == line.text.length;
+    return null;
+  },
+  ATXHeading(cx, line) {
+    let size = isAtxHeading(line);
+    if (size < 0)
+      return false;
+    let off = line.pos, from = cx.lineStart + off;
+    let endOfSpace = skipSpaceBack(line.text, line.text.length, off), after = endOfSpace;
+    while (after > off && line.text.charCodeAt(after - 1) == line.next)
+      after--;
+    if (after == endOfSpace || after == off || !space(line.text.charCodeAt(after - 1)))
+      after = line.text.length;
+    let buf = cx.buffer.write(Type.HeaderMark, 0, size).writeElements(cx.parser.parseInline(line.text.slice(off + size + 1, after), from + size + 1), -from);
+    if (after < line.text.length)
+      buf.write(Type.HeaderMark, after - off, endOfSpace - off);
+    let node = buf.finish(Type.ATXHeading1 - 1 + size, line.text.length - off);
+    cx.nextLine();
+    cx.addNode(node, from);
+    return true;
+  },
+  HTMLBlock(cx, line) {
+    let type = isHTMLBlock(line, cx, false);
+    if (type < 0)
+      return false;
+    let from = cx.lineStart + line.pos, end = HTMLBlockStyle[type][1];
+    let marks = [], trailing = end != EmptyLine;
+    while (!end.test(line.text) && cx.nextLine()) {
+      if (line.depth < cx.stack.length) {
+        trailing = false;
+        break;
+      }
+      for (let m of line.markers)
+        marks.push(m);
+    }
+    if (trailing)
+      cx.nextLine();
+    let nodeType = end == CommentEnd ? Type.CommentBlock : end == ProcessingEnd ? Type.ProcessingInstructionBlock : Type.HTMLBlock;
+    let to = cx.prevLineEnd();
+    cx.addNode(cx.buffer.writeElements(marks, -from).finish(nodeType, to - from), from);
+    return true;
+  },
+  SetextHeading: undefined
+};
+
+class LinkReferenceParser {
+  constructor(leaf) {
+    this.stage = 0;
+    this.elts = [];
+    this.pos = 0;
+    this.start = leaf.start;
+    this.advance(leaf.content);
+  }
+  nextLine(cx, line, leaf) {
+    if (this.stage == -1)
+      return false;
+    let content = leaf.content + `
+` + line.scrub();
+    let finish = this.advance(content);
+    if (finish > -1 && finish < content.length)
+      return this.complete(cx, leaf, finish);
+    return false;
+  }
+  finish(cx, leaf) {
+    if ((this.stage == 2 || this.stage == 3) && skipSpace(leaf.content, this.pos) == leaf.content.length)
+      return this.complete(cx, leaf, leaf.content.length);
+    return false;
+  }
+  complete(cx, leaf, len) {
+    cx.addLeafElement(leaf, elt(Type.LinkReference, this.start, this.start + len, this.elts));
+    return true;
+  }
+  nextStage(elt) {
+    if (elt) {
+      this.pos = elt.to - this.start;
+      this.elts.push(elt);
+      this.stage++;
+      return true;
+    }
+    if (elt === false)
+      this.stage = -1;
+    return false;
+  }
+  advance(content) {
+    for (;; ) {
+      if (this.stage == -1) {
+        return -1;
+      } else if (this.stage == 0) {
+        if (!this.nextStage(parseLinkLabel(content, this.pos, this.start, true)))
+          return -1;
+        if (content.charCodeAt(this.pos) != 58)
+          return this.stage = -1;
+        this.elts.push(elt(Type.LinkMark, this.pos + this.start, this.pos + this.start + 1));
+        this.pos++;
+      } else if (this.stage == 1) {
+        if (!this.nextStage(parseURL(content, skipSpace(content, this.pos), this.start)))
+          return -1;
+      } else if (this.stage == 2) {
+        let skip = skipSpace(content, this.pos), end = 0;
+        if (skip > this.pos) {
+          let title = parseLinkTitle(content, skip, this.start);
+          if (title) {
+            let titleEnd = lineEnd(content, title.to - this.start);
+            if (titleEnd > 0) {
+              this.nextStage(title);
+              end = titleEnd;
+            }
+          }
+        }
+        if (!end)
+          end = lineEnd(content, this.pos);
+        return end > 0 && end < content.length ? end : -1;
+      } else {
+        return lineEnd(content, this.pos);
+      }
+    }
+  }
+}
+function lineEnd(text, pos) {
+  for (;pos < text.length; pos++) {
+    let next = text.charCodeAt(pos);
+    if (next == 10)
+      break;
+    if (!space(next))
+      return -1;
+  }
+  return pos;
+}
+
+class SetextHeadingParser {
+  nextLine(cx, line, leaf) {
+    let underline = line.depth < cx.stack.length ? -1 : isSetextUnderline(line);
+    let next = line.next;
+    if (underline < 0)
+      return false;
+    let underlineMark = elt(Type.HeaderMark, cx.lineStart + line.pos, cx.lineStart + underline);
+    cx.nextLine();
+    cx.addLeafElement(leaf, elt(next == 61 ? Type.SetextHeading1 : Type.SetextHeading2, leaf.start, cx.prevLineEnd(), [
+      ...cx.parser.parseInline(leaf.content, leaf.start),
+      underlineMark
+    ]));
+    return true;
+  }
+  finish() {
+    return false;
+  }
+}
+var DefaultLeafBlocks = {
+  LinkReference(_, leaf) {
+    return leaf.content.charCodeAt(0) == 91 ? new LinkReferenceParser(leaf) : null;
+  },
+  SetextHeading() {
+    return new SetextHeadingParser;
+  }
+};
+var DefaultEndLeaf = [
+  (_, line) => isAtxHeading(line) >= 0,
+  (_, line) => isFencedCode(line) >= 0,
+  (_, line) => isBlockquote(line) >= 0,
+  (p, line) => isBulletList(line, p, true) >= 0,
+  (p, line) => isOrderedList(line, p, true) >= 0,
+  (p, line) => isHorizontalRule(line, p, true) >= 0,
+  (p, line) => isHTMLBlock(line, p, true) >= 0
+];
+var scanLineResult = { text: "", end: 0 };
+
+class BlockContext {
+  constructor(parser, input, fragments, ranges) {
+    this.parser = parser;
+    this.input = input;
+    this.ranges = ranges;
+    this.line = new Line;
+    this.atEnd = false;
+    this.reusePlaceholders = new Map;
+    this.stoppedAt = null;
+    this.rangeI = 0;
+    this.to = ranges[ranges.length - 1].to;
+    this.lineStart = this.absoluteLineStart = this.absoluteLineEnd = ranges[0].from;
+    this.block = CompositeBlock.create(Type.Document, 0, this.lineStart, 0, 0);
+    this.stack = [this.block];
+    this.fragments = fragments.length ? new FragmentCursor(fragments, input) : null;
+    this.readLine();
+  }
+  get parsedPos() {
+    return this.absoluteLineStart;
+  }
+  advance() {
+    if (this.stoppedAt != null && this.absoluteLineStart > this.stoppedAt)
+      return this.finish();
+    let { line } = this;
+    for (;; ) {
+      for (let markI = 0;; ) {
+        let next = line.depth < this.stack.length ? this.stack[this.stack.length - 1] : null;
+        while (markI < line.markers.length && (!next || line.markers[markI].from < next.end)) {
+          let mark = line.markers[markI++];
+          this.addNode(mark.type, mark.from, mark.to);
+        }
+        if (!next)
+          break;
+        this.finishContext();
+      }
+      if (line.pos < line.text.length)
+        break;
+      if (!this.nextLine())
+        return this.finish();
+    }
+    if (this.fragments && this.reuseFragment(line.basePos))
+      return null;
+    start:
+      for (;; ) {
+        for (let type of this.parser.blockParsers)
+          if (type) {
+            let result = type(this, line);
+            if (result != false) {
+              if (result == true)
+                return null;
+              line.forward();
+              continue start;
+            }
+          }
+        break;
+      }
+    if (line.pos == line.text.length)
+      return this.nextLine() ? null : this.finish();
+    let leaf = new LeafBlock(this.lineStart + line.pos, line.text.slice(line.pos));
+    for (let parse of this.parser.leafBlockParsers)
+      if (parse) {
+        let parser = parse(this, leaf);
+        if (parser)
+          leaf.parsers.push(parser);
+      }
+    lines:
+      while (this.nextLine()) {
+        if (line.pos == line.text.length)
+          break;
+        if (line.indent < line.baseIndent + 4) {
+          for (let stop of this.parser.endLeafBlock)
+            if (stop(this, line, leaf))
+              break lines;
+        }
+        for (let parser of leaf.parsers)
+          if (parser.nextLine(this, line, leaf))
+            return null;
+        leaf.content += `
+` + line.scrub();
+        for (let m of line.markers)
+          leaf.marks.push(m);
+      }
+    this.finishLeaf(leaf);
+    return null;
+  }
+  stopAt(pos) {
+    if (this.stoppedAt != null && this.stoppedAt < pos)
+      throw new RangeError("Can't move stoppedAt forward");
+    this.stoppedAt = pos;
+  }
+  reuseFragment(start) {
+    if (!this.fragments.moveTo(this.absoluteLineStart + start, this.absoluteLineStart) || !this.fragments.matches(this.block.hash))
+      return false;
+    let taken = this.fragments.takeNodes(this);
+    if (!taken)
+      return false;
+    this.absoluteLineStart += taken;
+    this.lineStart = toRelative(this.absoluteLineStart, this.ranges);
+    this.moveRangeI();
+    if (this.absoluteLineStart < this.to) {
+      this.lineStart++;
+      this.absoluteLineStart++;
+      this.readLine();
+    } else {
+      this.atEnd = true;
+      this.readLine();
+    }
+    return true;
+  }
+  get depth() {
+    return this.stack.length;
+  }
+  parentType(depth = this.depth - 1) {
+    return this.parser.nodeSet.types[this.stack[depth].type];
+  }
+  nextLine() {
+    this.lineStart += this.line.text.length;
+    if (this.absoluteLineEnd >= this.to) {
+      this.absoluteLineStart = this.absoluteLineEnd;
+      this.atEnd = true;
+      this.readLine();
+      return false;
+    } else {
+      this.lineStart++;
+      this.absoluteLineStart = this.absoluteLineEnd + 1;
+      this.moveRangeI();
+      this.readLine();
+      return true;
+    }
+  }
+  peekLine() {
+    return this.scanLine(this.absoluteLineEnd + 1).text;
+  }
+  moveRangeI() {
+    while (this.rangeI < this.ranges.length - 1 && this.absoluteLineStart >= this.ranges[this.rangeI].to) {
+      this.rangeI++;
+      this.absoluteLineStart = Math.max(this.absoluteLineStart, this.ranges[this.rangeI].from);
+    }
+  }
+  scanLine(start) {
+    let r = scanLineResult;
+    r.end = start;
+    if (start >= this.to) {
+      r.text = "";
+    } else {
+      r.text = this.lineChunkAt(start);
+      r.end += r.text.length;
+      if (this.ranges.length > 1) {
+        let textOffset = this.absoluteLineStart, rangeI = this.rangeI;
+        while (this.ranges[rangeI].to < r.end) {
+          rangeI++;
+          let nextFrom = this.ranges[rangeI].from;
+          let after = this.lineChunkAt(nextFrom);
+          r.end = nextFrom + after.length;
+          r.text = r.text.slice(0, this.ranges[rangeI - 1].to - textOffset) + after;
+          textOffset = r.end - r.text.length;
+        }
+      }
+    }
+    return r;
+  }
+  readLine() {
+    let { line } = this, { text, end } = this.scanLine(this.absoluteLineStart);
+    this.absoluteLineEnd = end;
+    line.reset(text);
+    for (;line.depth < this.stack.length; line.depth++) {
+      let cx = this.stack[line.depth], handler = this.parser.skipContextMarkup[cx.type];
+      if (!handler)
+        throw new Error("Unhandled block context " + Type[cx.type]);
+      let marks = this.line.markers.length;
+      if (!handler(cx, this, line)) {
+        if (this.line.markers.length > marks)
+          cx.end = this.line.markers[this.line.markers.length - 1].to;
+        line.forward();
+        break;
+      }
+      line.forward();
+    }
+  }
+  lineChunkAt(pos) {
+    let next = this.input.chunk(pos), text;
+    if (!this.input.lineChunks) {
+      let eol = next.indexOf(`
+`);
+      text = eol < 0 ? next : next.slice(0, eol);
+    } else {
+      text = next == `
+` ? "" : next;
+    }
+    return pos + text.length > this.to ? text.slice(0, this.to - pos) : text;
+  }
+  prevLineEnd() {
+    return this.atEnd ? this.lineStart : this.lineStart - 1;
+  }
+  startContext(type, start, value = 0) {
+    this.block = CompositeBlock.create(type, value, this.lineStart + start, this.block.hash, this.lineStart + this.line.text.length);
+    this.stack.push(this.block);
+  }
+  startComposite(type, start, value = 0) {
+    this.startContext(this.parser.getNodeType(type), start, value);
+  }
+  addNode(block, from, to) {
+    if (typeof block == "number")
+      block = new Tree(this.parser.nodeSet.types[block], none, none, (to !== null && to !== undefined ? to : this.prevLineEnd()) - from);
+    this.block.addChild(block, from - this.block.from);
+  }
+  addElement(elt) {
+    this.block.addChild(elt.toTree(this.parser.nodeSet), elt.from - this.block.from);
+  }
+  addLeafElement(leaf, elt) {
+    this.addNode(this.buffer.writeElements(injectMarks(elt.children, leaf.marks), -elt.from).finish(elt.type, elt.to - elt.from), elt.from);
+  }
+  finishContext() {
+    let cx = this.stack.pop();
+    let top = this.stack[this.stack.length - 1];
+    top.addChild(cx.toTree(this.parser.nodeSet), cx.from - top.from);
+    this.block = top;
+  }
+  finish() {
+    while (this.stack.length > 1)
+      this.finishContext();
+    return this.addGaps(this.block.toTree(this.parser.nodeSet, this.lineStart));
+  }
+  addGaps(tree) {
+    return this.ranges.length > 1 ? injectGaps(this.ranges, 0, tree.topNode, this.ranges[0].from, this.reusePlaceholders) : tree;
+  }
+  finishLeaf(leaf) {
+    for (let parser of leaf.parsers)
+      if (parser.finish(this, leaf))
+        return;
+    let inline = injectMarks(this.parser.parseInline(leaf.content, leaf.start), leaf.marks);
+    this.addNode(this.buffer.writeElements(inline, -leaf.start).finish(Type.Paragraph, leaf.content.length), leaf.start);
+  }
+  elt(type, from, to, children) {
+    if (typeof type == "string")
+      return elt(this.parser.getNodeType(type), from, to, children);
+    return new TreeElement(type, from);
+  }
+  get buffer() {
+    return new Buffer2(this.parser.nodeSet);
+  }
+}
+function injectGaps(ranges, rangeI, tree, offset, dummies) {
+  let rangeEnd = ranges[rangeI].to;
+  let children = [], positions = [], start = tree.from + offset;
+  function movePastNext(upto, inclusive) {
+    while (inclusive ? upto >= rangeEnd : upto > rangeEnd) {
+      let size = ranges[rangeI + 1].from - rangeEnd;
+      offset += size;
+      upto += size;
+      rangeI++;
+      rangeEnd = ranges[rangeI].to;
+    }
+  }
+  for (let ch = tree.firstChild;ch; ch = ch.nextSibling) {
+    movePastNext(ch.from + offset, true);
+    let from = ch.from + offset, node, reuse = dummies.get(ch.tree);
+    if (reuse) {
+      node = reuse;
+    } else if (ch.to + offset > rangeEnd) {
+      node = injectGaps(ranges, rangeI, ch, offset, dummies);
+      movePastNext(ch.to + offset, false);
+    } else {
+      node = ch.toTree();
+    }
+    children.push(node);
+    positions.push(from - start);
+  }
+  movePastNext(tree.to + offset, false);
+  return new Tree(tree.type, children, positions, tree.to + offset - start, tree.tree ? tree.tree.propValues : undefined);
+}
+
+class MarkdownParser extends Parser {
+  constructor(nodeSet, blockParsers, leafBlockParsers, blockNames, endLeafBlock, skipContextMarkup, inlineParsers, inlineNames, wrappers) {
+    super();
+    this.nodeSet = nodeSet;
+    this.blockParsers = blockParsers;
+    this.leafBlockParsers = leafBlockParsers;
+    this.blockNames = blockNames;
+    this.endLeafBlock = endLeafBlock;
+    this.skipContextMarkup = skipContextMarkup;
+    this.inlineParsers = inlineParsers;
+    this.inlineNames = inlineNames;
+    this.wrappers = wrappers;
+    this.nodeTypes = Object.create(null);
+    for (let t of nodeSet.types)
+      this.nodeTypes[t.name] = t.id;
+  }
+  createParse(input, fragments, ranges) {
+    let parse = new BlockContext(this, input, fragments, ranges);
+    for (let w of this.wrappers)
+      parse = w(parse, input, fragments, ranges);
+    return parse;
+  }
+  configure(spec) {
+    let config = resolveConfig(spec);
+    if (!config)
+      return this;
+    let { nodeSet, skipContextMarkup } = this;
+    let blockParsers = this.blockParsers.slice(), leafBlockParsers = this.leafBlockParsers.slice(), blockNames = this.blockNames.slice(), inlineParsers = this.inlineParsers.slice(), inlineNames = this.inlineNames.slice(), endLeafBlock = this.endLeafBlock.slice(), wrappers = this.wrappers;
+    if (nonEmpty(config.defineNodes)) {
+      skipContextMarkup = Object.assign({}, skipContextMarkup);
+      let nodeTypes = nodeSet.types.slice(), styles;
+      for (let s of config.defineNodes) {
+        let { name, block, composite, style } = typeof s == "string" ? { name: s } : s;
+        if (nodeTypes.some((t) => t.name == name))
+          continue;
+        if (composite)
+          skipContextMarkup[nodeTypes.length] = (bl, cx, line) => composite(cx, line, bl.value);
+        let id = nodeTypes.length;
+        let group = composite ? ["Block", "BlockContext"] : !block ? undefined : id >= Type.ATXHeading1 && id <= Type.SetextHeading2 ? ["Block", "LeafBlock", "Heading"] : ["Block", "LeafBlock"];
+        nodeTypes.push(NodeType.define({
+          id,
+          name,
+          props: group && [[NodeProp.group, group]]
+        }));
+        if (style) {
+          if (!styles)
+            styles = {};
+          if (Array.isArray(style) || style instanceof Tag)
+            styles[name] = style;
+          else
+            Object.assign(styles, style);
+        }
+      }
+      nodeSet = new NodeSet(nodeTypes);
+      if (styles)
+        nodeSet = nodeSet.extend(styleTags(styles));
+    }
+    if (nonEmpty(config.props))
+      nodeSet = nodeSet.extend(...config.props);
+    if (nonEmpty(config.remove)) {
+      for (let rm of config.remove) {
+        let block = this.blockNames.indexOf(rm), inline = this.inlineNames.indexOf(rm);
+        if (block > -1)
+          blockParsers[block] = leafBlockParsers[block] = undefined;
+        if (inline > -1)
+          inlineParsers[inline] = undefined;
+      }
+    }
+    if (nonEmpty(config.parseBlock)) {
+      for (let spec of config.parseBlock) {
+        let found = blockNames.indexOf(spec.name);
+        if (found > -1) {
+          blockParsers[found] = spec.parse;
+          leafBlockParsers[found] = spec.leaf;
+        } else {
+          let pos = spec.before ? findName(blockNames, spec.before) : spec.after ? findName(blockNames, spec.after) + 1 : blockNames.length - 1;
+          blockParsers.splice(pos, 0, spec.parse);
+          leafBlockParsers.splice(pos, 0, spec.leaf);
+          blockNames.splice(pos, 0, spec.name);
+        }
+        if (spec.endLeaf)
+          endLeafBlock.push(spec.endLeaf);
+      }
+    }
+    if (nonEmpty(config.parseInline)) {
+      for (let spec of config.parseInline) {
+        let found = inlineNames.indexOf(spec.name);
+        if (found > -1) {
+          inlineParsers[found] = spec.parse;
+        } else {
+          let pos = spec.before ? findName(inlineNames, spec.before) : spec.after ? findName(inlineNames, spec.after) + 1 : inlineNames.length - 1;
+          inlineParsers.splice(pos, 0, spec.parse);
+          inlineNames.splice(pos, 0, spec.name);
+        }
+      }
+    }
+    if (config.wrap)
+      wrappers = wrappers.concat(config.wrap);
+    return new MarkdownParser(nodeSet, blockParsers, leafBlockParsers, blockNames, endLeafBlock, skipContextMarkup, inlineParsers, inlineNames, wrappers);
+  }
+  getNodeType(name) {
+    let found = this.nodeTypes[name];
+    if (found == null)
+      throw new RangeError(`Unknown node type '${name}'`);
+    return found;
+  }
+  parseInline(text, offset) {
+    let cx = new InlineContext(this, text, offset);
+    outer:
+      for (let pos = offset;pos < cx.end; ) {
+        let next = cx.char(pos);
+        for (let token of this.inlineParsers)
+          if (token) {
+            let result = token(cx, next, pos);
+            if (result >= 0) {
+              pos = result;
+              continue outer;
+            }
+          }
+        pos++;
+      }
+    return cx.resolveMarkers(0);
+  }
+}
+function nonEmpty(a) {
+  return a != null && a.length > 0;
+}
+function resolveConfig(spec) {
+  if (!Array.isArray(spec))
+    return spec;
+  if (spec.length == 0)
+    return null;
+  let conf = resolveConfig(spec[0]);
+  if (spec.length == 1)
+    return conf;
+  let rest = resolveConfig(spec.slice(1));
+  if (!rest || !conf)
+    return conf || rest;
+  let conc = (a, b) => (a || none).concat(b || none);
+  let wrapA = conf.wrap, wrapB = rest.wrap;
+  return {
+    props: conc(conf.props, rest.props),
+    defineNodes: conc(conf.defineNodes, rest.defineNodes),
+    parseBlock: conc(conf.parseBlock, rest.parseBlock),
+    parseInline: conc(conf.parseInline, rest.parseInline),
+    remove: conc(conf.remove, rest.remove),
+    wrap: !wrapA ? wrapB : !wrapB ? wrapA : (inner, input, fragments, ranges) => wrapA(wrapB(inner, input, fragments, ranges), input, fragments, ranges)
+  };
+}
+function findName(names, name) {
+  let found = names.indexOf(name);
+  if (found < 0)
+    throw new RangeError(`Position specified relative to unknown parser ${name}`);
+  return found;
+}
+var nodeTypes = [NodeType.none];
+for (let i = 1, name;name = Type[i]; i++) {
+  nodeTypes[i] = NodeType.define({
+    id: i,
+    name,
+    props: i >= Type.Escape ? [] : [[NodeProp.group, i in DefaultSkipMarkup ? ["Block", "BlockContext"] : ["Block", "LeafBlock"]]],
+    top: name == "Document"
+  });
+}
+var none = [];
+
+class Buffer2 {
+  constructor(nodeSet) {
+    this.nodeSet = nodeSet;
+    this.content = [];
+    this.nodes = [];
+  }
+  write(type, from, to, children = 0) {
+    this.content.push(type, from, to, 4 + children * 4);
+    return this;
+  }
+  writeElements(elts, offset = 0) {
+    for (let e of elts)
+      e.writeTo(this, offset);
+    return this;
+  }
+  finish(type, length) {
+    return Tree.build({
+      buffer: this.content,
+      nodeSet: this.nodeSet,
+      reused: this.nodes,
+      topID: type,
+      length
+    });
+  }
+}
+
+class Element {
+  constructor(type, from, to, children = none) {
+    this.type = type;
+    this.from = from;
+    this.to = to;
+    this.children = children;
+  }
+  writeTo(buf, offset) {
+    let startOff = buf.content.length;
+    buf.writeElements(this.children, offset);
+    buf.content.push(this.type, this.from + offset, this.to + offset, buf.content.length + 4 - startOff);
+  }
+  toTree(nodeSet) {
+    return new Buffer2(nodeSet).writeElements(this.children, -this.from).finish(this.type, this.to - this.from);
+  }
+}
+
+class TreeElement {
+  constructor(tree, from) {
+    this.tree = tree;
+    this.from = from;
+  }
+  get to() {
+    return this.from + this.tree.length;
+  }
+  get type() {
+    return this.tree.type.id;
+  }
+  get children() {
+    return none;
+  }
+  writeTo(buf, offset) {
+    buf.nodes.push(this.tree);
+    buf.content.push(buf.nodes.length - 1, this.from + offset, this.to + offset, -1);
+  }
+  toTree() {
+    return this.tree;
+  }
+}
+function elt(type, from, to, children) {
+  return new Element(type, from, to, children);
+}
+var EmphasisUnderscore = { resolve: "Emphasis", mark: "EmphasisMark" };
+var EmphasisAsterisk = { resolve: "Emphasis", mark: "EmphasisMark" };
+var LinkStart = {};
+var ImageStart = {};
+
+class InlineDelimiter {
+  constructor(type, from, to, side, size = to - from) {
+    this.type = type;
+    this.from = from;
+    this.to = to;
+    this.side = side;
+    this.size = size;
+  }
+}
+var Escapable = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+var Punctuation = /[!"#$%&'()*+,\-.\/:;<=>?@\[\\\]^_`{|}~\xA1\u2010-\u2027]/;
+try {
+  Punctuation = new RegExp("[\\p{S}|\\p{P}]", "u");
+} catch (_) {}
+var DefaultInline = {
+  Escape(cx, next, start) {
+    if (next != 92 || start == cx.end - 1)
+      return -1;
+    let escaped = cx.char(start + 1);
+    for (let i = 0;i < Escapable.length; i++)
+      if (Escapable.charCodeAt(i) == escaped)
+        return cx.append(elt(Type.Escape, start, start + 2));
+    return -1;
+  },
+  Entity(cx, next, start) {
+    if (next != 38)
+      return -1;
+    let m = /^(?:#\d+|#x[a-f\d]+|\w+);/i.exec(cx.slice(start + 1, start + 31));
+    return m ? cx.append(elt(Type.Entity, start, start + 1 + m[0].length)) : -1;
+  },
+  InlineCode(cx, next, start) {
+    if (next != 96 || start && cx.char(start - 1) == 96)
+      return -1;
+    let pos = start + 1;
+    while (pos < cx.end && cx.char(pos) == 96)
+      pos++;
+    let size = pos - start, curSize = 0;
+    for (;pos < cx.end; pos++) {
+      if (cx.char(pos) == 96) {
+        curSize++;
+        if (curSize == size && cx.char(pos + 1) != 96)
+          return cx.append(elt(Type.InlineCode, start, pos + 1, [
+            elt(Type.CodeMark, start, start + size),
+            elt(Type.CodeMark, pos + 1 - size, pos + 1)
+          ]));
+      } else {
+        curSize = 0;
+      }
+    }
+    return -1;
+  },
+  HTMLTag(cx, next, start) {
+    if (next != 60 || start == cx.end - 1)
+      return -1;
+    let after = cx.slice(start + 1, cx.end);
+    let url = /^(?:[a-z][-\w+.]+:[^\s>]+|[a-z\d.!#$%&'*+/=?^_`{|}~-]+@[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)*)>/i.exec(after);
+    if (url) {
+      return cx.append(elt(Type.Autolink, start, start + 1 + url[0].length, [
+        elt(Type.LinkMark, start, start + 1),
+        elt(Type.URL, start + 1, start + url[0].length),
+        elt(Type.LinkMark, start + url[0].length, start + 1 + url[0].length)
+      ]));
+    }
+    let comment = /^!--(?:-?>|[^]*?-->)/.exec(after);
+    if (comment)
+      return cx.append(elt(Type.Comment, start, start + 1 + comment[0].length));
+    let procInst = /^\?[^]*?\?>/.exec(after);
+    if (procInst)
+      return cx.append(elt(Type.ProcessingInstruction, start, start + 1 + procInst[0].length));
+    let m = /^(?:![A-Z][^]*?>|!\[CDATA\[[^]*?\]\]>|\/[a-zA-Z][\w-]*\s*>|[a-zA-Z][\w-]*(\s+[a-zA-Z:_][\w-.:]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>)/.exec(after);
+    if (!m)
+      return -1;
+    return cx.append(elt(Type.HTMLTag, start, start + 1 + m[0].length));
+  },
+  Emphasis(cx, next, start) {
+    if (next != 95 && next != 42)
+      return -1;
+    let pos = start + 1;
+    while (cx.char(pos) == next)
+      pos++;
+    let before = cx.slice(start - 1, start), after = cx.slice(pos, pos + 1);
+    let pBefore = Punctuation.test(before), pAfter = Punctuation.test(after);
+    let sBefore = /\s|^$/.test(before), sAfter = /\s|^$/.test(after);
+    let leftFlanking = !sAfter && (!pAfter || sBefore || pBefore);
+    let rightFlanking = !sBefore && (!pBefore || sAfter || pAfter);
+    let canOpen = leftFlanking && (next == 42 || !rightFlanking || pBefore);
+    let canClose = rightFlanking && (next == 42 || !leftFlanking || pAfter);
+    return cx.append(new InlineDelimiter(next == 95 ? EmphasisUnderscore : EmphasisAsterisk, start, pos, (canOpen ? 1 : 0) | (canClose ? 2 : 0)));
+  },
+  HardBreak(cx, next, start) {
+    if (next == 92 && cx.char(start + 1) == 10)
+      return cx.append(elt(Type.HardBreak, start, start + 2));
+    if (next == 32) {
+      let pos = start + 1;
+      while (cx.char(pos) == 32)
+        pos++;
+      if (cx.char(pos) == 10 && pos >= start + 2)
+        return cx.append(elt(Type.HardBreak, start, pos + 1));
+    }
+    return -1;
+  },
+  Link(cx, next, start) {
+    return next == 91 ? cx.append(new InlineDelimiter(LinkStart, start, start + 1, 1)) : -1;
+  },
+  Image(cx, next, start) {
+    return next == 33 && cx.char(start + 1) == 91 ? cx.append(new InlineDelimiter(ImageStart, start, start + 2, 1)) : -1;
+  },
+  LinkEnd(cx, next, start) {
+    if (next != 93)
+      return -1;
+    for (let i = cx.parts.length - 1;i >= 0; i--) {
+      let part = cx.parts[i];
+      if (part instanceof InlineDelimiter && (part.type == LinkStart || part.type == ImageStart)) {
+        if (!part.side || cx.skipSpace(part.to) == start && !/[(\[]/.test(cx.slice(start + 1, start + 2))) {
+          cx.parts[i] = null;
+          return -1;
+        }
+        let content = cx.takeContent(i);
+        let link = cx.parts[i] = finishLink(cx, content, part.type == LinkStart ? Type.Link : Type.Image, part.from, start + 1);
+        if (part.type == LinkStart)
+          for (let j = 0;j < i; j++) {
+            let p = cx.parts[j];
+            if (p instanceof InlineDelimiter && p.type == LinkStart)
+              p.side = 0;
+          }
+        return link.to;
+      }
+    }
+    return -1;
+  }
+};
+function finishLink(cx, content, type, start, startPos) {
+  let { text } = cx, next = cx.char(startPos), endPos = startPos;
+  content.unshift(elt(Type.LinkMark, start, start + (type == Type.Image ? 2 : 1)));
+  content.push(elt(Type.LinkMark, startPos - 1, startPos));
+  if (next == 40) {
+    let pos = cx.skipSpace(startPos + 1);
+    let dest = parseURL(text, pos - cx.offset, cx.offset), title;
+    if (dest) {
+      pos = cx.skipSpace(dest.to);
+      if (pos != dest.to) {
+        title = parseLinkTitle(text, pos - cx.offset, cx.offset);
+        if (title)
+          pos = cx.skipSpace(title.to);
+      }
+    }
+    if (cx.char(pos) == 41) {
+      content.push(elt(Type.LinkMark, startPos, startPos + 1));
+      endPos = pos + 1;
+      if (dest)
+        content.push(dest);
+      if (title)
+        content.push(title);
+      content.push(elt(Type.LinkMark, pos, endPos));
+    }
+  } else if (next == 91) {
+    let label = parseLinkLabel(text, startPos - cx.offset, cx.offset, false);
+    if (label) {
+      content.push(label);
+      endPos = label.to;
+    }
+  }
+  return elt(type, start, endPos, content);
+}
+function parseURL(text, start, offset) {
+  let next = text.charCodeAt(start);
+  if (next == 60) {
+    for (let pos = start + 1, esc = false;pos < text.length; pos++) {
+      let ch = text.charCodeAt(pos);
+      if (ch == 62 && !esc)
+        return elt(Type.URL, start + offset, pos + 1 + offset);
+      if (ch == 60 && !esc || ch == 10)
+        return false;
+      esc = ch == 92;
+    }
+    return null;
+  } else {
+    let depth = 0, pos = start;
+    for (let escaped = false;pos < text.length; pos++) {
+      let ch = text.charCodeAt(pos);
+      if (space(ch)) {
+        break;
+      } else if (escaped) {
+        escaped = false;
+      } else if (ch == 40) {
+        depth++;
+      } else if (ch == 41) {
+        if (!depth)
+          break;
+        depth--;
+      } else if (ch == 92) {
+        escaped = true;
+      }
+    }
+    return pos > start ? elt(Type.URL, start + offset, pos + offset) : pos == text.length ? null : false;
+  }
+}
+function parseLinkTitle(text, start, offset) {
+  let next = text.charCodeAt(start);
+  if (next != 39 && next != 34 && next != 40)
+    return false;
+  let end = next == 40 ? 41 : next;
+  for (let pos = start + 1, escaped = false;pos < text.length; pos++) {
+    let ch = text.charCodeAt(pos);
+    if (escaped)
+      escaped = false;
+    else if (ch == end)
+      return elt(Type.LinkTitle, start + offset, pos + 1 + offset);
+    else if (ch == 92)
+      escaped = true;
+  }
+  return null;
+}
+function parseLinkLabel(text, start, offset, requireNonWS) {
+  for (let escaped = false, pos = start + 1, end = Math.min(text.length, pos + 999);pos < end; pos++) {
+    let ch = text.charCodeAt(pos);
+    if (escaped)
+      escaped = false;
+    else if (ch == 93)
+      return requireNonWS ? false : elt(Type.LinkLabel, start + offset, pos + 1 + offset);
+    else {
+      if (requireNonWS && !space(ch))
+        requireNonWS = false;
+      if (ch == 91)
+        return false;
+      else if (ch == 92)
+        escaped = true;
+    }
+  }
+  return null;
+}
+
+class InlineContext {
+  constructor(parser, text, offset) {
+    this.parser = parser;
+    this.text = text;
+    this.offset = offset;
+    this.parts = [];
+  }
+  char(pos) {
+    return pos >= this.end ? -1 : this.text.charCodeAt(pos - this.offset);
+  }
+  get end() {
+    return this.offset + this.text.length;
+  }
+  slice(from, to) {
+    return this.text.slice(from - this.offset, to - this.offset);
+  }
+  append(elt) {
+    this.parts.push(elt);
+    return elt.to;
+  }
+  addDelimiter(type, from, to, open, close) {
+    return this.append(new InlineDelimiter(type, from, to, (open ? 1 : 0) | (close ? 2 : 0)));
+  }
+  get hasOpenLink() {
+    for (let i = this.parts.length - 1;i >= 0; i--) {
+      let part = this.parts[i];
+      if (part instanceof InlineDelimiter && (part.type == LinkStart || part.type == ImageStart))
+        return true;
+    }
+    return false;
+  }
+  addElement(elt) {
+    return this.append(elt);
+  }
+  resolveMarkers(from) {
+    for (let i = from;i < this.parts.length; i++) {
+      let close = this.parts[i];
+      if (!(close instanceof InlineDelimiter && close.type.resolve && close.side & 2))
+        continue;
+      let emp = close.type == EmphasisUnderscore || close.type == EmphasisAsterisk;
+      let closeSize = close.to - close.from;
+      let open, j = i - 1;
+      for (;j >= from; j--) {
+        let part = this.parts[j];
+        if (part instanceof InlineDelimiter && part.side & 1 && part.type == close.type && !(emp && (close.side & 1 || part.side & 2) && (part.size + close.size) % 3 == 0 && (part.size % 3 || close.size % 3))) {
+          open = part;
+          break;
+        }
+      }
+      if (!open)
+        continue;
+      let type = close.type.resolve, content = [];
+      let start = open.from, end = close.to;
+      if (emp) {
+        let size = Math.min(2, open.to - open.from, closeSize);
+        start = open.to - size;
+        end = close.from + size;
+        type = size == 1 ? "Emphasis" : "StrongEmphasis";
+      }
+      if (open.type.mark)
+        content.push(this.elt(open.type.mark, start, open.to));
+      for (let k = j + 1;k < i; k++) {
+        if (this.parts[k] instanceof Element)
+          content.push(this.parts[k]);
+        this.parts[k] = null;
+      }
+      if (close.type.mark)
+        content.push(this.elt(close.type.mark, close.from, end));
+      let element = this.elt(type, start, end, content);
+      this.parts[j] = emp && open.from != start ? new InlineDelimiter(open.type, open.from, start, open.side, open.size) : null;
+      let keep = this.parts[i] = emp && close.to != end ? new InlineDelimiter(close.type, end, close.to, close.side, close.size) : null;
+      if (keep)
+        this.parts.splice(i, 0, element);
+      else
+        this.parts[i] = element;
+    }
+    let result = [];
+    for (let i = from;i < this.parts.length; i++) {
+      let part = this.parts[i];
+      if (part instanceof Element)
+        result.push(part);
+    }
+    return result;
+  }
+  findOpeningDelimiter(type) {
+    for (let i = this.parts.length - 1;i >= 0; i--) {
+      let part = this.parts[i];
+      if (part instanceof InlineDelimiter && part.type == type && part.side & 1)
+        return i;
+    }
+    return null;
+  }
+  takeContent(startIndex) {
+    let content = this.resolveMarkers(startIndex);
+    this.parts.length = startIndex;
+    return content;
+  }
+  getDelimiterAt(index) {
+    let part = this.parts[index];
+    return part instanceof InlineDelimiter ? part : null;
+  }
+  skipSpace(from) {
+    return skipSpace(this.text, from - this.offset) + this.offset;
+  }
+  elt(type, from, to, children) {
+    if (typeof type == "string")
+      return elt(this.parser.getNodeType(type), from, to, children);
+    return new TreeElement(type, from);
+  }
+}
+InlineContext.linkStart = LinkStart;
+InlineContext.imageStart = ImageStart;
+InlineContext.emphasisAsterisk = EmphasisAsterisk;
+InlineContext.emphasisUnderscore = EmphasisUnderscore;
+function injectMarks(elements, marks) {
+  if (!marks.length)
+    return elements;
+  if (!elements.length)
+    return marks;
+  let elts = elements.slice(), eI = 0;
+  for (let mark of marks) {
+    while (eI < elts.length && elts[eI].to < mark.to)
+      eI++;
+    if (eI < elts.length && elts[eI].from < mark.from) {
+      let e = elts[eI];
+      if (e instanceof Element)
+        elts[eI] = new Element(e.type, e.from, e.to, injectMarks(e.children, [mark]));
+    } else {
+      elts.splice(eI++, 0, mark);
+    }
+  }
+  return elts;
+}
+var NotLast = [Type.CodeBlock, Type.ListItem, Type.OrderedList, Type.BulletList];
+
+class FragmentCursor {
+  constructor(fragments, input) {
+    this.fragments = fragments;
+    this.input = input;
+    this.i = 0;
+    this.fragment = null;
+    this.fragmentEnd = -1;
+    this.cursor = null;
+    if (fragments.length)
+      this.fragment = fragments[this.i++];
+  }
+  nextFragment() {
+    this.fragment = this.i < this.fragments.length ? this.fragments[this.i++] : null;
+    this.cursor = null;
+    this.fragmentEnd = -1;
+  }
+  moveTo(pos, lineStart) {
+    while (this.fragment && this.fragment.to <= pos)
+      this.nextFragment();
+    if (!this.fragment || this.fragment.from > (pos ? pos - 1 : 0))
+      return false;
+    if (this.fragmentEnd < 0) {
+      let end = this.fragment.to;
+      while (end > 0 && this.input.read(end - 1, end) != `
+`)
+        end--;
+      this.fragmentEnd = end ? end - 1 : 0;
+    }
+    let c = this.cursor;
+    if (!c) {
+      c = this.cursor = this.fragment.tree.cursor(IterMode.IncludeAnonymous | IterMode.IgnoreMounts);
+      c.firstChild();
+    }
+    let rPos = pos + this.fragment.offset;
+    while (c.to <= rPos)
+      if (!c.parent())
+        return false;
+    for (;; ) {
+      if (c.from >= rPos)
+        return this.fragment.from <= lineStart;
+      if (!c.childAfter(rPos))
+        return false;
+    }
+  }
+  matches(hash) {
+    let tree = this.cursor.tree;
+    while (tree && tree.type.isAnonymous && tree.children[0] instanceof Tree)
+      tree = tree.children[0];
+    return tree && tree.prop(NodeProp.contextHash) == hash;
+  }
+  takeNodes(cx) {
+    let cur = this.cursor, off = this.fragment.offset, fragEnd = this.fragmentEnd - (this.fragment.openEnd ? 1 : 0);
+    let start = cx.absoluteLineStart, end = start, blockI = cx.block.children.length;
+    let maxAnonSize = cx.lineStart - cx.block.from >> 2;
+    let prevEnd = end, prevI = blockI;
+    scan:
+      for (;; ) {
+        if (cur.to - off > Math.min(fragEnd, cx.to) || cur.type.isAnonymous && cur.tree && (cur.to - cur.from > maxAnonSize || !canStopAfterLastChild(cur.tree))) {
+          if (cur.type.isAnonymous && cur.firstChild())
+            continue;
+          break;
+        }
+        let pos = toRelative(cur.from - off, cx.ranges);
+        if (cur.to - off <= cx.ranges[cx.rangeI].to) {
+          cx.addNode(cur.tree, pos);
+        } else {
+          let dummy = new Tree(cx.parser.nodeSet.types[Type.Paragraph], [], [], 0, cx.block.hashProp);
+          cx.reusePlaceholders.set(dummy, cur.tree);
+          cx.addNode(dummy, pos);
+        }
+        if (cur.type.isAnonymous || cur.type.is("Block")) {
+          if (cur.type.isAnonymous || NotLast.indexOf(cur.type.id) < 0) {
+            end = cur.to - off;
+            blockI = cx.block.children.length;
+          } else {
+            end = prevEnd;
+            blockI = prevI;
+          }
+          prevEnd = cur.to - off;
+          prevI = cx.block.children.length;
+        }
+        for (;; ) {
+          if (cur.nextSibling())
+            continue scan;
+          if (!cur.parent() || !cur.type.isAnonymous)
+            break scan;
+        }
+      }
+    while (cx.block.children.length > blockI) {
+      cx.block.children.pop();
+      cx.block.positions.pop();
+    }
+    return end - start;
+  }
+}
+function canStopAfterLastChild(tree) {
+  while (tree.type.isAnonymous) {
+    let last = tree.children[tree.children.length - 1];
+    if (last instanceof Tree)
+      tree = last;
+    else
+      return false;
+  }
+  return tree.type.is("Block") && NotLast.indexOf(tree.type.id) < 0;
+}
+function toRelative(abs, ranges) {
+  let pos = abs;
+  for (let i = 1;i < ranges.length; i++) {
+    let gapFrom = ranges[i - 1].to, gapTo = ranges[i].from;
+    if (gapFrom < abs)
+      pos -= gapTo - gapFrom;
+  }
+  return pos;
+}
+var markdownHighlighting = styleTags({
+  "Blockquote/...": tags.quote,
+  HorizontalRule: tags.contentSeparator,
+  "ATXHeading1/... SetextHeading1/...": tags.heading1,
+  "ATXHeading2/... SetextHeading2/...": tags.heading2,
+  "ATXHeading3/...": tags.heading3,
+  "ATXHeading4/...": tags.heading4,
+  "ATXHeading5/...": tags.heading5,
+  "ATXHeading6/...": tags.heading6,
+  "Comment CommentBlock": tags.comment,
+  Escape: tags.escape,
+  Entity: tags.character,
+  "Emphasis/...": tags.emphasis,
+  "StrongEmphasis/...": tags.strong,
+  "Link/... Image/...": tags.link,
+  "OrderedList/... BulletList/...": tags.list,
+  "BlockQuote/...": tags.quote,
+  "InlineCode CodeText": tags.monospace,
+  "URL Autolink": tags.url,
+  "HeaderMark HardBreak QuoteMark ListMark LinkMark EmphasisMark CodeMark": tags.processingInstruction,
+  "CodeInfo LinkLabel": tags.labelName,
+  LinkTitle: tags.string,
+  Paragraph: tags.content
+});
+var parser = new MarkdownParser(new NodeSet(nodeTypes).extend(markdownHighlighting), Object.keys(DefaultBlockParsers).map((n) => DefaultBlockParsers[n]), Object.keys(DefaultBlockParsers).map((n) => DefaultLeafBlocks[n]), Object.keys(DefaultBlockParsers), DefaultEndLeaf, DefaultSkipMarkup, Object.keys(DefaultInline).map((n) => DefaultInline[n]), Object.keys(DefaultInline), []);
+var StrikethroughDelim = { resolve: "Strikethrough", mark: "StrikethroughMark" };
+var Strikethrough = {
+  defineNodes: [{
+    name: "Strikethrough",
+    style: { "Strikethrough/...": tags.strikethrough }
+  }, {
+    name: "StrikethroughMark",
+    style: tags.processingInstruction
+  }],
+  parseInline: [{
+    name: "Strikethrough",
+    parse(cx, next, pos) {
+      if (next != 126 || cx.char(pos + 1) != 126 || cx.char(pos + 2) == 126)
+        return -1;
+      let before = cx.slice(pos - 1, pos), after = cx.slice(pos + 2, pos + 3);
+      let sBefore = /\s|^$/.test(before), sAfter = /\s|^$/.test(after);
+      let pBefore = Punctuation.test(before), pAfter = Punctuation.test(after);
+      return cx.addDelimiter(StrikethroughDelim, pos, pos + 2, !sAfter && (!pAfter || sBefore || pBefore), !sBefore && (!pBefore || sAfter || pAfter));
+    },
+    after: "Emphasis"
+  }]
+};
+function parseRow(cx, line, startI = 0, elts, offset = 0) {
+  let count = 0, first = true, cellStart = -1, cellEnd = -1, esc = false;
+  let parseCell = () => {
+    elts.push(cx.elt("TableCell", offset + cellStart, offset + cellEnd, cx.parser.parseInline(line.slice(cellStart, cellEnd), offset + cellStart)));
+  };
+  for (let i = startI;i < line.length; i++) {
+    let next = line.charCodeAt(i);
+    if (next == 124 && !esc) {
+      if (!first || cellStart > -1)
+        count++;
+      first = false;
+      if (elts) {
+        if (cellStart > -1)
+          parseCell();
+        elts.push(cx.elt("TableDelimiter", i + offset, i + offset + 1));
+      }
+      cellStart = cellEnd = -1;
+    } else if (esc || next != 32 && next != 9) {
+      if (cellStart < 0)
+        cellStart = i;
+      cellEnd = i + 1;
+    }
+    esc = !esc && next == 92;
+  }
+  if (cellStart > -1) {
+    count++;
+    if (elts)
+      parseCell();
+  }
+  return count;
+}
+function hasPipe(str, start) {
+  for (let i = start;i < str.length; i++) {
+    let next = str.charCodeAt(i);
+    if (next == 124)
+      return true;
+    if (next == 92)
+      i++;
+  }
+  return false;
+}
+var delimiterLine = /^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
+
+class TableParser {
+  constructor() {
+    this.rows = null;
+  }
+  nextLine(cx, line, leaf) {
+    if (this.rows == null) {
+      this.rows = false;
+      let lineText;
+      if ((line.next == 45 || line.next == 58 || line.next == 124) && delimiterLine.test(lineText = line.text.slice(line.pos))) {
+        let firstRow = [], firstCount = parseRow(cx, leaf.content, 0, firstRow, leaf.start);
+        if (firstCount == parseRow(cx, lineText, 0))
+          this.rows = [
+            cx.elt("TableHeader", leaf.start, leaf.start + leaf.content.length, firstRow),
+            cx.elt("TableDelimiter", cx.lineStart + line.pos, cx.lineStart + line.text.length)
+          ];
+      }
+    } else if (this.rows) {
+      let content = [];
+      parseRow(cx, line.text, line.pos, content, cx.lineStart);
+      this.rows.push(cx.elt("TableRow", cx.lineStart + line.pos, cx.lineStart + line.text.length, content));
+    }
+    return false;
+  }
+  finish(cx, leaf) {
+    if (!this.rows)
+      return false;
+    cx.addLeafElement(leaf, cx.elt("Table", leaf.start, leaf.start + leaf.content.length, this.rows));
+    return true;
+  }
+}
+var Table = {
+  defineNodes: [
+    { name: "Table", block: true },
+    { name: "TableHeader", style: { "TableHeader/...": tags.heading } },
+    "TableRow",
+    { name: "TableCell", style: tags.content },
+    { name: "TableDelimiter", style: tags.processingInstruction }
+  ],
+  parseBlock: [{
+    name: "Table",
+    leaf(_, leaf) {
+      return hasPipe(leaf.content, 0) ? new TableParser : null;
+    },
+    endLeaf(cx, line, leaf) {
+      if (leaf.parsers.some((p) => p instanceof TableParser) || !hasPipe(line.text, line.basePos))
+        return false;
+      let next = cx.peekLine();
+      return delimiterLine.test(next) && parseRow(cx, line.text, line.basePos) == parseRow(cx, next, line.basePos);
+    },
+    before: "SetextHeading"
+  }]
+};
+
+class TaskParser {
+  nextLine() {
+    return false;
+  }
+  finish(cx, leaf) {
+    cx.addLeafElement(leaf, cx.elt("Task", leaf.start, leaf.start + leaf.content.length, [
+      cx.elt("TaskMarker", leaf.start, leaf.start + 3),
+      ...cx.parser.parseInline(leaf.content.slice(3), leaf.start + 3)
+    ]));
+    return true;
+  }
+}
+var TaskList = {
+  defineNodes: [
+    { name: "Task", block: true, style: tags.list },
+    { name: "TaskMarker", style: tags.atom }
+  ],
+  parseBlock: [{
+    name: "TaskList",
+    leaf(cx, leaf) {
+      return /^\[[ xX]\][ \t]/.test(leaf.content) && cx.parentType().name == "ListItem" ? new TaskParser : null;
+    },
+    after: "SetextHeading"
+  }]
+};
+function parseSubSuper(ch, node, mark) {
+  return (cx, next, pos) => {
+    if (next != ch || cx.char(pos + 1) == ch)
+      return -1;
+    let elts = [cx.elt(mark, pos, pos + 1)];
+    for (let i = pos + 1;i < cx.end; i++) {
+      let next = cx.char(i);
+      if (next == ch)
+        return cx.addElement(cx.elt(node, pos, i + 1, elts.concat(cx.elt(mark, i, i + 1))));
+      if (next == 92)
+        elts.push(cx.elt("Escape", i, i++ + 2));
+      if (space(next))
+        break;
+    }
+    return -1;
+  };
+}
+var Superscript = {
+  defineNodes: [
+    { name: "Superscript", style: tags.special(tags.content) },
+    { name: "SuperscriptMark", style: tags.processingInstruction }
+  ],
+  parseInline: [{
+    name: "Superscript",
+    parse: parseSubSuper(94, "Superscript", "SuperscriptMark")
+  }]
+};
+var Subscript = {
+  defineNodes: [
+    { name: "Subscript", style: tags.special(tags.content) },
+    { name: "SubscriptMark", style: tags.processingInstruction }
+  ],
+  parseInline: [{
+    name: "Subscript",
+    parse: parseSubSuper(126, "Subscript", "SubscriptMark")
+  }]
+};
+var Emoji = {
+  defineNodes: [{ name: "Emoji", style: tags.character }],
+  parseInline: [{
+    name: "Emoji",
+    parse(cx, next, pos) {
+      let match;
+      if (next != 58 || !(match = /^[a-zA-Z_0-9]+:/.exec(cx.slice(pos + 1, cx.end))))
+        return -1;
+      return cx.addElement(cx.elt("Emoji", pos, pos + 1 + match[0].length));
+    }
+  }]
+};
+
+// src/files/inspect/engine.ts
+var EXACT_BUDGET = Symbol("exact-budget");
+
+// src/files/inspect/markdown.ts
+function linesOf(text) {
+  const lines = [];
+  let start = 0;
+  for (let index = 0;index < text.length; index++) {
+    if (text[index] !== `
+` && text[index] !== "\r")
+      continue;
+    lines.push({ start, end: index });
+    if (text[index] === "\r" && text[index + 1] === `
+`)
+      index++;
+    start = index + 1;
+  }
+  if (start < text.length || lines.length === 0)
+    lines.push({ start, end: text.length });
+  return lines;
+}
+function lineIndexAtOffset(lines, offset) {
+  let low = 0;
+  let high = lines.length;
+  while (low < high) {
+    const middle = low + high >>> 1;
+    if (lines[middle].start <= offset)
+      low = middle + 1;
+    else
+      high = middle;
+  }
+  const index = low - 1;
+  return index >= 0 && offset <= lines[index].end ? index : -1;
+}
+function headingsOf(source, lines) {
+  const headings = [];
+  const cursor = parser.parse(source).cursor();
+  do {
+    const match = /^(ATXHeading|SetextHeading)([1-6])$/.exec(cursor.name);
+    if (!match || !cursor.matchContext(["Document"]))
+      continue;
+    const level = Number(match[2]);
+    const startIndex = lineIndexAtOffset(lines, cursor.from);
+    const endIndex = lineIndexAtOffset(lines, cursor.to);
+    const startLine = startIndex + 1;
+    const endLine = endIndex + 1;
+    if (startIndex < 0 || endIndex < startIndex)
+      continue;
+    let heading;
+    if (match[1] === "ATXHeading") {
+      const [opening, closing] = cursor.node.getChildren("HeaderMark");
+      heading = source.slice(opening?.to ?? cursor.from + level, closing?.from ?? cursor.to).trim();
+    } else {
+      heading = lines.slice(startIndex, endIndex).map(({ start, end }) => source.slice(start, end).trim()).join(`
+`);
+    }
+    headings.push({ heading, level, startLine, endLine });
+  } while (cursor.next());
+  const result = Array.from(headings);
+  const following = [];
+  for (let index = result.length - 1;index >= 0; index--) {
+    const heading = result[index];
+    while (following.at(-1) && following.at(-1).level > heading.level)
+      following.pop();
+    const next = following.at(-1);
+    result[index] = { ...heading, endLine: next ? next.startLine - 1 : lines.length };
+    following.push(heading);
+  }
+  return result;
+}
+function withoutFrontMatter(source) {
+  const matter = /^---\n[\s\S]*?\n---(?=\n|$)/.exec(source)?.[0];
+  return matter ? matter.replace(/[^\n]/g, " ") + source.slice(matter.length) : source;
+}
+function markdownHeadings(text) {
+  const source = withoutFrontMatter(text.replace(/\r\n?/g, `
+`));
+  return headingsOf(source, linesOf(source));
+}
+
+// src/overview/docs.ts
+var most = { documents: 150, bytes: 1024 * 1024, characters: 80 };
+var isMarkdown = (file) => /\.(?:md|mdx|markdown)$/i.test(file);
+var isDocument = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
+async function readDocuments(root, folders) {
+  const found = await Promise.all(folders.map(async (folder) => {
+    const entries = await readdir3(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
+    const named = entries.filter((entry) => entry.isDirectory() && /^(?:docs?|documentation)$/i.test(entry.name));
+    const below = named.map(({ name }) => filesBelow(root, folder ? `${folder}/${name}` : name));
+    return (await Promise.all(below)).flat();
+  }));
+  const files = found.flat();
+  const documents = await Promise.all(files.slice(0, most.documents).map(async (file) => ({
+    file,
+    headings: isMarkdown(file) ? await headingsOf2(root, file).catch(() => []) : []
+  })));
+  return { documents, more: files.length - documents.length };
+}
+async function filesBelow(root, folder, depth = 0) {
+  const entries = await readdir3(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
+  const isReadme = (name) => /^(?:readme|index)\./i.test(name);
+  const sorted = entries.filter(({ name }) => !/^(?:[._]|node_modules$)/.test(name)).sort((a, b) => Number(isReadme(b.name)) - Number(isReadme(a.name)) || (a.name < b.name ? -1 : 1));
+  const files = sorted.filter((entry) => entry.isFile() && isDocument(entry.name));
+  const folders = depth < 4 ? sorted.filter((entry) => entry.isDirectory()) : [];
+  const below = folders.map(({ name }) => filesBelow(root, `${folder}/${name}`, depth + 1));
+  return [...files.map(({ name }) => `${folder}/${name}`), ...(await Promise.all(below)).flat()];
+}
+async function headingsOf2(root, file) {
+  const where = hostPath(root, file);
+  if ((await stat3(where)).size > most.bytes)
+    return [];
+  const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
+  return markdownHeadings(await readFile4(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
+}
+function plain(heading) {
+  const text = heading.replace(/!\[[^\]]*\]\([^)]*\)|<[^>]*>/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return text.length > most.characters ? `${text.slice(0, most.characters - 1)}…` : text;
+}
+var letters = (text) => text.toLowerCase().replace(/^\d+[.)]\s/, "").replace(/[^\p{L}\p{N}]/gu, "");
+var documentLevels = ["full", "top", "names"];
+function documentLines({ documents, more }, level, wanted) {
+  const shown = documents.flatMap(({ file, headings }) => {
+    if (!wanted || file.toLowerCase().includes(wanted))
+      return [{ file, headings }];
+    const matching = headings.filter(({ text }) => text.toLowerCase().includes(wanted));
+    return matching.length ? [{ file, headings: matching }] : [];
+  });
+  if (!shown.length)
+    return [];
+  const rest = more > 0 ? [`${more} more documents are not listed.`] : [];
+  if (level === "names") {
+    const folders = new Map;
+    for (const { file } of shown) {
+      const end = file.lastIndexOf("/") + 1;
+      const folder = file.slice(0, end);
+      folders.set(folder, [...folders.get(folder) ?? [], file.slice(end)]);
+    }
+    return [
+      "Documents:",
+      ...[...folders].map(([folder, files]) => `${folder}: ${files.join(", ")}`),
+      ...rest
+    ];
+  }
+  return [
+    "Documents with their sections. To read one section, call file_inspect with `file` and `section`.",
+    ...shown.map(({ file, headings }) => {
+      const top = headings.reduce((least, heading) => Math.min(least, heading.level), Infinity);
+      const alone = headings.filter((heading) => heading.level === top).length === 1;
+      const kept = level === "full" ? headings : headings.filter((heading) => heading.level === top || alone && heading.level === 2);
+      return kept.length ? `${file}: ${kept.map(({ text }) => text).join("; ")}` : file;
+    }),
+    ...rest
+  ];
+}
+
+// src/overview/programs.ts
+import { readdir as readdir4 } from "node:fs/promises";
+import path6 from "node:path";
+var common = [
+  ...["git", "gh", "just", "make", "direnv"],
+  ...["python3", "python", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno"],
+  ...["cargo", "go", "java", "dotnet", "ruby"],
+  ...["docker", "podman", "psql", "sqlite3", "duckdb"],
+  ...["rg", "fd", "jq", "yq", "ast-grep", "shellcheck", "pandoc"]
+];
+async function findPrograms(run, place, signal) {
+  const where = process.platform === "win32" && !place.distro ? await onWindows(process.env) : await inShell(run, place, signal);
+  if (!where)
+    return;
+  const isWindows = (name) => windowsDrive(where.get(name)) !== undefined;
+  const present = common.filter((name) => where.has(name));
+  return {
+    found: present.filter((name) => !isWindows(name)),
+    missing: common.filter((name) => !where.has(name)),
+    windows: present.filter(isWindows)
+  };
+}
+function programLines(programs, wanted) {
+  const line = (label, names) => {
+    const shown = names.filter((name) => !wanted || name.includes(wanted));
+    return shown.length ? [`${label}: ${shown.join(", ")}`] : [];
+  };
+  return [
+    ...line("Programs found", programs.found),
+    ...line("Found only as a Windows program", programs.windows),
+    ...line("Not found", programs.missing)
+  ];
+}
+async function inShell(run, place, signal) {
+  const script = 'for name; do printf "%s\\t%s\\n" "$name" "$(command -v "$name")"; done';
+  const result = await run(place, "sh", ["-c", script, "sh", ...common], {
+    signal,
+    timeoutSeconds: 10
+  });
+  if (result.code !== 0)
+    return;
+  const lines = result.stdout.split(`
+`).map((line) => line.split("\t"));
+  return new Map(lines.filter(([, file]) => file).map(([name, file]) => [name, file]));
+}
+async function onWindows(environment) {
+  const folders = (environment.PATH ?? environment.Path ?? "").split(";").filter((folder) => folder && !/\\WindowsApps\\?$/i.test(folder));
+  const listed = await Promise.all(folders.map((folder) => readdir4(folder).catch(() => [])));
+  const names = listed.flat().filter((file) => /\.(?:exe|cmd|bat|com)$/i.test(file));
+  return new Map(names.map((file) => [path6.parse(file).name.toLowerCase(), file]));
+}
+
+// src/overview/system.ts
+import { existsSync as existsSync2 } from "node:fs";
+import { readFile as readFile5 } from "node:fs/promises";
+import { release, version as version2 } from "node:os";
+function insideWsl() {
+  return process.platform === "linux" && /microsoft/i.test(release()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync2);
+}
+var wslInstruction = "You are inside WSL, which is Linux on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.";
+async function systemLines(run, root, within) {
+  const linux = await linuxName(root);
+  const windows = process.platform === "win32" ? version2() : undefined;
+  const system = describe3({ platform: process.platform, insideWsl: insideWsl(), linux, windows });
+  if (root.distro) {
+    const there = await run.commandLine(root, "<command>");
+    return [
+      `${system} The repository is inside WSL (${linux ?? root.distro}). From this session, run a command there with: ${there}`
+    ];
+  }
+  const fromRoot = `This session is in ${within}/. Run a command from the root with: cd "${root.directory}"; <command>`;
+  return [system, ...within ? [fromRoot] : []];
+}
+function describe3({ platform, insideWsl, linux = "Linux", windows }) {
+  if (platform === "win32")
+    return `System: ${windows ?? "Windows"}.`;
+  if (platform === "darwin")
+    return "System: macOS.";
+  if (!insideWsl)
+    return `System: ${linux}.`;
+  return `System: ${linux} inside WSL on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.`;
+}
+async function linuxName(root) {
+  if (process.platform !== "linux" && !root.distro)
+    return;
+  const file = hostPath({ ...root, directory: "/" }, "etc/os-release");
+  const text = await readFile5(file, "utf8").catch(() => "");
+  const value = (name) => new RegExp(`^${name}="?([^"\\n]+)"?$`, "m").exec(text)?.[1];
+  return [value("NAME"), value("VERSION_ID")].filter(Boolean).join(" ") || undefined;
+}
+
+// src/overview/variables.ts
+import { access as access2, readdir as readdir5, readFile as readFile6, stat as stat4 } from "node:fs/promises";
+import path7 from "node:path";
+var variableLevels = [40, 12, 4];
+var largestFile = 256 * 1024;
+async function readVariables(root, folders) {
+  const files = await Promise.all(folders.map(async (folder) => {
+    const names = await readdir5(hostPath(root, folder)).catch(() => []);
+    return names.filter((name) => /^\.env(?:rc)?(?:\.[\w.-]+)?$/.test(name) && !/\.(?:swp|bak)$/.test(name)).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1)).map((name) => folder ? `${folder}/${name}` : name);
+  }));
+  const read = await Promise.all(files.flat().map((file) => readOne(root, file)));
+  return read.filter((file) => file !== undefined);
+}
+var isDirenv = (file) => /(?:^|\/)\.envrc(?:\.|$)/.test(file);
+var isExample = (file) => /\.(?:example|sample|template|dist)$/.test(file);
+var rank = (file) => isExample(file) ? 2 : isDirenv(file) ? 0 : 1;
+async function readOne(root, file) {
+  const kind = isExample(file) ? "example" : isDirenv(file) ? "direnv" : "values";
+  const empty = { file, kind, names: [], steps: [], unclear: 0 };
+  const where = hostPath(root, file);
+  try {
+    const found = await stat4(where);
+    if (found.isDirectory())
+      return;
+    if (!found.isFile())
+      return { ...empty, problem: "not a regular file" };
+    if (found.size > largestFile)
+      return { ...empty, problem: "too large" };
+    const text = await readFile6(where, "utf8");
+    const direnv = isDirenv(file);
+    const steps = direnv ? await shownSteps(root, file, stepsIn(text)) : [];
+    return { ...empty, ...namesIn(text, direnv), steps };
+  } catch {
+    return { ...empty, problem: "not readable" };
+  }
+}
+function namesIn(text, script) {
+  const commands = namesOn(commandLines(text), script);
+  if (script)
+    return { names: commands, unclear: 0 };
+  const settings = namesOn(settingLines(text), script);
+  const names = settings.filter((name) => commands.includes(name));
+  return { names, unclear: settings.length - names.length };
+}
+function namesOn(lines, script) {
+  const names = new Set;
+  for (const line of lines) {
+    const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
+    if (exported)
+      for (const name of exported[1].split(/\s+/))
+        names.add(name);
+    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=/.exec(line);
+    if (set && (!script || set[1]) && isName(set[2]))
+      names.add(set[2]);
+  }
+  return [...names];
+}
+function commandLines(text) {
+  const starts = [];
+  let reading = { open: [], heredocs: [] };
+  for (const line of text.split(`
+`)) {
+    const { open, continued, heredocs } = reading;
+    const here = isCode(open.at(-1)) && !continued ? heredocs[0] : undefined;
+    if (here) {
+      if ((here.indented ? line.replace(/^\t+/, "") : line) === here.marker)
+        heredocs.shift();
+      continue;
+    }
+    if (open.length === 0 && !continued)
+      starts.push(line.replace(/\r$/, ""));
+    reading = readLine(line, reading);
+  }
+  return starts;
+}
+var isCode = (inside = "") => ["", "(", "$(", "`"].includes(inside);
+var heredoc = /^<<(?!<)(-?)[ \t]*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^ \t"'<>|&;()\\])+)/s;
+function readLine(line, { open: before, continued, heredocs }) {
+  const open = [...before];
+  const found = [...heredocs];
+  let next = continued?.wordStart ?? true;
+  for (let at = 0;at < line.length; at += 1) {
+    const inside = open.at(-1) ?? "";
+    const quoted = inside.startsWith('"');
+    const char = line[at];
+    const pair = line.slice(at, at + 2);
+    const wordStart = next;
+    next = false;
+    if (inside === "'") {
+      if (char === "'")
+        open.pop();
+    } else if (char === "\\") {
+      at += 1;
+      if (at === line.length)
+        return { open, continued: { wordStart }, heredocs: found };
+    } else if (inside === "$'") {
+      if (char === "'")
+        open.pop();
+    } else if (char === '"') {
+      if (inside === char)
+        open.pop();
+      else
+        open.push(char);
+    } else if (char === "`") {
+      if (inside === char)
+        open.pop();
+      else
+        next = open.push(char) > 0;
+    } else if (pair === "$(") {
+      at += 1;
+      next = open.push(pair) > 0;
+    } else if (pair === "${" || pair === "$$" || pair === "$'" && !quoted) {
+      at += 1;
+      if (pair === "${")
+        open.push(quoted ? '"{' : "{");
+      if (pair === "$'")
+        open.push(pair);
+    } else if (char === "}" && inside.endsWith("{")) {
+      open.pop();
+    } else if (char === "'" && !quoted) {
+      open.push(char);
+    } else if (char === ")" && inside.endsWith("(")) {
+      next = open.pop() === "(";
+    } else if (isCode(inside)) {
+      if (char === "#" && wordStart)
+        break;
+      if (char === "(")
+        open.push(char);
+      const marker = heredoc.exec(line.slice(at));
+      if (marker) {
+        const word = marker[2].replace(/"((?:\\.|[^"\\])*)"|'([^']*)'|\\(.)/gs, (_, double, single, plain) => double === undefined ? single ?? plain : double.replace(/\\(["\\$`])/g, "$1"));
+        found.push({ marker: word, indented: marker[1] === "-" });
+        at += marker[0].length - 1;
+      } else if (line.startsWith("<<<", at))
+        at += 2;
+      next = !marker && /[ \t;&|()<>]/.test(char);
+    }
+  }
+  return { open, heredocs: found };
+}
+function settingLines(text) {
+  const starts = [];
+  let until;
+  for (const line of text.split(/\r?\n/)) {
+    if (until) {
+      if (until.test(line))
+        until = undefined;
+      continue;
+    }
+    starts.push(line);
+    const value = /^[^=]*=\s*(.*)$/.exec(line)?.[1] ?? "";
+    const opened = /^\$?(["'`])/.exec(value);
+    if (/-----BEGIN /.test(line))
+      until = /-----END /.test(line) ? undefined : /-----END /;
+    else if (opened) {
+      const closes = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*${opened[1]}`);
+      if (!closes.test(value.slice(opened[0].length)))
+        until = closes;
+    }
+  }
+  return starts;
+}
+function isName(name) {
+  return (/^[A-Z_][A-Z\d_]*$/.test(name) || /^[a-z_][a-z\d_]*$/.test(name)) && name.length <= (name.includes("_") ? 80 : 24);
+}
+function stepsIn(text) {
+  const step = /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
+  const lines = commandLines(text);
+  return lines.flatMap((line) => {
+    const [, command, rest = ""] = step.exec(line) ?? [];
+    const [, , whole = "…"] = /^(["']?)([^\s"']+)\1(?=[\s;]|$)/.exec(rest) ?? [];
+    const given = /^(?:$|[#;&|])/.test(rest) ? "" : whole;
+    if (!command)
+      return [];
+    const [, kind, name] = /^(layout|use)_(\w+)$/.exec(command) ?? [];
+    const defined = lines.some((other) => new RegExp(`^\\s*(?:function\\s+)?${command}\\s*\\(\\)`).test(other));
+    return [
+      { command: !name || environments.test(name) || defined ? command : `${kind}_…`, given }
+    ];
+  });
+}
+var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
+async function shownSteps(root, file, steps) {
+  const exists = async (given) => {
+    const target = path7.posix.join(path7.posix.dirname(file), given);
+    if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
+      return false;
+    return access2(hostPath(root, target)).then(() => true, () => false);
+  };
+  const shown = await Promise.all(steps.map(async ({ command, given }) => {
+    if (/^(?:layout|use)/.test(command))
+      return !command.includes("_") && environments.test(given) ? `${command} ${given}` : command;
+    if (!given)
+      return command;
+    return await exists(given) ? `${command} ${given}` : [];
+  }));
+  return [...new Set(shown.flat())];
+}
+function variableLines(files, {
+  wanted,
+  direnv,
+  most = variableLevels[0]
+} = {}) {
+  const set = new Set(files.flatMap(({ kind, names }) => kind === "example" ? [] : names));
+  const lines = files.flatMap(({ file, kind, names, steps, unclear, problem }) => {
+    if (problem)
+      return wanted && !file.includes(wanted) ? [] : [`${file}: not read, ${problem}.`];
+    const lacking = kind === "example" ? names.filter((name) => !set.has(name)) : names;
+    const whole = !wanted || file.includes(wanted);
+    const shown = whole ? lacking : names.filter((name) => name.toLowerCase().includes(wanted));
+    if (!whole)
+      return shown.length ? [`${file}: ${shown.join(", ")}`] : [];
+    const does = steps.length ? [`    runs ${steps.join("; ")}`] : [];
+    if (kind === "example" && names.length)
+      return [
+        shown.length ? `${file} also names ${list(shown, wanted, most)}. No file above sets ${shown.length === 1 ? "it" : "them"}.` : `${file}: the files above set everything that it names.`
+      ];
+    const left = unclear ? ` (${unclear} left out, because a quote is unclear)` : "";
+    return names.length || does.length || unclear ? [`${file}: ${shown.length ? list(shown, wanted, most) : "no variables"}${left}`, ...does] : [];
+  });
+  if (!lines.length)
+    return [];
+  return [
+    "Environment variables by file. Values are left out, because they can be secret. Do not print these files.",
+    ...lines,
+    ...files.some(({ kind }) => kind === "direnv") ? [loading(direnv)] : []
+  ];
+}
+var list = (names, wanted, most) => wanted || names.length <= most ? names.join(", ") : `${names.slice(0, most).join(", ")} and ${names.length - most} more`;
+function loading(direnv) {
+  return direnv === false ? "direnv would load .envrc, but it was not found here." : "direnv loads .envrc, but `bash -c` does not. To run a command with it, use this at the root: direnv exec . <command>. If direnv calls the file blocked, leave `direnv allow` to the user.";
+}
+
+// src/overview/overview.ts
+var SKIP_VARIABLE = "PANTRY_OVERVIEW_SKIP";
+var parts = ["programs", "variables", "routines", "docs", "state"];
+function skippedParts(text = "") {
+  const named = text.toLowerCase().split(/[\s,;]+/).filter(Boolean);
+  const isPart = (name) => parts.some((part) => part === name);
+  return { skip: new Set(named.filter(isPart)), unknown: named.filter((name) => !isPart(name)) };
+}
+async function readOverview({
+  run,
+  place,
+  signal,
+  skip = new Set
+}) {
+  const exists = await access3(hostPath(place)).then(() => true, () => false);
+  if (!exists)
+    return;
+  const root = await checkoutRoot(place) ?? place;
+  const within = relative(root, place.directory);
+  const folders = within ? [within, ""] : [""];
+  const unless = (part, read, empty) => skip.has(part) ? empty : read().catch(() => empty);
+  const [system, programs, variables, routines, docs] = await Promise.all([
+    systemLines(run, root, within),
+    unless("programs", () => findPrograms(run, root, signal), undefined),
+    unless("variables", () => readVariables(root, folders), []),
+    unless("routines", () => readDevRoutines({ run, root, folders, signal }), undefined),
+    unless("docs", () => readDocuments(root, folders), { documents: [], more: 0 })
+  ]);
+  return { system, programs, variables, routines, docs };
+}
+var variableShare = 0.4;
+function overviewText({ system, programs, variables, routines, docs }, { filter, budget }) {
+  const wanted = filter?.trim().toLowerCase() || undefined;
+  const direnv = programs && programs.found.includes("direnv");
+  const room = Math.floor(budget * variableShare);
+  const variableTexts = variableLevels.map((most) => variableLines(variables, { wanted, direnv, most }).join(`
+`));
+  const named = variableTexts.find((text) => text.length <= room) ?? cut(variableTexts.at(-1), room, "More variables are not listed.");
+  const facts = [
+    ["Overview of this repository and its environment.", ...system].join(`
+`),
+    programs ? programLines(programs, wanted).join(`
+`) : "",
+    named
+  ].filter(Boolean);
+  const size = (texts) => texts.reduce((sum, text) => sum + text.length + 2, 0);
+  const documents = documentLevels.map((level) => documentLines(docs, level, wanted).join(`
+`));
+  const names = documents.at(-1);
+  const list = routines && listDevRoutines(routines, {
+    filter: wanted && filter,
+    budget: Math.max(budget - size(facts) - Math.min(names.length + 2, 800), 1000)
+  });
+  const before = [...facts, ...list ? [list.text] : []];
+  const left = budget - size(before);
+  const fitting = documents.find((text) => text.length <= left);
+  const chosen = fitting ?? cut(names, left, "More documents are not listed.");
+  return {
+    text: [...before, chosen].filter(Boolean).join(`
+
+`),
+    shortened: named !== variableTexts[0] || Boolean(list?.shortened) || chosen !== documents[0]
+  };
+}
+function cut(text, budget, note) {
+  const kept = text.slice(0, Math.max(budget - note.length - 1, 0));
+  const end = Math.max(kept.lastIndexOf(", "), kept.lastIndexOf(`
+`));
+  return end > 0 ? `${kept.slice(0, end)}
+${note}` : "";
+}
+
+// src/overview/tool.ts
+var BUDGET = 14000;
+var input2 = strictObject({
+  checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
+  filter: string2().min(1).optional().describe("Keep only what contains this text: dev routines by name, parameters, comment, group or " + "source, variables and programs by name, documents by path or heading. A path such as " + "`docs/` shows everything about it.")
+});
+function createOverviewTool(run, environment = process.env) {
+  return {
+    name: "repo_env_overview",
+    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened or needs a filter. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists. Start a dev routine with your shell " + "tool. For the state of a branch, use git_deliver_status.",
+    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const { checkout, filter } = input2.parse(raw);
+      const home = locate(workspace);
+      const place = checkout === undefined ? home : locate(checkout, home);
+      const { skip, unknown } = skippedParts(environment[SKIP_VARIABLE]);
+      const overview = await readOverview({ run, place, signal, skip });
+      if (!overview)
+        return `${place.directory} is no folder that can be read.`;
+      const none = !filter && overview.routines && !listDevRoutines(overview.routines);
+      const off = [...skip].filter((part) => part !== "state");
+      return [
+        overviewText(overview, { filter, budget: BUDGET }).text,
+        ...none ? [
+          `No dev routines were found in ${place.directory} or at the root of its repository: ` + "no `just` recipes, package scripts, Python commands or scripts in the usual folders."
+        ] : [],
+        ...off.length ? [`Switched off with ${SKIP_VARIABLE}: ${off.join(", ")}.`] : [],
+        ...unknown.length ? [`${SKIP_VARIABLE} names no known part: ${unknown.join(", ")}.`] : []
+      ].join(`
+
+`);
+    }
+  };
+}
+
 // src/repository/state.ts
-import { stat as stat2 } from "node:fs/promises";
+import { stat as stat5 } from "node:fs/promises";
 
 // src/worktree/tools.ts
-import { lstat, readdir as readdir2, rmdir } from "node:fs/promises";
+import { lstat, readdir as readdir6, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import path5 from "node:path";
+import path8 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
   base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
@@ -17130,7 +21165,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path5.join(homedir(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path8.join(homedir(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -17196,7 +21231,7 @@ async function remove(run, place, session, { target, discard }, signal) {
     const listed = await isListed(home, (other) => other.directory === directory);
     if (listed && !removed.timedOut)
       return { status: "failure", code: "NOT_REMOVED", message: excerpt(removed) };
-    const left = await readdir2(hostPath(checkout.place)).catch(() => {
+    const left = await readdir6(hostPath(checkout.place)).catch(() => {
       return;
     });
     if (listed !== false || left?.length !== 0) {
@@ -17253,8 +21288,8 @@ async function isEmpty(file) {
     const found = await lstat(file);
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
-    for (const name of await readdir2(file))
-      if (!await isEmpty(path5.join(file, name)))
+    for (const name of await readdir6(file))
+      if (!await isEmpty(path8.join(file, name)))
         return false;
     return true;
   } catch {
@@ -17307,7 +21342,7 @@ async function requireMerged(checkout, named) {
   return stop("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
 }
 function rules(place) {
-  return place.distro ? path5.posix : path5;
+  return place.distro ? path8.posix : path8;
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
@@ -17329,9 +21364,9 @@ function some(files) {
 }
 
 // src/repository/agents.ts
-import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
+import { readdir as readdir7, readFile as readFile7 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path6 from "node:path";
+import path9 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -17341,8 +21376,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path6.join(homedir2(), ".claude");
-  const folders = [{ directory: path6.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path9.join(homedir2(), ".claude");
+  const folders = [{ directory: path9.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -17353,8 +21388,8 @@ async function sessionFolders(run, place, signal) {
       });
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
-    for (const user of await readdir3(users).catch(() => []))
-      folders.push({ directory: path6.join(users, user, ".claude", "sessions"), local: false });
+    for (const user of await readdir7(users).catch(() => []))
+      folders.push({ directory: path9.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -17367,10 +21402,10 @@ async function busyAgents(folders, ownSession) {
   }));
 }
 async function busyIn({ directory, local }) {
-  const files = (await readdir3(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
+  const files = (await readdir7(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile3(path6.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile7(path9.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -17386,7 +21421,7 @@ function isRunning(pid) {
 }
 
 // src/repository/state.ts
-var most = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
+var most2 = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
 async function repositoryState({
   run,
   place,
@@ -17419,46 +21454,72 @@ async function repositoryState({
 async function distances(checkout) {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
-  const [target, upstream, fetched] = await Promise.all([
+  const [target, upstream] = await Promise.all([
     checkout.target(remote),
-    branch && checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"]),
-    remote !== undefined && refresh(checkout, remote).catch(() => false)
+    branch && checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"])
   ]);
+  const compared = [`${remote}/${target}`, upstream].flatMap((name) => name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : []);
+  const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch(() => {
+    return;
+  });
+  const isOutdated = (name) => Boolean(outdated?.some((each) => name === `${remote}/${each}`));
   const main = remote ? `${remote}/${target}` : target;
   const own = branch ?? "The detached HEAD";
   const lines = await Promise.all([
-    distance(checkout, own, "HEAD", main),
-    upstream && upstream !== main ? distance(checkout, own, "HEAD", `refs/remotes/${upstream}`, upstream) : undefined,
-    remote && branch !== target ? distance(checkout, target, `refs/heads/${target}`, main) : undefined
+    distance(checkout, own, "HEAD", main, main, isOutdated(main)),
+    upstream && upstream !== main ? distance(checkout, own, "HEAD", `refs/remotes/${upstream}`, upstream, isOutdated(upstream)) : undefined,
+    remote && branch !== target ? distance(checkout, target, `refs/heads/${target}`, main, main, isOutdated(main)) : undefined
   ]);
   const known = lines.filter((line) => line !== undefined);
-  if (remote && !fetched && known.length)
+  if (known.length && !outdated)
     known.push(`${remote} could not be asked, so this is as of the last fetch.`);
+  if (known.length && outdated?.length)
+    known.push(`The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(" and ")} could not be fetched in time. Run \`git fetch\` before you rely on this checkout.`);
   return known;
 }
-async function refresh(checkout, remote) {
+async function refresh(checkout, remote, branches) {
   const github = await GitHub.of(checkout, remote);
   if (!github)
-    return false;
+    return;
   const login = await github.login(checkout, remote);
-  const quietly = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
-  const fetched = await checkout.git([...login, "fetch", ...quietly, "--", remote], {
-    timeoutSeconds: 6
+  const refs = branches.map((branch) => `refs/heads/${branch}`);
+  const listed = await checkout.git([...login, "ls-remote", "--refs", "--", remote, ...refs], {
+    timeoutSeconds: 4
   });
-  return fetched.code === 0;
+  if (listed.code !== 0)
+    return;
+  const there = new Map(listed.stdout.split(`
+`).map((line) => line.split("\t").reverse()));
+  const outdated = async () => {
+    const known = await Promise.all(branches.map((branch) => checkout.commit(`refs/remotes/${remote}/${branch}`)));
+    return branches.filter((branch, index) => {
+      const newest = there.get(`refs/heads/${branch}`);
+      return newest !== undefined && newest !== known[index];
+    });
+  };
+  const behind = await outdated();
+  if (!behind.length)
+    return [];
+  const quietly = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
+  const wanted = behind.map((branch) => `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
+  await checkout.git([...login, "fetch", ...quietly, "--", remote, ...wanted], {
+    timeoutSeconds: 5
+  });
+  return outdated();
 }
-async function distance(checkout, name, from, to, toName = to) {
+async function distance(checkout, name, from, to, toName = to, newer = false) {
   const counts = name === toName ? undefined : await checkout.distance(from, to);
   if (!counts)
     return;
   const { ahead, behind } = counts;
+  const least = newer ? "at least " : "";
   if (!ahead && !behind)
-    return `${name} is up to date with ${toName}.`;
+    return `${name} is ${newer ? "behind" : "up to date with"} ${toName}.`;
   if (!ahead)
-    return `${name} is ${count(behind, "commit")} behind ${toName}.`;
+    return `${name} is ${least}${count(behind, "commit")} behind ${toName}.`;
   if (!behind)
-    return `${name} is ${count(ahead, "commit")} ahead of ${toName}.`;
-  return `${name} is ${count(ahead, "commit")} ahead of ${toName} and ${behind} behind it.`;
+    return `${name} is ${count(ahead, "commit")} ahead of ${toName}${newer ? " and behind it" : ""}.`;
+  return `${name} is ${count(ahead, "commit")} ahead of ${toName} and ${least}${behind} behind it.`;
 }
 async function worktreeLines(checkout, now) {
   const listed = (await checkout.worktrees()).filter(({ commit }) => commit !== undefined);
@@ -17480,19 +21541,19 @@ async function worktreeLines(checkout, now) {
   const worktrees = found.sort((a, b) => b.active - a.active);
   return [
     "Worktrees, the most recently changed first:",
-    ...worktrees.slice(0, most.worktrees).map(({ directory, branch, committed, changed }) => {
+    ...worktrees.slice(0, most2.worktrees).map(({ directory, branch, committed, changed }) => {
       const files = changed?.files ? `, ${count(changed.files, "uncommitted file")}` + (changed.newest ? `, last changed ${ago(changed.newest, now)}` : "") : "";
       const here = directory === checkout.place.directory ? " (this session)" : "";
       return `- ${branch ?? "detached HEAD"}${here}: last commit ${ago(committed, now)}${files}. ${directory}`;
     }),
-    ...rest(worktrees.length - most.worktrees, "git worktree list")
+    ...rest(worktrees.length - most2.worktrees, "git worktree list")
   ];
 }
 async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat2(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat5(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -17505,11 +21566,11 @@ async function pullRequestLines(checkout, now) {
   const github = remote && await GitHub.of(checkout, remote);
   if (!github)
     return [];
-  const open = await github.newestOpen(most.pullRequests);
+  const open = await github.newestOpen(most2.pullRequests);
   if (!open.length)
     return ["Open pull requests: none."];
   return [
-    `Open pull requests, the ${most.pullRequests} most recently updated:`,
+    `Open pull requests, the ${most2.pullRequests} most recently updated:`,
     ...open.map(({ number, title, draft, head, updated_at, author_association }) => {
       const known = ["OWNER", "MEMBER", "COLLABORATOR"].includes(author_association);
       const about = known ? `${oneLine(head.ref)}, "${oneLine(title)}"` : "from outside the repository, title not shown";
@@ -17532,8 +21593,8 @@ async function agentLines(checkout, now, session, folders) {
   ];
   return [
     "Other Claude Code sessions that are busy now. Each may work outside the folder it was started in:",
-    ...sorted.slice(0, most.agents).map(({ name, directory, since }) => `- "${oneLine(name)}", busy for ${duration2(since, now)}, started in ${directory}`),
-    ...rest(agents.length - most.agents)
+    ...sorted.slice(0, most2.agents).map(({ name, directory, since }) => `- "${oneLine(name)}", busy for ${duration2(since, now)}, started in ${directory}`),
+    ...rest(agents.length - most2.agents)
   ];
 }
 var two = (value) => String(value).padStart(2, "0");
@@ -17541,7 +21602,7 @@ var count = (amount, noun) => `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 var rest = (amount, command) => amount > 0 ? [`- ${amount} more${command ? `, see \`${command}\`` : ""}`] : [];
 function oneLine(text) {
   const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
-  return line.length > most.characters ? `${line.slice(0, most.characters - 1)}…` : line;
+  return line.length > most2.characters ? `${line.slice(0, most2.characters - 1)}…` : line;
 }
 function duration2(since, now) {
   const minutes = Math.floor((now.getTime() - since.getTime()) / 60000);
@@ -17576,7 +21637,7 @@ async function worktreeHook(run, event, input, signal = new AbortController().si
     return failed("Name the event: `worktree-hook create` or `worktree-hook remove`.");
   } catch (error) {
     if (error instanceof Stop)
-      return failed(describe3(error.result));
+      return failed(describe4(error.result));
     if (error instanceof ZodError)
       return failed(`The hook's input is not as expected. ${prettifyError(error)}`);
     return failed(error instanceof Error ? error.message : String(error));
@@ -17589,7 +21650,7 @@ async function onCreate(run, { name, cwd }, signal) {
   const data = result.data;
   const folder = data?.windowsPath ?? data?.checkout;
   if (!folder || result.status !== "success" && result.status !== "partial")
-    return failed(describe3(result));
+    return failed(describe4(result));
   const said = [...notes, ...result.message ? [result.message] : []];
   return { code: 0, stdout: `${folder}
 `, stderr: said.map((line) => `${line}
@@ -17615,10 +21676,10 @@ async function newestKnown(checkout, remote, notes) {
 async function onRemove(run, { worktree_path }, signal) {
   const result = await remove(run, locate(worktree_path), undefined, { discard: [] }, signal);
   if (result.code === "BRANCH_LEFT")
-    return { code: 0, stdout: "", stderr: `${describe3(result)}
+    return { code: 0, stdout: "", stderr: `${describe4(result)}
 ` };
   if (result.status !== "success")
-    return failed(describe3(result));
+    return failed(describe4(result));
   const data = result.data;
   const branch = data.branch ? ` and the branch ${data.branch}` : "";
   return {
@@ -17628,7 +21689,7 @@ async function onRemove(run, { worktree_path }, signal) {
 `
   };
 }
-function describe3(result) {
+function describe4(result) {
   return [result.code, result.message].filter(Boolean).join(": ") || `The pantry answered ${result.status}.`;
 }
 function failed(message) {
@@ -17985,7 +22046,7 @@ Fix that, ${instead}`
 import { rmSync } from "node:fs";
 import { mkdtemp as mkdtemp2, writeFile } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
-import path7 from "node:path";
+import path10 from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
@@ -21128,15 +25189,15 @@ function Take(variants, input) {
 }
 
 // node_modules/typebox/build/type/script/token/internal/char.mjs
-function Range(start, end) {
+function Range2(start, end) {
   return Array.from({ length: end - start + 1 }, (_, i) => String.fromCharCode(start + i));
 }
 var Alpha = [
-  ...Range(97, 122),
-  ...Range(65, 90)
+  ...Range2(97, 122),
+  ...Range2(65, 90)
 ];
 var Zero = "0";
-var NonZero = Range(49, 57);
+var NonZero = Range2(49, 57);
 var Digit = [Zero, ...NonZero];
 var WhiteSpace = " ";
 var NewLine = `
@@ -25942,7 +30003,7 @@ function Assert3(context, type, value) {
     throw new ParseError(value, Errors2(context, type, value));
   return value;
 }
-var Parser = Pipeline([
+var Parser2 = Pipeline([
   (_context, _type, value) => Clone2(value),
   (context, type, value) => Default(context, type, value),
   (context, type, value) => Convert(context, type, value),
@@ -26071,7 +30132,7 @@ var contentSchema = _Object_({
   findMode: Optional(findMode)
 }, { additionalProperties: false });
 var responseId = String2({ minLength: 1, maxLength: 128 });
-var content = String2({ maxLength: MAX_WEB_TEXT_LENGTH });
+var content2 = String2({ maxLength: MAX_WEB_TEXT_LENGTH });
 var searchSource = _Object_({
   title: String2({ maxLength: MAX_SOURCE_TITLE_LENGTH }),
   url: String2({
@@ -26125,7 +30186,7 @@ var webDefinitions = [
     description: "Search the web through LTCook SearXNG. Returns sources, snippets, and any engine issues per query. Use ltcook_web_fetch with a source URL and findText to locate a passage.",
     inputSchema: searchSchema,
     outputSchema: _Object_({
-      content,
+      content: content2,
       responseId,
       fetchId: Optional(responseId),
       queries: _Array_(queryResult, { minItems: 1, maxItems: MAX_QUERIES }),
@@ -26137,7 +30198,7 @@ var webDefinitions = [
     description: "Read pages through LTCook HTTP or Crawl4AI. Add findText to return matching passages and their URLs in the same call. Use the responseId with ltcook_web_content to continue reading.",
     inputSchema: fetchSchema,
     outputSchema: _Object_({
-      content,
+      content: content2,
       responseId: Optional(responseId),
       passages: Optional(_Array_(passage, { maxItems: 5 })),
       pages: Optional(_Array_(webPage, { maxItems: 5 }))
@@ -26147,7 +30208,7 @@ var webDefinitions = [
     name: "ltcook_web_content",
     description: "Read stored web results by responseId. Select a query with queryIndex or a page with urlIndex. Use findText to locate terms or quotes, or offset and limit to continue reading.",
     inputSchema: contentSchema,
-    outputSchema: _Object_({ content }, { additionalProperties: false })
+    outputSchema: _Object_({ content: content2 }, { additionalProperties: false })
   }
 ];
 function localSearxngHealthUrl({ searxngUrl }) {
@@ -26194,7 +30255,7 @@ class WebToolService {
   }
   async connect(signal) {
     const config = this.configuration();
-    const home = await mkdtemp2(path7.join(tmpdir2(), "pantry-web-"));
+    const home = await mkdtemp2(path10.join(tmpdir2(), "pantry-web-"));
     const remove = () => {
       process.off("exit", remove);
       try {
@@ -26202,7 +30263,7 @@ class WebToolService {
       } catch {}
     };
     process.on("exit", remove);
-    await writeFile(path7.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
+    await writeFile(path10.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
     const env = {
       PI_CODING_AGENT_DIR: home,
       ...{ TMPDIR: home, TEMP: home, TMP: home },
@@ -26232,7 +30293,7 @@ class WebToolService {
     }
   }
   async connection(context) {
-    const workspace = path7.resolve(context.workspaceRoot);
+    const workspace = path10.resolve(context.workspaceRoot);
     const { agentId } = context;
     let existing = this.agents.get(agentId);
     if (existing && existing.workspace !== workspace) {
@@ -26415,8 +30476,8 @@ function problemOf({ url, status, error }, browser = "The browser") {
 
 // src/web/searxng.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
-import { existsSync as existsSync2 } from "node:fs";
-import path8 from "node:path";
+import { existsSync as existsSync3 } from "node:fs";
+import path11 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
 var PORT = 8890;
@@ -26427,9 +30488,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync2(path8.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path8.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync2(path8.join(folder, name))));
+    return existsSync3(path11.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path11.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync3(path11.join(folder, name))));
 }
 function createSearxng({
   run,
@@ -27238,7 +31299,7 @@ var schema7 = (input) => ({
   ...toJSONSchema(input, { io: "input" }),
   type: "object"
 });
-var list = (terms) => Array.isArray(terms) ? terms : [terms];
+var list2 = (terms) => Array.isArray(terms) ? terms : [terms];
 function createWebTools(searxng, reader, store = createWebStore()) {
   const keep = (page) => page.content.trim() ? store.add("page", page.title || page.url, page.content, { url: page.url }) : undefined;
   return [
@@ -27305,7 +31366,7 @@ ${text}`;
         return pages.map((page) => {
           const item = keep(page);
           const { problem } = page;
-          const text = item && (find === undefined ? pageOf(item, 0, limit) : findIn(item, list(find), findMode));
+          const text = item && (find === undefined ? pageOf(item, 0, limit) : findIn(item, list2(find), findMode));
           return [problem, text].filter(Boolean).join(`
 `) || `${page.url} has no readable text.`;
         }).join(`
@@ -27329,7 +31390,7 @@ ${text}`;
             return `${id} has no query ${queryIndex}. ${item.parts ? `It holds ${item.parts.length}, counted from 0.` : "Only a web_search answer has queries."}`;
           item = { ...item, text };
         }
-        return find === undefined ? pageOf(item, offset, limit) : findIn(item, list(find), findMode);
+        return find === undefined ? pageOf(item, offset, limit) : findIn(item, list2(find), findMode);
       }
     },
     {
@@ -27375,7 +31436,7 @@ function formatSearch(all, address, read) {
 // src/mcp/instructions.ts
 var instructions = [
   "Pantry tools for the repository of this session.",
-  "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
+  "- Before you write a script or a long shell command, read the dev routines shown at session start, or call repo_env_overview. Run an existing dev routine when one fits. It also names the installed programs, the variables that the repository uses, and the documents in docs/ with their headings.",
   "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
@@ -27851,6 +31912,7 @@ var onUnexpectedError = (error) => {
   console.error(excerpt({ stdout: "", stderr: text }));
 };
 var run = createRun();
+var MOST = { overview: 7000, together: 9500 };
 if (process.argv[2] === "session-start")
   await printSessionStart();
 else if (process.argv[2] === "worktree-hook")
@@ -27867,7 +31929,7 @@ else {
         onUnexpectedError
       }),
       ...createWorktreeTools({ run, inTurn }),
-      createDevRoutinesTool(run),
+      createOverviewTool(run),
       createFileInspectTool(),
       ...web ? webTools() : []
     ],
@@ -27880,8 +31942,12 @@ else {
         sizes: ["128x128"]
       }
     ],
-    instructions: web ? `${instructions}
-${webInstructions}` : instructions,
+    instructions: [
+      ...insideWsl() ? [wslInstruction] : [],
+      instructions,
+      ...web ? [webInstructions] : []
+    ].join(`
+`),
     onUnexpectedError
   });
   await server.connect(new StdioServerTransport);
@@ -27906,7 +31972,7 @@ function webTools() {
   ];
 }
 async function printSessionStart() {
-  setTimeout(() => process.exit(0), 12000).unref();
+  setTimeout(() => process.exit(0), 13000).unref();
   try {
     let input = "";
     if (!process.stdin.isTTY)
@@ -27922,21 +31988,28 @@ async function printSessionStart() {
         session = session_id;
     } catch {}
     const place = locate(directory);
-    const state = repositoryState({ run, place, session, signal: AbortSignal.timeout(9000) });
-    state.catch(() => {});
-    const list = await listDevRoutines({
-      ...{ run, place },
-      signal: AbortSignal.timeout(12000)
-    }).catch(() => {
+    const { skip } = skippedParts(process.env[SKIP_VARIABLE]);
+    const signal = AbortSignal.timeout(10500);
+    const late = new Promise((resolve) => setTimeout(resolve, 11000).unref());
+    const state = skip.has("state") ? undefined : repositoryState({ run, place, session, signal }).catch(() => {
       return;
     });
-    if (list)
-      console.log(`${list.text}
-Refresh or filter this list with the dev_routines_list tool.`);
-    const text = await state;
-    if (text)
-      console.log(list ? `
-${text}` : text);
+    const [overview, stateText] = await Promise.all([
+      readOverview({ run, place, signal, skip }).catch(() => {
+        return;
+      }),
+      Promise.race([state, late])
+    ]);
+    if (overview) {
+      const budget = Math.min(MOST.overview, MOST.together - (stateText?.length ?? 0));
+      const { text, shortened } = overviewText(overview, { budget });
+      console.log(`${text}
+
+${shortened ? "This overview is shortened. The repo_env_overview tool shows more of it, or filters it." : "Refresh or filter this overview with the repo_env_overview tool."}`);
+    }
+    if (stateText)
+      console.log(overview ? `
+${stateText}` : stateText);
   } catch {}
 }
 async function answerWorktreeHook(event) {

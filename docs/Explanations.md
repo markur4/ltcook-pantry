@@ -10,6 +10,7 @@
   - [Standards and harnesses](#standards-and-harnesses)
 - [What the parts do](#what-the-parts-do)
   - [The three methods](#the-three-methods)
+  - [Repository overview](#repository-overview)
   - [Dev routines](#dev-routines)
   - [Repository state](#repository-state)
   - [Deliver](#deliver)
@@ -94,9 +95,10 @@ finds the skills through the `pi` entry of `package.json`.
 
 - **MCP server:** A harness starts it without arguments. It speaks MCP over standard
   input and output, offers the pantry's tools, and tells the model in a few lines when
-  to use each tool family.
-- **Session start:** With `session-start` it prints the list of
-  [dev routines](#dev-routines) and the [repository state](#repository-state), and ends.
+  to use each tool family. Inside WSL, the first line says so.
+- **Session start:** With `session-start` it prints the
+  [repository overview](#repository-overview) and the [repository state](#repository-state),
+  and ends.
 - **Worktree hooks:** With `worktree-hook create` or `worktree-hook remove` it answers
   Claude Code's two worktree hooks with the rules of the [worktree tools](#worktrees).
 
@@ -156,35 +158,78 @@ The pantry owns the text of these methods. A personal skill collection should lo
 plugin and keep no copy of its own
 ([decision](Design.md#own-the-text-of-the-three-methods)).
 
+## Repository overview
+
+An agent remembers nothing from earlier sessions, and it does not see what it fails to look
+for: that it works inside WSL, that a program is missing, that a recipe for its job exists, or
+that a document answers its question. The pantry therefore shows it an overview twice:
+
+1. The **session-start hook** puts the overview into the context when a Claude Code session
+   starts, resumes, is cleared or is compacted.
+2. The tool **`repo_env_overview`** returns the same overview on request, longer and
+   optionally filtered.
+
+| Part | What it says | Where it comes from |
+| --- | --- | --- |
+| System | The operating system, whether it is WSL, and how to run a command in the repository when that takes more than a shell | The running system and `/etc/os-release` |
+| Programs | Which of about 30 common programs are installed and which are not, without versions | The `PATH` of your shell. No program is started. |
+| Environment variables | The names in each `.envrc` and `.env` file, what `.envrc` loads, and what an example file names that no other file sets | The files in the root and in the session's folder |
+| Dev routines | The [commands that the repository keeps](#dev-routines) and how to run each | `just --list` and the project files |
+| Documents | The files below `docs/` with their headings of the first two levels | The same code that reads headings for [`file_inspect`](#file-inspection) |
+
+- **No value of a variable is shown.** The server opens `.env` files to read the names.
+  The values stay inside that step, also those that span several lines, such as a private
+  key. A pipe is not read, because a password manager would ask you for an approval. Of the
+  commands in `.envrc`, the overview shows those that load a known environment, such as
+  `layout uv`, and those that load a file which exists in the repository, such as
+  `dotenv .env`. Any other argument could be a secret and is left out. So is a name that could
+  be a part of a value, because a quote before it is unclear. The
+  file's line then says how many names were left out.
+- **`.envrc` has a trap.** [direnv](https://direnv.net) loads it only in a shell that has
+  direnv's hook. Plain `bash -c`, which agents often use, has no such hook, and can then run
+  another Python than your terminal. The overview names the command that always loads it.
+- **Every part is on by default.** [`PANTRY_OVERVIEW_SKIP`](References.md#environment-variables)
+  switches single parts off.
+- **It stays short.** When the text gets too long, the headings of the documents go first, and
+  then the comments and parameters of the dev routines. Headings come back where this leaves
+  room. The variables never take more than 40 % of the space. The text then says that the
+  tool shows more.
+
+The [example](EXAMPLES.md#the-overview-without-claude-code) shows a complete text, and the
+[Design](Design.md#show-the-repository-and-its-environment-in-one-overview) has the reasons.
+
 ## Dev routines
 
-A dev routine is a command that a repository keeps for a recurring job: a `just`
-recipe, a package script or a script in `agents/dev/`.
+A dev routine is a command that a repository keeps for a recurring job. Agents without help
+write a new script for a job that a dev routine already does. The
+[overview](#repository-overview) therefore lists them:
 
-Agents remember nothing from earlier sessions. Without help they write a new script for
-a job that a dev routine already does. The pantry therefore shows them the list twice:
+| Source | What is listed |
+| --- | --- |
+| `justfile` | The recipes that `just --list` shows, with parameters, comments, groups and modules |
+| `package.json` | The `scripts`, also in the folder of a `just` module |
+| `pyproject.toml` | The commands that the project installs, and the tasks of Poetry, Poe and PDM |
+| `agents/dev/` | Every script, with its first comment |
+| `scripts/`, `script/`, `tools/`, `bin/`, `dev/`, `maintenance/` | The files that are made to be started, by file type, with their first comment |
 
-1. The **session-start hook** puts the list into the context when a Claude Code session
-   starts, resumes, is cleared or is compacted.
-2. The tool **`dev_routines_list`** returns the same list on request, optionally
-   filtered.
+A file in a script folder is left out when a recipe or a package script already starts it, and
+when it is only imported by others. Subfolders are not searched, and neither is a `Makefile`.
 
-Both read `just --list`, the `scripts` of `package.json` and the folder `agents/dev/`.
-Listing runs no recipe and leaves `.env` unread. The list names the command that runs
-each entry, and the agent runs it with its ordinary shell tool. The
-[guide](How-To-User-Guides.md#see-the-repositorys-dev-routines) shows a list, and the
+Listing runs no recipe and no script. The list names the command that runs each entry, and the
+agent runs it with its ordinary shell tool. The
+[guide](How-To-User-Guides.md#see-the-overview-of-a-repository) shows how to use it, and the
 Design explains [why it comes unasked](Design.md#show-the-repositorys-dev-routines-unasked).
 
 ## Repository state
 
 An agent sees the files in front of it, but not that they are outdated or that another
 agent is changing the same repository. The session-start hook therefore prints the
-repository state after the dev routine list, when a session starts, resumes, is cleared or
-is compacted:
+repository state after the [overview](#repository-overview), when a session starts, resumes,
+is cleared or is compacted:
 
 | Part | What it says | Where it comes from |
 | --- | --- | --- |
-| Branch | How many commits the branch is ahead of and behind the remote's target branch and its own upstream. On another branch also whether the local `main` is behind. | Git, after a fetch |
+| Branch | How many commits the branch is ahead of and behind the remote's target branch and its own upstream. On another branch also whether the local `main` is behind. | Git, after it asked the remote |
 | Worktrees | The eight worktrees that changed last, each with its branch, last commit, how many files are not committed, and when one of them last changed | Git and the file dates |
 | Pull requests | The three open ones that were updated last, drafts included | GitHub CLI |
 | Busy agents | Up to six other busy Claude Code sessions, since when, and where each was started | The files that Claude Code keeps per session |
@@ -197,8 +242,12 @@ is compacted:
   WSL only when the repository or the hook runs in WSL. The worktrees show where files change.
 - **Only Claude Code sessions have a name here.** Codex, Pi and people leave their trace in
   the dates of the worktrees.
+- **An outdated checkout is named, also when the fetch is too slow.** The hook first asks the
+  remote for its newest commits, and fetches only the branches that it compares. In a large
+  repository this can take longer than a session start may wait. The text then says
+  "behind" or "at least 13 commits behind", and tells the agent to run `git fetch`.
 - **A part that fails is left out.** Without the GitHub CLI's login there are no pull
-  requests, and a private GitHub remote is not fetched. The text then says that the counts
+  requests, and a private GitHub remote is not asked. The text then says that the counts
   are as of the last fetch.
 
 The [example](EXAMPLES.md#the-repository-state-at-session-start) shows the text, and the

@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pantry",
-  "version": "0.26.0",
-  "description": "Design, plan and goal methods, the repository's dev routines at session start, and tools that commit, push and merge by fixed rules.",
+  "version": "0.27.0",
+  "description": "Design, plan and goal methods, an overview of the repository at session start, and tools that commit, push and merge by fixed rules.",
   "author": {
     "name": "markur4"
   },
@@ -14,7 +14,7 @@
       "interface": {
         "displayName": "LTCook Pantry",
         "shortDescription": "Ingredients for coding agents",
-        "longDescription": "Design, plan and goal methods, the repository's dev routines at session start, and tools that commit, push and merge by fixed rules.",
+        "longDescription": "Design, plan and goal methods, an overview of the repository at session start, and tools that commit, push and merge by fixed rules.",
         "developerName": "markur4",
         "websiteURL": "https://github.com/markur4/ltcook-pantry",
         "brandColor": "#FCD902",

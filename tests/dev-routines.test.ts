@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { listDevRoutines } from '../src/dev-routines/list.js';
+import { listDevRoutines, readDevRoutines } from '../src/dev-routines/list.js';
 import { createRun } from '../src/place/run.js';
 
 const places: string[] = [];
@@ -50,13 +50,15 @@ function repository(
   const PATH =
     just === 'missing' ? path.join(base, 'bin') : `${path.join(base, 'bin')}:${process.env.PATH}`;
   const run = createRun({ ...process.env, PATH }, false);
-  const list = (options: { filter?: string; budget?: number; folder?: string } = {}) =>
-    listDevRoutines({
-      run,
-      place: { directory: path.join(base, 'repo', options.folder ?? '') },
-      signal: new AbortController().signal,
-      ...options,
-    });
+  const list = async ({
+    folder,
+    ...options
+  }: { filter?: string; budget?: number; folder?: string } = {}) => {
+    const root = { directory: path.join(base, 'repo') };
+    const folders = folder ? [folder, ''] : [''];
+    const { signal } = new AbortController();
+    return listDevRoutines(await readDevRoutines({ run, root, folders, signal }), options);
+  };
   return { list, at: (file: string) => path.join(base, 'repo', file) };
 }
 
@@ -179,16 +181,72 @@ test('reports a folder that cannot be read, also for its justfile', async () => 
   }
 });
 
-test('finds nothing in a folder without dev routines, even below another project', async () => {
-  const { list } = repository({ justfile: 'x', 'inner/notes.md': 'x' }, { prints: recipes });
-  expect(await list({ folder: 'inner' })).toBeUndefined();
+test('finds nothing in a folder without dev routines', async () => {
+  const { list } = repository({ 'notes.md': 'x' }, { prints: recipes });
+  expect(await list()).toBeUndefined();
+});
+
+test('lists the commands and tasks of a Python project', async () => {
+  const { list } = repository({
+    'uv.lock': '',
+    'pyproject.toml': [
+      '[project]',
+      'name = "soup"',
+      '[project.scripts] # commands',
+      'soup = "soup.main:main"',
+      '"soup-taste" = "soup.main:taste" # salty',
+      '[tool.poe.tasks]',
+      'stir.cmd = "x"',
+      '[tool.poe.tasks.serve]',
+      'cmd = "x"',
+      '[tool.ruff]',
+      'line-length = 100',
+    ].join('\n'),
+  });
+  expect((await list())?.text.split('\n')).toEqual([
+    opening,
+    'pyproject.toml [project.scripts], run with: uv run <command>',
+    '    soup  # soup.main:main',
+    '    soup-taste  # soup.main:taste',
+    'pyproject.toml [tool.poe.tasks], run with: uv run poe <task>',
+    '    stir',
+    '    serve',
+  ]);
+});
+
+test('lists the programs in script folders, but no helper and nothing that a recipe starts', async () => {
+  const { list } = repository({
+    'package.json': '{ "scripts": { "peel": "node scripts/peel.mjs" } }',
+    'scripts/peel.mjs': '// Peel things\n',
+    'scripts/chop.mjs': '// Chop things\nconsole.log(1);\n',
+    'scripts/knife.mjs': 'export const sharp = true;\n',
+    'scripts/weigh.py':
+      '# -*- coding: utf-8 -*-\n"""Weigh the soup."""\nif __name__ == "__main__":\n    print(1)\n',
+    'scripts/scale.py': 'def scale(): ...\n',
+    'scripts/test_scale.py': '#!/usr/bin/env python3\n',
+    'scripts/notes.md': 'x',
+    'scripts/pots/wash.sh': 'x',
+    'tools/oven': '#!/bin/sh\n# Heat the oven\n',
+    'tools/blob': 'no program',
+  });
+  expect((await list())?.text.split('\n')).toEqual([
+    opening,
+    'package.json, run with: npm run <script>',
+    '    peel',
+    'scripts/*.mjs, run with: node scripts/<file>',
+    '    chop.mjs  # Chop things',
+    'scripts/*.py, run with: python3 scripts/<file>',
+    '    weigh.py  # Weigh the soup.',
+    'tools/, run with: tools/<file>',
+    '    oven  # Heat the oven',
+  ]);
+  expect((await list({ filter: 'scripts/*.py' }))?.text).toContain('    weigh.py');
 });
 
 test.skipIf(!Bun.which('just'))(
   'shows the dev routines of the session folder first, then those of the repository',
   async () => {
-    const { list, at } = repository({
-      '.git': 'gitdir: elsewhere', // < A linked worktree has a file here in place of a folder.
+    const { list } = repository({
       justfile: 'mod oven\n\ncheck:\n    true\n',
       'bun.lock': '',
       'package.json': '{ "scripts": { "dev": "x" } }',
@@ -207,26 +265,17 @@ test.skipIf(!Bun.which('just'))(
     ];
     const ofModule = ['oven/package.json, run with: bun run <script>, in oven/', '    bake'];
     const ofAgents = ['agents/dev/, run with: agents/dev/<file>', '    probe.sh'];
-    const start = (folder: string) => [
-      opening,
-      `This session is in ${folder}/. Run a command from the root with: cd "${at('')}"; <command>`,
-    ];
     const lines = async (folder: string) => (await list({ folder }))?.text.split('\n');
     expect(await lines('')).toEqual([opening, ...ofRoot, ...ofModule, ...ofAgents]);
     expect(await lines('oven')).toEqual([
-      ...start('oven'),
+      opening,
       'oven/justfile, run with: just <recipe>, in oven/',
       '    heat',
       ...ofModule,
       ...ofRoot,
       ...ofAgents,
     ]);
-    expect(await lines('oven/trays')).toEqual([
-      ...start('oven/trays'),
-      ...ofRoot,
-      ...ofModule,
-      ...ofAgents,
-    ]);
+    expect(await lines('oven/trays')).toEqual([opening, ...ofRoot, ...ofModule, ...ofAgents]);
   },
 );
 

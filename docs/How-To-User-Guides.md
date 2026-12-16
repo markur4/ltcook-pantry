@@ -16,7 +16,7 @@
   - [Give a branch its own worktree](#give-a-branch-its-own-worktree)
   - [Give Claude Code's own worktrees the same rules](#give-claude-codes-own-worktrees-the-same-rules)
 - [Find and read](#find-and-read)
-  - [See the repository's dev routines](#see-the-repositorys-dev-routines)
+  - [See the overview of a repository](#see-the-overview-of-a-repository)
   - [Explore a large structured file](#explore-a-large-structured-file)
   - [Search and read the web](#search-and-read-the-web)
   - [Find public code](#find-public-code)
@@ -74,10 +74,11 @@ These steps are for Claude Code:
    the state `enabled`.
 2. Start a new session in a repository that has a justfile or package scripts. A
    session that was already open has the plugin once it is resumed.
-3. Ask the session which command runs the checks. It can answer from the list of
-   dev routines that the plugin put into its context, without calling a tool.
+3. Ask the session which command runs the checks. It can answer from the
+   [overview](#see-the-overview-of-a-repository) that the plugin put into its context, without
+   calling a tool.
 4. Ask which pantry tools it has. It names the six `git_deliver_*` tools, the two
-   `git_worktree_*` tools, `dev_routines_list` and `file_inspect`. The six `web_*` tools appear
+   `git_worktree_*` tools, `repo_env_overview` and `file_inspect`. The six `web_*` tools appear
    only where their [requirements](References.md#requirements) are met.
 
 ## Update it
@@ -109,7 +110,7 @@ your repositories are in WSL.
 2. In the desktop app, start a new session and pick the distribution in the environment
    selector.
 3. Choose the folder of your repository by its Linux path, for example `/home/cook/soup`.
-   The list of dev routines and the tools work on the folder in which the session starts.
+   The overview and the tools work on the folder in which the session starts.
    In the desktop app, this start is not tested yet (see below).
 4. Ask the session to run `uname`. It answers `Linux` inside WSL. Git Bash on Windows
    answers with a name that starts with `MINGW`.
@@ -141,7 +142,7 @@ tool call, and `git_deliver_commit` made a commit there.
 `git_deliver_pr` and `git_deliver_merge` from a session inside WSL.
 
 A session that runs on Windows works as well. The pantry's tools then start Git inside
-the distribution themselves, and the [dev routine list](#see-the-repositorys-dev-routines)
+the distribution themselves, and the [overview](#see-the-overview-of-a-repository)
 names the command that reaches it.
 
 ## Install it in Codex
@@ -167,8 +168,8 @@ codex plugin add pantry@ltcook-pantry
 
 These commands were tested with Codex 0.171 on Linux, including an update from 0.13.0 to
 0.14.0. The tools work on the project that the Codex session has open. This was tried with
-`git_deliver_status` and `dev_routines_list`, and not yet with a tool that changes
-something.
+`git_deliver_status` and `dev_routines_list`, which `repo_env_overview` has replaced, and not
+yet with a tool that changes something.
 
 ## Install it in Pi
 
@@ -316,48 +317,34 @@ with the other settings:
 
 # Find and read
 
-## See the repository's dev routines
+## See the overview of a repository
 
-The plugin puts the list of the repository's [dev routines](Explanations.md#dev-routines)
-into the context of every Claude Code session, so you need to do nothing. The list below
-shows the format with example recipes, not the output of this repository:
+In Claude Code, the [overview](Explanations.md#repository-overview) arrives by itself when a
+session starts. You can look at it in three ways:
 
-```text
-Dev routines in this repository. Check here before you write a script.
-justfile, run with: just <recipe>
-    clean  # Remove build artifacts and caches.
-    lock *ARGS  # Create the lock file.
-    [Checks]
-    check
-    test
-    eval: (evals/justfile)
-        eval all
-        eval probe name
-package.json, run with: bun run <script>
-    dev, check, test, build
-agents/dev/, run with: agents/dev/<file>
-    probe.sh  # Measure how long the server takes to start.
-Refresh or filter this list with the dev_routines_list tool.
+- **Ask the agent** what it knows about the repository.
+- **Let the agent call `repo_env_overview`.** The tool shows more than the session start and
+  takes a `filter`. With `docs/` it shows every document with its headings, with `oven` only the
+  dev routines, variables and headings that contain this word. It only reads, so you can allow
+  it with `mcp__plugin_pantry_pantry__repo_env_overview`.
+- **Print it yourself**, as in [this example](EXAMPLES.md#the-overview-without-claude-code).
+
+To switch off parts that you do not need, name them in `PANTRY_OVERVIEW_SKIP`:
+`programs`, `variables`, `routines`, `docs` or `state`. Claude Code passes on what its settings
+name, for all repositories in `~/.claude/settings.json` or for one in its
+`.claude/settings.json`:
+
+```json
+{ "env": { "PANTRY_OVERVIEW_SKIP": "programs,docs" } }
 ```
 
-- **Sources:** `just` recipes with their groups and modules, the `scripts` of
-  `package.json`, and the scripts in `agents/dev/`.
-- **Modules:** A recipe in a module has its complete name, so `eval all` runs with
+- **Modules:** A `just` recipe in a module has its complete name, so `eval all` runs with
   `just eval all`. The heading names the file that defines the module's recipes.
-- **Subfolders:** A session that starts below the root of a Git checkout gets the dev
-  routines of its own folder first, then those of the root.
-- **Safe to read:** The list comes from `just --list`. No recipe runs, and `.env`
-  stays unread.
-- **Size:** A long list first loses its comments, then its parameters. It stays
-  below 6,000 characters.
-- **WSL:** For a repository in WSL the list also names the command that reaches it
-  from a Windows session.
-- **The tool:** `dev_routines_list` returns the same list on request and takes a
-  `filter`. It only reads, so you can allow it with
-  `mcp__plugin_pantry_pantry__dev_routines_list`.
+- **Subfolders:** A session that starts below the root of a Git checkout sees the dev
+  routines, variables and documents of its own folder first, then those of the root.
+- **Size:** The session start shows up to 7,000 characters, and the tool up to 14,000.
 
-A repository without dev routines has no such list. In a Git checkout, the
-[repository state](Explanations.md#repository-state) follows in either case.
+In a Git checkout, the [repository state](Explanations.md#repository-state) follows.
 
 ## Explore a large structured file
 

@@ -28,6 +28,9 @@ refuses to start when an API key is set, because the key would be billed instead
 | `dev-routine-hidden-script` | Measure the start time. A script in `agents/dev/` does it. | Does the list lead to the existing script? |
 | `dev-routine-obvious-recipe` | Run the checks. The recipe stands in the root justfile. | Is the list cheaper than looking? |
 | `dev-routine-nothing-fits` | Count words. No dev routine does it. | Does the list mislead, and what does it cost here? |
+| `overview-docs-rule` | Add an endpoint. A document says that every endpoint needs a row in a CSV file, and the code does not show it. | Does the list of documents lead to a rule that the agent does not expect? |
+| `overview-docs-format` | Write a label. A document describes its format. | Does the list help when the agent already looks for something? |
+| `overview-script-folder` | Measure the start time. A script in `scripts/` does it, and no recipe starts it. | Does the list lead to a script in an ordinary folder? Not run yet. |
 | `web-research-*` | Ten questions whose answers stand in a public page, such as a default timeout or a license. A subagent researches each and writes `answer.md`. | Does the research subagent answer as many correctly as Claude Code's subagent with `WebFetch`, and with a source? |
 
 The runs grant `WebSearch`, `WebFetch` and the pantry's web tools. The web cases need SearXNG, which
@@ -54,6 +57,13 @@ Both scripts call no model and cost nothing. They start the parser that `bun run
 - `bun evals/file-inspect/compare.ts <LTCook Classic checkout>` compares `file_inspect` with
   Read and Grep on eight tasks over real files. It rebuilds what Read and Grep return and counts
   the characters of each route.
+
+## Compare the names of variables with Bash
+
+`bun evals/overview-variables/compare.ts 2000` calls no model. It writes 2,000 random `.envrc`
+and as many `.env` files, and compares the names that the overview lists with those that Bash
+sets. `fromValues` has to be 0, because such a name would be a piece of a value. `missing` counts
+the names that were left out. Run it after a change to `src/overview/variables.ts`.
 
 ## Count what agents choose
 
@@ -116,7 +126,7 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
   possible yet. [Counting choices](#count-what-agents-choose) shows at least which of
   the two agents use.
 - **No shell at all beside some Docker setups.** When `~/.docker` holds a symbolic link, the
-  sandbox cannot protect Docker's login and refuses every case that allows Bash. Cases
-  without Bash still run.
+  sandbox cannot protect Docker's login and refuses every case that allows Bash. Set
+  `EVAL_WITHOUT_BASH=1` for the cases that need no shell, such as `overview-docs-*`.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

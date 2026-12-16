@@ -11,7 +11,7 @@ import {
   type DeliverHost,
   type DeliverResult,
 } from 'ltcook-pantry/deliver/seam';
-import { createDevRoutinesTool } from 'ltcook-pantry/dev-routines/tool';
+import { createOverviewTool } from 'ltcook-pantry/overview/tool';
 import { createRun, excerpt, type Run } from 'ltcook-pantry/place/run';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -93,13 +93,11 @@ test('a program reads the comments on a pull request without a checkout', async 
   });
 });
 
-test('a program reads the dev routines as text, and why a command failed', async () => {
+test('a program reads the overview as text, and why a command failed', async () => {
   const { env, repo, write } = kitchen();
   const run = createRun(env, false);
   write('package.json', '{ "scripts": { "simmer": "x" } }');
-  expect(await createDevRoutinesTool(run).invoke({}, { workspace: repo, signal })).toContain(
-    'simmer',
-  );
+  expect(await createOverviewTool(run).invoke({}, { workspace: repo, signal })).toContain('simmer');
 
   const failed = await run({ directory: repo }, 'git', ['switch', 'cake'], {
     signal,

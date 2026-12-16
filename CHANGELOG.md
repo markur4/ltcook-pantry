@@ -8,10 +8,16 @@
 - A plugin for Claude Code with a portable Agent Plugins manifest.
 - Deliver tools that commit, push, open pull requests and merge. They also work on
   WSL repositories when Claude Code runs on Windows.
-- A `dev_routines_list` tool that lists `just` recipes, package scripts and the
-  scripts in `agents/dev/`, with the command that runs them.
-- A session-start hook for Claude Code that puts this list into the context when
+- A `repo_env_overview` tool that shows what an agent should know about a repository before
+  it starts: the system and whether it is WSL, the common programs that are installed or
+  missing, the names of the variables in `.envrc` and `.env` files without their values, the
+  dev routines with the command that runs them, and the documents in `docs/` with their
+  headings. The dev routines are `just` recipes, package scripts, commands of a Python
+  project, and scripts in `agents/dev/` and in folders such as `scripts/`.
+  `PANTRY_OVERVIEW_SKIP` switches single parts off.
+- A session-start hook for Claude Code that puts this overview into the context when
   a session starts, resumes, is cleared or is compacted.
+- Inside WSL, the server's instructions say so in their first line.
 - Server instructions and tool descriptions that say when a tool beats the
   built-in route.
 - An eval suite that compares Claude Code with and without the plugin.
@@ -106,16 +112,16 @@
 
 ### 🛠️ Changed
 
+- **Breaking:** 💥 `workflows_list`, later `dev_routines_list`, is now `repo_env_overview`,
+  without an alias. It keeps the inputs and the list, and adds the other parts of the
+  overview. The documents say "dev routines" in place of "dev workflows". A permission rule
+  that names an old tool needs the new name.
 - The tools need Node.js 22.19 or newer.
 - A search names failed engines by class, such as `blocked` or `rate limited`, and sends a
   query again to other engines when the failed ones left no results. Snippets are no longer
   cut at 300 characters.
 - The server keeps the newest 200 web answers instead of 50, and `web_content` returns up to
   100,000 characters instead of 40,000.
-
-- **Breaking:** 💥 `workflows_list` is now `dev_routines_list`, without an alias.
-  The list and the documents say "dev routines" in place of "dev workflows". A
-  permission rule that names the old tool needs the new name.
 - **Breaking:** 💥 The Git tools now start with `git_`, without an alias. `deliver_status`,
   `deliver_commit`, `deliver_push`, `deliver_pr`, `deliver_comment` and `deliver_merge`
   are now `git_deliver_status` and so on. `worktree_create` and `worktree_remove` are now
@@ -158,7 +164,7 @@
   ([#24](https://github.com/markur4/ltcook-pantry/issues/24))
 - **Breaking:** 💥 A program that uses the pantry as a library imports it by four names:
   `ltcook-pantry/deliver/engine`, `ltcook-pantry/deliver/seam`,
-  `ltcook-pantry/dev-routines/tool` and `ltcook-pantry/place/run`. Paths into `src/` no
+  `ltcook-pantry/overview/tool` and `ltcook-pantry/place/run`. Paths into `src/` no
   longer resolve. A test uses the four names as such a program does.
   ([#60](https://github.com/markur4/ltcook-pantry/issues/60))
 - The plan skill asks for a table of every feature that a port, a rewrite or a replacement
@@ -212,6 +218,10 @@
 - In Codex, the tools work on the project that the session has open. Only two read-only
   tools were tried. Before, they looked in the plugin's own folder and found no repository,
   unless the agent named `checkout`.
+- A session in a large repository learns that its checkout is outdated. The fetch at session
+  start ran out of time there, and the text then said "up to date". The hook now asks the
+  remote first, fetches only the branches that it compares, and names those that it could not
+  fetch.
 - The `worktree-hook remove` command removes a finished worktree when Claude Code asks for it.
   It refused each time, because Claude Code starts it inside the worktree that the session
   is leaving.
@@ -219,9 +229,9 @@
   folder. Only the empty folder stays, and the result names it. The branch is deleted too.
 - From Windows, the tools read a checkout on a Windows drive that is named through WSL, such
   as `/mnt/c/menu` or `\\wsl.localhost\Fedora\mnt\c\menu`. Windows refuses to read its
-  drives that way, so `dev_routines_list` found none of the dev routines.
-- `dev_routines_list` says when it could not look for a `justfile`. It left the `justfile` out
-  without a word, as if there were none.
+  drives that way, so the list showed none of the dev routines.
+- The list of dev routines says when it could not look for a `justfile`. It left the
+  `justfile` out without a word, as if there were none.
 
 ### 🔒 Security
 
