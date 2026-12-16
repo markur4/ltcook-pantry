@@ -83,6 +83,105 @@ test('a shadowed name is no caller, and an ambiguous one keeps its question mark
   );
 });
 
+test('imports of a package of the same repository and of an alias are followed', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('packages/oven/index.ts', 'export function heat() {}\n');
+  const exported = { types: './index.ts', default: './dist/index.js' };
+  write('packages/oven/package.json', JSON.stringify({ name: '@menu/oven', exports: exported }));
+  write('packages/plate/src/index.ts', "export { heat } from '@menu/oven';\n");
+  write('packages/plate/package.json', '{"name": "plate", "main": "dist/index.js"}');
+  write('app/cook.ts', "import { heat } from '@menu/oven';\nexport const cook = () => heat();\n");
+  write('app/serve.ts', "import { heat } from 'plate';\nexport const serve = () => heat();\n");
+  write('app/eat.ts', "import { heat } from '$oven/index';\nexport const eat = () => heat();\n");
+  write('app/far.ts', "import { heat } from 'somewhere';\nexport const far = () => heat();\n");
+  write(
+    'app/tsconfig.json',
+    '{\n  // Where the oven is.\n  "compilerOptions": { "paths": { "$oven/*": ["../packages/oven/*"], } },\n}\n',
+  );
+  const answer = await ask({ names: ['heat'], code: 'none' });
+  expect(answer).toContain(
+    'called by\n  app/cook.ts: cook 2\n  app/eat.ts: eat 2\n  app/serve.ts: serve 2\nimported in 4 files',
+  );
+  expect(answer).toContain('of something else with this name: app/far.ts:1-2');
+});
+
+test('calls through an interface, an unknown object and a pattern count', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('oven.ts', 'export interface Oven {\n  heat(to: number): void;\n}\n');
+  write(
+    'gas.ts',
+    `import type { Oven } from './oven.js';
+export class GasOven implements Oven {
+  constructor(readonly name: string) {}
+  heat(to: number) {}
+}
+export function kitchen() {
+  return { heat: 1, ring() {} };
+}
+`,
+  );
+  write(
+    'cook.ts',
+    `import { GasOven, kitchen } from './gas.js';
+import type { Oven } from './oven.js';
+export function bake(oven: Oven) {
+  oven.heat(200);
+}
+export function serve(tray: any) {
+  const warm = tray.open();
+  warm.heat(60);
+  const { ring } = kitchen();
+  ring();
+}
+export const build = () => new GasOven('old');
+`,
+  );
+  write('list.ts', 'export const all = (heats: Set<string>) => heats.add("a");\n');
+  const heat = await ask({ names: ['GasOven.heat'], steps: 2, code: 'none' });
+  expect(heat).toContain('up to 2 steps\n  bake? cook.ts:4\n  serve? cook.ts:8\n2 places');
+  const made = await ask({ names: ['GasOven.constructor'], code: 'none' });
+  expect(made).toContain('called by\n  cook.ts: build 12');
+  const ring = await ask({ names: ['kitchen.ring'], code: 'none' });
+  expect(ring).toContain('cook.ts: serve 10');
+  expect(ring).not.toContain('?');
+});
+
+test('a tracked file counts although an ignore rule names it, and a new file too', async () => {
+  const { write, git, ask } = traced({ colgrep: false });
+  write('soup.ts', 'export function stir() {}\n');
+  write('kept.ts', "import { stir } from './soup.js';\nexport const keep = () => stir();\n");
+  git('add', '.');
+  write('.gitignore', 'kept.ts\nleft.ts\n');
+  write('left.ts', "import { stir } from './soup.js';\nstir();\n");
+  write('new [1].ts', "import { stir } from './soup.js';\nexport const add = () => stir();\n");
+  const answer = await ask({ names: ['stir'], code: 'none' });
+  expect(answer).toContain('called by\n  kept.ts: keep 2\n  new [1].ts: add 2\nimported in 2');
+  expect(answer).not.toContain('left.ts');
+});
+
+test('a variable, a method and a word do not count as the function of that name', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write(
+    'menu.ts',
+    `export function plan() {}
+export function week() {
+  const plan = () => 'soup';
+  return { plan: plan(), day() {} };
+}
+export class Cook {
+  plan() {
+    const plan = 1;
+    return plan;
+  }
+}
+`,
+  );
+  write('shop.ts', 'export const buy = (list: { plan: string }) => list.plan;\n');
+  const answer = await ask({ names: ['menu.plan'], code: 'none' });
+  expect(answer).not.toContain('called by');
+  expect(answer).not.toContain('used');
+});
+
 test('Python calls are followed through modules, classes, bases and variables', async () => {
   const { write, ask } = traced({ colgrep: false });
   write('src/kitchen/__init__.py', 'from .oven import Oven as Stove\n');

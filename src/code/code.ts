@@ -28,6 +28,8 @@ export interface Use {
   kind: 'definition' | 'call' | 'import' | 'use' | 'key';
   /** What stands before the dot, such as `this.store`. Empty when that is no plain name. */
   of?: string;
+  /** Whether an object gets it under its own name, as in `{ save }`, so that `x.save` can mean it. */
+  held?: boolean;
 }
 
 /** `name` is `*` when the whole module is meant, and `default` for a default export. */
@@ -40,13 +42,21 @@ export interface Import {
   exported: boolean;
 }
 
-/** A name that is bound inside the lines of a scope. */
-export interface Bound {
+/** A name that is known between the first and the last line of a scope. */
+interface Bound {
   name: string;
   start: number;
   end: number;
+}
+
+/** A parameter, a variable or a function inside of a function. */
+export interface Local extends Bound {
+  /** Where it is set. */
+  line: number;
   /** Whether it was taken out of some object, so that it can mean anything. */
   taken?: boolean;
+  /** What it was taken out of, and its name there, as in `const { save: keep } = store`. */
+  from?: { of: string; name: string } | undefined;
 }
 
 export interface Code {
@@ -61,8 +71,7 @@ export interface Code {
   imports: Import[];
   /** `export { name as as }` of something that the file has itself. */
   renames: { name: string; as: string }[];
-  /** Parameters and variables of functions. */
-  locals: Bound[];
+  locals: Local[];
   /** The class of a variable, or the function that made it, where the code names it. */
   types: (Bound & { type: string })[];
 }
@@ -150,13 +159,19 @@ export function oneLine(text: string, most = 200): string {
   return line.length > most ? `${line.slice(0, most - 3)}...` : line;
 }
 
-/** The class in an annotation such as `Store`, `"Store"`, `Optional[Store]` or `Store | None`. */
+/** The class in an annotation such as `Store`, `"Store"`, `Optional[Store]` or `Pick<Store, 'save'>`. */
 export function classIn(annotation: string): string | undefined {
   const parts = annotation
     .replace(/["'\s]/g, '')
-    .replace(/^(?:typing\.)?Optional\[(.*)\]$/, '$1')
+    .replace(/^(?:typing\.)?(?:Optional|Annotated|Final|ClassVar|type|Type)\[([^,]*).*\]$/, '$1')
+    .replace(
+      /^(?:Pick|Omit|Partial|Required|Readonly|Promise|Awaited|NonNullable)<([^,]*).*>$/,
+      '$1',
+    )
     .split('|')
     .filter((part) => !/^(?:None|null|undefined)$/.test(part));
-  const [only] = parts;
-  return parts.length === 1 && /^[\p{L}_$][\p{L}\p{N}_$.]*$/u.test(only!) ? only : undefined;
+  const [only = ''] = parts;
+  // > `Store<T>` and `Store[T]` are a `Store`, but `Store[]` is a list.
+  const name = /^([\p{L}_$][\p{L}\p{N}_$.]*)(?:<.+>|\[.+\])?$/u.exec(only)?.[1];
+  return parts.length === 1 ? name : undefined;
 }

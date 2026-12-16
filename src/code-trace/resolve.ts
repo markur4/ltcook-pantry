@@ -1,6 +1,7 @@
 /** Finds what a name in the code means, across imports, classes and variables of a known class. */
 import { posix } from 'node:path';
-import { blockAt, type Block, type Code, type Use } from '../code/code.js';
+import { blockAt, type Block, type Code, type Local, type Use } from '../code/code.js';
+import type { Packages } from './packages.js';
 
 /** Something in the repository: a declaration, or a whole file when there is no block. */
 export interface Target {
@@ -14,6 +15,11 @@ export type Meaning = Target | 'elsewhere' | 'unknown';
 export const sameTarget = (a: Target, b: Target) =>
   a.file === b.file && a.block?.start === b.block?.start && a.block?.path === b.block?.path;
 
+interface Scope {
+  start: number;
+  end: number;
+}
+
 /** How many imports, base classes and the like are followed one after the other. */
 const DEEPEST = 12;
 
@@ -25,6 +31,7 @@ export class Resolver {
   constructor(
     files: readonly string[],
     private readonly codeOf: (file: string) => Code | undefined,
+    private readonly packages: Packages,
   ) {
     this.files = new Set(files);
     for (const file of files) {
@@ -69,7 +76,7 @@ export class Resolver {
     depth: number,
   ): Meaning | undefined {
     const from = this.module(file, module);
-    if (name === '*') return from ? { file: from } : 'elsewhere';
+    if (name === '*') return from ? { file: from } : this.outside(file, module);
     const found = from && this.exported(from, name, depth + 1);
     if (found) return found;
     // > `from app import store` can also mean the file `app/store.py`.
@@ -77,7 +84,15 @@ export class Resolver {
       isPython(file) &&
       this.module(file, module.endsWith('.') ? module + name : `${module}.${name}`);
     if (submodule) return { file: submodule };
-    return from ? undefined : 'elsewhere';
+    return from ? undefined : this.outside(file, module);
+  }
+
+  /** A path or a package of this repository whose file was not found stays an open question. */
+  private outside(file: string, module: string): Meaning | undefined {
+    const own = isPython(file)
+      ? module.startsWith('.')
+      : /^(?:\.|[@~]\/|#)/.test(module) || this.packages.find(file, module).length > 0;
+    return own ? undefined : 'elsewhere';
   }
 
   /** An import statement names what another file has, under its name there or its name here. */
@@ -89,19 +104,45 @@ export class Resolver {
   }
 
   private plain(file: string, code: Code, name: string, line: number, depth = 0): Meaning {
-    // > A function inside of another one is known there. A method is no plain name in its class.
-    const inner = code.blocks.findLast((block) => {
-      if (block.name !== name || block.path === name || block.kind === 'field') return false;
-      const parent = this.parentOf(code, block);
-      return parent !== undefined && parent.kind !== 'class' && within(parent, line);
-    });
-    if (inner) return { file, block: inner };
-    const local = code.locals.findLast((each) => each.name === name && within(each, line));
-    if (local) return local.taken ? 'unknown' : 'elsewhere';
-    return this.exported(file, name, depth) ?? 'unknown';
+    const known = this.local(file, code, name, line, depth);
+    if (known === 'variable') return 'elsewhere';
+    return known ?? this.exported(file, name, depth) ?? 'unknown';
   }
 
-  private parentOf(code: Code, { path, name, start }: Block): Block | undefined {
+  /** What a name means that is only known inside a function. A variable can hold anything. */
+  private local(
+    file: string,
+    code: Code,
+    name: string,
+    line: number,
+    depth: number,
+  ): Meaning | 'variable' | undefined {
+    let local: Local | undefined;
+    for (const each of code.locals)
+      if (each.name === name && within(each, line) && !(local && lengthOf(local) < lengthOf(each)))
+        local = each;
+    if (!local) return undefined;
+    // > A method of an object that stands in the same function is no plain name there.
+    const { start, end, line: set } = local;
+    const own = code.blocks.findLast(
+      (each) =>
+        each.name === name &&
+        each.kind !== 'field' &&
+        within(each, set) &&
+        each.start >= start &&
+        each.end <= end &&
+        // > A function can hold a variable of its own name.
+        (each.start > start || each.end < end),
+    );
+    if (own) return { file, block: own };
+    if (!local.from) return local.taken ? 'unknown' : 'variable';
+    const owner = this.owner(file, code, local.from.of, line, depth + 1);
+    if (owner === 'elsewhere' || owner === 'unknown') return owner;
+    return this.member(owner, local.from.name, depth + 1) ?? 'unknown';
+  }
+
+  /** The class, type or function that a declaration stands in. */
+  parentOf(code: Code, { path, name, start }: Block): Block | undefined {
     const around = path.slice(0, -name.length - 1);
     return code.blocks.findLast(
       (block) => block.path === around && block.start <= start && block.end >= start,
@@ -126,7 +167,11 @@ export class Resolver {
     const module = code.imports.find(({ local, name }) => local === of && name === '*');
     if (module) return this.follow(file, module, depth) ?? 'unknown';
     const dot = of.lastIndexOf('.');
-    if (dot < 0) return this.plain(file, code, of, line, depth);
+    if (dot < 0) {
+      const local = this.local(file, code, of, line, depth);
+      if (local) return local === 'variable' ? 'unknown' : local;
+      return this.exported(file, of, depth) ?? 'unknown';
+    }
     const owner = this.owner(file, code, of.slice(0, dot), line, depth + 1);
     if (owner === 'elsewhere' || owner === 'unknown') return owner;
     return this.member(owner, of.slice(dot + 1), depth + 1) ?? 'unknown';
@@ -145,15 +190,21 @@ export class Resolver {
 
   /** The class of a variable. A function that made the value stands for its own inner functions. */
   private made(file: string, code: Code, type: string, line: number, depth: number): Meaning {
+    if (type === 'literal') return 'elsewhere';
     const dot = type.lastIndexOf('.');
-    if (dot < 0) return this.plain(file, code, type, line, depth);
+    if (dot < 0) {
+      const found = this.plain(file, code, type, line, depth);
+      return found === 'unknown' && ofLanguage.has(type) ? 'elsewhere' : found;
+    }
     const owner = this.owner(file, code, type.slice(0, dot), line, depth);
+    // > What a list or a map holds can come from here.
+    if (owner === 'elsewhere' && taking.has(type.slice(dot + 1))) return 'unknown';
     if (owner === 'elsewhere' || owner === 'unknown') return owner;
     const found = this.member(owner, type.slice(dot + 1), depth);
-    // > `Store.open()` mostly returns a `Store`.
-    return found && found !== 'unknown' && owner.block?.kind === 'class'
-      ? owner
-      : (found ?? 'unknown');
+    // > `Store.open()` mostly returns a `Store`, but `store.open()` can return anything.
+    const ofClass =
+      owner.block?.kind === 'class' && type.slice(0, dot).split('.').at(-1) === owner.block.name;
+    return found && found !== 'unknown' && ofClass ? owner : (found ?? 'unknown');
   }
 
   /** A part of a file, a class, an object or a function, also from what a class extends. */
@@ -197,7 +248,11 @@ export class Resolver {
   private scriptModule(from: string, module: string): string | undefined {
     if (module.startsWith('.'))
       return this.scriptFile(posix.join(posix.dirname(from), module)) ?? undefined;
-    // > `@/store` and `~/store` start at a folder that only the settings of the project name.
+    for (const path of this.packages.find(from, module)) {
+      const found = this.scriptFile(path);
+      if (found) return found;
+    }
+    // > `@/store` and `~/store` mostly start at `src`, also where no settings say so.
     const alias = /^[@~]\/(.+)$/.exec(module)?.[1];
     if (!alias) return undefined;
     for (let folder = posix.dirname(from); ; folder = posix.dirname(folder)) {
@@ -263,9 +318,24 @@ export class Resolver {
   }
 }
 
+/** Classes and types that the languages have themselves. */
+const ofLanguage = new Set(
+  (
+    'Array ReadonlyArray Map ReadonlyMap WeakMap Set ReadonlySet WeakSet Date RegExp Error URL Buffer ' +
+    'URLSearchParams AbortSignal AbortController Uint8Array Record Iterable Iterator Generator ' +
+    'string number boolean bigint String Number Boolean BigInt Symbol ' +
+    'str int float bool bytes bytearray list dict set tuple frozenset List Dict Tuple FrozenSet ' +
+    'open len range enumerate zip sorted reversed map filter sum min max repr'
+  ).split(' '),
+);
+
+/** Methods that return what a list or a map holds. */
+const taking = new Set('get find findLast at pop shift next setdefault popitem'.split(' '));
+
+const lengthOf = ({ start, end }: Scope) => end - start;
+
 const isPython = (file: string) => /\.pyi?$/.test(file);
-const within = ({ start, end }: { start: number; end: number }, line: number) =>
-  start <= line && line <= end;
+const within = ({ start, end }: Scope, line: number) => start <= line && line <= end;
 
 /** `app`, `store` for `app/store.py`, and `app` for `app/__init__.py`. */
 function moduleParts(file: string): string[] {

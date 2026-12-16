@@ -13,9 +13,12 @@ export interface Problem {
   problem: string;
 }
 
+/** With more new files than this, one command reads them together with all others. */
+const MOST_NEW_FILES = 200;
+
 /**
- * Reads every text file that Git does not ignore, with one command, also through WSL. A folder
- * outside of a repository is read too, when `loose` allows it.
+ * Reads every text file that Git tracks or does not ignore, with few commands, also through WSL.
+ * A folder outside of a repository is read too, when `loose` allows it.
  * @param paths Pathspecs, such as a folder.
  */
 export async function readSources(
@@ -25,19 +28,32 @@ export async function readSources(
   { paths = [], loose = false }: { paths?: readonly string[]; loose?: boolean } = {},
 ): Promise<Source[] | Problem> {
   const options = { signal, timeoutSeconds: 60, maxOutput: 400 * 1024 * 1024 };
-  const read = (...where: string[]) =>
+  const read = (where: readonly string[], of = paths) =>
     run(
       place,
       'git',
-      ['grep', ...where, '-I', '-n', '-z', '--heading', '--no-color', '', '--', ...paths],
+      ['grep', ...where, '-I', '-n', '-z', '--heading', '--no-color', '', '--', ...of],
       options,
     );
-  let result = await read('--untracked');
+  // > With `--untracked` alone, Git skips a tracked file that an ignore rule names too.
+  const others = ['ls-files', '--others', '--exclude-standard', '-z', '--', ...paths];
+  const [tracked, listed] = await Promise.all([read([]), run(place, 'git', others, options)]);
+  let result = tracked;
   if (result.code > 1 && loose && /not a git repository/i.test(result.stderr))
-    result = await read('--no-index', '--exclude-standard');
+    result = await read(['--no-index', '--exclude-standard']);
   if (result.code === 127) return { problem: `Git was not found. ${result.searched}` };
   if (result.code > 1) return { problem: `Git could not read the files of ${place.directory}.` };
-  return sourcesOf(result.stdout);
+  const sources = sourcesOf(result.stdout);
+  const added = listed.code === 0 ? listed.stdout.split('\0').filter(Boolean) : [];
+  if (added.length === 0) return sources;
+  const exact = added.map((file) => `:(literal)${file}`);
+  const untracked = await read(['--untracked'], added.length > MOST_NEW_FILES ? paths : exact);
+  if (untracked.code > 1)
+    return { problem: `Git could not read the new files of ${place.directory}.` };
+  const known = new Set(sources.map(({ file }) => file));
+  return [...sources, ...sourcesOf(untracked.stdout).filter(({ file }) => !known.has(file))].sort(
+    (a, b) => (a.file < b.file ? -1 : 1),
+  );
 }
 
 /** Reads `git grep -z --heading`: a line with the file, then `<number>\0<text>` for each line. */

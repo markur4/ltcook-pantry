@@ -105,7 +105,10 @@ class PythonReader {
   /** The class of a value: `Store()`, `open_store()`, or a variable whose class is known. */
   private classOf(value: Node | null | undefined): string | undefined {
     if (!value) return undefined;
-    if (value.name !== 'VariableName') return /^(.+)\(\)$/.exec(this.chain(value))?.[1];
+    if (value.name !== 'VariableName') {
+      const made = this.chain(value);
+      return made === 'literal' ? made : /^(.+)\(\)$/.exec(made)?.[1];
+    }
     const [name, line] = [this.textOf(value), this.lineAt(value.from)];
     return this.code.types.findLast(
       (known) => known.name === name && known.start <= line && line <= known.end,
@@ -124,7 +127,7 @@ class PythonReader {
       this.use(target, 'use');
       if (!scope.lines) return;
       const [start, end] = scope.lines;
-      this.code.locals.push({ name, start, end });
+      this.code.locals.push({ name, start, end, line: this.lineAt(target.from) });
       this.typed(name, type, scope.lines);
     } else if (/^(?:Tuple|Array|Parenthesized)Expression$/.test(target.name)) {
       for (const child of childrenOf(target)) this.bind(child, scope);
@@ -212,7 +215,7 @@ class PythonReader {
     else this.declare(path, kind, at, outer, body);
     if (scope.lines) {
       const [start, end] = scope.lines;
-      this.code.locals.push({ name, start, end });
+      this.code.locals.push({ name, start, end, line: this.lineAt(at.from) });
     }
     const inside = { ...scope, path, lines: this.linesOf(node) };
     this.parameters(node.getChild('ParamList'), inside);
@@ -315,10 +318,16 @@ class PythonReader {
         return;
       }
       case 'ArgList':
-        for (const child of childrenOf(node))
+        for (const child of childrenOf(node)) {
+          const key = child.prevSibling?.name === 'AssignOp' && child.prevSibling.prevSibling;
           if (child.name === 'VariableName' && child.nextSibling?.name === 'AssignOp')
             this.use(child, 'key');
           else this.walk(child, scope);
+          // > `Job(run=run)` mostly keeps it as `job.run`.
+          const use =
+            key && this.textOf(key) === this.textOf(child) && this.code.uses.get(child.from);
+          if (use) use.held = true;
+        }
         return;
       case 'MemberExpression': {
         this.children(node, scope);

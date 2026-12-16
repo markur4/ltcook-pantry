@@ -7,6 +7,7 @@ import {
   oneLine,
   type BlockKind,
   type Code,
+  type Local,
   type Use,
 } from './code.js';
 
@@ -31,6 +32,9 @@ interface Scope {
   /** Whether it stands in a type or an interface, whose properties are fields. */
   inType?: boolean;
 }
+
+/** Where a name of a pattern such as `{ a }` comes from, as far as the code names it. */
+type Taken = Pick<Local, 'from'>;
 
 interface Declared {
   name: string;
@@ -172,7 +176,10 @@ class ScriptReader {
   /** The class of a value: `new Store()`, `openStore()`, or a variable whose class is known. */
   private classOf(value: unknown): string | undefined {
     if (!isNode(value)) return undefined;
-    if (value.type !== 'Identifier') return /^(.+)\(\)$/.exec(chain(value))?.[1];
+    if (value.type !== 'Identifier') {
+      const made = chain(value);
+      return made === 'literal' ? made : /^(.+)\(\)$/.exec(made)?.[1];
+    }
     const line = lineOf(value);
     return this.code.types.findLast(
       ({ name, start, end }) => name === value.name && start <= line && line <= end,
@@ -188,7 +195,7 @@ class ScriptReader {
   // -- Names that are bound
 
   /** Binds the names of a variable, a parameter or a pattern such as `{ a, b: [c] }`. */
-  private bind(pattern: unknown, scope: Scope, value?: unknown, taken = false): void {
+  private bind(pattern: unknown, scope: Scope, value?: unknown, taken?: Taken): void {
     if (!isNode(pattern)) return;
     for (const decorator of nodes(pattern.decorators)) this.walk(decorator, scope, pattern);
     switch (pattern.type) {
@@ -196,20 +203,24 @@ class ScriptReader {
         const name = pattern.name as string;
         const [start, end] = scope.lines ?? this.everyLine;
         this.use(pattern, name, scope.lines ? 'use' : 'definition');
-        if (scope.lines) this.code.locals.push({ name, start, end, taken });
+        if (scope.lines) this.local(pattern, scope.lines, { taken: !!taken, from: taken?.from });
         this.typed(name, this.annotated(pattern) ?? this.classOf(value), [start, end]);
         break;
       }
-      case 'ObjectPattern':
+      case 'ObjectPattern': {
+        const type = this.annotated(pattern);
+        const of = type ? `${type}()` : chain(value);
         for (const property of nodes(pattern.properties))
-          if (property.type === 'RestElement') this.bind(property.argument, scope, undefined, true);
+          if (property.type === 'RestElement') this.bind(property.argument, scope, undefined, {});
           else {
-            this.key(property, scope);
-            this.bind(property.value, scope, undefined, true);
+            this.key(property, scope, of);
+            const name = property.computed ? undefined : nameOf(property.key);
+            this.bind(property.value, scope, undefined, of && name ? { from: { of, name } } : {});
           }
         break;
+      }
       case 'ArrayPattern':
-        for (const element of nodes(pattern.elements)) this.bind(element, scope, undefined, true);
+        for (const element of nodes(pattern.elements)) this.bind(element, scope);
         break;
       case 'AssignmentPattern':
         this.bind(pattern.left, scope, pattern.right, taken);
@@ -244,12 +255,14 @@ class ScriptReader {
     );
   }
 
-  /** A key belongs to an object that nothing here names. */
-  private key(property: Node, scope: Scope): void {
+  /** A key of a new object belongs to nothing that has a name. One of a pattern is read from `of`. */
+  private key(property: Node, scope: Scope, of = ''): void {
     const key = property.key as Node;
     const name = property.computed ? undefined : nameOf(key);
-    if (name) this.code.uses.set(key.start, { name, line: lineOf(key), kind: 'key' });
-    else this.walk(key, scope, property);
+    if (name) {
+      const use = { name, line: lineOf(key) };
+      this.code.uses.set(key.start, of ? { ...use, kind: 'use', of } : { ...use, kind: 'key' });
+    } else this.walk(key, scope, property);
   }
 
   // -- Declarations
@@ -323,6 +336,7 @@ class ScriptReader {
     const at = node.id as Node;
     const name = nameOf(at);
     if (!name) return this.parts(node, scope);
+    if (scope.lines) this.local(at, scope.lines);
     const alias = node.type === 'TSTypeAliasDeclaration';
     const until = alias ? undefined : Math.max(at.end, this.source.indexOf('{', at.end));
     const inside = this.declare(scope, { name, kind: 'type', node, at, until }, outer);
@@ -486,7 +500,12 @@ class ScriptReader {
           return this.enterFunction(node, scope, node.key as Node, node.value);
         this.key(node, scope);
         // > In `{ save }` the value stands at the same place and replaces the key.
-        return this.walk(node.value, scope, node);
+        this.walk(node.value, scope, node);
+        if (!node.computed && nameOf(node.key) === nameOf(node.value)) {
+          const use = this.code.uses.get((node.value as Node).start);
+          if (use) use.held = true;
+        }
+        return;
       case 'MemberExpression':
       case 'OptionalMemberExpression': {
         this.walk(node.object, scope, node);
@@ -538,8 +557,8 @@ class ScriptReader {
     }
   }
 
-  private local(at: Node, [start, end]: Lines): void {
-    this.code.locals.push({ name: at.name as string, start, end });
+  private local(at: Node, [start, end]: Lines, rest: Partial<Local> = {}): void {
+    this.code.locals.push({ name: at.name as string, start, end, line: lineOf(at), ...rest });
   }
 }
 

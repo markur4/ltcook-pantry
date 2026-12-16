@@ -117948,7 +117948,7 @@ function parse4(text) {
 }
 
 // src/code-trace/trace.ts
-import { posix as posix3 } from "node:path";
+import { posix as posix4 } from "node:path";
 import { createContext, runInContext } from "node:vm";
 
 // src/code/lines.ts
@@ -121500,8 +121500,10 @@ class PythonReader {
   classOf(value) {
     if (!value)
       return;
-    if (value.name !== "VariableName")
-      return /^(.+)\(\)$/.exec(this.chain(value))?.[1];
+    if (value.name !== "VariableName") {
+      const made = this.chain(value);
+      return made === "literal" ? made : /^(.+)\(\)$/.exec(made)?.[1];
+    }
     const [name, line] = [this.textOf(value), this.lineAt(value.from)];
     return this.code.types.findLast((known) => known.name === name && known.start <= line && line <= known.end)?.type;
   }
@@ -121513,7 +121515,7 @@ class PythonReader {
       if (!scope.lines)
         return;
       const [start, end] = scope.lines;
-      this.code.locals.push({ name, start, end });
+      this.code.locals.push({ name, start, end, line: this.lineAt(target.from) });
       this.typed(name, type, scope.lines);
     } else if (/^(?:Tuple|Array|Parenthesized)Expression$/.test(target.name)) {
       for (const child of childrenOf(target))
@@ -121610,7 +121612,7 @@ class PythonReader {
       this.declare(path, kind, at, outer, body);
     if (scope.lines) {
       const [start, end] = scope.lines;
-      this.code.locals.push({ name, start, end });
+      this.code.locals.push({ name, start, end, line: this.lineAt(at.from) });
     }
     const inside = { ...scope, path, lines: this.linesOf(node) };
     this.parameters(node.getChild("ParamList"), inside);
@@ -121729,11 +121731,16 @@ class PythonReader {
         return;
       }
       case "ArgList":
-        for (const child of childrenOf(node))
+        for (const child of childrenOf(node)) {
+          const key = child.prevSibling?.name === "AssignOp" && child.prevSibling.prevSibling;
           if (child.name === "VariableName" && child.nextSibling?.name === "AssignOp")
             this.use(child, "key");
           else
             this.walk(child, scope);
+          const use = key && this.textOf(key) === this.textOf(child) && this.code.uses.get(child.from);
+          if (use)
+            use.held = true;
+        }
         return;
       case "MemberExpression": {
         this.children(node, scope);
@@ -121871,8 +121878,10 @@ class ScriptReader {
   classOf(value) {
     if (!isNode(value))
       return;
-    if (value.type !== "Identifier")
-      return /^(.+)\(\)$/.exec(chain(value))?.[1];
+    if (value.type !== "Identifier") {
+      const made = chain(value);
+      return made === "literal" ? made : /^(.+)\(\)$/.exec(made)?.[1];
+    }
     const line = lineOf(value);
     return this.code.types.findLast(({ name, start, end }) => name === value.name && start <= line && line <= end)?.type;
   }
@@ -121881,7 +121890,7 @@ class ScriptReader {
     const type = isNode(typeAnnotation) ? typeAnnotation.typeAnnotation : undefined;
     return isNode(type) ? classIn(this.source.slice(type.start, type.end)) : undefined;
   }
-  bind(pattern, scope, value, taken = false) {
+  bind(pattern, scope, value, taken) {
     if (!isNode(pattern))
       return;
     for (const decorator of nodes(pattern.decorators))
@@ -121892,22 +121901,26 @@ class ScriptReader {
         const [start, end] = scope.lines ?? this.everyLine;
         this.use(pattern, name, scope.lines ? "use" : "definition");
         if (scope.lines)
-          this.code.locals.push({ name, start, end, taken });
+          this.local(pattern, scope.lines, { taken: !!taken, from: taken?.from });
         this.typed(name, this.annotated(pattern) ?? this.classOf(value), [start, end]);
         break;
       }
-      case "ObjectPattern":
+      case "ObjectPattern": {
+        const type = this.annotated(pattern);
+        const of = type ? `${type}()` : chain(value);
         for (const property of nodes(pattern.properties))
           if (property.type === "RestElement")
-            this.bind(property.argument, scope, undefined, true);
+            this.bind(property.argument, scope, undefined, {});
           else {
-            this.key(property, scope);
-            this.bind(property.value, scope, undefined, true);
+            this.key(property, scope, of);
+            const name = property.computed ? undefined : nameOf(property.key);
+            this.bind(property.value, scope, undefined, of && name ? { from: { of, name } } : {});
           }
         break;
+      }
       case "ArrayPattern":
         for (const element of nodes(pattern.elements))
-          this.bind(element, scope, undefined, true);
+          this.bind(element, scope);
         break;
       case "AssignmentPattern":
         this.bind(pattern.left, scope, pattern.right, taken);
@@ -121936,12 +121949,13 @@ class ScriptReader {
     this.declare(owner, { name, kind: "field", node: pattern, at: target, until: pattern.end });
     this.typed(`this.${name}`, this.annotated(target) ?? this.classOf(parameter.right), scope.inClass);
   }
-  key(property, scope) {
+  key(property, scope, of = "") {
     const key = property.key;
     const name = property.computed ? undefined : nameOf(key);
-    if (name)
-      this.code.uses.set(key.start, { name, line: lineOf(key), kind: "key" });
-    else
+    if (name) {
+      const use = { name, line: lineOf(key) };
+      this.code.uses.set(key.start, of ? { ...use, kind: "use", of } : { ...use, kind: "key" });
+    } else
       this.walk(key, scope, property);
   }
   enter(node, scope) {
@@ -122014,6 +122028,8 @@ class ScriptReader {
     const name = nameOf(at);
     if (!name)
       return this.parts(node, scope);
+    if (scope.lines)
+      this.local(at, scope.lines);
     const alias = node.type === "TSTypeAliasDeclaration";
     const until = alias ? undefined : Math.max(at.end, this.source.indexOf("{", at.end));
     const inside = this.declare(scope, { name, kind: "type", node, at, until }, outer);
@@ -122180,7 +122196,13 @@ class ScriptReader {
         if (!node.computed && nameOf(node.key) && isFunction(node.value))
           return this.enterFunction(node, scope, node.key, node.value);
         this.key(node, scope);
-        return this.walk(node.value, scope, node);
+        this.walk(node.value, scope, node);
+        if (!node.computed && nameOf(node.key) === nameOf(node.value)) {
+          const use = this.code.uses.get(node.value.start);
+          if (use)
+            use.held = true;
+        }
+        return;
       case "MemberExpression":
       case "OptionalMemberExpression": {
         this.walk(node.object, scope, node);
@@ -122238,8 +122260,8 @@ class ScriptReader {
         this.walk(part, scope, node);
     }
   }
-  local(at, [start, end]) {
-    this.code.locals.push({ name: at.name, start, end });
+  local(at, [start, end], rest = {}) {
+    this.code.locals.push({ name: at.name, start, end, line: lineOf(at), ...rest });
   }
 }
 var isCalled2 = (node, parent) => parent.type === "JSXOpeningElement" || parent.tag === node || /^(?:Optional)?CallExpression$|^NewExpression$/.test(parent.type) && parent.callee === node;
@@ -122361,23 +122383,36 @@ function oneLine(text, most = 200) {
   return line.length > most ? `${line.slice(0, most - 3)}...` : line;
 }
 function classIn(annotation) {
-  const parts = annotation.replace(/["'\s]/g, "").replace(/^(?:typing\.)?Optional\[(.*)\]$/, "$1").split("|").filter((part) => !/^(?:None|null|undefined)$/.test(part));
-  const [only] = parts;
-  return parts.length === 1 && /^[\p{L}_$][\p{L}\p{N}_$.]*$/u.test(only) ? only : undefined;
+  const parts = annotation.replace(/["'\s]/g, "").replace(/^(?:typing\.)?(?:Optional|Annotated|Final|ClassVar|type|Type)\[([^,]*).*\]$/, "$1").replace(/^(?:Pick|Omit|Partial|Required|Readonly|Promise|Awaited|NonNullable)<([^,]*).*>$/, "$1").split("|").filter((part) => !/^(?:None|null|undefined)$/.test(part));
+  const [only = ""] = parts;
+  const name = /^([\p{L}_$][\p{L}\p{N}_$.]*)(?:<.+>|\[.+\])?$/u.exec(only)?.[1];
+  return parts.length === 1 ? name : undefined;
 }
 
 // src/code/repository.ts
+var MOST_NEW_FILES = 200;
 async function readSources(run, place, signal, { paths = [], loose = false } = {}) {
   const options = { signal, timeoutSeconds: 60, maxOutput: 400 * 1024 * 1024 };
-  const read = (...where) => run(place, "git", ["grep", ...where, "-I", "-n", "-z", "--heading", "--no-color", "", "--", ...paths], options);
-  let result = await read("--untracked");
+  const read = (where, of = paths) => run(place, "git", ["grep", ...where, "-I", "-n", "-z", "--heading", "--no-color", "", "--", ...of], options);
+  const others = ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths];
+  const [tracked, listed] = await Promise.all([read([]), run(place, "git", others, options)]);
+  let result = tracked;
   if (result.code > 1 && loose && /not a git repository/i.test(result.stderr))
-    result = await read("--no-index", "--exclude-standard");
+    result = await read(["--no-index", "--exclude-standard"]);
   if (result.code === 127)
     return { problem: `Git was not found. ${result.searched}` };
   if (result.code > 1)
     return { problem: `Git could not read the files of ${place.directory}.` };
-  return sourcesOf(result.stdout);
+  const sources = sourcesOf(result.stdout);
+  const added = listed.code === 0 ? listed.stdout.split("\x00").filter(Boolean) : [];
+  if (added.length === 0)
+    return sources;
+  const exact = added.map((file) => `:(literal)${file}`);
+  const untracked = await read(["--untracked"], added.length > MOST_NEW_FILES ? paths : exact);
+  if (untracked.code > 1)
+    return { problem: `Git could not read the new files of ${place.directory}.` };
+  const known = new Set(sources.map(({ file }) => file));
+  return [...sources, ...sourcesOf(untracked.stdout).filter(({ file }) => !known.has(file))].sort((a, b) => a.file < b.file ? -1 : 1);
 }
 function sourcesOf(output) {
   const sources = [];
@@ -122887,19 +122922,109 @@ function codeOf(places, targets, most) {
 }
 
 // src/code-trace/places.ts
-import { posix as posix2 } from "node:path";
+import { posix as posix3 } from "node:path";
+
+// src/code-trace/packages.ts
+import { posix } from "node:path";
+
+class Packages {
+  aliases = [];
+  constructor(sources) {
+    for (const { file, text } of sources) {
+      const kind = /(?:^|\/)(package|tsconfig[^/]*|jsconfig)\.json$/.exec(file)?.[1];
+      if (!kind)
+        continue;
+      const settings = parsed(text);
+      if (!settings)
+        continue;
+      const folder = posix.dirname(file);
+      if (kind === "package")
+        this.addPackage(folder, settings);
+      else
+        this.addPaths(folder, settings);
+    }
+    this.aliases.sort((a, b) => b.name.length - a.name.length);
+  }
+  find(from, module) {
+    return this.aliases.flatMap(({ within, name, paths }) => {
+      if (within !== undefined && within !== "." && !from.startsWith(`${within}/`))
+        return [];
+      const [start, end] = name.split("*");
+      if (end === undefined)
+        return module === name ? paths : [];
+      if (!module.startsWith(start) || !module.endsWith(end))
+        return [];
+      if (module.length < start.length + end.length)
+        return [];
+      const part = module.slice(start.length, module.length - end.length);
+      return paths.map((each) => each.replaceAll("*", part));
+    });
+  }
+  addPackage(folder, settings) {
+    const { name, exports, imports, source, types, module, main } = settings;
+    const add = (alias, targets, within) => {
+      const paths = targets.flatMap(textsIn).flatMap((each) => {
+        const target = posix.join(folder, each);
+        return [
+          target,
+          ...["src/", ""].map((to) => target.replace(/\b(?:dist|build|lib|out)\//, to))
+        ];
+      });
+      this.aliases.push({ ...within === undefined ? {} : { within }, name: alias, paths });
+    };
+    const entries = (value, prefix) => isRecord(value) ? Object.entries(value).filter(([key]) => key.startsWith(prefix)) : [];
+    for (const [alias, target] of entries(imports, "#"))
+      add(alias, [target], folder);
+    if (typeof name !== "string" || !name)
+      return;
+    const parts = entries(exports, ".");
+    for (const [part, target] of parts)
+      add(posix.join(name, part), [target]);
+    const whole = parts.length > 0 ? [] : [exports];
+    add(name, [...whole, source, types, module, main, "index", "src/index"]);
+    add(`${name}/*`, ["*", "src/*"]);
+  }
+  addPaths(folder, settings) {
+    const options = settings.compilerOptions;
+    if (!isRecord(options) || !isRecord(options.paths))
+      return;
+    const base = typeof options.baseUrl === "string" ? options.baseUrl : ".";
+    for (const [name, targets] of Object.entries(options.paths))
+      this.aliases.push({
+        ...{ within: folder, name },
+        paths: textsIn(targets).map((each) => posix.join(folder, base, each))
+      });
+  }
+}
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function textsIn(value) {
+  if (typeof value === "string")
+    return [value];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(textsIn) : [];
+}
+function parsed(text) {
+  const plain = text.replace(/("(?:[^"\\\n]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "$1").replace(/("(?:[^"\\\n]|\\.)*")|,(?=\s*[}\]])/g, "$1");
+  try {
+    const value = JSON.parse(plain);
+    return isRecord(value) ? value : undefined;
+  } catch {
+    return;
+  }
+}
 
 // src/code-trace/resolve.ts
-import { posix } from "node:path";
+import { posix as posix2 } from "node:path";
 var sameTarget = (a, b) => a.file === b.file && a.block?.start === b.block?.start && a.block?.path === b.block?.path;
 var DEEPEST = 12;
 
 class Resolver {
   codeOf;
+  packages;
   files;
   modules = new Map;
-  constructor(files, codeOf) {
+  constructor(files, codeOf, packages) {
     this.codeOf = codeOf;
+    this.packages = packages;
     this.files = new Set(files);
     for (const file of files) {
       const name = moduleParts(file).at(-1);
@@ -122946,32 +123071,46 @@ class Resolver {
   follow(file, { name, module }, depth) {
     const from = this.module(file, module);
     if (name === "*")
-      return from ? { file: from } : "elsewhere";
+      return from ? { file: from } : this.outside(file, module);
     const found = from && this.exported(from, name, depth + 1);
     if (found)
       return found;
     const submodule = isPython(file) && this.module(file, module.endsWith(".") ? module + name : `${module}.${name}`);
     if (submodule)
       return { file: submodule };
-    return from ? undefined : "elsewhere";
+    return from ? undefined : this.outside(file, module);
+  }
+  outside(file, module) {
+    const own = isPython(file) ? module.startsWith(".") : /^(?:\.|[@~]\/|#)/.test(module) || this.packages.find(file, module).length > 0;
+    return own ? undefined : "elsewhere";
   }
   imported(file, code, name) {
     const entry = code.imports.find((each) => each.name === name) ?? code.imports.find((each) => each.local === name);
     return entry && this.follow(file, entry, 0);
   }
   plain(file, code, name, line, depth = 0) {
-    const inner = code.blocks.findLast((block) => {
-      if (block.name !== name || block.path === name || block.kind === "field")
-        return false;
-      const parent = this.parentOf(code, block);
-      return parent !== undefined && parent.kind !== "class" && within2(parent, line);
-    });
-    if (inner)
-      return { file, block: inner };
-    const local = code.locals.findLast((each) => each.name === name && within2(each, line));
-    if (local)
-      return local.taken ? "unknown" : "elsewhere";
-    return this.exported(file, name, depth) ?? "unknown";
+    const known = this.local(file, code, name, line, depth);
+    if (known === "variable")
+      return "elsewhere";
+    return known ?? this.exported(file, name, depth) ?? "unknown";
+  }
+  local(file, code, name, line, depth) {
+    let local;
+    for (const each of code.locals)
+      if (each.name === name && within2(each, line) && !(local && lengthOf2(local) < lengthOf2(each)))
+        local = each;
+    if (!local)
+      return;
+    const { start, end, line: set } = local;
+    const own = code.blocks.findLast((each) => each.name === name && each.kind !== "field" && within2(each, set) && each.start >= start && each.end <= end && (each.start > start || each.end < end));
+    if (own)
+      return { file, block: own };
+    if (!local.from)
+      return local.taken ? "unknown" : "variable";
+    const owner = this.owner(file, code, local.from.of, line, depth + 1);
+    if (owner === "elsewhere" || owner === "unknown")
+      return owner;
+    return this.member(owner, local.from.name, depth + 1) ?? "unknown";
   }
   parentOf(code, { path, name, start }) {
     const around = path.slice(0, -name.length - 1);
@@ -123001,8 +123140,12 @@ class Resolver {
     if (module)
       return this.follow(file, module, depth) ?? "unknown";
     const dot = of.lastIndexOf(".");
-    if (dot < 0)
-      return this.plain(file, code, of, line, depth);
+    if (dot < 0) {
+      const local = this.local(file, code, of, line, depth);
+      if (local)
+        return local === "variable" ? "unknown" : local;
+      return this.exported(file, of, depth) ?? "unknown";
+    }
     const owner = this.owner(file, code, of.slice(0, dot), line, depth + 1);
     if (owner === "elsewhere" || owner === "unknown")
       return owner;
@@ -123014,14 +123157,21 @@ class Resolver {
     return block ? { file, block } : "unknown";
   }
   made(file, code, type, line, depth) {
+    if (type === "literal")
+      return "elsewhere";
     const dot = type.lastIndexOf(".");
-    if (dot < 0)
-      return this.plain(file, code, type, line, depth);
+    if (dot < 0) {
+      const found = this.plain(file, code, type, line, depth);
+      return found === "unknown" && ofLanguage.has(type) ? "elsewhere" : found;
+    }
     const owner = this.owner(file, code, type.slice(0, dot), line, depth);
+    if (owner === "elsewhere" && taking.has(type.slice(dot + 1)))
+      return "unknown";
     if (owner === "elsewhere" || owner === "unknown")
       return owner;
     const found = this.member(owner, type.slice(dot + 1), depth);
-    return found && found !== "unknown" && owner.block?.kind === "class" ? owner : found ?? "unknown";
+    const ofClass = owner.block?.kind === "class" && type.slice(0, dot).split(".").at(-1) === owner.block.name;
+    return found && found !== "unknown" && ofClass ? owner : found ?? "unknown";
   }
   member(owner, name, depth) {
     const { file, block } = owner;
@@ -123039,7 +123189,7 @@ class Resolver {
   submodule(file, name) {
     if (!/(?:^|\/)__init__\.pyi?$/.test(file))
       return;
-    const folder = posix.dirname(file);
+    const folder = posix2.dirname(file);
     const found = [`${folder}/${name}.py`, `${folder}/${name}/__init__.py`].find((each) => this.files.has(each));
     return found ? { file: found } : undefined;
   }
@@ -123055,18 +123205,23 @@ class Resolver {
   }
   scriptModule(from, module) {
     if (module.startsWith("."))
-      return this.scriptFile(posix.join(posix.dirname(from), module)) ?? undefined;
+      return this.scriptFile(posix2.join(posix2.dirname(from), module)) ?? undefined;
+    for (const path of this.packages.find(from, module)) {
+      const found = this.scriptFile(path);
+      if (found)
+        return found;
+    }
     const alias = /^[@~]\/(.+)$/.exec(module)?.[1];
     if (!alias)
       return;
-    for (let folder = posix.dirname(from);; folder = posix.dirname(folder)) {
-      const found = this.scriptFile(posix.join(folder, alias)) ?? this.scriptFile(posix.join(folder, "src", alias));
+    for (let folder = posix2.dirname(from);; folder = posix2.dirname(folder)) {
+      const found = this.scriptFile(posix2.join(folder, alias)) ?? this.scriptFile(posix2.join(folder, "src", alias));
       if (found || folder === "." || folder === "/")
         return found;
     }
   }
   scriptFile(base) {
-    const extension = posix.extname(base);
+    const extension = posix2.extname(base);
     const stem = base.slice(0, base.length - extension.length);
     const sources = {
       ".js": [".ts", ".tsx"],
@@ -123079,23 +123234,23 @@ class Resolver {
       base,
       ...(sources[extension] ?? []).map((each) => stem + each),
       ...all.map((each) => base + each),
-      ...all.map((each) => posix.join(base, `index${each}`))
+      ...all.map((each) => posix2.join(base, `index${each}`))
     ].find((file) => this.files.has(file));
   }
   pythonModule(from, module) {
     const [, dots = "", rest = ""] = /^(\.*)(.*)$/.exec(module) ?? [];
     const parts = rest.split(".").filter(Boolean);
     if (dots) {
-      let folder = posix.dirname(from);
+      let folder = posix2.dirname(from);
       for (let up = 1;up < dots.length; up++)
-        folder = posix.dirname(folder);
-      const base = posix.join(folder, ...parts);
-      return [`${base}.py`, `${base}.pyi`, posix.join(base, "__init__.py")].find((file) => this.files.has(file));
+        folder = posix2.dirname(folder);
+      const base = posix2.join(folder, ...parts);
+      return [`${base}.py`, `${base}.pyi`, posix2.join(base, "__init__.py")].find((file) => this.files.has(file));
     }
     const found = (this.modules.get(parts.at(-1)) ?? []).filter((file) => {
       const own = moduleParts(file);
       const root = file.split("/").slice(0, own.length - parts.length).join("/");
-      const inside = this.files.has(posix.join(root, "__init__.py")) && own.length > parts.length;
+      const inside = this.files.has(posix2.join(root, "__init__.py")) && own.length > parts.length;
       return !inside && parts.every((part, at) => own[own.length - parts.length + at] === part);
     });
     if (found.length < 2)
@@ -123108,6 +123263,9 @@ class Resolver {
     return found.toSorted((a, b) => near(b) - near(a) || Number(a.endsWith(".pyi")) - Number(b.endsWith(".pyi")) || a.length - b.length)[0];
   }
 }
+var ofLanguage = new Set(("Array ReadonlyArray Map ReadonlyMap WeakMap Set ReadonlySet WeakSet Date RegExp Error URL Buffer " + "URLSearchParams AbortSignal AbortController Uint8Array Record Iterable Iterator Generator " + "string number boolean bigint String Number Boolean BigInt Symbol " + "str int float bool bytes bytearray list dict set tuple frozenset List Dict Tuple FrozenSet " + "open len range enumerate zip sorted reversed map filter sum min max repr").split(" "));
+var taking = new Set("get find findLast at pop shift next setdefault popitem".split(" "));
+var lengthOf2 = ({ start, end }) => end - start;
 var isPython = (file) => /\.pyi?$/.test(file);
 var within2 = ({ start, end }, line) => start <= line && line <= end;
 function moduleParts(file) {
@@ -123135,7 +123293,7 @@ class Places {
     this.checkout = checkout;
     this.byFile = new Map(sources.map((source) => [source.file, source]));
     this.written = sources.filter((source) => !isGenerated(source));
-    this.resolver = new Resolver(this.written.map(({ file }) => file), (file) => this.code(file));
+    this.resolver = new Resolver(this.written.map(({ file }) => file), (file) => this.code(file), new Packages(this.written));
   }
   code(file) {
     const source = this.byFile.get(file);
@@ -123153,7 +123311,7 @@ class Places {
     const definitions = this.written.flatMap(({ file, text }) => {
       if (!own || !text.includes(own))
         return [];
-      const isModule = posix2.basename(file, posix2.extname(file)) === around.split(".").at(-1);
+      const isModule = posix3.basename(file, posix3.extname(file)) === around.split(".").at(-1);
       return (this.code(file)?.blocks ?? []).filter(({ kind, name: each, path }) => each === own && kind !== "test" && (!around || path === name || path.endsWith(`.${name}`) || isModule && path === own)).map((block) => ({ file, block }));
     });
     const rank = ({ file }) => isTest(file) ? 2 : /\.(?:d\.ts|pyi)$/.test(file) ? 1 : 0;
@@ -123175,6 +123333,8 @@ class Places {
     this.search(found, own);
     if (definitions.length > 0)
       this.otherNames(found, own);
+    for (const [of, definition] of definitions.entries())
+      this.madeBy(found, definition, of);
     const at = new Map(this.sources.map(({ file }, index) => [file, index]));
     found.places.sort((a, b) => at.get(a.file) - at.get(b.file) || a.line - b.line);
     this.found.set(name, found);
@@ -123182,6 +123342,10 @@ class Places {
   }
   search(found, own) {
     const pattern = wholePattern(own);
+    const members = found.definitions.some(({ block }) => block.path.includes("."));
+    const parsed = found.definitions.every(({ file }) => this.code(file)?.read === "parsed");
+    const loose = new Set;
+    let held = members || !parsed || found.definitions.length === 0;
     const written = new Set(this.written);
     for (const source of this.sources) {
       const { file, text } = source;
@@ -123206,11 +123370,21 @@ class Places {
           continue;
         }
         const other = inLine.get(line);
-        if (!other || weight(place) > weight(other))
-          inLine.set(line, place);
+        const use = code?.uses.get(index);
+        if (use?.held && place.of !== undefined)
+          held = true;
+        if (other && weight(place) <= weight(other))
+          continue;
+        inLine.set(line, place);
+        if (use?.of !== undefined && place.of === undefined && code?.read === "parsed")
+          loose.add(place);
       }
       found.places.push(...inLine.values());
     }
+    if (held)
+      return;
+    found.places = found.places.filter((each) => !loose.has(each));
+    found.elsewhere.push(...loose);
   }
   placeAt({ definitions }, at) {
     const { file, text, code, index, line } = at;
@@ -123236,16 +123410,47 @@ class Places {
     if (use.kind === "key")
       return {
         ...place,
+        sets: true,
         kind: definitions.some(({ block }) => block.kind === "field") ? "use" : "elsewhere"
       };
     const meaning = this.resolver.meaningOf(file, use);
     if (meaning === "unknown") {
       const plain = use.of === undefined && usedAs !== "import";
       const members = definitions.every(({ block }) => block.path.includes("."));
-      return { ...place, kind: plain && members ? "elsewhere" : usedAs };
+      const taken = code.locals.some((each) => each.taken && each.name === use.name && around(each, line));
+      return { ...place, kind: plain && members && !taken ? "elsewhere" : usedAs };
     }
     const of = definitions.findIndex((each) => typeof meaning === "object" && sameTarget(each, meaning));
-    return of < 0 ? { ...place, kind: "elsewhere" } : { ...place, kind: usedAs, of };
+    if (of >= 0)
+      return { ...place, kind: usedAs, of };
+    const open = typeof meaning === "object" && !declares && this.isPromise(meaning);
+    return { ...place, kind: open ? usedAs : "elsewhere" };
+  }
+  isPromise({ file, block }) {
+    const code = block && this.code(file);
+    const parent = code && this.resolver.parentOf(code, block);
+    return parent !== undefined && (parent.kind === "type" || parent.bases.some((each) => /(?:^|\.)(?:Protocol|ABC)$/.test(each)));
+  }
+  keeper(name) {
+    const [only, ...more] = this.definitionsOf(name).filter((each) => each.block.kind !== "field" && !isTest(each.file) && !this.isPromise(each));
+    return more.length === 0 ? only : undefined;
+  }
+  madeBy(found, { file, block }, of) {
+    const made = this.classOf({ file, block });
+    if (!made || found.name === block.name)
+      return;
+    const { definitions, places } = this.find(made.block.path);
+    const own = definitions.findIndex((each) => sameTarget(each, made));
+    for (const place of places)
+      if (place.kind === "call" && place.of === own)
+        found.places.push({ ...place, of, as: place.as ?? made.block.name });
+  }
+  classOf({ file, block }) {
+    if (!/^(?:constructor|__init__)$/.test(block.name))
+      return;
+    const path = block.path.slice(0, -block.name.length - 1);
+    const owner = this.code(file)?.blocks.find((each) => each.path === path);
+    return owner && { file, block: owner };
   }
   otherNames(found, own) {
     const names = new Set([own]);
@@ -123271,8 +123476,8 @@ class Places {
   }
   defaultImports(found, own) {
     const stems = found.definitions.map(({ file }) => {
-      const stem = posix2.basename(file).replace(/\..*$/, "");
-      return stem === "index" ? posix2.basename(posix2.dirname(file)) : stem;
+      const stem = posix3.basename(file).replace(/\..*$/, "");
+      return stem === "index" ? posix3.basename(posix3.dirname(file)) : stem;
     });
     for (const source of this.written) {
       if (!stems.some((stem) => source.text.includes(stem)))
@@ -123304,15 +123509,20 @@ class Places {
     }
   }
   usersOf(declared) {
-    const target = this.calledAs(declared);
+    const target = this.classOf(declared) ?? declared;
     const found = this.find(target.block.name);
     const own = found.definitions.findIndex((each) => sameTarget(each, target));
+    const [single, ...more] = found.definitions;
+    const only = more.length === 0 ? single : this.keeper(target.block.name);
     const links = new Map;
-    for (const { file, line, kind, inside, of } of found.places) {
+    for (const { file, line, kind, inside, of, sets } of found.places) {
       if (kind !== "call" && kind !== "use" || isTest(file))
         continue;
+      if (sets && target.block.kind !== "field")
+        continue;
       const sure = of === own;
-      if (!sure && (of !== undefined || found.definitions.length > 1))
+      const open = of === undefined || this.isPromise(found.definitions[of]);
+      if (!sure && !(open && only && sameTarget(only, target)))
         continue;
       if (inside && sameTarget({ file, block: inside }, target))
         continue;
@@ -123322,13 +123532,6 @@ class Places {
     }
     return [...links.values()];
   }
-  calledAs({ file, block }) {
-    if (!/^(?:constructor|__init__)$/.test(block.name))
-      return { file, block };
-    const path = block.path.slice(0, -block.name.length - 1);
-    const owner = this.code(file)?.blocks.find((each) => each.path === path);
-    return { file, block: owner ?? block };
-  }
   callsOf({ file, block }) {
     const links = new Map;
     for (const use of this.code(file)?.uses.values() ?? []) {
@@ -123336,10 +123539,11 @@ class Places {
         continue;
       const meaning = this.resolver.meaningOf(file, use);
       let target = typeof meaning === "object" ? meaning : undefined;
-      if (meaning === "unknown" && !builtIn.has(use.name)) {
-        const only = this.definitionsOf(use.name).filter((each) => !isTest(each.file));
-        if (only.length === 1 && only[0].block.kind !== "field")
-          target = only[0];
+      let sure = target !== undefined;
+      if (target ? this.isPromise(target) : meaning === "unknown" && !builtIn.has(use.name)) {
+        const keeper = this.keeper(use.name);
+        if (keeper)
+          [target, sure] = [keeper, false];
       }
       if (!target?.block || sameTarget(target, { file, block }))
         continue;
@@ -123352,8 +123556,8 @@ class Places {
         lines: [],
         sure: false
       };
-      const sure = link.sure || typeof meaning === "object";
-      links.set(key, { ...link, lines: [...link.lines, use.line], sure });
+      const lines = [...link.lines, use.line];
+      links.set(key, { ...link, lines, sure: link.sure || sure });
     }
     return [...links.values()];
   }
@@ -123788,7 +123992,7 @@ class Tracer {
   }
 }
 function withTests(sources, changed) {
-  const stem = (file) => posix3.basename(file, posix3.extname(file)).replace(/^test_|[._-](?:test|spec)$/, "");
+  const stem = (file) => posix4.basename(file, posix4.extname(file)).replace(/^test_|[._-](?:test|spec)$/, "");
   const stems = new Set([...changed].filter((file) => !isTest(file)).map(stem));
   const tests = sources.filter(({ file }) => isTest(file) && stems.has(stem(file)));
   return new Set([...changed, ...tests.map(({ file }) => file)]);

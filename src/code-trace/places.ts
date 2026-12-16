@@ -2,6 +2,7 @@
 import { posix } from 'node:path';
 import { blockAt, lineCounter, type Block, type Code } from '../code/code.js';
 import { isGenerated, isTest, type CodeReader, type Source } from '../code/repository.js';
+import { Packages } from './packages.js';
 import { Resolver, sameTarget, type Target } from './resolve.js';
 
 /** A declaration in a file. */
@@ -20,6 +21,8 @@ export interface Place {
   of?: number | undefined;
   /** The name that stands there, when it is another one. */
   as?: string | undefined;
+  /** Whether it sets a part of a new object, as in `{ save: 1 }`. */
+  sets?: boolean;
 }
 
 export interface Found {
@@ -65,6 +68,7 @@ export class Places {
     this.resolver = new Resolver(
       this.written.map(({ file }) => file),
       (file) => this.code(file),
+      new Packages(this.written),
     );
   }
 
@@ -116,6 +120,7 @@ export class Places {
     const own = definitions[0]?.block.name ?? name;
     this.search(found, own);
     if (definitions.length > 0) this.otherNames(found, own);
+    for (const [of, definition] of definitions.entries()) this.madeBy(found, definition, of);
     const at = new Map(this.sources.map(({ file }, index) => [file, index]));
     found.places.sort((a, b) => at.get(a.file)! - at.get(b.file)! || a.line - b.line);
     this.found.set(name, found);
@@ -124,6 +129,11 @@ export class Places {
 
   private search(found: Found, own: string): void {
     const pattern = wholePattern(own);
+    // > Only an object that got it under its name makes `x.save` mean the function `save`.
+    const members = found.definitions.some(({ block }) => block.path.includes('.'));
+    const parsed = found.definitions.every(({ file }) => this.code(file)?.read === 'parsed');
+    const loose = new Set<Place>();
+    let held = members || !parsed || found.definitions.length === 0;
     const written = new Set(this.written);
     for (const source of this.sources) {
       const { file, text } = source;
@@ -146,10 +156,18 @@ export class Places {
         }
         // > A line counts once, with what says most about it.
         const other = inLine.get(line);
-        if (!other || weight(place) > weight(other)) inLine.set(line, place as Place);
+        const use = code?.uses.get(index);
+        if (use?.held && place.of !== undefined) held = true;
+        if (other && weight(place) <= weight(other)) continue;
+        inLine.set(line, place as Place);
+        if (use?.of !== undefined && place.of === undefined && code?.read === 'parsed')
+          loose.add(place as Place);
       }
       found.places.push(...inLine.values());
     }
+    if (held) return;
+    found.places = found.places.filter((each) => !loose.has(each));
+    found.elsewhere.push(...loose);
   }
 
   /** Returns nothing for one of the declarations, which the answer lists anyway. */
@@ -182,19 +200,64 @@ export class Places {
     if (use.kind === 'key')
       return {
         ...place,
+        sets: true,
         kind: definitions.some(({ block }) => block.kind === 'field') ? 'use' : 'elsewhere',
       };
     const meaning = this.resolver.meaningOf(file, use);
     if (meaning === 'unknown') {
-      // > A plain name never means a method or a field.
+      // > A plain name never means a method or a field, except as in `const { save } = store`.
       const plain = use.of === undefined && usedAs !== 'import';
       const members = definitions.every(({ block }) => block.path.includes('.'));
-      return { ...place, kind: plain && members ? 'elsewhere' : usedAs };
+      const taken = code.locals.some(
+        (each) => each.taken && each.name === use.name && around(each, line),
+      );
+      return { ...place, kind: plain && members && !taken ? 'elsewhere' : usedAs };
     }
     const of = definitions.findIndex(
       (each) => typeof meaning === 'object' && sameTarget(each, meaning),
     );
-    return of < 0 ? { ...place, kind: 'elsewhere' } : { ...place, kind: usedAs, of };
+    if (of >= 0) return { ...place, kind: usedAs, of };
+    // > Who calls what an interface names can mean each declaration that fulfils it.
+    const open = typeof meaning === 'object' && !declares && this.isPromise(meaning);
+    return { ...place, kind: open ? usedAs : 'elsewhere' };
+  }
+
+  /** Whether something only names what others implement, as a part of an interface does. */
+  private isPromise({ file, block }: Target): boolean {
+    const code = block && this.code(file);
+    const parent = code && this.resolver.parentOf(code, block);
+    return (
+      parent !== undefined &&
+      (parent.kind === 'type' ||
+        parent.bases.some((each) => /(?:^|\.)(?:Protocol|ABC)$/.test(each)))
+    );
+  }
+
+  /** The one declaration that can fulfil a promise of this name. Nothing when there are several. */
+  private keeper(name: string): Definition | undefined {
+    const [only, ...more] = this.definitionsOf(name).filter(
+      (each) => each.block.kind !== 'field' && !isTest(each.file) && !this.isPromise(each),
+    );
+    return more.length === 0 ? only : undefined;
+  }
+
+  /** Who calls a constructor names its class. */
+  private madeBy(found: Found, { file, block }: Definition, of: number): void {
+    const made = this.classOf({ file, block });
+    if (!made || found.name === block.name) return;
+    const { definitions, places } = this.find(made.block.path);
+    const own = definitions.findIndex((each) => sameTarget(each, made));
+    for (const place of places)
+      if (place.kind === 'call' && place.of === own)
+        found.places.push({ ...place, of, as: place.as ?? made.block.name });
+  }
+
+  /** The class of a constructor. */
+  private classOf({ file, block }: Definition): Definition | undefined {
+    if (!/^(?:constructor|__init__)$/.test(block.name)) return undefined;
+    const path = block.path.slice(0, -block.name.length - 1);
+    const owner = this.code(file)?.blocks.find((each) => each.path === path);
+    return owner && { file, block: owner };
   }
 
   /** Adds the places that call a declaration by another name, which no text search finds. */
@@ -262,29 +325,25 @@ export class Places {
 
   /** What calls or uses a declaration, outside of tests. */
   usersOf(declared: Definition): Link[] {
-    const target = this.calledAs(declared);
+    const target = this.classOf(declared) ?? declared;
     const found = this.find(target.block.name);
     const own = found.definitions.findIndex((each) => sameTarget(each, target));
+    const [single, ...more] = found.definitions;
+    const only = more.length === 0 ? single : this.keeper(target.block.name);
     const links = new Map<string, Link>();
-    for (const { file, line, kind, inside, of } of found.places) {
+    for (const { file, line, kind, inside, of, sets } of found.places) {
       if ((kind !== 'call' && kind !== 'use') || isTest(file)) continue;
+      if (sets && target.block.kind !== 'field') continue;
       const sure = of === own;
-      // > An open place may mean this one only when nothing else has the name.
-      if (!sure && (of !== undefined || found.definitions.length > 1)) continue;
+      // > An open place may mean this one only when nothing else can be meant.
+      const open = of === undefined || this.isPromise(found.definitions[of]!);
+      if (!sure && !(open && only && sameTarget(only, target))) continue;
       if (inside && sameTarget({ file, block: inside }, target)) continue; // < It calls itself.
       const key = `${file}\0${inside?.path ?? ''}\0${inside?.start ?? ''}`;
       const link = links.get(key) ?? { file, block: inside, lines: [], sure: false };
       links.set(key, { ...link, lines: [...link.lines, line], sure: link.sure || sure });
     }
     return [...links.values()];
-  }
-
-  /** Who calls a constructor names its class. */
-  private calledAs({ file, block }: Definition): Definition {
-    if (!/^(?:constructor|__init__)$/.test(block.name)) return { file, block };
-    const path = block.path.slice(0, -block.name.length - 1);
-    const owner = this.code(file)?.blocks.find((each) => each.path === path);
-    return { file, block: owner ?? block };
   }
 
   /** What a declaration calls in this repository. */
@@ -294,9 +353,10 @@ export class Places {
       if (use.kind !== 'call' || !around(block, use.line)) continue;
       const meaning = this.resolver.meaningOf(file, use);
       let target = typeof meaning === 'object' ? meaning : undefined;
-      if (meaning === 'unknown' && !builtIn.has(use.name)) {
-        const only = this.definitionsOf(use.name).filter((each) => !isTest(each.file));
-        if (only.length === 1 && only[0]!.block.kind !== 'field') target = only[0];
+      let sure = target !== undefined;
+      if (target ? this.isPromise(target) : meaning === 'unknown' && !builtIn.has(use.name)) {
+        const keeper = this.keeper(use.name);
+        if (keeper) [target, sure] = [keeper, false];
       }
       if (!target?.block || sameTarget(target, { file, block })) continue;
       // > Its own inner functions are in its code.
@@ -308,8 +368,8 @@ export class Places {
         lines: [],
         sure: false,
       };
-      const sure = link.sure || typeof meaning === 'object';
-      links.set(key, { ...link, lines: [...link.lines, use.line], sure });
+      const lines = [...link.lines, use.line];
+      links.set(key, { ...link, lines, sure: link.sure || sure });
     }
     return [...links.values()];
   }
@@ -360,7 +420,8 @@ const builtIn = new Set([
   ).split(' '),
 ]);
 
-const around = ({ start, end }: Block, line: number) => start <= line && line <= end;
+const around = ({ start, end }: Pick<Block, 'start' | 'end'>, line: number) =>
+  start <= line && line <= end;
 
 const weight = ({ kind, of }: { kind: string; of?: number | undefined }) =>
   ['text', 'string', 'import', 'use', 'call'].indexOf(kind) * 2 + (of === undefined ? 0 : 1);
