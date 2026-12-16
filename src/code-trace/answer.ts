@@ -2,8 +2,9 @@
 import { oneLine, type Block } from '../code/code.js';
 import { blockText, lengthOf, linesIn, plural, spanOf } from '../code/outline.js';
 import { holdsSecrets, isTest, type Source } from '../code/repository.js';
+import type { Kind } from './kinds.js';
 import type { Definition, Found, Link, Place, Places } from './places.js';
-import type { Spellings } from './spelling.js';
+import { patternOf, type Spellings } from './spelling.js';
 
 /** So many declarations are listed with their first line. The others only with their place. */
 const WITH_SIGNATURE = 8;
@@ -17,6 +18,10 @@ const MANY_TESTS = 15;
 const CALLS = 15;
 /** So many longer names are listed. */
 const LONGER = 10;
+/** This part of the lists is for the places that are sorted by what they are. */
+const BY_KIND = 4 / 9;
+/** More places than this never fit, not even with their numbers alone. */
+const MOST_BY_KIND = 1_000;
 
 export interface View {
   places: Places;
@@ -63,12 +68,39 @@ export function aboutName(
 ): string {
   let text = '';
   const deep = view.steps > 1 && found.definitions.length > 0 ? stepsOf(found, view, most / 2) : [];
-  for (const level of [0, 1, 2, 3, 4] as const) {
-    const lines = listed(found, spellings, view, level, deep);
+  const others = othersOf(found, spellings, view);
+  const { full, short } = byKind(found, spellings, others, view, most * BY_KIND);
+  // > The places by kind give up details first, so that the callers keep theirs.
+  const attempts = ([0, 1, 2, 3, 4] as const).flatMap((level) => [
+    ...(level === 0 && full ? [{ level, sorted: full }] : []),
+    ...(level < 3 && short ? [{ level, sorted: short }] : []),
+    { level, sorted: undefined },
+  ]);
+  for (const { level, sorted } of attempts) {
+    const lines = listed(found, spellings, others, sorted, view, level, deep);
     text = [...lines, ...(notes[level] ? [notes[level]] : [])].join('\n');
     if (lengthOf(lines) <= most) break;
   }
   return text;
+}
+
+/** The lines that have the name only in another spelling or in a longer name. */
+function othersOf(found: Found, spellings: Spellings | undefined, view: View): Others {
+  const own = new Set([
+    ...found.places.map(({ file, line }) => `${file}:${line}`),
+    ...found.definitions.map(({ file, block }) => `${file}:${block.start}`),
+  ]);
+  const all = [...(spellings?.lines ?? [])].flatMap(([file, lines]) =>
+    [...lines].filter((line) => !own.has(`${file}:${line}`)).map((line) => ({ file, line })),
+  );
+  const places = all.filter(({ file, line }) => view.allows(file, line));
+  return { places, left: all.length - places.length };
+}
+
+interface Others {
+  places: { file: string; line: number }[];
+  /** How many the filter leaves out. */
+  left: number;
 }
 
 /** As many steps as fit. The last answer of all is too long and has one step. */
@@ -165,6 +197,9 @@ export function aboutLines(
 function listed(
   found: Found,
   spellings: Spellings | undefined,
+  others: Others,
+  /** The places by kind. Without them the answer only counts the other spellings and longer names. */
+  byKind: readonly string[] | undefined,
   view: View,
   level: Level,
   /** The callers of callers, or the calls of calls. */
@@ -174,7 +209,8 @@ function listed(
   const allowed = ({ file, line }: Place) => view.allows(file, line);
   const places = found.places.filter(allowed);
   const elsewhere = found.elsewhere.filter(allowed);
-  const left = found.places.length + found.elsewhere.length - places.length - elsewhere.length;
+  const left =
+    found.places.length + found.elsewhere.length - places.length - elsewhere.length + others.left;
   const all = new Set([
     ...places.map(({ file, line }) => `${file}:${line}`),
     ...definitions.map(({ file, block }) => `${file}:${block.start}`),
@@ -210,9 +246,9 @@ function listed(
       : group(title, own);
 
   return [
-    (all.size + left === 0 && found.generated.size > 0
+    (all.size + others.places.length + left === 0 && found.generated.size > 0
       ? `${name}: nothing that a person wrote contains it.`
-      : `${name}: ${plural(all.size, 'line')} in ${plural(files.size, 'file')}.`) +
+      : `${name}: ${sizeOf(all.size, files.size, others)}`) +
       (left > 0 ? ` The filter leaves out ${plural(left, 'other line')}.` : ''),
     ...declared(definitions, view),
     ...(upwards
@@ -225,29 +261,44 @@ function listed(
         ]),
     ...group('tests', tests, level === 0 && tests.length > MANY_TESTS ? 1 : level),
     ...(tests.some((place) => isOpen(place, found)) ? ['  (? = may mean another thing)'] : []),
-    ...(imports.length > 0 ? [importedIn(imports, view, level)] : []),
+    ...(imports.length > 0 ? [importedIn(imports, view, level, byKind !== undefined)] : []),
     ...group(
       'in strings',
       places.filter(({ file, kind }) => kind === 'string' && !isTest(file)),
     ),
-    ...mentions(
-      found,
-      places.filter(({ file, kind }) => kind === 'text' || (kind === 'string' && isTest(file))),
-      view,
-      level,
-    ),
+    ...(byKind ?? mentions(found, places.filter(isMention), view, level)),
     ...(deep.length > 0 && !upwards ? deep : calls(found, view)),
-    ...(spellings ? spelled(spellings, view, isWord(name) ? 2 : level) : []),
+    ...(spellings && !byKind ? spelled(spellings, view, isWord(name) ? 2 : level) : []),
+    ...(others.places.length > 0 && !byKind
+      ? ['  Too many to show. Name a part with paths to see where they stand.']
+      : []),
+    ...(spellings ? namedLike(spellings, view) : []),
     ...(elsewhere.length > 0
       ? [
           `${plural(elsewhere.length, 'place')} of something else with this name: ${brief(elsewhere, level)}`,
         ]
       : []),
-    ...generatedIn(found, view),
+    ...generatedIn(byKind && spellings ? { generated: withOthers(found, spellings) } : found, view),
   ];
 }
 
-function generatedIn({ generated }: Found, view: View): string[] {
+/** `5 lines in 3 files`, and how many more lines have the name in another form. */
+function sizeOf(lines: number, files: number, { places }: Others): string {
+  const more = plural(places.length, 'line');
+  const within = plural(new Set(places.map(({ file }) => file)).size, 'file');
+  if (places.length === 0) return `${plural(lines, 'line')} in ${plural(files, 'file')}.`;
+  if (lines === 0) return `${more} in ${within}, all with another spelling or a longer name.`;
+  return `${plural(lines, 'line')} in ${plural(files, 'file')}. Also ${more} in ${within} with another spelling or a longer name.`;
+}
+
+/** What a name in a text of the code or of a document is, and not a place that uses it. */
+const isMention = ({ file, kind }: Place) => kind === 'text' || (kind === 'string' && isTest(file));
+
+/** The generated files with the name in any form. */
+const withOthers = ({ generated }: Found, spellings: Spellings): Found['generated'] =>
+  new Map([...generated, ...spellings.generated]);
+
+function generatedIn({ generated }: Pick<Found, 'generated'>, view: View): string[] {
   const own = [...generated].filter(([file]) => view.allows(file, 0));
   if (own.length === 0) return [];
   const shown = own.slice(0, 10).map(([file, count]) => `${file} ${plural(count, 'line')}`);
@@ -347,12 +398,14 @@ function sorted<T>(files: Map<string, T[]>, { changed }: View): [string, T[]][] 
   return [...files].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)));
 }
 
-function importedIn(imports: readonly Place[], view: View, level: Level): string {
+function importedIn(imports: readonly Place[], view: View, level: Level, each: boolean): string {
   const files = sorted(
     groupBy(imports, ({ file }) => file),
     view,
   ).map(([file]) => file);
-  const named = level === 0 && files.length <= 6 ? `: ${files.join(', ')}` : '';
+  const shown = each ? files.slice(0, view.limit) : level === 0 && files.length <= 6 ? files : [];
+  const rest = shown.length < files.length ? `, and ${files.length - shown.length} more` : '';
+  const named = shown.length > 0 ? `: ${shown.join(', ')}${rest}` : '';
   return `imported in ${plural(files.length, 'file')}${named}`;
 }
 
@@ -410,6 +463,126 @@ function mentions(found: Found, all: readonly Place[], view: View, level: Level)
     ),
     ...rest,
   ];
+}
+
+const kinds: [Kind, string][] = [
+  ['symbol', 'symbols'],
+  ['prose', 'prose'],
+  ['path', 'paths'],
+  ['heading', 'links to headings'],
+  ['address', 'web addresses'],
+];
+
+/**
+ * The mentions, the other spellings and the longer names, sorted by what they are: with the text
+ * of each line, and with only its number. Either is missing when it is too long.
+ */
+function byKind(
+  found: Found,
+  spellings: Spellings | undefined,
+  others: Others,
+  view: View,
+  most: number,
+): { full?: string[]; short?: string[] } {
+  const { name, definitions } = found;
+  const mentioned = found.places.filter(
+    (place) => isMention(place) && view.allows(place.file, place.line),
+  );
+  const places = [...mentioned, ...others.places].sort(
+    (a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line,
+  );
+  if (places.length > MOST_BY_KIND) return {};
+  const own = definitions[0]?.block.name ?? name;
+  const pattern = patternOf(spellings ? name : own);
+  const declared = definitions.length > 0 && !isWord(own) ? own : undefined;
+  // > The kind of a line in a file with secrets would say something about it.
+  const byKinds = groupBy(places, ({ file, line }) =>
+    holdsSecrets(file) ? 'symbol' : view.places.kinds.of(file, line, pattern, declared),
+  );
+  const written = (withText: boolean) =>
+    kinds.flatMap(([kind, title]) => {
+      const all = byKinds.get(kind) ?? [];
+      if (all.length === 0) return [];
+      // > Nearly no rename changes an address. It is listed when nothing else has the name.
+      if (kind === 'address' && all.length < places.length + found.places.length - mentioned.length)
+        return [
+          `${title}, only counted: ${plural(all.length, 'line')} in ${plural(new Set(all.map(({ file }) => file)).size, 'file')}`,
+        ];
+      const size =
+        all.length > view.limit
+          ? entitled(title, all, view)
+          : `${title}, ${plural(all.length, 'line')}`;
+      const files = sorted(
+        groupBy(firstOf(all, view), ({ file }) => file),
+        view,
+      );
+      return [
+        size,
+        ...files.flatMap(([file, own]) =>
+          placesIn(file, own, withText ? pattern : undefined, view),
+        ),
+      ];
+    });
+  const full = [
+    ...written(true),
+    ...(spellings
+      ? counted('longer names that have it inside of another word', spellings.inside, view)
+      : []),
+  ];
+  const short = [
+    ...written(false),
+    ...(spellings ? counted('other spellings', sizes(spellings.same), view) : []),
+    ...(spellings ? counted('longer names', spellings.longer, view) : []),
+  ];
+  return {
+    ...(lengthOf(full) <= most ? { full } : {}),
+    ...(lengthOf(short) <= most ? { short } : {}),
+  };
+}
+
+/** The places in one file, with their text when the pattern says where it has the name. */
+function placesIn(
+  file: string,
+  places: readonly { line: number }[],
+  pattern: RegExp | undefined,
+  view: View,
+): string[] {
+  const title = `  ${titled(file, view)}`;
+  if (holdsSecrets(file))
+    return [`${title}:${spans(places)}: hidden, because the file may hold secrets`];
+  if (!pattern) return [`${title}: ${spans(places)}`];
+  const text = view.places.textOf(file).split('\n');
+  const lines = places
+    .map(({ line }) => line)
+    .map((line) => `${line}: ${around(text[line - 1] ?? '', pattern)}`);
+  return lines.length === 1
+    ? [`${title}:${lines[0]}`]
+    : [title, ...lines.map((line) => `    ${line}`)];
+}
+
+/** A line on at most 120 characters, from the name on when that stands far behind. */
+function around(line: string, pattern: RegExp): string {
+  const at = line.search(pattern);
+  return oneLine(at > 90 ? `…${line.slice(at - 40)}` : line, 120);
+}
+
+/** How many lines have each form. */
+const sizes = (forms: Spellings['same']) =>
+  new Map(
+    [...forms].map(([form, files]) => [
+      form,
+      [...files.values()].reduce((sum, lines) => sum + lines.length, 0),
+    ]),
+  );
+
+/** `longer names: saveOrderDraft 5, resaveOrder 1, and 3 more` */
+function counted(title: string, forms: ReadonlyMap<string, number>, { limit }: View): string[] {
+  if (forms.size === 0) return [];
+  const all = [...forms].sort((a, b) => b[1] - a[1]);
+  const most = Math.min(LONGER, limit);
+  const more = all.length > most ? `, and ${all.length - most} more` : '';
+  const shown = all.slice(0, most).map(([form, count]) => `${form} ${count}`);
+  return [`${title}: ${shown.join(', ')}${more}`];
 }
 
 /** What the first declaration with code calls. */
@@ -481,7 +654,7 @@ export function unsearched(sources: readonly Source[], { allows }: View, what: s
     : [];
 }
 
-function spelled({ same, longer, files }: Spellings, view: View, level: Level): string[] {
+function spelled({ same, longer }: Spellings, view: View, level: Level): string[] {
   const forms = [...same].map(([form, places]): [string, [string, number[]][]] => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -503,22 +676,15 @@ function spelled({ same, longer, files }: Spellings, view: View, level: Level): 
           : `${plural(count, 'line')} in ${plural(places.length, 'file')}`;
       return `  ${form}: ${where}`;
     });
-  const more = [...longer].sort((a, b) => b[1] - a[1]);
-  const most = Math.min(LONGER, view.limit);
-  const rest = more.length - most;
-  const named = files.filter((file) => view.allows(file, 0));
   return [
     ...(lines.length > 0 ? ['other spellings', ...lines] : []),
-    ...(more.length > 0
-      ? [
-          `longer names: ${more
-            .slice(0, most)
-            .map(([form, count]) => `${form} ${count}`)
-            .join(', ')}${rest > 0 ? `, and ${rest} more` : ''}`,
-        ]
-      : []),
-    ...(named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(', ')}`] : []),
+    ...counted('longer names', longer, view),
   ];
+}
+
+function namedLike({ files }: Spellings, view: View): string[] {
+  const named = files.filter((file) => view.allows(file, 0));
+  return named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(', ')}`] : [];
 }
 
 // -- Short forms

@@ -92,7 +92,9 @@ const foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\
 /** Whether a program or somebody else probably wrote a file, such as a bundle or a lock file. */
 export const isGenerated = ({ file, text }: Source): boolean =>
   foreign.test(file) ||
-  /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) ||
+  /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|pylock(?:\.[\w-]+)?\.toml|go\.sum)$/.test(
+    file,
+  ) ||
   text.length > LARGEST ||
   text.length / text.split('\n').length >= 300;
 
