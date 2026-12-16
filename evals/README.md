@@ -53,6 +53,13 @@ Both scripts call no model and cost nothing. They start the parser that `bun run
   Read and Grep on eight tasks over real files. It rebuilds what Read and Grep return and counts
   the characters of each route.
 
+## Compare the names of variables with Bash
+
+`bun evals/overview-variables/compare.ts 2000` calls no model. It writes 2,000 random `.envrc`
+and as many `.env` files, and compares the names that the overview lists with those that Bash
+sets. `fromValues` has to be 0, because such a name would be a piece of a value. `missing` counts
+the names that were left out. Run it after a change to `src/overview/variables.ts`.
+
 ## Count what agents choose
 
 ```shell

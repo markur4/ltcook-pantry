@@ -14,6 +14,8 @@ interface VariableFile {
   names: string[];
   /** What an `.envrc` does apart from setting variables, such as `layout_uv`. */
   steps: string[];
+  /** The names that were left out, because they could belong to a value. */
+  unclear: number;
   problem?: string;
 }
 
@@ -46,30 +48,43 @@ const rank = (file: string) => (isExample(file) ? 2 : isDirenv(file) ? 0 : 1);
 
 async function readOne(root: Place, file: string): Promise<VariableFile | undefined> {
   const kind = isExample(file) ? 'example' : isDirenv(file) ? 'direnv' : 'values';
-  const empty = { file, kind, names: [], steps: [] } as const;
+  const empty: VariableFile = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
     const found = await stat(where);
     if (found.isDirectory()) return undefined; // < Such as a Python environment called `.env`.
     // !! A password manager can offer `.env` as a pipe, and reading it would ask a person.
-    if (!found.isFile()) return { ...empty, names: [], steps: [], problem: 'not a regular file' };
-    if (found.size > largestFile) return { ...empty, names: [], steps: [], problem: 'too large' };
+    if (!found.isFile()) return { ...empty, problem: 'not a regular file' };
+    if (found.size > largestFile) return { ...empty, problem: 'too large' };
     const text = await readFile(where, 'utf8');
     const direnv = isDirenv(file);
     const steps = direnv ? await shownSteps(root, file, stepsIn(text)) : [];
-    return { file, kind, names: namesIn(text, direnv), steps };
+    return { ...empty, ...namesIn(text, direnv), steps };
   } catch {
-    return { ...empty, names: [], steps: [], problem: 'not readable' };
+    return { ...empty, problem: 'not readable' };
   }
 }
 
-/** The variables that a file sets. In a script, only an exported one reaches a program. */
-export function namesIn(text: string, script: boolean): string[] {
+/**
+ * The variables that a file sets. Some programs read an `.env` file as a list of settings, and
+ * Bash reads it as a script. Where a quote makes the two differ, a name for one of them is a part
+ * of a value for the other, so only a name that both see is returned.
+ */
+export function namesIn(text: string, script: boolean): { names: string[]; unclear: number } {
+  const commands = namesOn(commandLines(text), script);
+  if (script) return { names: commands, unclear: 0 };
+  const settings = namesOn(settingLines(text), script);
+  const names = settings.filter((name) => commands.includes(name));
+  return { names, unclear: settings.length - names.length };
+}
+
+/** The names that these lines set. In a script, only an exported one reaches a program. */
+function namesOn(lines: readonly string[], script: boolean): string[] {
   const names = new Set<string>();
-  for (const line of script ? commandLines(text) : settingLines(text)) {
+  for (const line of lines) {
     const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
     if (exported) for (const name of exported[1]!.split(/\s+/)) names.add(name);
-    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
+    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=/.exec(line);
     if (set && (!script || set[1]) && isName(set[2]!)) names.add(set[2]!);
   }
   return [...names];
@@ -92,14 +107,15 @@ interface Reading {
 function commandLines(text: string): string[] {
   const starts: string[] = [];
   let reading: Reading = { open: [], heredocs: [] };
-  for (const line of text.split(/\r?\n/)) {
+  // > Bash keeps the `\r` of a Windows line ending, also in the marker of a heredoc.
+  for (const line of text.split('\n')) {
     const { open, continued, heredocs } = reading;
     const here = isCode(open.at(-1)) && !continued ? heredocs[0] : undefined;
     if (here) {
       if ((here.indented ? line.replace(/^\t+/, '') : line) === here.marker) heredocs.shift();
       continue;
     }
-    if (open.length === 0 && !continued) starts.push(line);
+    if (open.length === 0 && !continued) starts.push(line.replace(/\r$/, ''));
     reading = readLine(line, reading);
   }
   return starts;
@@ -107,6 +123,9 @@ function commandLines(text: string): string[] {
 
 /** Whether commands stand directly inside this, and not a text. */
 const isCode = (inside = '') => ['', '(', '$(', '`'].includes(inside);
+
+/** `<<` with its marker, of which any part can stand in quotes. */
+const heredoc = /^<<(?!<)(-?)[ \t]*((?:"[^"]*"|'[^']*'|\\.|[^ \t"'<>|&;()\\])+)/s;
 
 /** Follows the quotes, brackets, comments and heredocs of one line as Bash reads them. */
 function readLine(line: string, { open: before, continued, heredocs }: Reading): Reading {
@@ -149,14 +168,14 @@ function readLine(line: string, { open: before, continued, heredocs }: Reading):
     } else if (isCode(inside)) {
       if (char === '#' && wordStart) break;
       if (char === '(') open.push(char);
-      const marker = /^<<(?!<)(-?)[ \t]*(?:"([^"]*)"|'([^']*)'|\\?([^\s"'<>|&;()]+))/.exec(
-        line.slice(at),
-      );
+      const marker = heredoc.exec(line.slice(at));
       if (marker) {
-        found.push({ marker: marker[2] ?? marker[3] ?? marker[4]!, indented: marker[1] === '-' });
+        // > `<<E"ND"` and `<<\END` both end at a line `END`.
+        const word = marker[2]!.replace(/"([^"]*)"|'([^']*)'|\\(.)/gs, '$1$2$3');
+        found.push({ marker: word, indented: marker[1] === '-' });
         at += marker[0].length - 1;
       } else if (line.startsWith('<<<', at)) at += 2;
-      next = !marker && /[\s;&|()<>]/.test(char);
+      next = !marker && /[ \t;&|()<>]/.test(char); // < A `\r` is part of a word.
     }
   }
   return { open, heredocs: found };
@@ -265,7 +284,7 @@ export function variableLines(
   }: { wanted?: string; direnv?: boolean; most?: number } = {},
 ): string[] {
   const set = new Set(files.flatMap(({ kind, names }) => (kind === 'example' ? [] : names)));
-  const lines = files.flatMap(({ file, kind, names, steps, problem }) => {
+  const lines = files.flatMap(({ file, kind, names, steps, unclear, problem }) => {
     if (problem) return wanted && !file.includes(wanted) ? [] : [`${file}: not read, ${problem}.`];
     // > An example mostly repeats the other files. What they lack is the news in it.
     const lacking = kind === 'example' ? names.filter((name) => !set.has(name)) : names;
@@ -279,8 +298,9 @@ export function variableLines(
           ? `${file} also names ${list(shown, wanted, most)}. No file above sets ${shown.length === 1 ? 'it' : 'them'}.`
           : `${file}: the files above set everything that it names.`,
       ];
-    return names.length || does.length
-      ? [`${file}: ${shown.length ? list(shown, wanted, most) : 'no variables'}`, ...does]
+    const left = unclear ? ` (${unclear} left out, because a quote is unclear)` : '';
+    return names.length || does.length || unclear
+      ? [`${file}: ${shown.length ? list(shown, wanted, most) : 'no variables'}${left}`, ...does]
       : [];
   });
   if (!lines.length) return [];

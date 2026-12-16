@@ -426,13 +426,16 @@ place in the pantry are in the
   `.envrc` can carry a secret as an argument too. An argument is therefore shown only when it
   is a known environment such as `uv`, or a path that exists in the repository. The quotes and
   brackets of `.envrc` are followed as Bash reads them, so that no line of a long value counts
-  as a command. This was compared with real Bash on 240,000 random scripts, of which about
-  18,000 were valid: no listed name came from a value, and about 2 % of the names were missing.
-  `.env` files follow the rules of dotenv, where only a value that begins with a quote goes on
-  over several lines. A file that is written for Bash and opens a quote inside a word can
-  therefore still show a word of its value that looks like a name and stands before a `=`. A pipe is not
-  read, because a password manager serves `.env` that way and would ask for an approval at
-  every session start.
+  as a command. Programs that read `.env` as a list of settings and Bash see different names
+  when a quote opens inside a word. A name that only one of them sees is left out, and the
+  overview says so. A pipe is not read, because a password manager serves `.env` that way and
+  would ask for an approval at every session start.
+- **Evidence for the variables:** `bun evals/overview-variables/compare.ts` writes random
+  scripts with quotes, expansions, brackets, comments, heredocs and Windows line endings, and
+  compares the listed names with those that real Bash sets. In 240,000 scripts, of which about
+  28,000 were valid, none of the 29,000 listed names came from a value. About 4 % of the names
+  were missing. The comparison leaves out pipes and `&&`, and it cannot prove that no other
+  form exists.
 - **Documents:** File names with headings of the first two levels, read by the code that
   `file_inspect` already has. On Haiku 5.5 a rule that stood only in a document was followed
   in 35 of 35 runs, and in 22 of 35 without the pantry ([results](../evals/RESULTS.md#repository-overview-2026-12-16)).

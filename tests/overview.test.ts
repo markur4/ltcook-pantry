@@ -118,7 +118,7 @@ test('takes no part of a secret for a name', () => {
   const before = 'FIRST=1';
   const after = 'LAST=1';
   const named = (...lines: string[]) =>
-    namesIn([before, ...lines, after].join('\n'), false).join(' ');
+    namesIn([before, ...lines, after].join('\n'), false).names.join(' ');
   expect(named(`KEY="${key.join('\n')}"`)).toBe('FIRST KEY LAST');
   expect(named(`KEY='${key.join('\n')}'`)).toBe('FIRST KEY LAST');
   expect(named(`KEY=${key.join('\n')}`)).toBe('FIRST KEY LAST'); // < Without quotes.
@@ -127,6 +127,10 @@ test('takes no part of a secret for a name', () => {
   expect(named('KEY=x', 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP====')).toBe('FIRST KEY LAST');
   expect(named('KEY="never closed', 'HUNTER=2')).toBe('FIRST KEY'); // < Rather too few names.
   expect(named("KEY=$'a", "HUNTER=2'")).toBe('FIRST KEY LAST');
+  // > Bash reads the second line as a part of the value, and other programs do not.
+  const unclear = { names: ['KEY', 'LAST'], unclear: 1 };
+  expect(namesIn('KEY=a"b\nHUNTER=x"\nLAST=1', false)).toEqual(unclear);
+  expect(named("KEY='a'", 'SOUP=b\r', 'SALT=c')).toBe('FIRST KEY SOUP SALT LAST');
 });
 
 test('takes nothing from a value of a script that goes on over several lines', () => {
@@ -154,23 +158,30 @@ test('takes nothing from a value of a script that goes on over several lines', (
     ["$$'\\", "'"],
     ['\\ #"', '"'],
     ['$((1 + 2))#"', '"'],
+    ['a\r#"', '"'],
     ['"<<E"\'', "E\n'"],
+    ['$(cat <<E"ND"', 'E\nexport HUNTER=3\nEND\n)'],
+    ['$(cat <<END\r', 'END\nexport HUNTER=3\nEND\r\n)'],
     ['$(cat <<A <<B', 'A\nexport HUNTER=3\nB\n)'],
     ['$(cat <<END', '  END\nexport HUNTER=3\nEND\n)'],
   ];
   for (const [start, end] of spread) {
     const script = ['export A=1', `export KEY=${start}`, ...inside, end, 'export B=1'].join('\n');
-    expect([start, namesIn(script, true), stepsIn(script)]).toEqual([start, ['A', 'KEY', 'B'], []]);
+    expect([start, namesIn(script, true).names, stepsIn(script)]).toEqual([
+      start,
+      ['A', 'KEY', 'B'],
+      [],
+    ]);
   }
-  expect(namesIn('export KEY=a\\\nHUNTER=2\nexport B=1', true)).toEqual(['KEY', 'B']);
+  expect(namesIn('export KEY=a\\\nHUNTER=2\nexport B=1', true).names).toEqual(['KEY', 'B']);
   const spaced = "read -r -d '' KEY <<'END OF'\nexport HUNTER=2\nEND OF\nexport B=1";
-  expect(namesIn(spaced, true)).toEqual(['B']);
+  expect(namesIn(spaced, true).names).toEqual(['B']);
   expect(stepsIn('KEYS=(\nuse flake\n)\nlog "it\nuse flake"\nuse nix # it\'s\nuse go')).toEqual([
     { command: 'use', given: 'nix' },
     { command: 'use', given: 'go' },
   ]);
   expect(
-    namesIn('export A B # both\ncat <<END\nexport C=1\nEND\ncat <<<x\nexport D=1', true),
+    namesIn('export A B # both\ncat <<END\nexport C=1\nEND\ncat <<<x\nexport D=1', true).names,
   ).toEqual(['A', 'B', 'D']);
 });
 

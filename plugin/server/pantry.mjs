@@ -108193,32 +108193,40 @@ var isExample = (file) => /\.(?:example|sample|template|dist)$/.test(file);
 var rank = (file) => isExample(file) ? 2 : isDirenv(file) ? 0 : 1;
 async function readOne(root, file) {
   const kind = isExample(file) ? "example" : isDirenv(file) ? "direnv" : "values";
-  const empty = { file, kind, names: [], steps: [] };
+  const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
     const found = await stat4(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
-      return { ...empty, names: [], steps: [], problem: "not a regular file" };
+      return { ...empty, problem: "not a regular file" };
     if (found.size > largestFile)
-      return { ...empty, names: [], steps: [], problem: "too large" };
+      return { ...empty, problem: "too large" };
     const text = await readFile6(where, "utf8");
     const direnv = isDirenv(file);
     const steps = direnv ? await shownSteps(root, file, stepsIn(text)) : [];
-    return { file, kind, names: namesIn(text, direnv), steps };
+    return { ...empty, ...namesIn(text, direnv), steps };
   } catch {
-    return { ...empty, names: [], steps: [], problem: "not readable" };
+    return { ...empty, problem: "not readable" };
   }
 }
 function namesIn(text, script) {
+  const commands = namesOn(commandLines(text), script);
+  if (script)
+    return { names: commands, unclear: 0 };
+  const settings = namesOn(settingLines(text), script);
+  const names = settings.filter((name) => commands.includes(name));
+  return { names, unclear: settings.length - names.length };
+}
+function namesOn(lines, script) {
   const names = new Set;
-  for (const line of script ? commandLines(text) : settingLines(text)) {
+  for (const line of lines) {
     const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
     if (exported)
       for (const name of exported[1].split(/\s+/))
         names.add(name);
-    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
+    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=/.exec(line);
     if (set && (!script || set[1]) && isName(set[2]))
       names.add(set[2]);
   }
@@ -108227,7 +108235,8 @@ function namesIn(text, script) {
 function commandLines(text) {
   const starts = [];
   let reading = { open: [], heredocs: [] };
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of text.split(`
+`)) {
     const { open, continued, heredocs } = reading;
     const here = isCode(open.at(-1)) && !continued ? heredocs[0] : undefined;
     if (here) {
@@ -108236,12 +108245,13 @@ function commandLines(text) {
       continue;
     }
     if (open.length === 0 && !continued)
-      starts.push(line);
+      starts.push(line.replace(/\r$/, ""));
     reading = readLine(line, reading);
   }
   return starts;
 }
 var isCode = (inside = "") => ["", "(", "$(", "`"].includes(inside);
+var heredoc = /^<<(?!<)(-?)[ \t]*((?:"[^"]*"|'[^']*'|\\.|[^ \t"'<>|&;()\\])+)/s;
 function readLine(line, { open: before, continued, heredocs }) {
   const open = [...before];
   const found = [...heredocs];
@@ -108293,13 +108303,14 @@ function readLine(line, { open: before, continued, heredocs }) {
         break;
       if (char === "(")
         open.push(char);
-      const marker = /^<<(?!<)(-?)[ \t]*(?:"([^"]*)"|'([^']*)'|\\?([^\s"'<>|&;()]+))/.exec(line.slice(at));
+      const marker = heredoc.exec(line.slice(at));
       if (marker) {
-        found.push({ marker: marker[2] ?? marker[3] ?? marker[4], indented: marker[1] === "-" });
+        const word = marker[2].replace(/"([^"]*)"|'([^']*)'|\\(.)/gs, "$1$2$3");
+        found.push({ marker: word, indented: marker[1] === "-" });
         at += marker[0].length - 1;
       } else if (line.startsWith("<<<", at))
         at += 2;
-      next = !marker && /[\s;&|()<>]/.test(char);
+      next = !marker && /[ \t;&|()<>]/.test(char);
     }
   }
   return { open, heredocs: found };
@@ -108368,7 +108379,7 @@ function variableLines(files, {
   most = variableLevels[0]
 } = {}) {
   const set = new Set(files.flatMap(({ kind, names }) => kind === "example" ? [] : names));
-  const lines = files.flatMap(({ file, kind, names, steps, problem }) => {
+  const lines = files.flatMap(({ file, kind, names, steps, unclear, problem }) => {
     if (problem)
       return wanted && !file.includes(wanted) ? [] : [`${file}: not read, ${problem}.`];
     const lacking = kind === "example" ? names.filter((name) => !set.has(name)) : names;
@@ -108381,7 +108392,8 @@ function variableLines(files, {
       return [
         shown.length ? `${file} also names ${list(shown, wanted, most)}. No file above sets ${shown.length === 1 ? "it" : "them"}.` : `${file}: the files above set everything that it names.`
       ];
-    return names.length || does.length ? [`${file}: ${shown.length ? list(shown, wanted, most) : "no variables"}`, ...does] : [];
+    const left = unclear ? ` (${unclear} left out, because a quote is unclear)` : "";
+    return names.length || does.length || unclear ? [`${file}: ${shown.length ? list(shown, wanted, most) : "no variables"}${left}`, ...does] : [];
   });
   if (!lines.length)
     return [];
