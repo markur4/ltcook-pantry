@@ -1,7 +1,7 @@
 /** Writes what is known about a name as text. A long answer gives up details, and counts them. */
 import { oneLine, type Block } from '../code/code.js';
 import { blockText, lengthOf, linesIn, plural, spanOf } from '../code/outline.js';
-import { holdsSecrets, isTest, type Source } from '../code/repository.js';
+import { holdsSecrets, isLockFile, isTest, type Source } from '../code/repository.js';
 import type { Kind } from './kinds.js';
 import type { Definition, Found, Link, Place, Places } from './places.js';
 import { patternOf, type Spellings } from './spelling.js';
@@ -487,7 +487,9 @@ function byKind(
   const { name, definitions } = found;
   const own = found.places.filter(({ file, line }) => view.allows(file, line));
   const mentioned = own.filter(isMention);
-  const places = [...mentioned, ...others.places].sort(
+  // > Where a file with secrets has another form of an everyday word is not said, only how often.
+  const guarded = ({ file }: { file: string }) => isWord(name) && holdsSecrets(file);
+  const places = [...mentioned, ...others.places.filter((place) => !guarded(place))].sort(
     (a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line,
   );
   if (places.length > MOST_BY_KIND) return {};
@@ -524,8 +526,20 @@ function byKind(
         ),
       ];
     });
+  const hidden = [...(spellings?.same ?? [])].flatMap(([form, files]): [string, number][] => {
+    const own = others.places.filter(
+      (place) => guarded(place) && files.get(place.file)?.includes(place.line),
+    );
+    return own.length > 0 ? [[form, own.length]] : [];
+  });
+  const built = (file: string, line: number) =>
+    (spellings?.generated.has(file) ?? false) && !isLockFile(file) && view.allows(file, line);
   const full = [
     ...written(true),
+    ...counted('other spellings in files that may hold secrets', new Map(hidden), view),
+    ...(spellings && !isWord(name)
+      ? formsIn('other spellings in generated files', spellings, { ...view, allows: built }, 0)
+      : []),
     ...(spellings
       ? counted('longer names that have it inside of another word', spellings.inside, view)
       : []),
@@ -653,7 +667,15 @@ export function unsearched(sources: readonly Source[], { allows }: View, what: s
     : [];
 }
 
-function spelled({ same, longer }: Spellings, view: View, level: Level): string[] {
+function spelled(spellings: Spellings, view: View, level: Level): string[] {
+  return [
+    ...formsIn('other spellings', spellings, view, level),
+    ...counted('longer names', spellings.longer, view),
+  ];
+}
+
+/** Where each other spelling stands. */
+function formsIn(title: string, { same }: Spellings, view: View, level: Level): string[] {
   const forms = [...same].map(([form, places]): [string, [string, number[]][]] => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -675,10 +697,7 @@ function spelled({ same, longer }: Spellings, view: View, level: Level): string[
           : `${plural(count, 'line')} in ${plural(places.length, 'file')}`;
       return `  ${form}: ${where}`;
     });
-  return [
-    ...(lines.length > 0 ? ['other spellings', ...lines] : []),
-    ...counted('longer names', longer, view),
-  ];
+  return lines.length > 0 ? [title, ...lines] : [];
 }
 
 function namedLike({ files }: Spellings, view: View): string[] {

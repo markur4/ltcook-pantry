@@ -41701,7 +41701,8 @@ function sourcesOf(output) {
 var holdsSecrets = (file) => /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf|\.s3cfg|\.\w+_history|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(file);
 var LARGEST = 512 * 1024;
 var foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\.cache)\//;
-var isGenerated = ({ file, text }) => foreign.test(file) || /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|pylock(?:\.[\w-]+)?\.toml|go\.sum)$/.test(file) || text.length > LARGEST || text.length / text.split(`
+var isLockFile = (file) => /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|pylock(?:\.[\w-]+)?\.toml|go\.sum)$/.test(file);
+var isGenerated = ({ file, text }) => foreign.test(file) || isLockFile(file) || text.length > LARGEST || text.length / text.split(`
 `).length >= 300;
 var isWritten = (source) => !holdsSecrets(source.file) && !isGenerated(source);
 var isTest = (file) => /(?:^|\/)(?:tests?|__tests__|specs?)\/|(?:^|\/)test_[^/]+$|(?:^|\/)conftest\.py$|[._-](?:test|spec)\.[^/]+$/.test(file);
@@ -42083,8 +42084,11 @@ function spellingsOf(sources, name) {
       const before = /[\p{L}\p{N}_$-]*$/u.exec(text.slice(Math.max(0, index - 60), index))?.[0];
       const after = /^[\p{L}\p{N}_$-]*/u.exec(text.slice(end, end + 60))?.[0];
       const written = `${before ?? ""}${match}${after ?? ""}`.replace(/\s+[*#>|;/-]*\s*/g, " ").replace(/^-+|-+$/g, "");
-      const form = written === name && match.includes(`
-`) ? `${name} (across two lines)` : written;
+      const across = written === name && match.includes(`
+`);
+      if (across && holdsSecrets(file))
+        continue;
+      const form = across ? `${name} (across two lines)` : written;
       generated ??= isGenerated(source);
       lineAt ??= lineCounter(text);
       const line = lineAt(index);
@@ -42430,7 +42434,8 @@ function byKind(found, spellings, others, view, most) {
   const { name, definitions } = found;
   const own = found.places.filter(({ file, line }) => view.allows(file, line));
   const mentioned = own.filter(isMention);
-  const places = [...mentioned, ...others.places].sort((a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line);
+  const guarded = ({ file }) => isWord(name) && holdsSecrets(file);
+  const places = [...mentioned, ...others.places.filter((place) => !guarded(place))].sort((a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line);
   if (places.length > MOST_BY_KIND)
     return {};
   const called = definitions[0]?.block.name ?? name;
@@ -42452,8 +42457,15 @@ function byKind(found, spellings, others, view, most) {
       ...files.flatMap(([file, lines]) => holdsSecrets(file) ? [`  ${titled(file, view)}:${hiddenIn(file, lines, spellings)}`] : placesIn(file, lines, withText ? pattern : undefined, view))
     ];
   });
+  const hidden = [...spellings?.same ?? []].flatMap(([form, files]) => {
+    const own = others.places.filter((place) => guarded(place) && files.get(place.file)?.includes(place.line));
+    return own.length > 0 ? [[form, own.length]] : [];
+  });
+  const built = (file, line) => (spellings?.generated.has(file) ?? false) && !isLockFile(file) && view.allows(file, line);
   const full = [
     ...written(true),
+    ...counted("other spellings in files that may hold secrets", new Map(hidden), view),
+    ...spellings && !isWord(name) ? formsIn("other spellings in generated files", spellings, { ...view, allows: built }, 0) : [],
     ...spellings ? counted("longer names that have it inside of another word", spellings.inside, view) : []
   ];
   const short = (isWord(name) ? [2] : [0, 2]).map((level) => [...written(false), ...spellings ? spelled(spellings, view, level) : []]).find((lines) => lengthOf(lines) <= most);
@@ -42539,7 +42551,13 @@ function unsearched(sources, { allows }, what) {
   const more = files.length > 5 ? `, and ${files.length - 5} more` : "";
   return files.length > 0 ? [`Not searched ${what}, because they may hold secrets: ${shown.join(", ")}${more}`] : [];
 }
-function spelled({ same, longer }, view, level) {
+function spelled(spellings, view, level) {
+  return [
+    ...formsIn("other spellings", spellings, view, level),
+    ...counted("longer names", spellings.longer, view)
+  ];
+}
+function formsIn(title, { same }, view, level) {
   const forms = [...same].map(([form, places]) => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -42552,10 +42570,7 @@ function spelled({ same, longer }, view, level) {
     const where = level < 2 ? places.slice(0, view.limit).map(([file, own]) => `${file}:${own.join(",")}`).join(", ") + (places.length > view.limit ? `, and ${places.length - view.limit} more files` : "") : `${plural(count, "line")} in ${plural(places.length, "file")}`;
     return `  ${form}: ${where}`;
   });
-  return [
-    ...lines.length > 0 ? ["other spellings", ...lines] : [],
-    ...counted("longer names", longer, view)
-  ];
+  return lines.length > 0 ? [title, ...lines] : [];
 }
 function namedLike({ files }, view) {
   const named = files.filter((file) => view.allows(file, 0));

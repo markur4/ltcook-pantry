@@ -529,8 +529,9 @@ test('every spelling of a name is listed, also across a line break and in new fi
   );
   expect(guarded.replaceAll('"s3cret"', '')).not.toContain('=s3cret');
   const word = await ask({ names: ['heat'] });
-  expect(word).toContain('.env:3: hidden, because the file may hold secrets. HEAT is in line 3');
-  expect(await ask({ names: ['oven state'] })).toContain('.env:1-2, 4: hidden, because');
+  expect(word).toContain('\nother spellings in files that may hold secrets: HEAT 1');
+  expect(word).not.toContain('.env:');
+  expect(await ask({ names: ['oven state'] })).toContain('.env:1-2: hidden, because');
   expect(await ask({ names: ['freezer'] })).toStartWith(
     'freezer: no file contains it in any spelling.',
   );
@@ -562,6 +563,7 @@ test('each place of a name is sorted by what it is there', async () => {
   );
   write('settings.yaml', 'oven_state: 1\nabout: Shows the oven-state here\n');
   write('pylock.toml', 'oven-state = 1\n');
+  write('dist/lamp.js', `\nvar ovenState;${' '.repeat(900)}\n`);
 
   const answer = await ask({ names: ['oven state'], code: 'none' });
   expect(answer).toStartWith('oven state: 3 lines in 2 files. Also 12 lines in ');
@@ -590,9 +592,11 @@ test('each place of a name is sorted by what it is there', async () => {
       'links to headings, 1 line',
       '  docs/guide.md:3: See [the lamp](#the-oven-state-lamp).',
       'web addresses, only counted: 1 line in 1 file',
+      'other spellings in generated files',
+      '  ovenState: dist/lamp.js:2',
       'longer names that have it inside of another word: covenstate 1',
       'files named like it: src/oven-state.ts',
-      'in generated files or data: pylock.toml 1 line',
+      'in generated files or data: dist/lamp.js 1 line, pylock.toml 1 line',
     ].join('\n'),
   );
 });

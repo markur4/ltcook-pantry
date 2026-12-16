@@ -429,7 +429,7 @@ the place stands under `may be called by`, or it gets a `?`. With `steps` it goe
 
 The list has every place. Where it would get too long, entries give up details, and the answer
 counts what it shortened. The places by group do so first. They lose their text and keep the numbers of
-their lines. If that is still too long, longer names are only counted. An agent therefore does not need a second search to be sure.
+their lines. If that is still too long, longer names are only counted, and other spellings are listed or counted. An agent therefore does not need a second search to be sure.
 
 An agent that does not know the name asks a question instead, and needs two calls. The first returns a
 short choice: functions that may fit, each with its place and a few words on what it does, and

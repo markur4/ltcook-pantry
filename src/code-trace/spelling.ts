@@ -47,9 +47,11 @@ export function spellingsOf(sources: readonly Source[], name: string): Spellings
       const written = `${before ?? ''}${match}${after ?? ''}`
         .replace(/\s+[*#>|;/-]*\s*/g, ' ')
         .replace(/^-+|-+$/g, '');
-      // > A search for the name itself does not see it across a line break.
-      const form =
-        written === name && match.includes('\n') ? `${name} (across two lines)` : written;
+      // > A search for the name itself does not see it across a line break. In a file that may
+      // > hold secrets it stays unseen, because the second line can start with one.
+      const across = written === name && match.includes('\n');
+      if (across && holdsSecrets(file)) continue;
+      const form = across ? `${name} (across two lines)` : written;
       generated ??= isGenerated(source);
       lineAt ??= lineCounter(text);
       const line = lineAt(index);
