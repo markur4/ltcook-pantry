@@ -21,7 +21,7 @@ function inspected() {
   };
 }
 
-/** A file of more than 4,000 characters, because a shorter one comes back whole. */
+/** Filler that makes `warm` long, so that its outline shows lines 5 to 70. */
 const filler = Array.from(
   { length: 60 },
   (_, at) => `  // stir slowly, and count to ${at}, then rest`,
@@ -54,7 +54,7 @@ const oven = [
 test('an outline shows classes, functions and their lines in place of the code', async () => {
   const { write, ask } = inspected();
   write('src/oven.ts', oven);
-  const outline = await ask('src/oven.ts');
+  const outline = await ask('src/oven.ts', { mode: 'structure' });
   expect(outline).toStartWith('src/oven.ts: 139 lines, ');
   expect(outline.split('\n').slice(1)).toEqual([
     '2-74 export class Stove extends Base implements Hot',
@@ -68,6 +68,71 @@ test('an outline shows classes, functions and their lines in place of the code',
   expect(found).toContain('2-74 export class Stove');
   expect(found).not.toContain('cook');
   expect(await ask('src/oven.ts', { match: 'soup' })).toContain('Nothing it declares contains');
+});
+
+test('a first look gives a short file whole, and a long one as its length and its functions', async () => {
+  const { write, ask } = inspected();
+  write('src/oven.ts', oven);
+  const short = await ask('src/oven.ts');
+  expect(short).toStartWith('src/oven.ts: 139 lines, ');
+  expect(short).toContain('\n139 | export const cook = (dish: string) =>');
+  // > No parser knows this file, but it opens like any other.
+  write('justfile', 'cook:\n    echo soup\n');
+  expect(await ask('justfile')).toBe(
+    'justfile: 2 lines, 20 characters.\n1 | cook:\n2 |     echo soup',
+  );
+  write('notes', 'salt\n'.repeat(9_000));
+  expect(await ask('notes')).toMatch(
+    /^notes: 9,000 lines, 45,000 characters\.\n1 \| salt[^]+\nThe rest, lines \d+-9000, is not shown\.\nRead on with `lines`/,
+  );
+  expect(await ask('notes', { lines: { start: 8_999, end: 9_000 } })).toBe(
+    'notes:8999-9000\n8999 | salt\n9000 | salt',
+  );
+  write('src/long.ts', `${oven}\n${'// salt and pepper\n'.repeat(1_000)}`);
+  const long = await ask('src/long.ts');
+  expect(long).toContain('5-70 async warm(');
+  expect(long).not.toContain('stir slowly');
+  expect(long).toContain('in one call with `names`');
+});
+
+test('short functions leave their space to the long ones that are read with them', async () => {
+  const { write, ask } = inspected();
+  const body = (count: number) => '  // stir slowly and wait\n'.repeat(count);
+  write(
+    'src/menu.ts',
+    ['a', 'b', 'c', 'd'].map((name) => `function ${name}() {\n${body(2)}}\n`).join('') +
+      `function long() {\n${body(500)}}\n`,
+  );
+  const all = await ask('src/menu.ts', { names: ['a', 'b', 'c', 'd', 'long'] });
+  expect(all).not.toContain('is not shown');
+  const tight = await ask('src/menu.ts', {
+    names: ['long', 'a', 'b', 'c', 'd'],
+    maxOutputTokens: 2_000,
+  });
+  expect(tight.match(/is not shown/g)).toHaveLength(1);
+  expect(tight.length).toBeGreaterThan(5_000);
+});
+
+test('text whose name tells no language is read by its lines, and takes no parts of code', async () => {
+  const { write, ask } = inspected();
+  write('notes', 'salt\n'.repeat(9_000));
+  const parts = [{ names: ['salt'] }, { around: 40 }, { match: 'pepper' }, { mode: 'structure' }];
+  for (const part of parts) {
+    expect(await ask('notes', part)).toBe(
+      'notes has no known format or language, so names, around, match and structure do not apply. Read it with `lines`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.',
+    );
+  }
+  expect(await ask('notes', { lines: { start: 40, end: 41 } })).toBe(
+    'notes:40-41\n40 | salt\n41 | salt',
+  );
+});
+
+test('one line longer than the answer is cut, so that it cannot fill the answer', async () => {
+  const { write, ask } = inspected();
+  write('payload', 'x'.repeat(60_000));
+  const answer = await ask('payload');
+  expect(answer.length).toBeLessThan(12_500);
+  expect(answer).toContain('The rest of line 1 is not shown.');
 });
 
 test('names read single functions, and a wrong name says what there is', async () => {
@@ -248,19 +313,21 @@ ${filler.join('\n')}
     're-exports Stove from kitchen.stove',
   );
   // > The list of one file says the same, and a file may have nothing else.
-  const file = await ask('src/menu.ts');
+  const file = await ask('src/menu.ts', { mode: 'structure' });
   expect(file).toEndWith(['7-10 export function serve()', ...inside].join('\n'));
-  expect(await ask('src/menu.ts', { maxOutputTokens: 256 })).toEndWith(
+  expect(await ask('src/menu.ts', { mode: 'structure', maxOutputTokens: 256 })).toEndWith(
     '7-10 export function serve()\n' + inside.join('\n'),
   );
   const names = Array.from({ length: 200 }, (_, at) => `dish${at}`).join(', ');
   write('src/long.ts', `export { ${names} } from './menu.js';\n${oven}`);
   const long = await ask('src/long.ts', { maxOutputTokens: 400 });
   expect(long).toContain('const step = () =>');
-  expect(long).toEndWith('Short constants and re-exports are left out.');
+  expect(long).toContain('\nShort constants and re-exports are left out.\nRead all the functions');
   expect(await ask('src/menu.ts', { match: 'portion' })).toContain('4 export const portions');
   write('src/index.ts', `export * from './menu.js';\n${filler.join('\n').repeat(2)}\n`);
-  expect(await ask('src/index.ts')).toEndWith('\nre-exports * from ./menu.js');
+  expect(await ask('src/index.ts', { mode: 'structure' })).toEndWith(
+    '\nre-exports * from ./menu.js',
+  );
 });
 
 test('a folder names every other file that Git knows, and says when there is none', async () => {
@@ -350,11 +417,11 @@ test('a large folder gives up details in steps, and says which', async () => {
 test('a script without an extension is read by the language in its first line', async () => {
   const { write, ask } = inspected();
   write('bin/serve', `#!/usr/bin/env bash\nserve() {\n${'  echo soup\n'.repeat(500)}}\nserve\n`);
-  const outline = await ask('bin/serve');
+  const outline = await ask('bin/serve', { mode: 'structure' });
   expect(outline).toContain('Read by its lines, without a parser.');
   expect(outline).toContain('\n2-503 serve()');
   write('bin/notes', 'soup\n'.repeat(1_000));
-  expect(await ask('bin/notes')).toContain('neither a format nor a programming language');
+  expect(await ask('bin/notes')).toStartWith('bin/notes: 1,000 lines, 5,000 characters.\n1 | soup');
 });
 
 test('inputs for data are refused for code, and those for code are refused for data', async () => {

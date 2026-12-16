@@ -17,6 +17,28 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.36.0] - 2026-12-16
+
+### ✨ Added
+
+- `file_inspect` opens any text file, also one whose name tells no format, such as a `justfile`. Before, it refused
+  those of 4,000 characters and more.
+
+### 🛠️ Changed
+
+- `file_inspect` is meant as the first look at a file whose length you do not know, in place of `wc -l` and `cat`. Code
+  and other text under 12,000 characters come back whole, with line numbers. Longer code comes back as its length and its
+  functions, as before. `mode: "structure"` lists the functions of a short file too. In a small test in auto mode,
+  both runs of Opus 5.5 started with it. The one with version 0.32.0 did not.
+- Claude Code always shows the description of `file_inspect`. This costs about 1,200 tokens in every session.
+- `file_inspect` reads up to 30 functions in one call, before 12, and has twice the space for them. Short functions
+  leave their space to long ones, so fewer are cut. For code, `maxOutputTokens` allows 10,000, before 4,000.
+
+### 🐛 Fixed
+
+- A single line that is longer than the answer, as in minified code, is cut in `file_inspect` and `code_trace`. Before, it came
+  back whole.
+
 ## [0.35.0] - 2026-12-16
 
 ### 🛠️ Changed

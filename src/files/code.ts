@@ -31,19 +31,58 @@ export function aboutCode(file: string, text: string, part: Part, most: number):
   const last = linesIn(text);
   const count = names.length + (around === undefined ? 0 : 1) + (lines ? 1 : 0);
   if (count === 0) return outlineOf(source, most, match);
-  const each = Math.floor(most / count);
   const beyond = (line: number) => `${file} has ${plural(last, 'line')}, and none is ${line}.`;
-  return [
-    ...names.map((name) => named(source, name, each)),
+  const parts = [
+    ...names.flatMap((name) => named(source, name)),
     ...(around === undefined
       ? []
-      : [around > last ? beyond(around) : aroundLine(source, around, each)]),
-    ...(lines ? [lines.start > last ? beyond(lines.start) : between(source, lines, each)] : []),
-  ].join('\n\n');
+      : [(room: number) => (around > last ? beyond(around) : aroundLine(source, around, room))]),
+    ...(lines
+      ? [
+          (room: number) =>
+            lines.start > last ? beyond(lines.start) : between(source, lines, room),
+        ]
+      : []),
+  ];
+  return shared(parts, most).join('\n\n');
+}
+
+/**
+ * Each part with a share of the space. A part that needs less than its share leaves the rest to the
+ * longer ones, so that a short function beside a long one does not cost the reader another call.
+ */
+function shared(parts: readonly ((room: number) => string)[], most: number): string[] {
+  const whole = parts.map((part) => part(Infinity));
+  const texts = [...whole];
+  let left = most;
+  const byLength = whole.map((_, at) => at).sort((a, b) => whole[a]!.length - whole[b]!.length);
+  byLength.forEach((at, done) => {
+    const room = Math.floor(left / (byLength.length - done));
+    if (whole[at]!.length + 2 > room) texts[at] = parts[at]!(room);
+    left -= texts[at]!.length + 2;
+  });
+  return texts;
+}
+
+/** A text with line numbers: whole, some of its lines, or its length and its beginning. */
+export function openText(
+  file: string,
+  text: string,
+  most: number,
+  lines?: { start: number; end: number },
+): string {
+  const last = linesIn(text);
+  if (lines) {
+    if (lines.start > last)
+      return `${file} has ${plural(last, 'line')}, and none is ${lines.start}.`;
+    return between({ file, text }, lines, most);
+  }
+  const head = `${file}: ${plural(last, 'line')}, ${text.length.toLocaleString('en-US')} characters.`;
+  return cutLines(head, numbered(text, 1, last), 1, most);
 }
 
 function between(
-  { file, text }: CodeFile,
+  { file, text }: Pick<CodeFile, 'file' | 'text'>,
   { start, end }: { start: number; end: number },
   most: number,
 ) {
@@ -51,10 +90,10 @@ function between(
   return cutLines(`${file}:${spanOf({ start, end: to })}`, numbered(text, start, to), start, most);
 }
 
-function named(source: CodeFile, name: string, most: number): string {
+function named(source: CodeFile, name: string): ((room: number) => string)[] {
   const blocks = blocksNamed(source.code, name);
   if (blocks.length > 0)
-    return blocks.map((block) => blockText(source, block, most / blocks.length)).join('\n\n');
+    return blocks.map((block) => (room: number) => blockText(source, block, room));
   const own = name.split('.').at(-1)!.toLowerCase();
   const listed = (found: readonly Block[]) =>
     [...new Set(found.map((block) => `${block.path} ${spanOf(block)}`))].join(', ');
@@ -68,7 +107,10 @@ function named(source: CodeFile, name: string, most: number): string {
       : top.length > 0
         ? ` It has ${listed(top.slice(0, 40))}.`
         : '';
-  return `${source.file} declares nothing named ${name}.${hint} To find ${name} elsewhere, use code_trace.`;
+  return [
+    () =>
+      `${source.file} declares nothing named ${name}.${hint} To find ${name} elsewhere, use code_trace.`,
+  ];
 }
 
 /** What the code files of a folder declare. */

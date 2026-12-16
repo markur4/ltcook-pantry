@@ -830,12 +830,37 @@ place in the pantry are in the
 - **Where it does not help:** Haiku searched again in every run and read as much as before.
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
   parts first, so none of them lost methods or names. The instructions have 136 more characters.
-- **Alternative:** Show the description from the start, as for `code_trace`. It costs about 1,100 tokens in
-  every session, and for folders the instructions were enough.
+- **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were
+  enough. For long files they were not, so version 0.36.0
+  [does it](#make-file_inspect-the-first-look-at-a-file).
 - **Limits:** Two folders, few runs, and the re-exports came after the test. In auto mode, Claude Code 2.1.332
   and later can tell the model to read files with `cat`, `sed -n` and `grep`. All 8 agents still listed the folder with
   the tool, but none of 10 used it for questions about named files
   ([results](../evals/RESULTS.md#file_inspect-in-auto-mode-2026-12-16)).
+- **Agreed by the owner** on 2026-12-16.
+
+### Make `file_inspect` the first look at a file
+
+- **Context:** In auto mode, agents read named files with `cat` and `sed`, and not with `file_inspect`. A draft that reads
+  several files in one call, and a command for the shell, changed nothing
+  ([issue 86](https://github.com/markur4/ltcook-pantry/issues/86)). But an agent does not know how long a file is before it opens
+  it, and many began with `wc -l`. The owner saw that the tool can answer this question.
+- **Decision:** The instructions name the tool as the first look at any file. It gives the length in every case. Code and text
+  under 12,000 characters come back whole and with line numbers, so that this first look costs no second
+  call. Longer code comes back as the list of its functions.
+- **Always in view:** Claude Code shows the description from the start. With the instruction alone, Opus 5.5 took the
+  shell, probably because it would have had to load the tool first. This costs about 1,200 tokens in every session.
+- **Any text opens,** also a `justfile` or a file without a known ending. A first look that refuses files would not be
+  trusted. A file that is no text is still refused.
+- **More room for functions:** A call with `names` may return about 24,000 characters, twice as many as a list. A part that
+  needs less leaves the rest to the longer ones.
+- **What changed:** A short code file no longer comes back as a list. `mode: "structure"` gives that list. Short text has line
+  numbers now, and short data still comes back as it is.
+- **Evidence:** Both runs of Opus and all five of Haiku 5.5 started with the tool, before 0 of 1 and 1 of 3. In the one
+  file that Opus read with both versions, it needed 6 steps in place of 10 and read half as much
+  ([results](../evals/RESULTS.md#file_inspect-as-the-first-look-at-a-long-file-2026-12-16)).
+- **Limits:** Few runs and two files. Opus used the list as a map and read the functions with `sed`. Whether agents choose the
+  tool in real sessions is [to be counted](https://github.com/markur4/ltcook-pantry/issues/65).
 - **Agreed by the owner** on 2026-12-16.
 
 ### Explore structured files with LTCook's file explorer
@@ -849,8 +874,9 @@ place in the pantry are in the
   sections, searches, filters, profiles columns and aggregates numbers. Answers are JSON with
   the path and the source lines of each value, and a `cursor` continues a long one.
 - **What the pantry changes:**
-  - A file under 4,000 characters comes back whole when the call names only the file. An
-    overview of it can be longer than the file.
+  - A data file or document under 4,000 characters comes back whole when the call names only the file. An
+    overview of it can be longer than the file. Code and other text have
+    [a higher limit](#make-file_inspect-the-first-look-at-a-file).
   - A path may be short, as in `packages["node_modules/yaml"].version` or
     `package[name=pydantic].version`. `section` reads a Markdown section by its heading.
   - A path that leads nowhere is answered with the place where it stopped and what is there.
