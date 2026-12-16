@@ -7,6 +7,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import manifest from '../../package.json' with { type: 'json' };
 import { createTurns } from '../deliver/checkout.js';
 import { createDeliverEngine } from '../deliver/engine.js';
@@ -16,7 +17,11 @@ import { createDevRoutinesTool } from '../dev-routines/tool.js';
 import { createRun, excerpt, locate } from '../place/run.js';
 import { repositoryState } from '../repository/state.js';
 import { worktreeHook } from '../worktree/hook.js';
+import { createCrawl4ai } from '../web/crawl4ai.js';
+import { createWebReader } from '../web/reader.js';
 import { createSearxng, webAvailable } from '../web/searxng.js';
+import { createWebStore } from '../web/pages.js';
+import { createPublicCodeTools } from '../web/public-code/tools.js';
 import { createWebTools } from '../web/tools.js';
 import { createWorktreeTools } from '../worktree/tools.js';
 import { instructions, webInstructions } from './instructions.js';
@@ -51,7 +56,7 @@ else {
       ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
       // > Without an address or a container engine, the web tools would fail in every session.
-      ...(web ? createWebTools(createSearxng({ run })) : []),
+      ...(web ? webTools() : []),
     ],
     workspace,
     version: manifest.version,
@@ -66,6 +71,27 @@ else {
     onUnexpectedError,
   });
   await server.connect(new StdioServerTransport());
+}
+
+function webTools() {
+  const reader = createWebReader({
+    launcher: {
+      command: process.execPath,
+      entrypoint: fileURLToPath(new URL('./web.mjs', import.meta.url)),
+    },
+    crawl4ai: createCrawl4ai({ run }),
+    allowRanges: process.env.PANTRY_WEB_ALLOW_RANGES,
+  });
+  // > The web program and its folder must not outlive the server. The harness closes standard
+  // > input first. A running commit or push still ends on its own.
+  process.stdin.once('end', () => void reader.close().catch(() => {}));
+  process.once('SIGTERM', () => process.exit(143));
+  process.once('SIGINT', () => process.exit(130));
+  const store = createWebStore();
+  return [
+    ...createWebTools(createSearxng({ run }), reader, store),
+    ...createPublicCodeTools(run, store),
+  ];
 }
 
 /**

@@ -101,9 +101,10 @@ function collectResults(data, filters, limit) {
         typeof item.content === 'string' ? item.content.slice(0, MAX_SOURCE_SNIPPET_LENGTH) : '',
     });
   }
-  const answers = Array.isArray(data.answers)
-    ? data.answers.filter((answer) => typeof answer === 'string')
-    : [];
+  // > SearXNG sends an answer as text or, in newer versions, as an object that holds the text.
+  const answers = (Array.isArray(data.answers) ? data.answers : [])
+    .map((answer) => (typeof answer === 'string' ? answer : answer?.answer))
+    .filter((answer) => typeof answer === 'string');
   return {
     results: [...results.values()],
     answer: answers.join('\n').trim().slice(0, MAX_SOURCE_SNIPPET_LENGTH),
@@ -193,6 +194,7 @@ export async function searchSearxng(config, queries, args, signal) {
       q: [query, allowed, ...blocked].filter(Boolean).join(' '),
       format: 'json',
       ...(args.recencyFilter && { time_range: args.recencyFilter }),
+      ...(args.language && { language: args.language, safesearch: '0' }),
     };
     const entry = { query, provider: 'searxng', results: [], answer: '' };
     try {

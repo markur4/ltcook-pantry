@@ -19,8 +19,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "defuddle": "0.19.13",
-    "linkedom": "0.18.15",
+    "pi-web-access": "0.47.0",
+    "typebox": "1.3.27",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -33,5 +33,8 @@
     "skills": [
       "./plugin/skills"
     ]
+  },
+  "patchedDependencies": {
+    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch"
   }
 }

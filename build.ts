@@ -8,6 +8,23 @@ import path from 'node:path';
 
 const root = import.meta.dir;
 
+/** License texts for packages that ship none, as they stand in a later version of each. */
+const licenseTexts: Record<string, string> = {
+  'boolbase 1.0.0': `Copyright (c) 2014-2015, Felix Boehm <me@feedic.com>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`,
+};
+
 /** The built files by their path in the repository. */
 export async function build(): Promise<Record<string, string>> {
   const built = await Bun.build({
@@ -15,13 +32,26 @@ export async function build(): Promise<Record<string, string>> {
     target: 'node',
     metafile: true,
   });
+  // > LTCook's web tools run as a program of their own, away from the keys of the harness.
+  const web = await Bun.build({
+    entrypoints: [path.join(root, 'src/web/ltcook/web-mcp.mjs')],
+    target: 'node',
+    metafile: true,
+    minify: { whitespace: true, syntax: true },
+    // > Only the extension for Pi uses the first, and the settings turn PDF files off.
+    external: ['@earendil-works/*', 'unpdf'],
+  });
   return {
     'plugin/server/pantry.mjs': await built.outputs[0]!.text(),
+    'plugin/server/web.mjs': await web.outputs[0]!.text(),
     'plugin/LICENSE': await Bun.file(path.join(root, 'LICENSE')).text(),
     'plugin/skills/glossary/SKILL.md': glossary(
       await Bun.file(path.join(root, 'docs/Explanations.md')).text(),
     ),
-    'plugin/THIRD_PARTY_NOTICES.md': await notices(Object.keys(built.metafile!.inputs)),
+    'plugin/THIRD_PARTY_NOTICES.md': await notices([
+      ...Object.keys(built.metafile!.inputs),
+      ...Object.keys(web.metafile!.inputs),
+    ]),
   };
 }
 
@@ -63,19 +93,32 @@ export async function notices(files: readonly string[]): Promise<string> {
       const at = path.resolve(root, folder);
       const { name, version, license } = await Bun.file(path.join(at, 'package.json')).json();
       const texts = (await readdir(at)).filter((file) => /^(?:licen[cs]e|notice)/i.test(file));
-      if (texts.length === 0) throw new Error(`${name} ships no license text.`);
+      const known = licenseTexts[`${name} ${version}`];
+      if (texts.length === 0 && !known) throw new Error(`${name} ships no license text.`);
       const read = await Promise.all(
         texts.sort().map((file) => Bun.file(path.join(at, file)).text()),
       );
-      const text = read.map((each) => each.replaceAll('\r\n', '\n').trim()).join('\n\n');
+      const text = (texts.length ? read : [known!])
+        .map((each) => each.replaceAll('\r\n', '\n').trim())
+        .join('\n\n');
       return `## ${name} ${version}\n\nLicense: ${license}\n\n\`\`\`text\n${text}\n\`\`\`\n`;
     }),
   );
   return [
     '# Third-party notices\n',
-    '`server/pantry.mjs` contains the packages below. `bun run build` writes this file.\n',
+    '`server/pantry.mjs` and `server/web.mjs` contain the packages below. `bun run build` writes this file.\n',
     ...sections.sort(),
+    await copiedNotice(),
   ].join('\n');
+}
+
+/** `src/web/public-code/` is a copy, so no package in the bundle brings its licenses. */
+async function copiedNotice(): Promise<string> {
+  const folder = path.join(root, 'src/web/public-code');
+  const texts = await Promise.all(
+    ['LICENSE', 'THIRD_PARTY_NOTICES.md'].map((file) => Bun.file(path.join(folder, file)).text()),
+  );
+  return `## @nicknisi/pi-codesearch 0.3.4\n\nLicense: MIT\n\n\`\`\`text\n${texts.map((text) => text.trim()).join('\n\n')}\n\`\`\`\n`;
 }
 
 if (import.meta.main)

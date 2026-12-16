@@ -65,15 +65,16 @@ test('the packaged server merges a branch and lists dev routines in the project 
       ),
       ...['git_worktree_create', 'git_worktree_remove', 'dev_routines_list'],
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
+      ...['web_code_search', 'web_code_fetch'],
     ]);
     // > The instructions reach every session. A tool they name must exist.
     // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
     const named = client
       .getInstructions()
-      ?.match(/\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|file|web)_[a-z]+\b/g);
+      ?.match(/\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|file|web)_[a-z_]+\b/g);
     expect(named?.join(' ')).toBe(
       'dev_routines_list git_worktree_create git_worktree_remove git_deliver_status ' +
-        'web_search web_fetch web_content web_verify',
+        'web_search web_fetch web_content web_verify web_code_search web_code_fetch',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
     // > The research subagent may name only tools that the server offers.

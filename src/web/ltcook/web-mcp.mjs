@@ -1,3 +1,7 @@
+/**
+ * LTCook's web tools as a program of their own, which keeps the keys and tokens of the harness
+ * away from them. Copied from LTCook. `PROVENANCE.md` lists what the pantry changed.
+ */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -74,6 +78,17 @@ const enabledTools = webDefinitions.filter(
   ({ name }) => settings.enabledTools[toolBindings[name].coreName],
 );
 
+/** Whole pages for a caller that stores them itself. */
+function wholePages(pages) {
+  return pages.map(({ url, title, content, status, error }) => ({
+    url,
+    title: title ?? '',
+    content: content ?? '',
+    ...(status && { status }),
+    ...(error && { error }),
+  }));
+}
+
 function errorResult(text) {
   return { content: [{ type: 'text', text }], isError: true };
 }
@@ -107,7 +122,8 @@ async function search(args, signal) {
       ([engine, reason]) => `Query ${index + 1}: ${engine} (${reason.replaceAll('_', ' ')})`,
     ),
   );
-  if (!diagnostics.length && markToolError(result).isError)
+  // > With `fullText`, each query carries its own error.
+  if (!args.fullText && !diagnostics.length && markToolError(result).isError)
     return errorResult(result.content[0].text);
   const { responseId, fetchId } = result.structuredContent;
   return {
@@ -120,11 +136,13 @@ async function search(args, signal) {
     structuredContent: {
       responseId,
       ...(fetchId && { fetchId }),
-      queries: responses.map(({ error, results, issues }, index) => {
+      ...(args.fullText && { pages: wholePages(inlineContent ?? []) }),
+      queries: responses.map(({ error, results, answer, issues }, index) => {
         const query = queries[index];
         return {
           query,
           ...(error ? { error } : { sources: results }),
+          ...(!error && answer && { answer }),
           ...(issues.length && {
             engineIssues: issues.map(([engine, reason]) => ({ engine, reason })),
           }),
@@ -135,7 +153,7 @@ async function search(args, signal) {
 }
 
 async function fetchPage(args, signal) {
-  const { findText, findMode = 'case-insensitive', ...fetchArgs } = args;
+  const { findText, findMode = 'case-insensitive', fullText, ...fetchArgs } = args;
   const mode = fetchArgs.mode ?? settings.fetchModes.defaultMode;
   if (mode !== 'readable' && mode !== 'raw')
     return errorResult('The LTCook web fetch mode must be readable or raw.');
@@ -143,6 +161,9 @@ async function fetchPage(args, signal) {
     await core.fetchContent({ ...fetchArgs, mode }, signal),
   );
   const responseId = structuredContent?.responseId;
+  // > A page that failed is an answer too: the caller may start Crawl4AI and ask again.
+  if (fullText && structuredContent?.urls?.length)
+    return { content, structuredContent: { pages: wholePages(structuredContent.urls) } };
   if (isError) return { content, isError };
   const stored = responseId ? { responseId } : {};
   if (findText === undefined) return { content, structuredContent: stored };

@@ -1,0 +1,17 @@
+diff --git a/extract.ts b/extract.ts
+index c958782dd414f0eb4176e27587ba9b14f389da74..62f7e15c98e3178a33c0f5df99cc6153c19ff8ec 100644
+--- a/extract.ts
++++ b/extract.ts
+@@ -1522,6 +1522,12 @@ async function extractViaHttp(
+ 
+ 		const { parseHTML } = await import("linkedom");
+ 		const { document } = parseHTML(text);
++		// ltcook-pantry: Readability completes relative links from the document's address, which linkedom takes from <base>.
++		const pageAddress = response.url || url;
++		const declaredBase = document.querySelector("base[href]");
++		const base = declaredBase ?? document.createElement("base");
++		base.setAttribute("href", URL.parse(declaredBase?.getAttribute("href") ?? "", pageAddress)?.href ?? pageAddress);
++		if (!declaredBase) document.head?.prepend(base);
+ 		const documentTitle = document.title?.trim() ?? "";
+ 		const declaredLinks = discoverDeclaredWebLinks(
+ 			document as unknown as Document,

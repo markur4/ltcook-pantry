@@ -45,7 +45,7 @@ test('Claude Code, Codex and Pi read the skills from the same folder', async () 
   // > the `pi` key of package.json.
   const shared = path.join(plugins[0].source, 'skills');
   expect(pi.skills.map((folder: string) => path.normalize(folder))).toEqual([shared]);
-  for (const skill of ['design', 'plan', 'goal', 'glossary'])
+  for (const skill of ['design', 'plan', 'goal', 'glossary', 'web-lookup', 'web-explore'])
     expect(existsSync(path.join(root, shared, skill, 'SKILL.md'))).toBe(true);
 });
 
