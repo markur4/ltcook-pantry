@@ -73,7 +73,7 @@ test('the session-start hook prints the overview and the repository state', asyn
       'package.json, run with: npm run <script>',
       '    simmer',
       '',
-      'Refresh this overview, or only some `parts` of it, with the repo_env_overview tool.',
+      'Refresh or filter this overview, or only some `parts` of it, with the repo_env_overview tool.',
       '',
     ]);
     expect(start(place, '').stdout).toMatch(/^Programs found: .*\bnode\b/m);

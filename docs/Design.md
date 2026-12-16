@@ -500,6 +500,9 @@ place in the pantry are in the
 - **The session that asks:** It is busy too, and must not appear as another agent. The hook
   receives the session's ID. The tool does not, and the ID changes with `/clear`, so the tool
   leaves out the session whose process has started it.
+- **Marked as read-only:** The tool changes no file of the checkout. `state` updates the
+  remote-tracking branches that it compares, as the hook does at every session start without
+  asking. An approval for each look would keep agents from looking.
 - **Ask first, then fetch:** The hook first asks the remote for the newest commit of each
   branch, which took 0.8 s for a repository of 280 MB. It then fetches only the branches that
   it compares, for at most 5 s. In that repository the fetch of `main` alone took 25 s, so no

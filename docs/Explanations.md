@@ -191,12 +191,13 @@ that a document answers its question. The pantry therefore shows it an overview 
   direnv's hook. Plain `bash -c`, which agents often use, has no such hook, and can then run
   another Python than your terminal. The overview names the command that always loads it.
 - **Every part is on by default.** [`PANTRY_OVERVIEW_SKIP`](References.md#environment-variables)
-  switches single parts off. An agent that names such a part in `parts` still gets it: the
-  variable saves room in every session, and it does not hide anything.
+  switches single parts off, which saves room in every session. An agent that names such a
+  part in `parts` still gets it.
 - **It stays short.** When the text gets too long, the headings of the documents go first, and
   then the comments and parameters of the dev routines. Headings come back where this leaves
-  room. The variables never take more than 40 % of the space, unless they are the only part.
-  The text then says that the tool shows more, and the tool says that fewer parts show more.
+  room. The variables never take more than 40 % of the space, unless the dev routines are left
+  out and no documents are shown. When something is missing, the text says that the tool shows
+  more, and the tool says that fewer parts show more.
 
 The [example](EXAMPLES.md#the-overview-without-claude-code) shows a complete text, and the
 [Design](Design.md#show-the-repository-and-its-environment-in-one-overview) has the reasons.

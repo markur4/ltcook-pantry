@@ -238,7 +238,7 @@ scripts/*.py, run with: python3 scripts/<file>
 Documents with their sections. To read one section, call file_inspect with `file` and `section`.
 docs/guides.md: Light the stove; Clean the oven
 
-Refresh this overview, or only some `parts` of it, with the repo_env_overview tool.
+Refresh or filter this overview, or only some `parts` of it, with the repo_env_overview tool.
 ```
 
 The list of programs is shortened here. The comment above a recipe or at the top of a script

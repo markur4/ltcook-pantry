@@ -344,7 +344,7 @@ test('the tool shows only the parts that it is asked for, with more room for eac
   const all = await call({});
   expect(all).toContain('KITCHEN_SHELF_NAME_39 and 260 more');
   expect(all).not.toContain('State of this repository');
-  for (const parts of [[], ['dishes']]) expect(call({ parts })).rejects.toThrow();
+  for (const parts of [[], ['dishes']]) await expect(call({ parts })).rejects.toThrow();
 });
 
 test('the tool says how to see more when its answer is shortened', async () => {
@@ -369,7 +369,7 @@ test('a part that has nothing to show says so when it is asked for', async () =>
   const where = `in ${at()} or at the root of its repository`;
   expect(await ask({ ...filled, run, at }, { parts: ['variables', 'docs', 'routines'] })).toEqual([
     `No variables were found in an \`.envrc\` or \`.env\` file ${where}.`,
-    `No documents were found below \`docs/\` ${where}.`,
+    `No folder \`docs/\`, \`doc/\` or \`documentation/\` with documents was found ${where}.`,
     expect.stringContaining(`No dev routines were found ${where}: `),
   ]);
   const parts = ['programs', 'variables', 'docs'];
@@ -378,6 +378,10 @@ test('a part that has nothing to show says so when it is asked for', async () =>
     'No variable matches "saffron".',
     'No document or heading matches "saffron".',
   ]);
+  const many = Array.from({ length: 152 }, (_, index) => [`docs/menu-${index}.md`, '']);
+  expect(await ask(repository(Object.fromEntries(many)), { parts, filter: 'saffron' })).toContain(
+    'No document or heading matches "saffron". 2 more documents were not looked at.',
+  );
   expect(await ask(filled, { parts: ['state'] })).toEqual([
     expect.stringContaining(`The state of ${filled.at()} could not be read. `),
   ]);

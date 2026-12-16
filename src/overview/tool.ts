@@ -58,12 +58,13 @@ export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = pr
       'and comments, package scripts, the commands of a Python project, and the scripts in ' +
       '`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs ' +
       'it from this session. Call it before you write a script or a long shell command, and when ' +
-      'the overview from the session start is gone, was shortened or is out of date. With ' +
-      '`parts: ["state"]` it shows what others are doing in the repository now: new commits on ' +
-      'the remote, worktrees, open pull requests and busy agents. It beats ' +
+      'the overview from the session start is gone, was shortened, needs a filter or is out of ' +
+      'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' +
+      'commits on the remote, worktrees, open pull requests and busy agents. It beats ' +
       'looking yourself: modules are resolved, private recipes are hidden, no secret is shown, ' +
-      'and no code of the repository runs. It only lists. Start a dev routine with your shell ' +
-      'tool. For the checks and comments of one pull request, use git_deliver_status.',
+      'and no code of the repository runs. It only lists: start a dev routine with your shell ' +
+      'tool. It changes no file, and `state` only fetches the branches that it compares. For the ' +
+      'state of one branch with its pull request, checks and comments, use git_deliver_status.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
 
@@ -133,9 +134,9 @@ function nothing(
         : `No variables were found in an \`.envrc\` or \`.env\` file in ${where}.`;
     case 'docs':
       if (documentLines(docs, 'names', wanted).length) return undefined;
-      return wanted && docs.documents.length
-        ? `No document or heading matches "${filter}".`
-        : `No documents were found below \`docs/\` in ${where}.`;
+      if (!docs.documents.length)
+        return `No folder \`docs/\`, \`doc/\` or \`documentation/\` with documents was found in ${where}.`;
+      return `No document or heading matches "${filter}".${docs.more ? ` ${docs.more} more documents were not looked at.` : ''}`;
     case 'routines':
       // > With a filter, the list itself says that nothing matches.
       return !routines || wanted || listDevRoutines(routines)

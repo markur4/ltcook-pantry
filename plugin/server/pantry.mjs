@@ -48677,7 +48677,7 @@ var input3 = strictObject({
 function createOverviewTool(run, environment = process.env) {
   return {
     name: "repo_env_overview",
-    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened or is out of date. With " + '`parts: ["state"]` it shows what others are doing in the repository now: new commits on ' + "the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists. Start a dev routine with your shell " + "tool. For the checks and comments of one pull request, use git_deliver_status.",
+    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file, and `state` only fetches the branches that it compares. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
     inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
@@ -48729,7 +48729,9 @@ function nothing(part, { programs, variables, routines, docs }, directory, filte
     case "docs":
       if (documentLines(docs, "names", wanted).length)
         return;
-      return wanted && docs.documents.length ? `No document or heading matches "${filter}".` : `No documents were found below \`docs/\` in ${where}.`;
+      if (!docs.documents.length)
+        return `No folder \`docs/\`, \`doc/\` or \`documentation/\` with documents was found in ${where}.`;
+      return `No document or heading matches "${filter}".${docs.more ? ` ${docs.more} more documents were not looked at.` : ""}`;
     case "routines":
       return !routines || wanted || listDevRoutines(routines) ? undefined : `No dev routines were found in ${where}: ` + "no `just` recipes, package scripts, Python commands or scripts in the usual folders.";
     case "state":
@@ -59129,7 +59131,7 @@ async function printSessionStart() {
       const { text, shortened } = overviewText(overview, { budget });
       console.log(`${text}
 
-${shortened ? "This overview is shortened. The repo_env_overview tool shows more, above all when you name the `parts` that you need." : "Refresh this overview, or only some `parts` of it, with the repo_env_overview tool."}`);
+${shortened ? "This overview is shortened. The repo_env_overview tool shows more, above all when you name the `parts` that you need." : "Refresh or filter this overview, or only some `parts` of it, with the repo_env_overview tool."}`);
     }
     if (stateText)
       console.log(overview ? `

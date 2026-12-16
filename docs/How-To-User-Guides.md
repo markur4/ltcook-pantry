@@ -327,9 +327,11 @@ session starts. You can look at it in three ways:
 - **Ask the agent** what it knows about the repository.
 - **Let the agent call `repo_env_overview`.** The tool shows more than the session start.
   `parts: ["docs"]` shows only the documents, and `parts: ["state"]` looks again at the
-  remote, the worktrees, the pull requests and the busy agents. It also takes a `filter`. With `docs/` it shows every document with its headings, with `oven` only the
-  dev routines, variables and headings that contain this word. It only reads, so you can allow
-  it with `mcp__plugin_pantry_pantry__repo_env_overview`.
+  remote, the worktrees, the pull requests and the busy agents. It also takes a `filter`. With
+  `docs/` it shows every document with its headings, with `oven` only the dev routines,
+  variables and headings that contain this word. It only reads, except that `state` fetches the
+  branches that it compares, which updates the remote-tracking branches. Allow it with
+  `mcp__plugin_pantry_pantry__repo_env_overview` if you accept that fetch.
 - **Print it yourself**, as in [this example](EXAMPLES.md#the-overview-without-claude-code).
 
 To switch off parts that you do not need, name them in `PANTRY_OVERVIEW_SKIP`:

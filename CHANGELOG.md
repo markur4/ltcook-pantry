@@ -19,7 +19,7 @@
   `parts: ["state"]` looks again at what was only shown when a session started: the distance
   from the remote, the worktrees, the open pull requests and the busy Claude Code sessions. A
   part that an agent names is shown although `PANTRY_OVERVIEW_SKIP` switches it off, and one
-  that has nothing to show says so.
+  that has nothing to show says so. The session that asks is not listed among the busy ones.
 - A session-start hook for Claude Code that puts this overview into the context when
   a session starts, resumes, is cleared or is compacted.
 - Inside WSL, the server's instructions say so in their first line.
