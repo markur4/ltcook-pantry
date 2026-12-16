@@ -504,7 +504,14 @@ function crawl4aiStandIn() {
 
 test('a page that needs JavaScript starts Crawl4AI and comes back with its text', async () => {
   const script = '<script>document.body.append("menu")</script>';
-  const base = serve(() => new Response(`<html><body>${script}</body></html>`, { headers: html }));
+  // > A page that declares links, as many do for agents, still has no text of its own.
+  const links = '<link rel="describedby" href="/llms.txt">';
+  const base = serve((request) => {
+    const head = new URL(request.url).pathname === '/empty' ? '' : links;
+    return new Response(`<html><head>${head}</head><body>${script}</body></html>`, {
+      headers: html,
+    });
+  });
   const { state, local } = crawl4aiStandIn();
   const calls: string[] = [];
   let recipe = '';
@@ -558,6 +565,9 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
   expect(await read!.invoke({ url: `${base}/empty` }, context)).toBe(
     `${base}/empty could not be read: Could not extract readable content from HTML structure. Crawl4AI did not read it either: Crawl4AI md found only 4 words: "# Menu The soup"`,
   );
+  const linked = await read!.invoke({ url: `${base}/linked` }, context);
+  expect(linked).toStartWith(`${base}/linked could not be read: `);
+  expect(linked).toContain(`${base}/llms.txt`);
   state.words = 160;
 
   // > After an update of the pantry, a running container of an older image makes way, but only
