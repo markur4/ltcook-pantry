@@ -1,2 +1,2 @@
 * text=auto eol=lf
-plugin/server/pantry.mjs linguist-generated=true
+plugin/server/*.mjs linguist-generated=true

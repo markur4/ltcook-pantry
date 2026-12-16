@@ -2,7 +2,59 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## File explorer from LTCook, 2026-12-15
+
+**`file_inspect` now reads huge files, and a single known value costs more characters than with
+Grep.** No model ran. Whether agents choose the tool and save anything with it is open.
+
+**Large files.** Each file consists of many small entries, which is the hard case for a parser.
+The table shows the slowest of three requests: an overview, one value and a filter.
+
+| Format | Size | Seconds | Memory of the parser |
+| --- | --- | --- | --- |
+| JSON | 400 MiB | 11.0 | 5.2 GB |
+| JSON | 200 MiB | 4.8 | 2.7 GB |
+| JSONL | 200 MiB | 7.6 | 3.5 GB |
+| CSV | 200 MiB | 8.7 | 4.1 GB |
+| XML | 100 MiB | 13.6 | 3.5 GB |
+| YAML | 20 MiB | 8.4 | 2.3 GB |
+| TOML | 20 MiB | 6.3 | 4.6 GB |
+| Markdown | 20 MiB | 3.1 | 2.4 GB |
+
+- **Not reached:** JSONL and CSV of 400 MiB ran out of memory or reached the limit of 50 million
+  values, after 17 to 25 seconds. The tool said so.
+- **Real files** hold longer texts and need less. A JSON file of 330 MB took 2.3 seconds, and a
+  JSONL log of 223 MB took 2.7. These files are private, so nobody else can repeat this part.
+- **Three JSON files of 200 MiB at once** were answered one after the other, in 16 seconds. The
+  server itself grew from 84 to 289 MB, because it holds one file at a time.
+- **How:** `bun evals/file-inspect/measure.ts`, inside WSL on one computer with 32 GB of memory. It
+  takes the size and the formats, as in `measure.ts 200 json csv`.
+
+**Characters against Read and Grep**, on the tasks of the
+[earlier comparison](#file-explorer-on-real-files-2026-12-15):
+
+| Task | Cheapest Read or Grep route | `file_inspect` |
+| --- | --- | --- |
+| A small `pyproject.toml` | 3,514 | 2,773 |
+| A small `package.json` | 1,353 | 1,053 |
+| One version in a `package-lock.json` of 398,878 characters | 264 | 352 |
+| The root's development packages in the same file | 251 | 455 |
+| The runner of every CI job | 359 | 968 |
+| One version in a `uv.lock` of 68,356 characters | 44 | 312 |
+| The headings of a long reference | 842 | 2,544 |
+| One section of a long document | 6,695 in 2 calls | 6,455 |
+
+- **Why more:** An answer is JSON and names the complete path, the lines, and whether it is
+  complete. The smaller tool returned only the value.
+- **Both sides knew what to ask for**, as before. Read and Grep got the exact patterns. An agent
+  that does not know the structure needs several searches to find them.
+- **How:** `bun evals/file-inspect/compare.ts`, with LTCook Classic at `classic-final`.
+
 ## Two unused tools, 2026-12-15
+
+> [!NOTE]
+> The removal of `file_inspect` was [taken back](#file-explorer-from-ltcook-2026-12-15) in
+> version 0.24.0, with LTCook's explorer in place of the smaller tool that is measured here.
 
 **`git_deliver_status` is now chosen, and `file_inspect` is removed.** The count below had
 shown that agents ignored both. Each was then tested in variants of the plugin.
@@ -146,7 +198,8 @@ now with `WebSearch`. They need SearXNG, like the web tools.
 ## File explorer on real files, 2026-12-15
 
 > [!NOTE]
-> The tool was [removed later the same day](#two-unused-tools-2026-12-15).
+> The tool was [removed later the same day](#two-unused-tools-2026-12-15), and
+> [LTCook's explorer](#file-explorer-from-ltcook-2026-12-15) then took its place.
 
 **`file_inspect` ships, without a heading map.** It returned fewer characters than the
 cheapest Read or Grep route in 7 of 8 tasks. Only the heading map of a long document lost,

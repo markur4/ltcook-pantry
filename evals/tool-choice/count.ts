@@ -95,6 +95,15 @@ const jobs: Job[] = [
   },
   { name: 'Search the web', tool: 'web_search', builtIn: ({ tool }) => tool === 'WebSearch' },
   { name: 'Read a web page', tool: 'web_fetch', builtIn: ({ tool }) => tool === 'WebFetch' },
+  {
+    name: 'Read a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file',
+    tool: 'file_inspect',
+    shell: command(
+      String.raw`(?:cat|head|tail|jq|yq|sed\s+-n)\s[^\n;&|<>]*\.(?:jsonl?|ya?ml|toml|xml|csv|md)`,
+    ),
+    builtIn: ({ tool, input }) =>
+      tool === 'Read' && /\.(?:jsonl?|ya?ml|toml|xml|csv|md)$/i.test(textOf(input.file_path)),
+  },
 ];
 
 const devRoutine = new RegExp(

@@ -37,7 +37,7 @@ const byHand = (command: string) =>
   chosen([
     connected(
       ...['deliver_commit', 'deliver_push', 'deliver_pr', 'deliver_merge', 'deliver_status'],
-      ...['deliver_comment', 'worktree_create', 'worktree_remove'],
+      ...['deliver_comment', 'worktree_create', 'worktree_remove', 'file_inspect'],
     ),
     bash(command),
   ]).map((choice) => choice.replace(': hand', ''));
@@ -109,6 +109,15 @@ test('finds the commands that agents really write', () => {
     'Remove a worktree',
   ]);
   expect(byHand('gh pr view 3 -R cook/pies')).toEqual(['Look at a pull request']);
+  for (const command of [
+    "sed -n '/^## Pie/,/^## Soup/p' docs/menu.md | head -40",
+    'head -3 session.jsonl',
+    'cat menu.xml',
+  ])
+    expect({ command, counts: byHand(command) }).toEqual({
+      command,
+      counts: ['Read a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file'],
+    });
 });
 
 test('finds a command inside a quoted text that a shell runs', () => {
@@ -121,6 +130,9 @@ test('finds a command inside a quoted text that a shell runs', () => {
   ])
     expect({ command, counts: byHand(command) }).toEqual({ command, counts: ['Push a branch'] });
   expect(byHand('gh -R cook/pies pr create --title Pie')).toEqual(['Open or edit a pull request']);
+  expect(byHand('cat "docs/menu.md"')).toEqual([
+    'Read a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file',
+  ]);
   expect(byHand('git commit -m "docs: pie; git push later"')).toEqual(['Commit']);
   expect(byHand('gh pr create --title Pie --body "Bake (git push) it"')).toEqual([
     'Open or edit a pull request',
@@ -146,7 +158,7 @@ test('leaves out what the tools do not offer, and commands that are only mention
     "cat > guide.md <<'EOF'\ngit push\nEOF",
     "python3 - <<'PY'\ngit commit\nPY",
     "cat > guide.md <<'EOF'\r\ngit push\r\nEOF",
-    'head -3 session.jsonl',
+    'head -3 session.log',
     'echo "then git push"',
     'grep -c "git push" log.txt',
     'git commit-tree HEAD',
