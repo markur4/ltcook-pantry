@@ -604,6 +604,83 @@ test('a page that shows little text at first gets more time', async () => {
   expect(asked).toHaveLength(3);
 });
 
+const page = (body: string) =>
+  new Response(
+    `<!doctype html><html><head><title>Kitchen</title></head><body>${body}</body></html>`,
+    {
+      headers: html,
+    },
+  );
+const paragraphs = (text: string, count: number) => `<p>${`${text} `.repeat(6)}</p>`.repeat(count);
+const menus = '<nav><a href="/">Every menu</a></nav>';
+const footer = '<footer>Imprint of the kitchen</footer>';
+
+test('a page that the reader cuts to one part comes back whole, without its menus', async () => {
+  const stoves = Array.from(
+    { length: 60 },
+    (_, stove) => `<li><a href="stoves/${stove}">Stove ${stove} has passed the inspection</a></li>`,
+  ).join('');
+  const base = serve(() =>
+    page(
+      `${menus}<div class="state"><h2>All stoves operational</h2><img src="data:image/png;base64,AAAA"></div>` +
+        `<div class="list"><ul>${stoves}</ul></div>` +
+        `<div class="incident"><article>${paragraphs('The oven was cold, and the cook lit it again.', 4)}</article></div>${footer}`,
+    ),
+  );
+  const [, read, content] = webTools(base);
+  const status = (await read!.invoke({ url: `${base}/status/now` }, context)) as string;
+  expect(status).toContain('All stoves operational');
+  expect(status).toContain(`[Stove 7 has passed the inspection](${base}/status/stoves/7)`);
+  expect(status).not.toMatch(/Every menu|Imprint|base64/);
+  expect(await content!.invoke({ id: 'p1', find: ['Stove 39', 'oven was cold'] }, context)).toMatch(
+    /"Stove 39" in 1 line[\s\S]*"oven was cold" in /,
+  );
+});
+
+test('an article comes back without the stories around it', async () => {
+  const base = serve(() =>
+    page(
+      `${menus}<article><h1>Soup</h1>${paragraphs('The cook stirs the soup, tastes it and adds salt.', 12)}</article>` +
+        `<div class="related"><a href="/1">More about bread</a> <a href="/2">More about cake</a></div>` +
+        `<section id="comments">${paragraphs('More about my own soup, said a reader.', 40)}</section>${footer}`,
+    ),
+  );
+  const [, read] = webTools(base);
+  const story = await read!.invoke({ url: base }, context);
+  expect(story).toContain('adds salt.');
+  expect(story).not.toMatch(/Every menu|More about|Imprint/);
+});
+
+test('the browser reads a short page with scripts too, and only more of its text counts', async () => {
+  const news = paragraphs('The kitchen publishes its news here.', 3);
+  const script = '<script src="/news.js"></script>';
+  const check = '<p>Your browser shows that it is not an automated scraper.</p>';
+  const base = serve(({ url }) =>
+    page(
+      `<main>${news}${url.endsWith('/check') ? check : ''}${url.endsWith('/plain') ? '' : script}</main>`,
+    ),
+  );
+  const textWith = async (answer: RunResult, address = base) => {
+    const { asked, browser } = lightpandaWith((args) => (args[0] === 'run' ? answer : result(0)));
+    const [, read] = webTools(base, { browser });
+    const text = (await read!.invoke({ url: address }, context)) as string;
+    expect(text).toContain('The kitchen publishes its news here.');
+    return { text, runs: asked.filter((command) => command[1] === 'run').length };
+  };
+  const full = `${'The kitchen publishes its news here. '.repeat(18)}${'A new oven arrived today. '.repeat(30)}`;
+  expect((await textWith(rendered({ content: full }))).text).toContain('A new oven arrived');
+
+  const menu = `${'The kitchen publishes its news here. '.repeat(18)}Every menu`;
+  expect((await textWith(rendered({ content: menu }))).text).not.toContain('Every menu');
+  const failed = await textWith(rendered({ http_status: 403 }));
+  expect(failed.runs).toBe(1);
+  expect(failed.text).not.toContain('could not be read');
+
+  // > A page without scripts is complete, and a check for people is not run by a program.
+  for (const address of [`${base}/plain`, `${base}/check`])
+    expect(await textWith(rendered({ content: full }), address)).toMatchObject({ runs: 0 });
+});
+
 test('the mode rendered asks the browser without plain HTTP, which found only a part', async () => {
   let visits = 0;
   const base = serve(() => {

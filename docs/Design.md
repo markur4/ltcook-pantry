@@ -1045,8 +1045,9 @@ place in the pantry are in the
   that shows fewer than 500 characters within ten seconds gets that. The Crawl4AI image waited
   until the text stopped growing, and Lightpanda has no such setting.
 - **Why `rendered`:** on 13 of the 64 pages, plain HTTP found some text and reported no error,
-  but 44 % to 97 % of the words that the browser shows were missing. The program cannot know
-  that, but an agent that misses something can, and then asks the browser at once.
+  but 44 % to 97 % of the words that the browser shows were missing. Version 0.37.1 finds
+  [most of these cases](#return-the-whole-page-when-the-reader-drops-a-part) itself. For the
+  others, an agent that misses something can ask the browser at once.
 - **Why the server answers in Crawl4AI's format:** LTCook's program and `pi-web-access` already
   know it, so both stay as they are. The address is on `127.0.0.1` under a random port, and only
   the web program gets its token.
@@ -1057,6 +1058,43 @@ place in the pantry are in the
 - **Limits:** Lightpanda sends its makers usage data unless it is told not to, and the pantry
   tells it. It is under AGPL-3.0 and runs unmodified from its own image, so nothing of it is in
   the plugin.
+
+### Return the whole page when the reader drops a part
+
+- **Context:** `pi-web-access` turns HTML into text with Readability, which looks for one
+  article. It accepted every text of 500 characters or more. Of a list, a manual or a status
+  page, Readability often keeps only a part, and the answer reported no error. The result for
+  `git rebase` began in the middle of the options, and GitHub's status page came back without
+  the line "All Systems Operational". An agent that looked for such a text was told that it is
+  not there.
+- **Decision:** `patches/pi-web-access@0.47.0.patch` adds two checks:
+  1. The text is compared with the whole page without menus, footers and reader comments. When
+     it holds fewer than 75 % of the letters, the whole page is returned.
+  2. A page with scripts and fewer than 2,000 letters is read by the browser too. The browser's
+     text is taken when it has at least 1.5 times as many letters.
+- **Why 75 %:** on 2026-12-17, 63 public pages that plain HTTP could read were compared. Of the
+  pages that lost text, the reader kept at most 74 %, and of articles at least 80 %. Counting
+  letters in place of words also works for languages without spaces.
+- **Why the second check needs the browser:** the HTML of a page does not tell whether a
+  script will add text. Most short pages are complete, and the browser also returns menus and
+  notices, so only a clearly longer text counts. When the browser fails, the text from plain
+  HTTP stays.
+- **Why a check for people is left alone:** some sites first ask the browser to show that a
+  person is there. The second check does not send such a page
+  to the browser, so the answer holds the site's own words, as before.
+- **Measured with the finished tool:** 114 public pages, 40 of them chosen after the limits, read
+  by 0.36.0 and by the changed version. Of the 105 pages with text, 35 returned more text and
+  none returned less. The manual of `git rebase` grew from 12,870 to 44,669 letters, and a tutorial
+  of DigitalOcean from 795 to 22,702. The browser was asked about 16 more pages. Four of them
+  were complete and took 1 to 9 seconds longer. The median time of a page rose from 0.47 to
+  0.55 seconds in the first 74 pages.
+- **Rejected:** Defuddle, the second reader of the package, for pages that lost text. It kept
+  9 % of a Packagist page and 39 % of GitHub's releases.
+- **Limits:** a whole page can begin with a menu that no element marks as one, and it costs
+  more tokens: half of the 35 pages became more than four times as long. One article, of The
+  Verge, came back whole because it is short and stands among many teasers. A lost part below 25 %
+  stays unnoticed, and so does a script that adds a part to a long page. Then
+  `mode: "rendered"` helps.
 
 ### Answer research questions with a subagent that checks its quotes
 
