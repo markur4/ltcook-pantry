@@ -1,9 +1,10 @@
 /** The dev routines of a repository as compact text for an agent's context. */
-import type { Dirent } from 'node:fs';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as z from 'zod';
+import { isMissing, relative } from '../place/root.js';
 import { excerpt, hostPath, type Place, type Run } from '../place/run.js';
+import { agentSource, pythonOf, pythonSources, scriptSources } from './scripts.js';
 
 export interface DevRoutineList {
   text: string;
@@ -12,14 +13,14 @@ export interface DevRoutineList {
 }
 
 /** One line of a source. A module's dev routines stand one level deeper than its heading. */
-type Entry =
+export type Entry =
   | { kind: 'group'; depth: number; text: string }
   // > The folder holds the module's file, named from the root.
   | { kind: 'module'; depth: number; text: string; folder: string }
   // > The name is what a caller types, so it includes the modules: `data weigh`.
   | { kind: 'devRoutine'; depth: number; name: string; signature: string; comment?: string };
 
-interface Source {
+export interface Source {
   /** Where the dev routines are defined, such as `justfile`. */
   title: string;
   /** How to run one, such as `just <recipe>`. */
@@ -35,34 +36,44 @@ const levels = ['full', 'signatures', 'names'] as const;
 type Level = (typeof levels)[number];
 
 /**
- * The list for one checkout, or undefined when it defines no dev routines. A place below
- * the root shows its own dev routines first. All paths in the text start at the root.
+ * The dev routines in some folders of the checkout. The empty name is the root. A session
+ * below the root names its own folder first. All paths start at the root.
  */
-export async function listDevRoutines({
+export async function readDevRoutines({
   run,
-  place,
+  root,
+  folders,
   signal,
-  filter,
-  budget = 6000,
 }: {
   run: Run;
-  place: Place;
+  root: Place;
+  folders: readonly string[];
   signal: AbortSignal;
-  /** Keeps the dev routines whose line, group, module or source contains this text. */
-  filter?: string;
-  /** The most characters the text may have. */
-  budget?: number;
-}): Promise<DevRoutineList | undefined> {
-  const root = (await checkoutRoot(place)) ?? place;
-  const within = relative(root, place.directory);
-  const found = await Promise.all(
-    (within ? [within, ''] : ['']).map((folder) => sourcesIn(run, root, folder, signal)),
+}): Promise<Source[]> {
+  const found = await Promise.all(folders.map((folder) => sourcesIn(run, root, folder, signal)));
+  return (
+    found
+      .flat()
+      // > The package file of a module can also belong to the session's own folder.
+      .filter(({ title }, index, all) => all.findIndex((other) => other.title === title) === index)
   );
+}
+
+/** The list as text, or undefined when there are no dev routines. */
+export function listDevRoutines(
+  found: readonly Source[],
+  {
+    filter,
+    budget = 6000,
+  }: {
+    /** Keeps the dev routines whose line, group, module or source contains this text. */
+    filter?: string;
+    /** The most characters the text may have. */
+    budget?: number;
+  } = {},
+): DevRoutineList | undefined {
   const wanted = filter?.trim().toLowerCase();
   const sources = found
-    .flat()
-    // > The package file of a module can also belong to the session's own folder.
-    .filter(({ title }, index, all) => all.findIndex((other) => other.title === title) === index)
     .map((source) =>
       !wanted || source.title.toLowerCase().includes(wanted)
         ? source
@@ -72,18 +83,7 @@ export async function listDevRoutines({
   if (sources.length === 0)
     return wanted ? { text: `No dev routine matches "${filter}".`, shortened: false } : undefined;
 
-  const there = await run.commandLine(root, '<command>');
-  const opening = [
-    'Dev routines in this repository. Check here before you write a script.',
-    ...(root.distro
-      ? [`The repository is inside WSL. From this session, run a command there with: ${there}`]
-      : within
-        ? [
-            // > Windows PowerShell 5 knows no `&&`.
-            `This session is in ${within}/. Run a command from the root with: cd "${root.directory}"; <command>`,
-          ]
-        : []),
-  ];
+  const opening = 'Dev routines in this repository. Check here before you write a script.';
   let text = '';
   for (const level of levels) {
     const closing = {
@@ -91,9 +91,7 @@ export async function listDevRoutines({
       signatures: ['Comments are left out to save space. A filter shows them.'],
       names: ['Parameters and comments are left out to save space. A filter shows them.'],
     }[level];
-    text = [...opening, ...sources.flatMap((source) => render(source, level)), ...closing].join(
-      '\n',
-    );
+    text = [opening, ...sources.flatMap((source) => render(source, level)), ...closing].join('\n');
     if (text.length <= budget) return { text, shortened: level !== 'full' };
   }
   const cut = text.slice(0, budget - 60);
@@ -103,33 +101,8 @@ export async function listDevRoutines({
   };
 }
 
-// ===============================================================
-// == Places
-
-/** The folder with the `.git` entry at or above a place. Looking for it starts no program. */
-async function checkoutRoot(place: Place): Promise<Place | undefined> {
-  const { dirname } = place.distro ? path.posix : path;
-  let { directory } = place;
-  for (;;) {
-    const here = { ...place, directory };
-    const isRoot = await access(hostPath(here, '.git')).then(
-      () => true,
-      () => false,
-    );
-    if (isRoot) return here;
-    if (dirname(directory) === directory) return undefined;
-    directory = dirname(directory);
-  }
-}
-
-/** A path as seen from a place, with slashes and without a leading `./`. */
-function relative(place: Place, target: string): string {
-  return (place.distro ? path.posix : path)
-    .relative(place.directory, target)
-    .replaceAll(path.sep, '/');
-}
-
-const inFolder = (folder: string) => (folder ? `, in ${folder}/` : '');
+/** Where a command runs, when that is not the root. */
+export const inFolder = (folder: string) => (folder ? `, in ${folder}/` : '');
 
 // ===============================================================
 // == Sources
@@ -143,6 +116,7 @@ async function sourcesIn(
 ): Promise<Source[]> {
   let files: string[] = [];
   let just: Source | undefined;
+  let recipes = ''; // < Everything that the recipes run, to look for names of scripts in it.
   try {
     files = await readdir(hostPath(root, folder));
   } catch (error) {
@@ -151,21 +125,33 @@ async function sourcesIn(
   }
   // > `just` also finds a justfile in a folder above. That one belongs to another project.
   const justfile = files.find((name) => /^\.?justfile$/i.test(name));
-  if (justfile) just = await justSource(run, root, folder, signal, justfile);
+  if (justfile) ({ just, recipes } = await justSource(run, root, folder, signal, justfile));
   const modules = (just?.entries ?? []).flatMap((entry) =>
     entry.kind === 'module' && entry.depth === 1 && !entry.folder.startsWith('..')
       ? [entry.folder]
       : [],
   );
-  const manager =
-    managerOf(files) ??
-    (folder ? managerOf(await readdir(hostPath(root, '')).catch(() => [])) : undefined) ??
-    ('npm' as const);
-  const [agents, ...packages] = await Promise.all([
+  const above = folder ? await readdir(hostPath(root, '')).catch(() => []) : [];
+  const manager = managerOf(files) ?? managerOf(above) ?? 'npm';
+  const read = (name: string) => readFile(hostPath(root, folder, name), 'utf8').catch(() => '');
+  const [pyproject, packageFile] = await Promise.all([
+    read('pyproject.toml'),
+    read('package.json'),
+  ]);
+  const python = pythonOf([...files, ...above], pyproject);
+  const callers = `${recipes}\n${packageFile}`;
+  const [agents, scripts, ...packages] = await Promise.all([
     agentSource(root, folder),
+    scriptSources(root, folder, { python, manager, callers }),
     ...[folder, ...modules].map((name) => packageSource(root, name, manager)),
   ]);
-  return [just, ...packages, agents].filter((source) => source !== undefined);
+  return [
+    just,
+    ...packages,
+    ...pythonSources(folder, pyproject, python),
+    agents,
+    ...scripts,
+  ].filter((source) => source !== undefined);
 }
 
 function managerOf(files: readonly string[]) {
@@ -180,7 +166,7 @@ async function justSource(
   folder: string,
   signal: AbortSignal,
   justfile: string,
-): Promise<Source> {
+): Promise<{ just: Source; recipes: string }> {
   const join = (place: Place, name: string) =>
     (place.distro ? path.posix : path).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
@@ -204,13 +190,15 @@ async function justSource(
         : result.code !== 0
           ? `\`just --list\` failed: ${excerpt({ stdout: '', stderr: firstError }).slice(0, 200)}`
           : undefined;
-  return problem === undefined
-    ? {
-        title,
-        runWith: `just <recipe>${inFolder(folder)}`,
-        entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout)),
-      }
-    : { title, entries: [], problem };
+  const source: Source =
+    problem === undefined
+      ? {
+          title,
+          runWith: `just <recipe>${inFolder(folder)}`,
+          entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout)),
+        }
+      : { title, entries: [], problem };
+  return { just: source, recipes: dumped.stdout };
 }
 
 interface Module {
@@ -321,49 +309,6 @@ async function packageSource(
     namesOnly: true,
     entries: names.map((name) => ({ kind: 'devRoutine', depth: 1, name, signature: name })),
   };
-}
-
-/** Scripts that agents keep for recurring procedures. */
-async function agentSource(root: Place, folder: string): Promise<Source | undefined> {
-  const title = folder ? `${folder}/agents/dev/` : 'agents/dev/';
-  let files: Dirent[];
-  try {
-    files = await readdir(hostPath(root, title), { withFileTypes: true });
-  } catch (error) {
-    return isMissing(error) ? undefined : { title, entries: [], problem: 'It cannot be read.' };
-  }
-  const scripts = files
-    .filter((file) => file.isFile() && !/^\.|\.(?:md|txt|json|ya?ml|toml|lock)$/i.test(file.name))
-    .map(({ name }) => name)
-    .sort();
-  if (scripts.length === 0) return undefined;
-  const entries = await Promise.all(
-    scripts.map(async (name): Promise<Entry> => {
-      const comment = await firstComment(hostPath(root, title, name));
-      return { kind: 'devRoutine', depth: 1, name, signature: name, comment };
-    }),
-  );
-  return { title, runWith: `agents/dev/<file>${inFolder(folder)}`, entries };
-}
-
-/** What a script says about itself before its code starts. */
-async function firstComment(file: string): Promise<string | undefined> {
-  const start = (await readFile(file, 'utf8').catch(() => '')).slice(0, 2000);
-  let metadata = false; // < A `# /// script` block lists dependencies and describes nothing.
-  for (const line of start.split('\n').slice(0, 20)) {
-    const text = line.trim();
-    if (/^#\s*\/\/\//.test(text)) metadata = !metadata;
-    if (!text || text.startsWith('#!') || metadata || /^#\s*\/\/\//.test(text)) continue;
-    const comment = /^(?:#+|\/\/+|\/\*+|\*|"""|'''|--|<#)\s*(.*?)\s*(?:\*\/|"""|''')?$/.exec(text);
-    if (!comment) return undefined;
-    if (comment[1]) return comment[1];
-  }
-  return undefined;
-}
-
-function isMissing(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException).code;
-  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 // ===============================================================
