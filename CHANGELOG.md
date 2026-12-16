@@ -109,6 +109,14 @@
 - `web_code_search` finds code in public repositories through grep.app, and `web_code_fetch`
   reads a file from GitHub. `PANTRY_PUBLIC_CODE_SEARCH=off` removes both.
 - The skills `web-lookup` and `web-explore`, which were LTCook's.
+- `code_trace` shows in one call where a name is defined, with its code, every caller with its
+  function, the tests, other uses and other spellings. It follows calls over up to eight steps in
+  JavaScript, TypeScript and Python, shows how two functions are connected and what imports a file, and
+  finds code by a question. It brings back LTCook's Locate and Trace
+  ([decision](docs/Design.md#trace-a-name-with-one-tool-and-list-code-in-file_inspect)).
+  ([#13](https://github.com/markur4/ltcook-pantry/issues/13))
+- `file_inspect` reads code. It lists the classes and functions of a file or a folder with their lines,
+  and returns single functions by `names` or `around` a line. This brings back LTCook's outline.
 
 ### 🛠️ Changed
 

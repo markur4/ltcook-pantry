@@ -2,6 +2,66 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `code_trace`, and code in `file_inspect`, 2026-12-16
+
+**Claude Opus 5.5 chose the tools in 24 of 25 runs and needed fewer turns and less text for answers
+that were equally good.** The gain comes from questions about callers. When the name was unknown,
+and for the exports of one folder, the tools brought nothing.
+
+Five questions about two public repositories, LTCook Classic and AppRC, each at a fixed commit. A script
+graded the answers against a list that had been checked by hand. "Read" counts the characters that the agent's
+tools returned.
+
+| Question | Arm | Turns, no shell | Turns, shell | Read, shell |
+| --- | --- | --- | --- | --- |
+| `code-trace-callers`: who calls a function | With | 4.0 | 4.0 | 4,081 |
+| | Without | 15.0 | 11.0 | 26,829 |
+| `code-trace-entrances`: where a flow starts | With | 13.0 | 10.7 | 18,637 |
+| | Without | 25.0 | 19.3 | 54,351 |
+| `code-trace-breaks`: what breaks after a change | With | 11.0 | 8.0 | 23,483 |
+| | Without | 22.5 | 18.7 | 46,534 |
+| `code-trace-unnamed`: code without a known name | With | 12.5 | 15.0 | 67,141 |
+| | Without | 13.5 | 12.7 | 57,665 |
+| `file-inspect-overview`: the exports of a folder | With | 7.0 | 9.7 | 18,278 |
+| | Without | 9.5 | 5.3 | 12,318 |
+| **All** | With | **9.5** | **9.5** | **26,324** |
+| | Without | **17.1** | **13.4** | **39,539** |
+
+| | No shell, 2 runs per arm and question | Shell, 3 runs per arm and question |
+| --- | --- | --- |
+| Runs that chose the tool | 10 of 10 | 14 of 15 |
+| Complete answers with and without it | all, all | all, all |
+| Estimated cost per run with and without it | $0.32, $0.44 | $0.37, $0.43 |
+| Seconds per run with and without it | not compared | 37, 48 |
+
+- **The rule was set before the runs:** chosen in 8 of 10 runs, and equally good answers with less text or
+  fewer turns. The average meets it. Two of the five questions do not.
+- **The list of a folder was changed afterwards.** The agent had searched for the exports again, because the
+  answer did not say that it was complete. Now it does. Three more runs with a shell took 5.7 turns and
+  read 6,590 characters, so about as many turns as without the tool and half of the text. In one of the three, the agent did
+  not use the tool.
+- **Renames:** In the three older cases below, one run per arm without a shell, the scores with and
+  without the tools were the same: 1.00 for `terra` and `control`, and 0.67 for `bridge`. The agent used
+  `code_trace` in one of the three and Grep in the others.
+- **The versions differ a little.** The first two runs with a shell came before the last corrections of the
+  tool, and the third after them.
+- **Limits:** One model, five questions written by the author of the tool, and few runs. The questions
+  name what they ask for, and real work is less clear.
+- **How:** `evals/run.sh` runs the cases without a shell. The sandbox refused one on this computer, so
+  the runs with a shell used `claude -p` with isolated settings.
+
+**Against a compiler.** TypeScript's language service named 1,808 references to 400 declarations of LTCook
+Classic. `code_trace` found 1,641 of them with certainty and marked 153 with `?`. It took 12 for another thing
+of the same name, and gave 2 to another function with that name. No line was missing from the answers.
+The other way round, 104 of 1,759 certain lines were not in the compiler's list. The 17 that were looked at are
+real uses, mostly imports of packages that were not built in this checkout, so the compiler could not follow
+them.
+
+**Files that never contain the name.** The ten renames of the [next section](#one-search-for-a-name-and-its-other-words-2026-12-15),
+asked again with `bun evals/code-trace/renames.ts`, gave the same result as `code_search`. With only the name, the list of
+possible places named 45 % of these files, and with a sentence on the meaning 50 %, in 8 of 9 renames each. ColGREP
+again added nothing on average.
+
 ## Repository overview, 2026-12-16
 
 **With the overview, Haiku 5.5 followed a rule that stands only in a document in 35 of 35
@@ -125,7 +185,7 @@ of the name finds everything.
   [refused it](README.md#known-limits) on this computer. The agents had Read, Grep and Glob.
   The index of ColGREP was complete before each run.
 
-**Without an agent.** Ten real renames, asked with `bun evals/code-search/renames.ts`. In
+**Without an agent.** Ten real renames, asked with `renames.ts`, now in `evals/code-trace/`. In
 nine of them, the commit changed files that never contain the old name. The table shows how
 many of those the second list names, out of the twelve it has room for.
 

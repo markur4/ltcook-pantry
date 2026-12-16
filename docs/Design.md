@@ -540,6 +540,10 @@ place in the pantry are in the
 
 ### Leave the file outline and Locate to Claude Code's own search
 
+> [!NOTE]
+> Taken back in version 0.28.0: `file_inspect` lists code, and `code_trace`
+> [finds names](#trace-a-name-with-one-tool-and-list-code-in-file_inspect). The measurements below stay valid for what they compared.
+
 - **Context:** LTCook has a tool that returns the signatures in a file, and one that
   finds a symbol in the text of a repository.
   [Issue 10](https://github.com/markur4/ltcook-pantry/issues/10) and
@@ -580,6 +584,10 @@ place in the pantry are in the
 
 ### Leave Trace to Claude Code's own search
 
+> [!NOTE]
+> Taken back in version 0.28.0 by [`code_trace`](#trace-a-name-with-one-tool-and-list-code-in-file_inspect). The comparison below used a small new tool
+> instead of LTCook's Trace, a fixture of 22 files and only Haiku 5.5.
+
 - **Context:** LTCook's Locate collects the deciding lines for several leads in one call
   ([issue 11](https://github.com/markur4/ltcook-pantry/issues/11)). The question was
   whether such a tool saves an agent turns or cost against `grep` and Read.
@@ -604,6 +612,60 @@ place in the pantry are in the
   pantry tools, so part of its extra cost is theirs. The fixture has 22 source and test
   files, and only Haiku 5.5 was asked. Trace may still help in a large repository or
   with a model that prefers it; that would need a new comparison.
+
+### Trace a name with one tool, and list code in `file_inspect`
+
+- **Context:** Reading and searching code fill most of an agent's context. In the owner's session
+  logs, reading made up 35 % of the tool output in Codex and 45 % in Claude Code, and searching
+  37 % and 10 %. LTCook had an outline, Locate and Trace for this. The pantry had left them out
+  after two small comparisons, and the owner wanted them back.
+- **Decision:** `file_inspect` lists what a source file or a folder declares, and returns single
+  functions. `code_trace` joins Locate, Trace and the pantry's unreleased `code_search`: it shows
+  where a name is defined and used, follows calls over several steps, and finds code by a question.
+- **What the old tools lacked:** In LTCook's logs, 95 of 199 Trace leads were cut off, and agents
+  searched a cut-off name again in 31 % of the cases, against 17 % for a complete one. Trace followed
+  calls only in JavaScript and TypeScript. So the new list is complete, names the function around
+  each call, and follows Python too.
+- **One tool for both:** Locate and Trace answered the same question at different depths. Two tools
+  would make the agent choose between them.
+- **What is new and what is LTCook's:** The reader of a file's structure and the text of the answers are
+  new code. LTCook's reader started at one place and followed it downwards, and a list of all callers
+  needs every name of a file. From LTCook come the parser for JavaScript and TypeScript, the rules
+  from an import to its file, the rules for tests and changed files, and the test cases.
+- **What differs from LTCook:**
+
+| LTCook | Pantry |
+| --- | --- |
+| Outline through the program `brief`, at most 12 files of 32 KB each, without lines | Every file of a folder, with lines. Parsers for JavaScript, TypeScript and Python. The other languages are read by their lines, which is less exact |
+| Locate: up to four names, three places per kind | Up to eight names, every place |
+| Modes `hybrid`, `semantic`, `exact` and `literal` | `names` or `question` |
+| Locate opens the code around a line | `file_inspect` with `around` |
+| Filter by text, paths and regular expressions | `paths` and `lines`, where `!` leaves out |
+| Trace shows the code of every place | The code of the definition, and that of the callers on request |
+| Up to three steps down, in JavaScript and TypeScript | Up to eight steps up or down, also in Python |
+| Structured data | Text. A program can no longer read the fields |
+| A deadline of 15 seconds, then a partial answer | No deadline for names. A question waits 3 seconds for the search by meaning |
+| `code_search` always showed places that avoid the name | Only when `question` is given too |
+
+- **In view from the start:** Claude Code loads the description of most tools only when it looks for
+  them. `code_trace` asks with `anthropic/alwaysLoad` to be shown at once, because it replaces Grep, which
+  is always there. This costs about 2,500 characters in every session.
+- **Evidence:** On five questions about two public repositories, Claude Opus 5.5 chose the tools in 24
+  of 25 runs. With a shell it needed 9.5 turns instead of 13.4 and read a third less, without a shell 9.5
+  instead of 17.1 and about half. Every answer was complete, with and without them
+  ([results](../evals/RESULTS.md#code_trace-and-code-in-file_inspect-2026-12-16)).
+  Compared with TypeScript's own language service on 400 declarations of LTCook Classic, the
+  answers held all 1,808 references: 1,641 as certain, 153 as uncertain, and 14 under another thing of the same name.
+- **Trade-off:** The two parsers add about 790 KB to the server.
+- **Where it does not help:** When the name is unknown, the agent read as much as without the tool.
+  For the exports of one folder, a single search in the shell is as good. For a list of files to rename,
+  Opus mostly chose Grep.
+- **Limits:** One model, five questions, and two or three runs each. No comparison with a
+  compiler exists for Python or for the languages without a parser.
+- **Alternatives:** A language server is exact, but it needs a program per language and did not work with
+  TypeScript 7. A database of the repository, as code search services keep it, would have to follow every
+  edit. In LTCook Classic, reading the files at each call took 0.2 seconds for a rare name, 1.1 for `get`,
+  and 4 seconds for eight steps.
 
 ### Explore structured files with LTCook's file explorer
 
@@ -1190,8 +1252,8 @@ work. The next steps are:
 
 1. 🍎 Run the checks once on macOS
    ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
-2. 🧭 Count in real sessions whether agents now choose `git_deliver_status` and `file_inspect`
-   ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In a
+2. 🧭 Count in real sessions whether agents now choose `git_deliver_status`, `file_inspect` and
+   `code_trace` ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In a
    [test](#show-any-pull-request-in-the-status) they chose the first.
 
 Deferred is a hook that shortens long shell output
