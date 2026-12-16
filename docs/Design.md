@@ -725,6 +725,34 @@ place in the pantry are in the
   commit message is not a question that somebody asked, and a function that a commit changed is not
   the only right one.
 
+### Return whole code for parts that an agent chose
+
+- **Context:** In 50 recorded questions, agents mostly asked how something works from end to end, and already
+  knew some names. `code_trace` described each name on its own, and showed at most 6,000 characters of code
+  for all of them. The agents then read the files
+  ([issue 90](https://github.com/markur4/ltcook-pantry/issues/90)).
+- **Decision:** With `code: "whole"`, the answer is the uncut code of up to 20 names and their callers and
+  calls. With a question, it also lists the functions around them. The agent chooses from the list and asks
+  once more in the same form.
+- **The owner decided to keep it** on 2026-12-16, although it saved nothing certain in the test
+  ([results](../evals/RESULTS.md#whole-code-for-names-that-an-agent-knows-2026-12-16)). It counts as a first
+  step: agents chose the tool more often and used the second call.
+- **Why not a map:** A first draft answered with a map of the parts and excerpts. Only 1 of 17 agents
+  followed its advice to ask again, and they read the same files afterwards. Agents want code that they can
+  read in one go.
+- **An addition, and no change:** Every call without `code: "whole"` gives the same answer as before. In
+  particular, `names` with a `question` still searches for places under other words.
+- **The list is in every answer to a question.** In the test it came only with the first call, and 14 of 30 agents
+  never saw it, because they asked for whole code at once.
+- **Ranked by words alone**, without ColGREP, so that the answer takes about half a second.
+- **A hint after a search:** After Grep, or `grep`, `rg` and `git grep` in a shell, a hook of Claude Code
+  looks whether the pattern has two or more names that the repository declares, one of them compound, such as
+  `saveOrder`. If so, it adds one line that shows the call. In the test, all 5 agents that saw the line called the
+  tool next. It comes once in a session, and never after a call of `code_trace`, because an agent that
+  passed it by once would only lose room with a second one.
+- **Limits:** The search waits for the hook, about 0.15 seconds when there is nothing to say and up to a second
+  otherwise. The hook gives up after 4 seconds. Codex and Pi do not get the hint.
+
 ### List every place of a name, sorted by what it is there
 
 - **Context:** An answer named every caller, but it only counted longer names, the other forms of an everyday

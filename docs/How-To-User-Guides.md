@@ -484,6 +484,7 @@ links to headings, 4 lines
 | What a function calls, and what that calls | `names`, `steps: 3` and `follow: "calls"` |
 | By which calls one function reaches another | `names: ["main"]` and `to: "save"` |
 | The code of the callers too | `names` and `code: "callers"` |
+| How several functions work together | `question`, `names` with all that you know, and [`code: "whole"`](#understand-how-several-functions-work-together) |
 | Which files import a file | `names: ["src/code/code.ts"]` |
 | Code whose name you do not know | `question: "Where are old worktrees cleaned up?"`, then `names` with [one from the answer](#find-code-whose-name-you-do-not-know) |
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
@@ -502,6 +503,43 @@ links to headings, 4 lines
   the answer says so.
 - **Permission:** It only reads, so you can allow it with
   `mcp__plugin_pantry_pantry__code_trace`.
+
+### Understand how several functions work together
+
+Ask how something works, and name the functions that you know. The agent calls `code_trace` with your question,
+these names and `code: "whole"`. This is the answer for `takeOrder` and `heatPan` in a small kitchen, without
+most lines of code:
+
+```text
+src/counter.ts:3-5 takeOrder
+3 | export function takeOrder(dish: string) {
+…
+  calls cookOrder src/stove.ts:3
+
+src/pan.ts:3-7 heatPan
+3 | export function heatPan() {
+…
+  called or used by cookOrder src/stove.ts:3
+
+Calls that join them:
+  takeOrder > cookOrder > heatPan
+
+Functions around them that fit the question, the best file first:
+src/stove.ts
+  3-6 cookOrder
+  8-12 cleanStove
+
+All code above is whole, so no Read is needed for it.
+
+If you need more code, choose all names for it from the list, the callers and the calls, …
+```
+
+- **The second call** has the same form, with all names that are still needed, up to 20. One call for all of them is
+  cheaper than one Read for each.
+- **Without a question**, the answer is only the code, the callers and the calls.
+- **Names can also be** settings that a function only contains, or the path of a file.
+- **In Claude Code**, an agent that searches for several of your functions gets a hint about this call, once in a
+  session.
 
 ### Find code whose name you do not know
 

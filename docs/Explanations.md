@@ -149,6 +149,8 @@ finds the skills through the `pi` entry of `package.json`.
 - **MCP server:** A harness starts it without arguments. It speaks MCP over standard
   input and output, offers the pantry's tools, and tells the model in a few lines when
   to use each tool family. Inside WSL, the first line says so.
+- **After a search:** With `search-hint` it answers Claude Code's hook after a search, with one line about
+  `code_trace` or with nothing.
 - **Session start:** With `session-start` it prints the
   [repository overview](#repository-overview) and the [repository state](#repository-state),
   and ends.
@@ -489,7 +491,20 @@ then sections of documents and tests. The second asks for one of these names and
 above. The choice is short because a first guess is often wrong, so its code would fill the context
 for nothing ([decision](Design.md#answer-a-question-with-a-short-choice-of-functions)).
 
-Two searches make the choice. One ranks functions by the words they share with the question, and
+An agent that wants to understand how several parts work together asks with `code: "whole"`, its question
+and all names that it knows. In place of the lists of places, the answer holds:
+
+1. **The uncut code** of each named part, with the functions that call it and that it calls. Only very long
+   code is shown in passages, chosen by the words of the question.
+2. **The calls that join the parts**, where one reaches another over several steps.
+3. **A list of functions around them** that fit the question, with their lines. Functions that the parts call,
+   or that call them, come first.
+
+From the list, the agent chooses what it still needs and asks for all of it in a second call of the same
+form ([decision](Design.md#return-whole-code-for-parts-that-an-agent-chose)). In Claude Code, a hook points
+to this call once in a session, after a search for two or more names that the repository declares.
+
+Two searches make the choice for a question alone. One ranks functions by the words they share with the question, and
 one by meaning, with [ColGREP](https://github.com/lightonai/next-plaid), a search program that runs
 on your computer. ColGREP is optional. Its index is built while the first answers already come from
 the words alone.
