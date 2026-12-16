@@ -162,6 +162,7 @@ test('takes nothing from a value of a script that goes on over several lines', (
     ['"<<E"\'', "E\n'"],
     ['$(cat <<E"ND"', 'E\nexport HUNTER=3\nEND\n)'],
     ['$(cat <<END\r', 'END\nexport HUNTER=3\nEND\r\n)'],
+    ['$(cat <<"E\\"ND"', 'E\\ND\nexport HUNTER=3\nE"ND\n)'],
     ['$(cat <<A <<B', 'A\nexport HUNTER=3\nB\n)'],
     ['$(cat <<END', '  END\nexport HUNTER=3\nEND\n)'],
   ];

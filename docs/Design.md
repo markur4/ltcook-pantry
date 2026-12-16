@@ -428,7 +428,8 @@ place in the pantry are in the
   brackets of `.envrc` are followed as Bash reads them, so that no line of a long value counts
   as a command. Programs that read `.env` as a list of settings and Bash see different names
   when a quote opens inside a word. A name that only one of them sees is left out, and the
-  overview says so. A pipe is not read, because a password manager serves `.env` that way and
+  overview says how many. After a text such as `NOTE=it's hot`, this can be every name up to the
+  next quote. A pipe is not read, because a password manager serves `.env` that way and
   would ask for an approval at every session start.
 - **Evidence for the variables:** `bun evals/overview-variables/compare.ts` writes random
   scripts with quotes, expansions, brackets, comments, heredocs and Windows line endings, and

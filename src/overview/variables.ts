@@ -125,7 +125,7 @@ function commandLines(text: string): string[] {
 const isCode = (inside = '') => ['', '(', '$(', '`'].includes(inside);
 
 /** `<<` with its marker, of which any part can stand in quotes. */
-const heredoc = /^<<(?!<)(-?)[ \t]*((?:"[^"]*"|'[^']*'|\\.|[^ \t"'<>|&;()\\])+)/s;
+const heredoc = /^<<(?!<)(-?)[ \t]*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^ \t"'<>|&;()\\])+)/s;
 
 /** Follows the quotes, brackets, comments and heredocs of one line as Bash reads them. */
 function readLine(line: string, { open: before, continued, heredocs }: Reading): Reading {
@@ -171,7 +171,11 @@ function readLine(line: string, { open: before, continued, heredocs }: Reading):
       const marker = heredoc.exec(line.slice(at));
       if (marker) {
         // > `<<E"ND"` and `<<\END` both end at a line `END`.
-        const word = marker[2]!.replace(/"([^"]*)"|'([^']*)'|\\(.)/gs, '$1$2$3');
+        const word = marker[2]!.replace(
+          /"((?:\\.|[^"\\])*)"|'([^']*)'|\\(.)/gs,
+          (_, double, single, plain) =>
+            double === undefined ? (single ?? plain) : double.replace(/\\(["\\$`])/g, '$1'),
+        );
         found.push({ marker: word, indented: marker[1] === '-' });
         at += marker[0].length - 1;
       } else if (line.startsWith('<<<', at)) at += 2;

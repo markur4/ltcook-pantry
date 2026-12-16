@@ -108251,7 +108251,7 @@ function commandLines(text) {
   return starts;
 }
 var isCode = (inside = "") => ["", "(", "$(", "`"].includes(inside);
-var heredoc = /^<<(?!<)(-?)[ \t]*((?:"[^"]*"|'[^']*'|\\.|[^ \t"'<>|&;()\\])+)/s;
+var heredoc = /^<<(?!<)(-?)[ \t]*((?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^ \t"'<>|&;()\\])+)/s;
 function readLine(line, { open: before, continued, heredocs }) {
   const open = [...before];
   const found = [...heredocs];
@@ -108305,7 +108305,7 @@ function readLine(line, { open: before, continued, heredocs }) {
         open.push(char);
       const marker = heredoc.exec(line.slice(at));
       if (marker) {
-        const word = marker[2].replace(/"([^"]*)"|'([^']*)'|\\(.)/gs, "$1$2$3");
+        const word = marker[2].replace(/"((?:\\.|[^"\\])*)"|'([^']*)'|\\(.)/gs, (_, double, single, plain) => double === undefined ? single ?? plain : double.replace(/\\(["\\$`])/g, "$1"));
         found.push({ marker: word, indented: marker[1] === "-" });
         at += marker[0].length - 1;
       } else if (line.startsWith("<<<", at))
