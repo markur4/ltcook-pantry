@@ -2,6 +2,44 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `file_inspect` for several files, 2026-12-17
+
+**Opus 5.5 used `file_inspect` in all 5 runs once it could search and read several files in one call, and needed
+about 4 steps in place of 6.** Haiku 5.5 used it in 9 of 14 runs. With version 0.36.0, neither used it in any of 5 runs.
+The cost per run stayed about the same.
+
+Agents that know which files matter send one shell command with a `grep` pattern for each file, and then read around the
+matches with `sed -n`. Version 0.36.0 had no answer to that: it refused `match` in Markdown and in a `justfile`. So the tool got a
+search that returns the function or section around each match, a list of files with a part for each, and
+`question` for an agent that knows no pattern.
+
+Both tasks had five questions about five named files. In the Python repository a search finds each answer. In the
+TypeScript repository most answers need the code around it. All runs were in auto mode, with the text about the shell.
+
+| Task and model | Version | Runs | With the tool | Steps | Characters read | Cents per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Python, Opus 5.5 | 0.36.0 | 1 | 0 | 6 | 7,344 | 37 |
+| Python, Opus 5.5 | 0.38.0 | 3 | 3 | 3.7 | 18,971 | 34 |
+| TypeScript, Opus 5.5 | 0.36.0 | 1 | 0 | 6 | 11,337 | 27 |
+| TypeScript, Opus 5.5 | 0.38.0 | 2 | 2 | 5 | 12,370 | 33 |
+| Python, Haiku 5.5 | 0.36.0 | 2 | 0 | 8 | 35,263 | 1.15 |
+| Python, Haiku 5.5 | 0.38.0 | 7 | 4 | 8.0 | 29,869 | 1.17 |
+| TypeScript, Haiku 5.5 | 0.36.0 | 1 | 0 | 3 | 21,979 | 0.81 |
+| TypeScript, Haiku 5.5 | 0.38.0 | 7 | 5 | 6.0 | 22,018 | 0.98 |
+
+- **Every answer held the facts that a script looked for.** One run of version 0.36.0 wrote its answer into another folder, and
+  was checked by hand.
+- **The runs improved the tool.** The rows for 0.38.0 hold four drafts. A capital letter in a pattern made the whole search
+  sensitive to case and hid a match. `file:1-32,67-143` was not understood. A question together with a part such as
+  `justfile?retry` was refused, and the agent went back to the shell. In the last draft, all 3 runs used the tool.
+- **The search returns more text than `grep`.** Since the second draft, a part with only one of several searched words comes back as
+  its line alone.
+- **A list alone was not enough.** An earlier draft had only the list of files, with one object for each. Opus did not use it
+  in its one run. Haiku did, and read more than before.
+- **The hint after a shell command hardly works.** It arrived in 6 runs of Haiku, and 1 of them then used the tool.
+- **Limits:** Few runs, two tasks, and the files were named in the task. The first run of a draft pays for storing its new
+  description, so the costs compare badly. 22 runs cost 2.13 dollars, and 4 earlier ones 0.76 dollars.
+
 ## Workers and batches for the index, 2026-12-16
 
 **Four workers index more than twice as fast as one. Larger batches are slower on the processor.**

@@ -439,7 +439,10 @@ tools.ts 524 lines
 | The function around a line, for example from an error message | `file` and `around: 120` |
 | Exact lines | `file` and `lines: { "start": 10, "end": 40 }` |
 | Only some files of a folder | `paths: ["api/**", "!tests/**"]` |
-| Only declarations with a word | `match: "worktree"` |
+| Only declarations with a word | `match: "worktree"` and `mode: "structure"` |
+| Every line with a pattern, and the function or section around it | `match: "retry\|sleep"`, also for Markdown, other text and folders |
+| The parts of some files that fit a question | `question: "When does a retry stop?"` |
+| Parts of several files in one call | `file: ["justfile?retry\|sleep", "src/order.ts:save,load", "src/cli.py:40-80", "docs/guide.md#Setup", "package.json:version"]` |
 
 ## Find who uses a function
 
