@@ -17,6 +17,26 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.32.0] - 2026-12-16
+
+### ✨ Added
+
+- The glossary defines **Job**: everything from your approval until the work is Done, Failed or
+  cancelled. It also says when to split a Pass and what the labels `effort/E1` to `effort/E3` mean.
+- The glossary sets one form for the titles of pull requests. Those of a Plan with several Passes
+  begin with the Plan and the Pass, such as `[Plan #84 | Pass 2 of 4]`, and the Plan has an issue
+  that lists them.
+- The `plan` skill looks for open issues about the same files and includes the small ones.
+
+### 🛠️ Changed
+
+- **Breaking:** 💥 A **Pass** is a change that is merged on its own, and a **Task** is a part of it. A
+  Plan starts with one Pass and splits it only for one of three reasons. Before, a split was allowed
+  whenever parts could be integrated independently. If your repository explains the effort labels by
+  how well issues can be batched, replace that text with a link to the glossary. Then check the open
+  issues: the old `effort/E1`, which deserved its own Pass, is `effort/E2` now. Only an issue that
+  needs several Passes is `effort/E1`.
+
 ## [0.31.0] - 2026-12-16
 
 ### 🛠️ Changed

@@ -87,7 +87,7 @@ export function glossary(explanations: string): string {
   return [
     '---',
     'name: glossary',
-    'description: Defines the work terms Design, Plan, Pass-Preparation, Pass, Task, Step and Action. Read it before planning, assigning, reviewing or reporting work, and when instructions use one of these terms.',
+    'description: Defines the work terms Design, Plan, Pass-Preparation, Job, Pass, Task, Step and Action, the size of a Pass, the effort labels of issues and the titles of pull requests. Read it before planning, assigning, reviewing or reporting work, before opening an issue or a pull request, and when instructions use one of these terms.',
     '---\n',
     '<!-- Built from "Domain terminology" in docs/Explanations.md by `bun run build`. Change that page, never this file. -->\n',
     '# Glossary of the work terms\n',
