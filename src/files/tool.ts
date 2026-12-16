@@ -514,9 +514,10 @@ export function createFileInspectTool({
     name: 'file_inspect',
     description:
       'Shows what is inside a file or folder without reading it whole. A folder of code comes ' +
-      'back as the classes and functions of each file, and a file of code as its classes and ' +
-      'functions with their lines. Then read only the functions you need with `names`, or the ' +
-      'one around a line with `around`. Use it in place of reading a whole source file. ' +
+      'back as everything that each file declares or re-exports, and a file of code as its ' +
+      'classes and functions with their lines. Then read only the functions you need with ' +
+      '`names`, or the one around a line with `around`. Use it in place of searching for ' +
+      '`export`, `def` or `class`, or reading a whole source file. ' +
       'JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an ' +
       'overview: its fields, counts and the paths to use next, or the headings of Markdown. Then ' +
       'read exact values with `paths`, search with `match`, filter rows with mode `select`, and ' +

@@ -679,7 +679,8 @@ place in the pantry are in the
   answers held all 1,808 references: 1,641 as certain, 153 as uncertain, and 14 under another thing of the same name.
 - **Trade-off:** The two parsers add about 790 KB to the server, and RE2 about 150 KB.
 - **Where it does not help:** When the name is unknown, the agent read as much as without the tool.
-  For the exports of one folder, a single search in the shell is as good, and the agent chose `file_inspect` for it in only 4 of 7 runs. For a list of files to rename,
+  For the exports of one folder, a single search in the shell was as good, and the agent chose `file_inspect` for it in only 4 of 7 runs, which the
+  [complete list](#list-everything-that-a-folder-declares) changed. For a list of files to rename,
   Opus mostly chose Grep.
 - **Limits:** One model, five questions, and two or three runs each. No comparison with a
   compiler exists for Python or for the languages without a parser.
@@ -692,6 +693,36 @@ place in the pantry are in the
   and 4 seconds for eight steps.
 - **Agreed by the owner** on 2026-12-16: the differences in the table, after RE2 and the limit had
   come back.
+
+### List everything that a folder declares
+
+- **Context:** The list of a folder said "All they declare", but it left out every constant of fewer
+  than four lines. In four repositories, 101 of 186 such lists were wrong about this. It also did
+  not say whether the folder holds files without code. Agents that used the list searched for
+  `^export` again and listed the files themselves. Others did not choose the tool, although the
+  server instructions named it. These said "in place of reading files", but those agents
+  searched with Grep.
+- **Decision:** The list names the short constants, the names that a file passes on from others, and the
+  other files of the folder. The instructions name the habit that the tool replaces:
+  searching for `export`, `def` or `class`.
+- **Short constants that are not exported are only counted.** Nobody outside the file can use them.
+- **In Python, only an `__init__.py` passes names on,** and only from its own package. Every import of a
+  Python file can be used from outside, so all others would be noise.
+- **A file that holds secrets is named.** Its name is no secret, and `ls` shows it too. Its text stays out.
+- **`ls` is not named in the instructions.** Agents used it about 17 times as often as they searched for
+  declarations, and mostly want file names, for which the list is too long.
+- **Evidence:** With the new instructions, 8 of 8 runs of Haiku 5.5 and 3 of 3 of Opus 5.5 listed the folder
+  with the tool. With version 0.29.1, 4 of 8 runs of Haiku did
+  ([results](../evals/RESULTS.md#the-complete-list-of-a-folder-2026-12-16)).
+- **Where it does not help:** Haiku searched again in every run and read as much as before.
+- **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
+  parts first, so none of them lost methods or names. The instructions have 136 more characters.
+- **Alternative:** Show the description from the start, as for `code_trace`. It costs about 1,100 tokens in
+  every session, and for folders the instructions were enough.
+- **Limits:** Two folders, few runs, and the re-exports came after the test. The runs were not in auto mode.
+  There, Claude Code 2.1.332 and later can tell the model to read files with `cat`, `sed -n` and `grep`, so agents may
+  choose the tool less often than in the test.
+- **Agreed by the owner** on 2026-12-16.
 
 ### Explore structured files with LTCook's file explorer
 
