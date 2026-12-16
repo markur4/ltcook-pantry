@@ -112,7 +112,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
-| [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. Without it, a question is answered by the words it shares with the code. |
+| [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the server leaves the web tools out. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
 
 For a repository in WSL, install them inside WSL. Node.js inside WSL is optional. With it,
@@ -229,7 +229,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | `code_trace`, answer to a question without names | One line each for 15 places of the code, 8 sections of documents and 5 tests or examples. Beside code, at most two sections come from one document. A question that says "test" gets 15 tests, and where no code fits, the other lists have 15 places. `limit` shortens each list. |
 | `code_trace`, what is read | Text files of a Git repository, tracked or new, but none that Git ignores. Outside of a repository, all text files of the folder except those in `node_modules` and in hidden folders, which are not read at all. Generated files, data, files above 512 KiB and tracked folders such as `dist`, `vendor` and `node_modules` are only counted. Submodules are not read, and the answer says so. Files that often hold secrets, such as `.env` and keys, are searched for the name in any spelling, but not for longer names, and show line numbers without text. Other spellings of an everyday word are only counted in them. |
 | `code_trace`, regular expressions | Those of [RE2](https://github.com/google/re2/wiki/Syntax), as in LTCook. They have no lookahead and no back reference, and never take long. |
-| `code_trace`, search by meaning | 3 seconds. After that the answer comes from the words alone, and the index is completed in the background. No index above 20,000 pieces. |
+| `code_trace`, search by meaning | 3 seconds. After that the answer comes from the words alone, and the index is completed in the background. No index above 20,000 pieces. Four workers index on the processor, and one on a Mac. On an NVIDIA card, ColGREP chooses the number and the batch size. |
 | Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 100,000. Each page of a call gets an equal part of the 6,000, but at least 1,500, so five pages can return 7,500 characters. |
 | Texts for `find` | Ten, with 500 characters each |
 | Matches of `find` | About 8,000 characters, and 20,000 in the modes `exact` and `fuzzy` |

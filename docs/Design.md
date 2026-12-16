@@ -732,6 +732,20 @@ place in the pantry are in the
   commit message is not a question that somebody asked, and a function that a commit changed is not
   the only right one.
 
+### Index with four workers, or on a graphics card
+
+- **Context:** ColGREP needed 4 to 6 minutes for the first index of three repositories with 4,100 to 10,000 pieces, because
+  the pantry allowed it one worker. With its own setting, one worker for each core, it once took 7.8 GB of memory.
+- **Decision:** Four workers on the processor. For the same 296 pieces, they needed 5.5 seconds instead of 13, and 1.6
+  instead of 1.1 GB. Eight needed 4.5 seconds and 2.2 GB. The owner chose four on 2026-12-17 to save memory
+  ([results](../evals/RESULTS.md#workers-and-batches-for-the-index-2026-12-16)).
+- **An NVIDIA card comes first.** If `nvidia-smi` names one, the pantry tells ColGREP to use it. ColGREP then chooses one
+  worker and batches of 64. If it cannot use the card, the processor indexes, and the card is not tried again
+  until the server restarts.
+- **No larger batches on the processor:** They made it slower, 28 seconds with 4 pieces in a batch and 55 with 16.
+- **Limits:** The card was tested only with a stand-in, because no computer with one was at hand. A Mac keeps one worker,
+  which ColGREP advises for Apple's acceleration. On Linux, ColGREP cannot use cards from Intel or AMD.
+
 ### Return whole code for parts that an agent chose
 
 - **Context:** In 50 recorded questions, agents mostly asked how something works from end to end, and already
