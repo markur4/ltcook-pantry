@@ -44,5 +44,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check the formatting and the types
         run: bun run check
+      # > Starting a program takes several times longer on GitHub's macOS than on a desktop, and a
+      # > test that starts many of them passed Bun's limit of 5 s there.
       - name: Test
-        run: bun test
+        run: bun test --timeout 30000
