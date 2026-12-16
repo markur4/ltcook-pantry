@@ -141,18 +141,26 @@ async function sourcesIn(
   folder: string,
   signal: AbortSignal,
 ): Promise<Source[]> {
-  const read = (name: string) => readdir(hostPath(root, name)).catch(() => [] as string[]);
-  const files = await read(folder);
+  let files: string[] = [];
+  let just: Source | undefined;
+  try {
+    files = await readdir(hostPath(root, folder));
+  } catch (error) {
+    const title = folder ? `${folder}/justfile` : 'justfile';
+    if (!isMissing(error)) just = { title, entries: [], problem: 'The folder cannot be read.' };
+  }
   // > `just` also finds a justfile in a folder above. That one belongs to another project.
   const justfile = files.find((name) => /^\.?justfile$/i.test(name));
-  const just = justfile ? await justSource(run, root, folder, signal, justfile) : undefined;
+  if (justfile) just = await justSource(run, root, folder, signal, justfile);
   const modules = (just?.entries ?? []).flatMap((entry) =>
     entry.kind === 'module' && entry.depth === 1 && !entry.folder.startsWith('..')
       ? [entry.folder]
       : [],
   );
   const manager =
-    managerOf(files) ?? (folder ? managerOf(await read('')) : undefined) ?? ('npm' as const);
+    managerOf(files) ??
+    (folder ? managerOf(await readdir(hostPath(root, '')).catch(() => [])) : undefined) ??
+    ('npm' as const);
   const [agents, ...packages] = await Promise.all([
     agentSource(root, folder),
     ...[folder, ...modules].map((name) => packageSource(root, name, manager)),

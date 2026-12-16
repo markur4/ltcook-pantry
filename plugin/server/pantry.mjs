@@ -102183,7 +102183,7 @@ import { homedir as homedir3 } from "node:os";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.23.0",
+  version: "0.23.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -102568,8 +102568,12 @@ function createRun(environment = process.env, lookup = {}) {
 function hostPath(place, ...parts) {
   if (!place.distro)
     return path.join(place.directory, ...parts);
-  const folders = [place.directory, ...parts].flatMap((part) => part.split("/"));
-  return ["\\\\wsl$", place.distro, ...folders].filter(Boolean).join("\\");
+  const folders = [place.directory, ...parts].flatMap((part) => part.split("/")).filter(Boolean);
+  return windowsDrive(`/${folders.join("/")}`) ?? ["\\\\wsl$", place.distro, ...folders].join("\\");
+}
+function windowsDrive(directory) {
+  const [, drive, below = ""] = /^\/mnt\/([a-z])(?:\/(.*))?$/.exec(directory) ?? [];
+  return drive && `${drive.toUpperCase()}:\\${below.replaceAll("/", "\\")}`;
 }
 function searched(place, { path: path2, problem }) {
   const where = place.distro ? ` in WSL (${place.distro})` : "";
@@ -103874,12 +103878,20 @@ function relative(place, target) {
 }
 var inFolder = (folder) => folder ? `, in ${folder}/` : "";
 async function sourcesIn(run, root, folder, signal) {
-  const read = (name) => readdir(hostPath(root, name)).catch(() => []);
-  const files = await read(folder);
+  let files = [];
+  let just;
+  try {
+    files = await readdir(hostPath(root, folder));
+  } catch (error) {
+    const title = folder ? `${folder}/justfile` : "justfile";
+    if (!isMissing(error))
+      just = { title, entries: [], problem: "The folder cannot be read." };
+  }
   const justfile = files.find((name) => /^\.?justfile$/i.test(name));
-  const just = justfile ? await justSource(run, root, folder, signal, justfile) : undefined;
+  if (justfile)
+    just = await justSource(run, root, folder, signal, justfile);
   const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 && !entry.folder.startsWith("..") ? [entry.folder] : []);
-  const manager = managerOf(files) ?? (folder ? managerOf(await read("")) : undefined) ?? "npm";
+  const manager = managerOf(files) ?? (folder ? managerOf(await readdir(hostPath(root, "")).catch(() => [])) : undefined) ?? "npm";
   const [agents, ...packages] = await Promise.all([
     agentSource(root, folder),
     ...[folder, ...modules].map((name) => packageSource(root, name, manager))
@@ -104423,7 +104435,8 @@ function within(place, directory, folder) {
 function windowsPath({ distro, directory }) {
   if (!distro)
     return {};
-  return { windowsPath: `\\\\wsl.localhost\\${distro}${directory.replaceAll("/", "\\")}` };
+  const share = `\\\\wsl.localhost\\${distro}${directory.replaceAll("/", "\\")}`;
+  return { windowsPath: windowsDrive(directory) ?? share };
 }
 function some(files) {
   const more = files.length > 20 ? ` and ${files.length - 20} more` : "";

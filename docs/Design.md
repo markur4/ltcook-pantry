@@ -308,6 +308,11 @@ place in the pantry are in the
 - **Decision:** For a `\\wsl.localhost` path, the server runs Git and `gh` inside
   that distribution. The server itself needs only Node.js on either side.
 - **Consequence:** The GitHub CLI must be installed and logged in inside WSL.
+- **Windows drives:** A checkout on a Windows drive can be named through WSL, such as
+  `\\wsl.localhost\Fedora\mnt\c\menu`. Codex on Windows did so. Programs still run inside
+  WSL, but the server reads the files as `C:\menu`, because Windows answers `EPERM` for its
+  own drives below that share. This expects the drives below `/mnt`, where WSL mounts them
+  by default. Another `automount` root in `/etc/wsl.conf` is not recognized.
 - **Only the pantry's own tools:** An agent's other commands still pass through `wsl.exe`,
   where quotes, variables and several lines often break
   ([issue 56](https://github.com/markur4/ltcook-pantry/issues/56)). A desktop session

@@ -272,8 +272,18 @@ export function createRun(
 /** The path under which this process reads the files of a place. */
 export function hostPath(place: Place, ...parts: string[]): string {
   if (!place.distro) return path.join(place.directory, ...parts);
-  const folders = [place.directory, ...parts].flatMap((part) => part.split('/'));
-  return ['\\\\wsl$', place.distro, ...folders].filter(Boolean).join('\\');
+  const folders = [place.directory, ...parts].flatMap((part) => part.split('/')).filter(Boolean);
+  return windowsDrive(`/${folders.join('/')}`) ?? ['\\\\wsl$', place.distro, ...folders].join('\\');
+}
+
+/**
+ * How Windows names a folder on one of its own drives, when WSL calls it `/mnt/c/menu`.
+ * Windows refuses to read its drives through the share of a distribution. WSL mounts them
+ * below `/mnt`, unless its settings name another folder.
+ */
+export function windowsDrive(directory: string): string | undefined {
+  const [, drive, below = ''] = /^\/mnt\/([a-z])(?:\/(.*))?$/.exec(directory) ?? [];
+  return drive && `${drive.toUpperCase()}:\\${below.replaceAll('/', '\\')}`;
 }
 
 function searched(place: Place, { path, problem }: SearchPath): string {
