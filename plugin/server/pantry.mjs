@@ -37214,12 +37214,12 @@ var modifiers = "(?:(?:export|default|public|private|protected|internal|static|f
 var keywords = [
   [
     "class",
-    new RegExp(`^\\s*${modifiers}(?:class|interface|struct|enum|trait|impl|record|object|protocol|extension|` + "namespace|module|defmodule|mod|union|actor)\\s*(?:<[^>]*>\\s*)?([\\p{L}_$][\\p{L}\\p{N}_$.:]*)", "u")
+    new RegExp(`^\\s*${modifiers}(?:class|interface|struct|enum|trait|impl|record|object|protocol|extension|` + "namespace|module|defmodule|mod|union|actor)(?!\\w)\\s*(?:<[^>]*>\\s*)?([\\p{L}_$][\\p{L}\\p{N}_$.:]*)", "u")
   ],
   ["type", new RegExp(`^\\s*${modifiers}(?:type|typedef)\\s+([\\p{L}_$][\\p{L}\\p{N}_$]*)`, "u")],
   [
     "function",
-    new RegExp(`^\\s*${modifiers}(?:function|func|fun|fn|def|defp|sub|macro_rules!)\\s*(?:<[^>]*>\\s*)?` + "(?:\\(\\s*\\w*\\s*\\*?\\w+[^)]*\\)\\s*)?(?:self\\.)?([\\p{L}_$][\\p{L}\\p{N}_$:.-]*[?!]?)", "u")
+    new RegExp(`^\\s*${modifiers}(?:function|func|fun|fn|def|defp|sub|macro_rules!)(?!\\w)\\s*(?:<[^>]*>\\s*)?` + "(?:\\(\\s*\\w*\\s*\\*?\\w+[^)]*\\)\\s*)?(?:self\\.)?([\\p{L}_$][\\p{L}\\p{N}_$:.-]*[?!]?)", "u")
   ]
 ];
 var shell = [
@@ -37234,7 +37234,7 @@ function patternsOf(file) {
     return shell;
   return /^(?:c|cc|cpp|cxx|h|hh|hpp|cs|dart|groovy|java)$/.test(extension) ? typed : keywords;
 }
-var statement = /^\s*(?:return|if|else|elif|for|foreach|while|switch|case(?!\s+(?:class|object)\b)|do|try|catch|new|throw|await|yield|using|import|package|goto|delete|echo|exec|sudo|then|print|printf|source|eval)\b/;
+var statement = /^\s*(?:return|if|else|elif|for|foreach|while|switch|case(?!\s+(?:class|object)\b)|do|try|catch|new|throw|await|yield|using|import|package|goto|delete|echo|exec|sudo|then|print|printf|source|eval|assert|co_return|co_await)\b/;
 var comment = /^\s*(?:\/\/|\/\*|\*(?!\w)|#(?!\s*(?:define|include|if|endif)\b)|--|;|<#|%)/;
 var closing = /^\s*(?:[)}\]]|end\b|fi\b|done\b|esac\b)/;
 var goesOn = /^\s*(?:\{|\).*[{:]\s*$|(?:public|private|protected)\s*:|#(?:if|else|endif|define)\b|where\b)/;

@@ -266,7 +266,17 @@ test('a function may be called like a statement of another language', async () =
     'src/Pan.java',
     'class Pan {\n  int heat(int to) {\n    return to;\n  }\n  } else if (hot) {\n}\n',
   );
+  write(
+    'src/pan.go',
+    'func fry() {\n\tdefinitions := load()\n\tfunctions.add(1)\n\tmodel := 2\n}\n',
+  );
+  write(
+    'src/Pot.java',
+    'class Pot {\n  void boil() {\n    classes.add(x);\n    assert isHot(x);\n  }\n}\n',
+  );
   const answer = await ask('src');
+  expect(answer).toContain('pan.go 5 lines\n  functions fry 1-5\n');
+  expect(answer).toContain('class Pot 1-6: boil 2\n');
   expect(answer).toContain('class Pan 1-5: new 2');
   expect(answer).toContain('functions delete 1');
   expect(answer).toContain('functions sudo 1');

@@ -10,7 +10,7 @@ const keywords: [BlockKind, RegExp][] = [
     'class',
     new RegExp(
       `^\\s*${modifiers}(?:class|interface|struct|enum|trait|impl|record|object|protocol|extension|` +
-        'namespace|module|defmodule|mod|union|actor)\\s*(?:<[^>]*>\\s*)?([\\p{L}_$][\\p{L}\\p{N}_$.:]*)',
+        'namespace|module|defmodule|mod|union|actor)(?!\\w)\\s*(?:<[^>]*>\\s*)?([\\p{L}_$][\\p{L}\\p{N}_$.:]*)',
       'u',
     ),
   ],
@@ -18,7 +18,7 @@ const keywords: [BlockKind, RegExp][] = [
   [
     'function',
     new RegExp(
-      `^\\s*${modifiers}(?:function|func|fun|fn|def|defp|sub|macro_rules!)\\s*(?:<[^>]*>\\s*)?` +
+      `^\\s*${modifiers}(?:function|func|fun|fn|def|defp|sub|macro_rules!)(?!\\w)\\s*(?:<[^>]*>\\s*)?` +
         // > Go names the receiver first, as in `func (o *Order) Save()`.
         '(?:\\(\\s*\\w*\\s*\\*?\\w+[^)]*\\)\\s*)?(?:self\\.)?([\\p{L}_$][\\p{L}\\p{N}_$:.-]*[?!]?)',
       'u',
@@ -43,7 +43,7 @@ function patternsOf(file: string): readonly [BlockKind, RegExp][] {
 }
 /** Words that look like the type or the name of a method. */
 const statement =
-  /^\s*(?:return|if|else|elif|for|foreach|while|switch|case(?!\s+(?:class|object)\b)|do|try|catch|new|throw|await|yield|using|import|package|goto|delete|echo|exec|sudo|then|print|printf|source|eval)\b/;
+  /^\s*(?:return|if|else|elif|for|foreach|while|switch|case(?!\s+(?:class|object)\b)|do|try|catch|new|throw|await|yield|using|import|package|goto|delete|echo|exec|sudo|then|print|printf|source|eval|assert|co_return|co_await)\b/;
 const comment = /^\s*(?:\/\/|\/\*|\*(?!\w)|#(?!\s*(?:define|include|if|endif)\b)|--|;|<#|%)/;
 const closing = /^\s*(?:[)}\]]|end\b|fi\b|done\b|esac\b)/;
 /** Goes on with a block, though it stands as far left as its start. */

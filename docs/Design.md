@@ -640,7 +640,7 @@ place in the pantry are in the
 | Locate: up to four names, three places per kind | Up to eight names, every place |
 | Modes `hybrid`, `semantic`, `exact`, `literal` and `regex` | `names`, `question`, or `lines` alone for a regular expression |
 | Four fields to include or exclude lines, two for plain text and two for regular expressions | `lines`, where `!` leaves out. All are regular expressions of the same engine, RE2, so a dot is written as `\.` |
-| A limit for the number of results, 8 by default | `limit` for each list, and all places by default. An answer still has a fixed size. What does not fit loses its text first, and then shows only the number of lines for each file or folder |
+| At most 8 results, or as many as the question asks for | Every place, or at most `limit` in each list. An answer still has a fixed size. What does not fit loses its text first, and then shows only the number of lines for each file or folder |
 | A connection is an import, a re-export, a wrapper, a call or a shared text | A wrapper is shown as a call, and a shared text as the list of its places |
 | Folders such as `dist` and `node_modules`, and files that often hold secrets, are left out | What Git ignores is not read. Otherwise the lines of such a folder are counted, except for `build`, `target` and `coverage`, which are read. Files with secrets are searched for exact names only, and show line numbers without text |
 | Refuses an answer when a file changes during the call | Reads all files at once, and does not check again |
