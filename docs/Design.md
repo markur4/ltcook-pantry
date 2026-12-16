@@ -708,6 +708,7 @@ place in the pantry are in the
 - **Short constants that are not exported are only counted.** Nobody outside the file can use them.
 - **In Python, only an `__init__.py` passes names on,** and only from its own package. Every import of a
   Python file can be used from outside, so all others would be noise.
+- **A file that holds secrets is named.** Its name is no secret, and `ls` shows it too. Its text stays out.
 - **`ls` is not named in the instructions.** Agents used it about 17 times as often as they searched for
   declarations, and mostly want file names, for which the list is too long.
 - **Evidence:** With the new instructions, 8 of 8 runs of Haiku 5.5 and 3 of 3 of Opus 5.5 listed the folder

@@ -79,7 +79,8 @@ export class FolderReader {
 
   /**
    * Every file that Git knows in a folder, also an image or an empty one, which `readSources` leaves
-   * out. Outside of a repository there is no answer.
+   * out. The name of a file such as `.env` is no secret, only its text. Outside of a repository there
+   * is no answer.
    */
   private async namesIn(place: Place, signal: AbortSignal): Promise<string[] | undefined> {
     const kinds = ['--cached', '--others', '--exclude-standard'];
@@ -115,7 +116,7 @@ export class FolderReader {
   ): Promise<string> {
     const [sources, listed] = await Promise.all([
       readSources(this.run, place, signal, { loose: true }),
-      this.namesIn(place, signal),
+      match === undefined ? this.namesIn(place, signal) : undefined,
     ]);
     if ('problem' in sources) return sources.problem;
     const key = `${place.distro ?? ''}\0${place.directory}`;

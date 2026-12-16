@@ -132,9 +132,11 @@ export function treeOf(
   const tests = files.filter(({ file }) => isTest(file));
   const folded = tests.length < files.length && tests.length > 0;
   const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
-  const left = folded ? ` ${plural(tests.length, 'file')} with tests left out.` : '';
-  const smaller = 'Name a smaller folder to see';
   const guessed = files.filter(({ code }) => code.read === 'lines').length;
+  const guess =
+    guessed > 0 ? ` ${plural(guessed, 'file')} had no parser and may declare more.` : '';
+  const left = (folded ? ` ${plural(tests.length, 'file')} with tests left out.` : '') + guess;
+  const smaller = 'Name a smaller folder to see';
   // > Agents searched again for exports when the answer did not say that it has them all.
   const whole = [
     'Their top-level classes with methods, functions, types and constants are all listed, with lines.',
@@ -143,10 +145,9 @@ export function treeOf(
           'What is not exported, or private, is marked, and short constants of that kind are only counted.',
         ]
       : []),
-    ...(guessed > 0 ? [`${plural(guessed, 'file')} had no parser and may declare more.`] : []),
   ].join(' ');
   const views: [shown: readonly CodeFile[], note: string, view: (file: CodeFile) => string[]][] = [
-    [files, whole, (file) => fileTree(folder, file, 'all')],
+    [files, `${whole}${guess}`, (file) => fileTree(folder, file, 'all')],
     [written, `${whole}${left}`, (file) => fileTree(folder, file, 'all')],
     [
       written,
@@ -223,10 +224,11 @@ function constantsOf(code: Code): string[] {
 }
 
 /**
- * What a file passes on from other files. Every import of a Python file can be used from outside, so
- * only those count that a package takes from its own files.
+ * What a file passes on from other files, and the other names of its own exports. Every import of a
+ * Python file can be used from outside, so only those count that a package takes from its own files.
  */
-function passedOn(file: string, { imports }: Code): string[] {
+function passedOn(name: string, { imports, renames }: Code): string[] {
+  const file = name.replaceAll('\\', '/');
   const folders = file.split('/').slice(0, -1);
   const isOwn = (module: string) =>
     module.startsWith('.') || folders.includes(module.split('.')[0]!);
@@ -239,7 +241,11 @@ function passedOn(file: string, { imports }: Code): string[] {
     modules.set(module, (modules.get(module) ?? new Set()).add(local));
   }
   const parts = [...modules].map(([module, names]) => `${[...names].join(', ')} from ${module}`);
-  return parts.length > 0 ? [`re-exports ${parts.join('; ')}`] : [];
+  const others = renames.map(({ name, as }) => `${name} as ${as}`);
+  return [
+    ...(parts.length > 0 ? [`re-exports ${parts.join('; ')}`] : []),
+    ...(others.length > 0 ? [`exports ${others.join(', ')}`] : []),
+  ];
 }
 
 /** @param detail `members` leaves out short constants and re-exports, and `names` also methods. */

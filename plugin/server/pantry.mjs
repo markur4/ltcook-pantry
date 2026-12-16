@@ -41370,7 +41370,8 @@ class ScriptReader {
       const until = declaration.body.start;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     }
-    this.walk(declaration, scope, node, node);
+    const made = { name: "default", kind: "value", node: declaration };
+    this.walk(declaration, name ? scope : this.declare(scope, made, node), node, node);
   }
   walk(value, scope, parent, outer) {
     if (!isNode(value))
@@ -41832,18 +41833,18 @@ function treeOf(folder, files, most, others) {
   const tests = files.filter(({ file }) => isTest(file));
   const folded = tests.length < files.length && tests.length > 0;
   const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
-  const left = folded ? ` ${plural(tests.length, "file")} with tests left out.` : "";
-  const smaller = "Name a smaller folder to see";
   const guessed = files.filter(({ code }) => code.read === "lines").length;
+  const guess = guessed > 0 ? ` ${plural(guessed, "file")} had no parser and may declare more.` : "";
+  const left = (folded ? ` ${plural(tests.length, "file")} with tests left out.` : "") + guess;
+  const smaller = "Name a smaller folder to see";
   const whole = [
     "Their top-level classes with methods, functions, types and constants are all listed, with lines.",
     ...files.some(({ code }) => code.blocks.some(({ inner }) => inner)) ? [
       "What is not exported, or private, is marked, and short constants of that kind are only counted."
-    ] : [],
-    ...guessed > 0 ? [`${plural(guessed, "file")} had no parser and may declare more.`] : []
+    ] : []
   ].join(" ");
   const views = [
-    [files, whole, (file) => fileTree(folder, file, "all")],
+    [files, `${whole}${guess}`, (file) => fileTree(folder, file, "all")],
     [written, `${whole}${left}`, (file) => fileTree(folder, file, "all")],
     [
       written,
@@ -41902,7 +41903,8 @@ function constantsOf(code) {
   ].filter(Boolean);
   return parts.length > 0 ? [`short constants ${parts.join("; ")}`] : [];
 }
-function passedOn(file, { imports }) {
+function passedOn(name, { imports, renames }) {
+  const file = name.replaceAll("\\", "/");
   const folders = file.split("/").slice(0, -1);
   const isOwn = (module) => module.startsWith(".") || folders.includes(module.split(".")[0]);
   const python = /\.pyi?$/.test(file);
@@ -41914,7 +41916,11 @@ function passedOn(file, { imports }) {
     modules.set(module, (modules.get(module) ?? new Set).add(local));
   }
   const parts = [...modules].map(([module, names]) => `${[...names].join(", ")} from ${module}`);
-  return parts.length > 0 ? [`re-exports ${parts.join("; ")}`] : [];
+  const others = renames.map(({ name, as }) => `${name} as ${as}`);
+  return [
+    ...parts.length > 0 ? [`re-exports ${parts.join("; ")}`] : [],
+    ...others.length > 0 ? [`exports ${others.join(", ")}`] : []
+  ];
 }
 function fileTree(folder, { file, text, code }, detail) {
   const top = code.blocks.filter((block) => isTop(code, block));
@@ -44980,7 +44986,7 @@ class FolderReader {
   }, signal) {
     const [sources, listed] = await Promise.all([
       readSources(this.run, place, signal, { loose: true }),
-      this.namesIn(place, signal)
+      match === undefined ? this.namesIn(place, signal) : undefined
     ]);
     if ("problem" in sources)
       return sources.problem;

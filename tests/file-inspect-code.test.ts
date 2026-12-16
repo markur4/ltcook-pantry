@@ -1,6 +1,8 @@
 /** Code and folders in `file_inspect`. The cases of LTCook's outline and of its `location` are here too. */
 import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readCode } from '../src/code/code.js';
+import { outlineOf } from '../src/code/outline.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -204,7 +206,7 @@ export default dry;
   write('src/run.cjs', 'function start() {}\nstart();\n');
   expect(await ask('src')).toContain(
     'pot.ts 12 lines\n  class Lid 1 (not exported)\n  class Pot 2-7: stir 6; private seal 4, drain 5\n' +
-      '  functions rinse 9, dry 10\n  not exported: scrub 8\nrun.cjs 2 lines\n  functions start 1',
+      '  functions rinse 9, dry 10\n  exports dry as default\n  not exported: scrub 8\nrun.cjs 2 lines\n  functions start 1',
   );
 });
 
@@ -239,6 +241,12 @@ ${filler.join('\n')}
     '__init__.py 6 lines\n  short constants SIZE 6\n  re-exports Stove from kitchen.stove; Pot from .pans\n',
   );
   expect(folder).toContain(`menu.ts 130 lines\n  functions serve 7-10\n  ${inside.join('\n  ')}`);
+  // > On Windows the path may have backslashes.
+  const text = 'from kitchen.stove import Stove\n';
+  const onWindows = { file: 'src\\kitchen\\__init__.py', text };
+  expect(outlineOf({ ...onWindows, code: readCode('__init__.py', text)! }, 1_000)).toEndWith(
+    're-exports Stove from kitchen.stove',
+  );
   // > The list of one file says the same, and a file may have nothing else.
   const file = await ask('src/menu.ts');
   expect(file).toEndWith(['7-10 export function serve()', ...inside].join('\n'));
@@ -283,7 +291,27 @@ test('a folder says when a language has no parser', async () => {
   const { write, ask } = inspected();
   write('src/a.lua', 'local function cook(dish)\n  return dish\nend\n');
   write('src/b.ts', 'export const heat = 1;\n');
-  expect(await ask('src')).toContain('1 file had no parser and may declare more.');
+  const guess = '1 file had no parser and may declare more.';
+  expect(await ask('src')).toContain(guess);
+  for (let file = 0; file < 60; file++)
+    write(`src/pan${file}.ts`, `export function pan${file}() {}\nexport const size${file} = 1;\n`);
+  const short = await ask('src', { maxOutputTokens: 700 });
+  expect(short).toContain('Only names are shown.');
+  expect(short).toContain(guess);
+});
+
+test('every export of a file is listed, also a default one and one with another name', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/oven.ts',
+    'const warm = 1;\nconst step = 2;\nexport { warm as heat };\nexport default { warm };\n',
+  );
+  write('src/pan.js', 'export default fry;\nfunction fry() {}\n');
+  const folder = await ask('src');
+  expect(folder).toContain(
+    'oven.ts 4 lines\n  short constants warm 1, default 4; 1 not exported\n  exports warm as heat\n',
+  );
+  expect(folder).toContain('pan.js 2 lines\n  functions fry 2\n  exports fry as default');
 });
 
 test('the file may have the names that other tools give it', async () => {
