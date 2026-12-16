@@ -35,7 +35,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### 🐛 Fixed
 
 - `git_worktree_create` refuses a folder inside a checkout, also when `AGENT_WORKTREES` or
-  another part of the path leads there through a link. It created the worktree.
+  another part of the path leads there through a link. It created the worktree. A link inside a
+  checkout that leads out of it is allowed, because the worktree then lies outside.
 - `git_worktree_remove` removes an empty folder such as `feat/`, also when a link leads to the
   folder for worktrees. It left that folder behind.
 - `repo_env_overview` names the files of `just` modules from the root of the checkout, and lists

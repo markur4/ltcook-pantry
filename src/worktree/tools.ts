@@ -468,8 +468,9 @@ function samePlace(one: Place, other: Place): boolean {
 }
 
 /**
- * The same folders as they are called without links, which is how Git calls a checkout. The end
- * of a path that does not exist yet stays as it is.
+ * The same folders as they are called without links, which is how Git calls a checkout. Only the
+ * part below the deepest folder that can be entered stays as it is, such as a folder that does
+ * not exist yet.
  */
 async function withoutLinks(
   { run, place, signal }: Checkout,

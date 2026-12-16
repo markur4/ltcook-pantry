@@ -142,11 +142,12 @@ test.each(['menu/worktrees', 'linked/worktrees'])(
 );
 
 test('creates and removes a worktree when a link leads to the folder for worktrees', async () => {
-  const place = kitchen({ worktrees: 'linked/worktrees' });
+  // > The link lies in the checkout and leads out of it. A shell reads its name.
+  const place = kitchen({ worktrees: "menu/cook's $HOME link/worktrees" });
   mkdirSync(place.at('disk'));
-  symlinkSync(place.at('disk'), place.at('linked'));
+  symlinkSync(place.at('disk'), place.at("menu/cook's $HOME link"));
   const { directory } = await station(place);
-  expect(directory).toBe(place.at('linked/worktrees/menu/feat/pie'));
+  expect(directory).toBe(place.at("menu/cook's $HOME link/worktrees/menu/feat/pie"));
   place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
   expect(await place.worktree('remove', { checkout: directory })).toEqual({
     status: 'success',
