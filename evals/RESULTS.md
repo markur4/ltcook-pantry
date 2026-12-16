@@ -2,6 +2,34 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Every place of a name, 2026-12-16
+
+**`code_trace` now names 98 % of the files that a past rename had to change and that contain the old name,
+before 65 %. No agent has used the new answer, so this does not show that renames get better.**
+
+Each rename was asked about in the commit before it, with the old name alone. A file counts when the
+answer names it.
+
+| | Version 0.30.0 | Now |
+| --- | --- | --- |
+| The ten renames of `renames.ts` | 67 of 107 | 102 of 107 |
+| 155 renames of a name that stood in at most 40 files | 631 of 975 | 956 of 975 |
+| The same without that limit, 289 renames | 1,361 of 2,025 | 1,816 of 2,025 |
+| Characters of the answer, median of the 155 | 1,070 | 2,577 |
+| Characters for 300 ordinary functions and classes, median | 826 | 990 |
+| The same, mean | 1,223 | 1,580 |
+| The same, nine of ten are shorter than | 2,281 | 3,813 |
+
+- **Nothing got lost in the ordinary answers.** The lists of definition, callers, uses and tests are the same in
+  all 300, and each file that an answer named before is still in it.
+- **Where the renames come from:** a script looked in the Git history of 12 repositories of the owner for commits that
+  replaced one name by another in several files. It finds swapped words, so declared names are rare among them.
+- **What is missing:** the answer gave only counts for 7 of the 155 names, and for 91 of the 289.
+- **The kinds are rules, not a measurement.** They were checked by eye on a sample, and no share of wrong
+  ones is known.
+- **How:** `bun evals/code-trace/renames.ts` for the first row. The other rows come partly from private repositories, so
+  their script is not part of this one. Both without a model.
+
 ## The complete list of a folder, 2026-12-16
 
 **With new server instructions, all 11 agents listed the folder with `file_inspect`. Haiku 5.5 still

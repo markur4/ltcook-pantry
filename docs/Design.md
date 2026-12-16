@@ -694,6 +694,31 @@ place in the pantry are in the
 - **Agreed by the owner** on 2026-12-16: the differences in the table, after RE2 and the limit had
   come back.
 
+### List every place of a name, sorted by what it is there
+
+- **Context:** An answer named every caller, but it only counted longer names, the other forms of an everyday
+  word, and the files of more than six imports. For the term "dev workflow", which stands in 13 files, it named none. In 155 past
+  renames it left out 344 of the 975 files that had to change, all for one of these three reasons.
+- **Decision:** The answer lists these places too. It sorts them into symbols, prose, paths and links to
+  headings, and shows all four groups.
+- **Length decides, not the kind of name.** One idea was to list everything only for a term that the code does not
+  declare. That sorts badly: `bridge` was declared by a field in one test, and `registry` by two fields. So
+  every name gets the list while it fits. Its part is four ninths of the lists, and it gives up details before the
+  callers do.
+- **The kind never hides a place.** In 265 past renames, the kind hardly told what to change. Of the 202
+  that had several symbols and several places in prose, 167 changed both, 25 only symbols, and 8 only prose.
+- **Only counted:** web addresses, because a rename changed 7 of 133, and lock files, because it changed none of 2,362. Links
+  to headings are listed, because a third of them changed.
+- **Evidence:** In the same 155 renames, the answer now names 956 of the 975 files. For 300 ordinary functions and
+  classes, the parts on definition, callers, uses and tests are the same as before, and no file is missing that stood
+  there ([results](../evals/RESULTS.md#every-place-of-a-name-2026-12-16)).
+- **Trade-off:** For an ordinary function or class, the median answer grows from 826 to 990 characters, and the
+  mean from 1,223 to 1,580.
+- **Limits:** A frequent name in many files is still only counted, and then the agent has to ask for
+  one folder. A capital letter inside a word is no sure sign of a symbol, so a name such as
+  `JavaScript` counts as prose unless it has backticks. No agent has used the new answer, so it is open whether renames get better.
+- **Agreed by the owner** on 2026-12-16, who proposed the groups.
+
 ### List everything that a folder declares
 
 - **Context:** The list of a folder said "All they declare", but it left out every constant of fewer

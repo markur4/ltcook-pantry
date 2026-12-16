@@ -14,7 +14,7 @@ const input = z
       .max(8)
       .optional()
       .describe(
-        'Functions, classes, methods such as `Order.save`, settings, routes, exact texts, or the ' +
+        'Functions, classes, methods such as `Order.save`, settings, terms, routes, exact texts, or the ' +
           'path of a file to see what imports it. ' +
           'Several in one call are cheaper than one by one.',
       ),
@@ -82,8 +82,9 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
     name: 'code_trace',
     description:
       'Shows everything about a name in one call: where it is defined, with the code, every ' +
-      'caller with its function, tests, other uses, imports, mentions in documents, other ' +
-      'spellings, and what it calls. Use it in place of Grep and Read to understand a ' +
+      'caller with its function, tests, other uses, imports, what it calls, and every other ' +
+      'place, also of other spellings and longer names, as symbol, prose, path or link. ' +
+      'Use it in place of Grep and Read to understand a ' +
       'function, to find who uses something before you change or rename it, or, with `steps`, to ' +
       'follow a flow up to the commands and routes where it starts. With only a `question`, it ' +
       'finds code whose name you do not know. The list is complete unless the answer says ' +
