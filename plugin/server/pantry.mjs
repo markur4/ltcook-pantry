@@ -35352,6 +35352,8 @@ function declared2(definitions) {
   if (definitions.length === 0)
     return [];
   const many = definitions.length > 1;
+  const again = groupBy(definitions, ({ file, block }) => `${block.path} in ${file}`);
+  const repeated = [...again].filter(([, own]) => own.length > 1).map(([where]) => where);
   return [
     many ? `defined ${definitions.length} times. A place without a number means (1).` : "defined in",
     ...definitions.map(({ file, block }, at) => {
@@ -35359,7 +35361,8 @@ function declared2(definitions) {
       const signature = at < WITH_SIGNATURE ? ` ${oneLine(block.signature, 160)}` : "";
       const path = block.path === block.name ? "" : ` ${block.path}`;
       return `  ${number}${file}:${spanOf(block)}${path}${signature ? ` |${signature}` : ""}`;
-    })
+    }),
+    ...repeated.length > 0 ? [`  The numbers do not tell apart what one file defines again: ${repeated.join(", ")}`] : []
   ];
 }
 var nameOf2 = (block) => {

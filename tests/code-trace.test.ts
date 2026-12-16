@@ -384,6 +384,16 @@ test('an expression that would run for hours is refused after 3 seconds for all 
   expect(performance.now() - start).toBeLessThan(9_000);
 }, 15_000);
 
+test('a function that one file defines again says that its callers may mean either', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('a.py', 'def save():\n    pass\n\ndef save():\n    pass\n\ndef late():\n    save()\n');
+  const answer = await ask({ names: ['save'], code: 'none' });
+  expect(answer).toContain(
+    '(2) a.py:4-5 | def save()\n  The numbers do not tell apart what one file defines again: save in a.py',
+  );
+  expect(await ask({ names: ['late'] })).not.toContain('The numbers');
+});
+
 test('three declarations say that the code of the third is missing', async () => {
   const { write, ask } = traced({ colgrep: false });
   for (const file of ['a', 'b', 'c']) write(`src/${file}.ts`, 'export function save() {}\n');

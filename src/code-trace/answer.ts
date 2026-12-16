@@ -242,6 +242,9 @@ const isOpen = ({ kind, of }: Place, { definitions }: Found) =>
 function declared(definitions: readonly Definition[]): string[] {
   if (definitions.length === 0) return [];
   const many = definitions.length > 1;
+  // > Overloads, a getter with its setter, or a Python function that a later one replaces.
+  const again = groupBy(definitions, ({ file, block }) => `${block.path} in ${file}`);
+  const repeated = [...again].filter(([, own]) => own.length > 1).map(([where]) => where);
   return [
     many
       ? `defined ${definitions.length} times. A place without a number means (1).`
@@ -252,6 +255,9 @@ function declared(definitions: readonly Definition[]): string[] {
       const path = block.path === block.name ? '' : ` ${block.path}`;
       return `  ${number}${file}:${spanOf(block)}${path}${signature ? ` |${signature}` : ''}`;
     }),
+    ...(repeated.length > 0
+      ? [`  The numbers do not tell apart what one file defines again: ${repeated.join(', ')}`]
+      : []),
   ];
 }
 
