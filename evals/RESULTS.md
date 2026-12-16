@@ -69,9 +69,9 @@ instructions named it in place of several `cat`, `sed -n` or `grep`.
 
 ## `code_trace` with only a question, with agents, 2026-12-16
 
-**Agents that began with a question to `code_trace` needed about a third fewer turns and half the text.
-The short choice of 0.31.0 was not better at this than the answer of 0.30.0, and without being told to,
-Haiku 5.5 hardly ever asked.**
+**Told to start with a question to `code_trace`, agents needed about a third fewer turns and at most half the
+text than without the pantry. The short choice of 0.31.0 was not measurably better at this than the answer of
+0.30.0, and untold, Haiku 5.5 hardly ever asked.**
 
 22 questions about LTCook Classic and AppRC that only ask where something is, one run of Haiku 5.5 for each question and
 arm. 12 describe a function without its name, drawn at random from those not used for choosing the ranking.
@@ -103,7 +103,7 @@ the answer names a right function. "Told" means that the prompt said to start by
 
 ## `code_trace` with only a question, 2026-12-16
 
-**The short choice of 0.31.0 names a right place more often than the answer before, and is shorter.
+**The short choice of 0.31.0 names a right place more often than the answer before, and for the described functions it is shorter.
 With agents, it was not better than that answer ([results](#code_trace-with-only-a-question-with-agents-2026-12-16)).** These tests call no model.
 
 **Past commits.** The question is the message of a commit, and a place is right when that commit changed it.

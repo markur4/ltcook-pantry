@@ -721,8 +721,9 @@ place in the pantry are in the
 - **What the answer no longer shows:** the lines of each place, the callers and calls of the best four, and
   the names of further files. The second call shows the code, the callers and the calls of the function that
   the agent chose.
-- **With agents, no gain over the answer before:** Haiku 5.5, told to start with a question, needed as many turns with
-  both answers and a third fewer than without the pantry. Untold, it asked in 1 of 22 runs
+- **With agents, no gain over the answer before:** Haiku 5.5, told to start with a question, needed about as many
+  turns with both answers and a third fewer than without the pantry. Untold, it asked version 0.31.0 only a question in
+  1 of 22 runs
   ([results](../evals/RESULTS.md#code_trace-with-only-a-question-with-agents-2026-12-16)).
 - **Limits:** Only one model was tested, with one run for each question. A
   commit message is not a question that somebody asked, and a function that a commit changed is not
