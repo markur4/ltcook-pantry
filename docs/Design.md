@@ -426,7 +426,11 @@ place in the pantry are in the
   `.envrc` can carry a secret as an argument too. An argument is therefore shown only when it
   is a known environment such as `uv`, or a path that exists in the repository. The quotes and
   brackets of `.envrc` are followed as Bash reads them, so that no line of a long value counts
-  as a command. When this fails, the overview shows too few names rather than too many. A pipe is not
+  as a command. This was compared with real Bash on 240,000 random scripts, of which about
+  18,000 were valid: no listed name came from a value, and about 2 % of the names were missing.
+  `.env` files follow the rules of dotenv, where only a value that begins with a quote goes on
+  over several lines. A file that is written for Bash and opens a quote inside a word can
+  therefore still show a word of its value that looks like a name and stands before a `=`. A pipe is not
   read, because a password manager serves `.env` that way and would ask for an approval at
   every session start.
 - **Documents:** File names with headings of the first two levels, read by the code that

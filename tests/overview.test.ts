@@ -149,6 +149,12 @@ test('takes nothing from a value of a script that goes on over several lines', (
       ["$(cat <<'END-KEY'", 'END-KEY\n)'],
       ['$(cat <<-END', '\tEND\n)'],
     ] as [string, string][]),
+    ['${X:-abc', '}'],
+    ['"${X:-it\'s', '}"'],
+    ["$$'\\", "'"],
+    ['\\ #"', '"'],
+    ['$((1 + 2))#"', '"'],
+    ['"<<E"\'', "E\n'"],
     ['$(cat <<A <<B', 'A\nexport HUNTER=3\nB\n)'],
     ['$(cat <<END', '  END\nexport HUNTER=3\nEND\n)'],
   ];
@@ -157,6 +163,8 @@ test('takes nothing from a value of a script that goes on over several lines', (
     expect([start, namesIn(script, true), stepsIn(script)]).toEqual([start, ['A', 'KEY', 'B'], []]);
   }
   expect(namesIn('export KEY=a\\\nHUNTER=2\nexport B=1', true)).toEqual(['KEY', 'B']);
+  const spaced = "read -r -d '' KEY <<'END OF'\nexport HUNTER=2\nEND OF\nexport B=1";
+  expect(namesIn(spaced, true)).toEqual(['B']);
   expect(stepsIn('KEYS=(\nuse flake\n)\nlog "it\nuse flake"\nuse nix # it\'s\nuse go')).toEqual([
     { command: 'use', given: 'nix' },
     { command: 'use', given: 'go' },

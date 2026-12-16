@@ -75,60 +75,91 @@ export function namesIn(text: string, script: boolean): string[] {
   return [...names];
 }
 
+/** Where a reader of a shell script stands between two lines. */
+interface Reading {
+  /** The quotes and brackets that are still open, the innermost last. `"{` is `${` in quotes. */
+  open: string[];
+  /** The line ended with a backslash. Whether a word can start where the next one goes on. */
+  continued?: { wordStart: boolean };
+  /** The texts that follow the line, each up to the line with its marker. */
+  heredocs: { marker: string; indented: boolean }[];
+}
+
 /**
  * The lines of a shell script on which a command starts. A value, a list or a heredoc can go on
  * over several lines, and its text can be a secret. Neither a name nor a step may come from it.
  */
 function commandLines(text: string): string[] {
   const starts: string[] = [];
-  const heredocs: { marker: string; indented: boolean }[] = [];
-  let open: string[] = [];
+  let reading: Reading = { open: [], heredocs: [] };
   for (const line of text.split(/\r?\n/)) {
-    const here = heredocs[0];
+    const { open, continued, heredocs } = reading;
+    const here = isCode(open.at(-1)) && !continued ? heredocs[0] : undefined;
     if (here) {
       if ((here.indented ? line.replace(/^\t+/, '') : line) === here.marker) heredocs.shift();
       continue;
     }
-    if (open.length === 0) starts.push(line);
-    open = openAfter(line, open);
-    for (const [, dash, , marker] of line.matchAll(
-      /(?<!<)<<(?!<)(-?)\s*(["']?)([^\s"'<>|&;()]+)\2/g,
-    ))
-      heredocs.push({ marker: marker!.replace(/^\\/, ''), indented: dash === '-' });
+    if (open.length === 0 && !continued) starts.push(line);
+    reading = readLine(line, reading);
   }
   return starts;
 }
 
-/**
- * The quotes and brackets that are open after a line of a shell script, the innermost last.
- * A backslash at the end of the line counts as one that the next line closes.
- */
-function openAfter(line: string, before: readonly string[]): string[] {
-  const open = before.at(-1) === '\\' ? before.slice(0, -1) : [...before];
+/** Whether commands stand directly inside this, and not a text. */
+const isCode = (inside = '') => ['', '(', '$(', '`'].includes(inside);
+
+/** Follows the quotes, brackets, comments and heredocs of one line as Bash reads them. */
+function readLine(line: string, { open: before, continued, heredocs }: Reading): Reading {
+  const open = [...before];
+  const found = [...heredocs];
+  let next = continued?.wordStart ?? true; // < Whether a word can start here, such as a comment.
   for (let at = 0; at < line.length; at += 1) {
-    const inside = open.at(-1);
+    const inside = open.at(-1) ?? '';
+    const quoted = inside.startsWith('"');
     const char = line[at]!;
+    const pair = line.slice(at, at + 2);
+    const wordStart = next;
+    next = false;
     if (inside === "'") {
       if (char === "'") open.pop();
     } else if (char === '\\') {
       at += 1;
-      if (at === line.length) open.push('\\');
+      if (at === line.length) return { open, continued: { wordStart }, heredocs: found };
     } else if (inside === "$'") {
       if (char === "'") open.pop();
-    } else if (char === '"' || char === '`') {
+    } else if (char === '"') {
       if (inside === char) open.pop();
       else open.push(char);
-    } else if (line.startsWith('$(', at)) {
+    } else if (char === '`') {
+      if (inside === char) open.pop();
+      else next = open.push(char) > 0;
+    } else if (pair === '$(') {
       at += 1;
-      open.push('(');
-    } else if (inside !== '"') {
-      if (char === "'") open.push(line[at - 1] === '$' ? "$'" : "'");
-      else if (char === '(') open.push('(');
-      else if (char === ')' && inside === '(') open.pop();
-      else if (char === '#' && (at === 0 || /[\s;(]/.test(line[at - 1]!))) break;
+      next = open.push(pair) > 0;
+    } else if (pair === '${' || pair === '$$' || (pair === "$'" && !quoted)) {
+      at += 1;
+      if (pair === '${') open.push(quoted ? '"{' : '{');
+      if (pair === "$'") open.push(pair);
+    } else if (char === '}' && inside.endsWith('{')) {
+      open.pop();
+    } else if (char === "'" && !quoted) {
+      open.push(char);
+    } else if (char === ')' && inside.endsWith('(')) {
+      next = open.pop() === '('; // < After `$(a)` the same word goes on.
+    } else if (isCode(inside)) {
+      if (char === '#' && wordStart) break;
+      if (char === '(') open.push(char);
+      const marker = /^<<(?!<)(-?)[ \t]*(?:"([^"]*)"|'([^']*)'|\\?([^\s"'<>|&;()]+))/.exec(
+        line.slice(at),
+      );
+      if (marker) {
+        found.push({ marker: marker[2] ?? marker[3] ?? marker[4]!, indented: marker[1] === '-' });
+        at += marker[0].length - 1;
+      } else if (line.startsWith('<<<', at)) at += 2;
+      next = !marker && /[\s;&|()<>]/.test(char);
     }
   }
-  return open;
+  return { open, heredocs: found };
 }
 
 /**

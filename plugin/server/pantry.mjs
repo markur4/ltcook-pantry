@@ -108226,58 +108226,83 @@ function namesIn(text, script) {
 }
 function commandLines(text) {
   const starts = [];
-  const heredocs = [];
-  let open = [];
+  let reading = { open: [], heredocs: [] };
   for (const line of text.split(/\r?\n/)) {
-    const here = heredocs[0];
+    const { open, continued, heredocs } = reading;
+    const here = isCode(open.at(-1)) && !continued ? heredocs[0] : undefined;
     if (here) {
       if ((here.indented ? line.replace(/^\t+/, "") : line) === here.marker)
         heredocs.shift();
       continue;
     }
-    if (open.length === 0)
+    if (open.length === 0 && !continued)
       starts.push(line);
-    open = openAfter(line, open);
-    for (const [, dash, , marker] of line.matchAll(/(?<!<)<<(?!<)(-?)\s*(["']?)([^\s"'<>|&;()]+)\2/g))
-      heredocs.push({ marker: marker.replace(/^\\/, ""), indented: dash === "-" });
+    reading = readLine(line, reading);
   }
   return starts;
 }
-function openAfter(line, before) {
-  const open = before.at(-1) === "\\" ? before.slice(0, -1) : [...before];
+var isCode = (inside = "") => ["", "(", "$(", "`"].includes(inside);
+function readLine(line, { open: before, continued, heredocs }) {
+  const open = [...before];
+  const found = [...heredocs];
+  let next = continued?.wordStart ?? true;
   for (let at = 0;at < line.length; at += 1) {
-    const inside = open.at(-1);
+    const inside = open.at(-1) ?? "";
+    const quoted = inside.startsWith('"');
     const char = line[at];
+    const pair = line.slice(at, at + 2);
+    const wordStart = next;
+    next = false;
     if (inside === "'") {
       if (char === "'")
         open.pop();
     } else if (char === "\\") {
       at += 1;
       if (at === line.length)
-        open.push("\\");
+        return { open, continued: { wordStart }, heredocs: found };
     } else if (inside === "$'") {
       if (char === "'")
         open.pop();
-    } else if (char === '"' || char === "`") {
+    } else if (char === '"') {
       if (inside === char)
         open.pop();
       else
         open.push(char);
-    } else if (line.startsWith("$(", at)) {
-      at += 1;
-      open.push("(");
-    } else if (inside !== '"') {
-      if (char === "'")
-        open.push(line[at - 1] === "$" ? "$'" : "'");
-      else if (char === "(")
-        open.push("(");
-      else if (char === ")" && inside === "(")
+    } else if (char === "`") {
+      if (inside === char)
         open.pop();
-      else if (char === "#" && (at === 0 || /[\s;(]/.test(line[at - 1])))
+      else
+        next = open.push(char) > 0;
+    } else if (pair === "$(") {
+      at += 1;
+      next = open.push(pair) > 0;
+    } else if (pair === "${" || pair === "$$" || pair === "$'" && !quoted) {
+      at += 1;
+      if (pair === "${")
+        open.push(quoted ? '"{' : "{");
+      if (pair === "$'")
+        open.push(pair);
+    } else if (char === "}" && inside.endsWith("{")) {
+      open.pop();
+    } else if (char === "'" && !quoted) {
+      open.push(char);
+    } else if (char === ")" && inside.endsWith("(")) {
+      next = open.pop() === "(";
+    } else if (isCode(inside)) {
+      if (char === "#" && wordStart)
         break;
+      if (char === "(")
+        open.push(char);
+      const marker = /^<<(?!<)(-?)[ \t]*(?:"([^"]*)"|'([^']*)'|\\?([^\s"'<>|&;()]+))/.exec(line.slice(at));
+      if (marker) {
+        found.push({ marker: marker[2] ?? marker[3] ?? marker[4], indented: marker[1] === "-" });
+        at += marker[0].length - 1;
+      } else if (line.startsWith("<<<", at))
+        at += 2;
+      next = !marker && /[\s;&|()<>]/.test(char);
     }
   }
-  return open;
+  return { open, heredocs: found };
 }
 function settingLines(text) {
   const starts = [];
