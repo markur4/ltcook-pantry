@@ -164,6 +164,21 @@ test('reports an unreadable package file as unknown', async () => {
   expect((await list())?.text).toContain('package.json: unknown. It is not a valid package file.');
 });
 
+test('reports a folder that cannot be read, also for its justfile', async () => {
+  const { list, at } = repository({ justfile: 'check:\n    true\n' }, { prints: recipes });
+  chmodSync(at(''), 0);
+  try {
+    expect((await list())?.text.split('\n')).toEqual([
+      opening,
+      'justfile: unknown. The folder cannot be read.',
+      'package.json: unknown. It cannot be read.',
+      'agents/dev/: unknown. It cannot be read.',
+    ]);
+  } finally {
+    chmodSync(at(''), 0o755); // < The clean-up has to read it.
+  }
+});
+
 test('finds nothing in a folder without dev routines, even below another project', async () => {
   const { list } = repository({ justfile: 'x', 'inner/notes.md': 'x' }, { prints: recipes });
   expect(await list({ folder: 'inner' })).toBeUndefined();

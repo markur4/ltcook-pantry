@@ -190,6 +190,11 @@
   is leaving.
 - On Windows, the removal of a worktree also finishes when a program still runs in its
   folder. Only the empty folder stays, and the result names it. The branch is deleted too.
+- From Windows, the tools read a checkout on a Windows drive that is named through WSL, such
+  as `/mnt/c/menu` or `\\wsl.localhost\Fedora\mnt\c\menu`. Windows refuses to read its
+  drives that way, so `dev_routines_list` found none of the dev routines.
+- `dev_routines_list` says when it could not look for a `justfile`. It left the `justfile` out
+  without a word, as if there were none.
 
 ### 🔒 Security
 

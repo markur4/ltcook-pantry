@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createRun } from '../src/place/run.js';
+import { createRun, hostPath, locate } from '../src/place/run.js';
 
 const places: string[] = [];
 afterEach(() => {
@@ -79,6 +79,20 @@ test('tells an agent how to start a command where the repository lives', async (
   expect(
     await run.commandLine({ distro: 'Fedora', directory: '/home/cook/my menu' }, 'just check'),
   ).toBe(`wsl.exe -d Fedora -- sh -lc 'cd "/home/cook/my menu" && just check'`);
+});
+
+test('reads a Windows drive that is named through WSL as the drive itself', () => {
+  const read = (directory: string, ...parts: string[]) =>
+    hostPath(locate(directory, { distro: 'Fedora', directory: '/srv' }, 'win32'), ...parts);
+  // > Windows refuses to read `\\wsl$\Fedora\mnt\c`. Agents name such a folder in both ways.
+  expect(read('\\\\wsl.localhost\\Fedora\\mnt\\c\\menu', 'justfile')).toBe('C:\\menu\\justfile');
+  expect(read('/mnt/d/my menu', 'agents/dev/', 'weigh.sh')).toBe(
+    'D:\\my menu\\agents\\dev\\weigh.sh',
+  );
+  expect(read('/mnt/c')).toBe('C:\\');
+  expect(read('/mnt/cellar/menu')).toBe('\\\\wsl$\\Fedora\\mnt\\cellar\\menu');
+  expect(read('/srv/mnt/c/menu')).toBe('\\\\wsl$\\Fedora\\srv\\mnt\\c\\menu');
+  expect(read('/')).toBe('\\\\wsl$\\Fedora');
 });
 
 test('keeps the inherited PATH when no lookup is wanted', async () => {
