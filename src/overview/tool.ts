@@ -2,8 +2,20 @@
 import * as z from 'zod';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { locate, type Run } from '../place/run.js';
+import { repositoryState } from '../repository/state.js';
 import type { Tool } from '../tools/tool.js';
-import { overviewText, readOverview, SKIP_VARIABLE, skippedParts } from './overview.js';
+import { documentLines } from './docs.js';
+import {
+  type Overview,
+  overviewText,
+  type Part,
+  parts,
+  readOverview,
+  SKIP_VARIABLE,
+  skippedParts,
+} from './overview.js';
+import { programLines } from './programs.js';
+import { variableLines } from './variables.js';
 
 /** Twice what a session starts with, because the agent asked for it. */
 const BUDGET = 14_000;
@@ -14,6 +26,15 @@ const input = z.strictObject({
     .min(1)
     .optional()
     .describe('Absolute path of the checkout or worktree. Defaults to the project directory.'),
+  parts: z
+    .array(z.enum(parts))
+    .min(1)
+    .optional()
+    .describe(
+      'Show only these parts, with more room for each. Defaults to all except `state`, which ' +
+        'asks the remote first: distance from the remote, worktrees, newest open pull requests ' +
+        'and busy Claude Code sessions.',
+    ),
   filter: z
     .string()
     .min(1)
@@ -21,10 +42,11 @@ const input = z.strictObject({
     .describe(
       'Keep only what contains this text: dev routines by name, parameters, comment, group or ' +
         'source, variables and programs by name, documents by path or heading. A path such as ' +
-        '`docs/` shows everything about it.',
+        '`docs/` shows everything about it. `state` is not filtered.',
     ),
 });
 
+/** The overview for an agent that asks, where the session-start hook shows it unasked. */
 export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = process.env): Tool {
   return {
     name: 'repo_env_overview',
@@ -36,34 +58,91 @@ export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = pr
       'and comments, package scripts, the commands of a Python project, and the scripts in ' +
       '`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs ' +
       'it from this session. Call it before you write a script or a long shell command, and when ' +
-      'the overview from the session start is gone, was shortened or needs a filter. It beats ' +
+      'the overview from the session start is gone, was shortened or is out of date. With ' +
+      '`parts: ["state"]` it shows what others are doing in the repository now: new commits on ' +
+      'the remote, worktrees, open pull requests and busy agents. It beats ' +
       'looking yourself: modules are resolved, private recipes are hidden, no secret is shown, ' +
       'and no code of the repository runs. It only lists. Start a dev routine with your shell ' +
-      'tool. For the state of a branch, use git_deliver_status.',
+      'tool. For the checks and comments of one pull request, use git_deliver_status.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
 
     async invoke(raw, { workspace, signal }) {
-      const { checkout, filter } = input.parse(raw);
+      const { checkout, parts: named, filter } = input.parse(raw);
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
-      const { skip, unknown } = skippedParts(environment[SKIP_VARIABLE]);
-      const overview = await readOverview({ run, place, signal, skip });
+      const switched = skippedParts(environment[SKIP_VARIABLE]);
+      // > The variable keeps a part out of every session. It does not refuse one that is asked for.
+      const skip = named ? new Set(parts.filter((part) => !named.includes(part))) : switched.skip;
+      const here = place.directory === home.directory ? 'this session' : 'this checkout';
+      const [overview, state] = await Promise.all([
+        readOverview({ run, place, signal, skip }),
+        named?.includes('state')
+          ? repositoryState({ run, place, signal, here }).catch(() => undefined)
+          : undefined,
+      ]);
       if (!overview) return `${place.directory} is no folder that can be read.`;
-      // > An agent that asks should not take a missing part for something that was not looked at.
-      const none = !filter && overview.routines && !listDevRoutines(overview.routines);
-      const off = [...skip].filter((part) => part !== 'state');
+      const { text, shortened } = overviewText(overview, { filter, budget: BUDGET });
+      const off = named ? [] : [...skip].filter((part) => part !== 'state');
+      const unknown = named ? [] : switched.unknown;
       return [
-        overviewText(overview, { filter, budget: BUDGET }).text,
-        ...(none
+        text,
+        // > An agent that asks should not take a missing part for something that was not looked at.
+        ...[...new Set<Part>(named ?? ['routines'])]
+          .filter((part) => !skip.has(part))
+          .flatMap((part) => nothing(part, overview, place.directory, filter) ?? []),
+        ...(named?.includes('state')
+          ? [state ?? `The state of ${place.directory} could not be read. ${noState}`]
+          : []),
+        ...(shortened
+          ? ['This answer is shortened. Fewer `parts` or a narrower `filter` show more of it.']
+          : []),
+        ...(off.length
           ? [
-              `No dev routines were found in ${place.directory} or at the root of its repository: ` +
-                'no `just` recipes, package scripts, Python commands or scripts in the usual folders.',
+              `Switched off with ${SKIP_VARIABLE}: ${off.join(', ')}. Name a part in \`parts\` to see it.`,
             ]
           : []),
-        ...(off.length ? [`Switched off with ${SKIP_VARIABLE}: ${off.join(', ')}.`] : []),
         ...(unknown.length ? [`${SKIP_VARIABLE} names no known part: ${unknown.join(', ')}.`] : []),
       ].join('\n\n');
     },
   };
+}
+
+const noState = 'It is outside a Git checkout, or Git has nothing to compare there yet.';
+
+/** What to say about a part without anything to show. Undefined when the text shows the part. */
+function nothing(
+  part: Part,
+  { programs, variables, routines, docs }: Overview,
+  directory: string,
+  filter: string | undefined,
+): string | undefined {
+  const wanted = filter?.trim().toLowerCase() || undefined;
+  const where = `${directory} or at the root of its repository`;
+  switch (part) {
+    case 'programs':
+      if (!programs) return 'The installed programs could not be read.';
+      // !! The list is fixed. A program that is not on it may well be installed.
+      return programLines(programs, wanted).length
+        ? undefined
+        : `The overview looks for no program like "${filter}". Look for it with your shell tool.`;
+    case 'variables':
+      if (variableLines(variables, { wanted }).length) return undefined;
+      return wanted && variables.length
+        ? `No variable matches "${filter}".`
+        : `No variables were found in an \`.envrc\` or \`.env\` file in ${where}.`;
+    case 'docs':
+      if (documentLines(docs, 'names', wanted).length) return undefined;
+      return wanted && docs.documents.length
+        ? `No document or heading matches "${filter}".`
+        : `No documents were found below \`docs/\` in ${where}.`;
+    case 'routines':
+      // > With a filter, the list itself says that nothing matches.
+      return !routines || wanted || listDevRoutines(routines)
+        ? undefined
+        : `No dev routines were found in ${where}: ` +
+            'no `just` recipes, package scripts, Python commands or scripts in the usual folders.';
+    case 'state': // < Has its own text.
+      return undefined;
+  }
 }

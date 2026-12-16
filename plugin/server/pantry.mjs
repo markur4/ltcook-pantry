@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.28.0",
+  version: "0.29.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -48048,18 +48048,20 @@ var variableShare = 0.4;
 function overviewText({ system, programs, variables, routines, docs }, { filter, budget }) {
   const wanted = filter?.trim().toLowerCase() || undefined;
   const direnv = programs && programs.found.includes("direnv");
-  const room = Math.floor(budget * variableShare);
-  const variableTexts = variableLevels.map((most) => variableLines(variables, { wanted, direnv, most }).join(`
-`));
-  const named = variableTexts.find((text) => text.length <= room) ?? cut2(variableTexts.at(-1), room, "More variables are not listed.");
-  const facts = [
+  const opening = [
     ["Overview of this repository and its environment.", ...system].join(`
 `),
     programs ? programLines(programs, wanted).join(`
-`) : "",
-    named
+`) : ""
   ].filter(Boolean);
   const size = (texts) => texts.reduce((sum, text) => sum + text.length + 2, 0);
+  const shared = routines || docs.documents.length;
+  const room = shared ? Math.floor(budget * variableShare) : budget - size(opening);
+  const levels = shared ? variableLevels : [Infinity, 200, ...variableLevels];
+  const variableTexts = levels.map((most) => variableLines(variables, { wanted, direnv, most }).join(`
+`));
+  const named = variableTexts.find((text) => text.length <= room) ?? cut2(variableTexts.at(-1), room, "More variables are not listed.");
+  const facts = [...opening, named].filter(Boolean);
   const documents = documentLevels.map((level) => documentLines(docs, level, wanted).join(`
 `));
   const names = documents.at(-1);
@@ -48084,42 +48086,6 @@ function cut2(text, budget, note) {
 `));
   return end > 0 ? `${kept.slice(0, end)}
 ${note}` : "";
-}
-
-// src/overview/tool.ts
-var BUDGET = 14000;
-var input3 = strictObject({
-  checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
-  filter: string2().min(1).optional().describe("Keep only what contains this text: dev routines by name, parameters, comment, group or " + "source, variables and programs by name, documents by path or heading. A path such as " + "`docs/` shows everything about it.")
-});
-function createOverviewTool(run, environment = process.env) {
-  return {
-    name: "repo_env_overview",
-    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened or needs a filter. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists. Start a dev routine with your shell " + "tool. For the state of a branch, use git_deliver_status.",
-    inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
-    readOnly: true,
-    async invoke(raw, { workspace, signal }) {
-      const { checkout, filter } = input3.parse(raw);
-      const home = locate(workspace);
-      const place = checkout === undefined ? home : locate(checkout, home);
-      const { skip, unknown } = skippedParts(environment[SKIP_VARIABLE]);
-      const overview = await readOverview({ run, place, signal, skip });
-      if (!overview)
-        return `${place.directory} is no folder that can be read.`;
-      const none = !filter && overview.routines && !listDevRoutines(overview.routines);
-      const off = [...skip].filter((part) => part !== "state");
-      return [
-        overviewText(overview, { filter, budget: BUDGET }).text,
-        ...none ? [
-          `No dev routines were found in ${place.directory} or at the root of its repository: ` + "no `just` recipes, package scripts, Python commands or scripts in the usual folders."
-        ] : [],
-        ...off.length ? [`Switched off with ${SKIP_VARIABLE}: ${off.join(", ")}.`] : [],
-        ...unknown.length ? [`${SKIP_VARIABLE} names no known part: ${unknown.join(", ")}.`] : []
-      ].join(`
-
-`);
-    }
-  };
 }
 
 // src/repository/state.ts
@@ -48494,7 +48460,7 @@ async function busyIn({ directory, local }) {
       return;
     }
   }));
-  return sessions.filter((session) => session !== undefined).filter(({ pid }) => !local || isRunning(pid));
+  return sessions.filter((session) => session !== undefined).filter(({ pid }) => !local || pid !== process.ppid && isRunning(pid));
 }
 function isRunning(pid) {
   try {
@@ -48512,6 +48478,7 @@ async function repositoryState({
   signal,
   session,
   folders,
+  here = "this session",
   now = new Date
 }) {
   const checkout = await Checkout.open(run, place, signal).catch(() => {
@@ -48521,7 +48488,7 @@ async function repositoryState({
     return;
   const parts = await Promise.all([
     distances(checkout),
-    worktreeLines(checkout, now),
+    worktreeLines(checkout, now, here),
     pullRequestLines(checkout, now),
     agentLines(checkout, now, session, folders)
   ].map((part) => part.catch(() => [])));
@@ -48530,7 +48497,7 @@ async function repositoryState({
     return;
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   return [
-    `State of this repository at ${time}. Others may be working in it too, so check again before you rely on it.`,
+    `State of this repository at ${time}. Others may be working in it too, so ask again before you rely on it: repo_env_overview with \`parts: ["state"]\`.`,
     ...lines
   ].join(`
 `);
@@ -48605,7 +48572,7 @@ async function distance(checkout, name, from, to, toName = to, newer = false) {
     return `${name} is ${count(ahead, "commit")} ahead of ${toName}${newer ? " and behind it" : ""}.`;
   return `${name} is ${count(ahead, "commit")} ahead of ${toName} and ${least}${behind} behind it.`;
 }
-async function worktreeLines(checkout, now) {
+async function worktreeLines(checkout, now, here) {
   const listed = (await checkout.worktrees()).filter(({ commit }) => commit !== undefined);
   const commits = [...new Set(listed.map(({ commit }) => commit))];
   const log = await checkout.read(["log", "--no-walk=unsorted", "--format=%H %ct", ...commits]);
@@ -48627,8 +48594,8 @@ async function worktreeLines(checkout, now) {
     "Worktrees, the most recently changed first:",
     ...worktrees.slice(0, most2.worktrees).map(({ directory, branch, committed, changed }) => {
       const files = changed?.files ? `, ${count(changed.files, "uncommitted file")}` + (changed.newest ? `, last changed ${ago(changed.newest, now)}` : "") : "";
-      const here = directory === checkout.place.directory ? " (this session)" : "";
-      return `- ${branch ?? "detached HEAD"}${here}: last commit ${ago(committed, now)}${files}. ${directory}`;
+      const own = directory === checkout.place.directory ? ` (${here})` : "";
+      return `- ${branch ?? "detached HEAD"}${own}: last commit ${ago(committed, now)}${files}. ${directory}`;
     }),
     ...rest(worktrees.length - most2.worktrees, "git worktree list")
   ];
@@ -48699,6 +48666,76 @@ function duration2(since, now) {
   return `${Math.floor(minutes / (24 * 60))} days`;
 }
 var ago = (then, now) => `${duration2(then, now)} ago`;
+
+// src/overview/tool.ts
+var BUDGET = 14000;
+var input3 = strictObject({
+  checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
+  parts: array(_enum(parts)).min(1).optional().describe("Show only these parts, with more room for each. Defaults to all except `state`, which " + "asks the remote first: distance from the remote, worktrees, newest open pull requests " + "and busy Claude Code sessions."),
+  filter: string2().min(1).optional().describe("Keep only what contains this text: dev routines by name, parameters, comment, group or " + "source, variables and programs by name, documents by path or heading. A path such as " + "`docs/` shows everything about it. `state` is not filtered.")
+});
+function createOverviewTool(run, environment = process.env) {
+  return {
+    name: "repo_env_overview",
+    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened or is out of date. With " + '`parts: ["state"]` it shows what others are doing in the repository now: new commits on ' + "the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists. Start a dev routine with your shell " + "tool. For the checks and comments of one pull request, use git_deliver_status.",
+    inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const { checkout, parts: named, filter } = input3.parse(raw);
+      const home = locate(workspace);
+      const place = checkout === undefined ? home : locate(checkout, home);
+      const switched = skippedParts(environment[SKIP_VARIABLE]);
+      const skip = named ? new Set(parts.filter((part) => !named.includes(part))) : switched.skip;
+      const here = place.directory === home.directory ? "this session" : "this checkout";
+      const [overview, state] = await Promise.all([
+        readOverview({ run, place, signal, skip }),
+        named?.includes("state") ? repositoryState({ run, place, signal, here }).catch(() => {
+          return;
+        }) : undefined
+      ]);
+      if (!overview)
+        return `${place.directory} is no folder that can be read.`;
+      const { text, shortened } = overviewText(overview, { filter, budget: BUDGET });
+      const off = named ? [] : [...skip].filter((part) => part !== "state");
+      const unknown = named ? [] : switched.unknown;
+      return [
+        text,
+        ...[...new Set(named ?? ["routines"])].filter((part) => !skip.has(part)).flatMap((part) => nothing(part, overview, place.directory, filter) ?? []),
+        ...named?.includes("state") ? [state ?? `The state of ${place.directory} could not be read. ${noState}`] : [],
+        ...shortened ? ["This answer is shortened. Fewer `parts` or a narrower `filter` show more of it."] : [],
+        ...off.length ? [
+          `Switched off with ${SKIP_VARIABLE}: ${off.join(", ")}. Name a part in \`parts\` to see it.`
+        ] : [],
+        ...unknown.length ? [`${SKIP_VARIABLE} names no known part: ${unknown.join(", ")}.`] : []
+      ].join(`
+
+`);
+    }
+  };
+}
+var noState = "It is outside a Git checkout, or Git has nothing to compare there yet.";
+function nothing(part, { programs, variables, routines, docs }, directory, filter) {
+  const wanted = filter?.trim().toLowerCase() || undefined;
+  const where = `${directory} or at the root of its repository`;
+  switch (part) {
+    case "programs":
+      if (!programs)
+        return "The installed programs could not be read.";
+      return programLines(programs, wanted).length ? undefined : `The overview looks for no program like "${filter}". Look for it with your shell tool.`;
+    case "variables":
+      if (variableLines(variables, { wanted }).length)
+        return;
+      return wanted && variables.length ? `No variable matches "${filter}".` : `No variables were found in an \`.envrc\` or \`.env\` file in ${where}.`;
+    case "docs":
+      if (documentLines(docs, "names", wanted).length)
+        return;
+      return wanted && docs.documents.length ? `No document or heading matches "${filter}".` : `No documents were found below \`docs/\` in ${where}.`;
+    case "routines":
+      return !routines || wanted || listDevRoutines(routines) ? undefined : `No dev routines were found in ${where}: ` + "no `just` recipes, package scripts, Python commands or scripts in the usual folders.";
+    case "state":
+      return;
+  }
+}
 
 // src/worktree/hook.ts
 var creation2 = object({ name: string2().min(1), cwd: string2().min(1) });
@@ -58520,7 +58557,7 @@ function formatSearch(all, address, read) {
 // src/mcp/instructions.ts
 var instructions = [
   "Pantry tools for the repository of this session.",
-  "- Before you write a script or a long shell command, read the dev routines shown at session start, or call repo_env_overview. Run an existing dev routine when one fits. It also names the installed programs, the variables that the repository uses, and the documents in docs/ with their headings.",
+  '- Before you write a script or a long shell command, read the dev routines shown at session start, or call repo_env_overview. Run an existing dev routine when one fits. It also names the installed programs, the variables that the repository uses, and the documents in docs/ with their headings. Before you rely on what others may have changed, call it with `parts: ["state"]`: it shows the distance from the remote, the worktrees, the open pull requests and the busy agents.',
   "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
   "- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and other spellings. With a question, it finds code whose name you do not know.",
@@ -59092,7 +59129,7 @@ async function printSessionStart() {
       const { text, shortened } = overviewText(overview, { budget });
       console.log(`${text}
 
-${shortened ? "This overview is shortened. The repo_env_overview tool shows more of it, or filters it." : "Refresh or filter this overview with the repo_env_overview tool."}`);
+${shortened ? "This overview is shortened. The repo_env_overview tool shows more, above all when you name the `parts` that you need." : "Refresh this overview, or only some `parts` of it, with the repo_env_overview tool."}`);
     }
     if (stateText)
       console.log(overview ? `

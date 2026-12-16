@@ -15,6 +15,11 @@
   headings. The dev routines are `just` recipes, package scripts, commands of a Python
   project, and scripts in `agents/dev/` and in folders such as `scripts/`.
   `PANTRY_OVERVIEW_SKIP` switches single parts off.
+- `repo_env_overview` takes `parts` and then shows only these, with more room for each.
+  `parts: ["state"]` looks again at what was only shown when a session started: the distance
+  from the remote, the worktrees, the open pull requests and the busy Claude Code sessions. A
+  part that an agent names is shown although `PANTRY_OVERVIEW_SKIP` switches it off, and one
+  that has nothing to show says so.
 - A session-start hook for Claude Code that puts this overview into the context when
   a session starts, resumes, is cleared or is compacted.
 - Inside WSL, the server's instructions say so in their first line.

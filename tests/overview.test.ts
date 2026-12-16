@@ -319,4 +319,66 @@ test('each part can be switched off, and the tool says so', async () => {
   expect(less).toContain('Switched off with PANTRY_OVERVIEW_SKIP: docs, programs.');
   expect(less).toEndWith('PANTRY_OVERVIEW_SKIP names no known part: dishes.');
   expect(await call('', { checkout: at('missing') })).toContain('is no folder that can be read.');
+  // > Who names a part gets it, also when it is switched off for everybody who does not ask.
+  const asked = await call('docs, programs, dishes', { parts: ['docs'] });
+  expect(asked).toContain('docs/Soup.md');
+  for (const text of ['Not found: ', '.env: SALT', 'PANTRY_OVERVIEW_SKIP'])
+    expect(asked).not.toContain(text);
+});
+
+test('the tool shows only the parts that it is asked for, with more room for each', async () => {
+  const names = Array.from({ length: 300 }, (_, index) => `KITCHEN_SHELF_NAME_${index}`);
+  const { run, at } = repository({ ...docs, '.env': names.map((name) => `${name}=1`).join('\n') });
+  const call = async (input: object) => {
+    const context = { workspace: at(), signal };
+    return (await createOverviewTool(run, {}).invoke(input, context)) as string;
+  };
+  const opening = /^Overview of this repository and its environment\.\nSystem: .*(?:\n.*)?\n\n/;
+  const variables = await call({ parts: ['variables'] });
+  expect(variables).toMatch(opening);
+  expect(variables.replace(opening, '')).toStartWith('Environment variables by file.');
+  expect(variables).toContain(names.at(-1)!);
+  for (const text of ['Not found: ', 'docs/Soup.md', 'dev routine', 'shortened'])
+    expect(variables).not.toContain(text);
+  // > Together with the other parts, the same names have to share the room.
+  const all = await call({});
+  expect(all).toContain('KITCHEN_SHELF_NAME_39 and 260 more');
+  expect(all).not.toContain('State of this repository');
+  for (const parts of [[], ['dishes']]) expect(call({ parts })).rejects.toThrow();
+});
+
+test('the tool says how to see more when its answer is shortened', async () => {
+  const headings = Array.from({ length: 100 }, (_, index) => `# Dish number ${index}\n`).join('');
+  const names = Array.from({ length: 20 }, (_, index) => `docs/menu-${index}.md`);
+  const { run, at } = repository(Object.fromEntries(names.map((name) => [name, headings])));
+  const call = (input: object) =>
+    createOverviewTool(run, {}).invoke(input, { workspace: at(), signal }) as Promise<string>;
+  const note = 'This answer is shortened. Fewer `parts` or a narrower `filter` show more of it.';
+  expect(await call({ parts: ['docs'] })).toEndWith(note);
+  expect(await call({ parts: ['docs'], filter: 'menu-7.md' })).toEndWith('Dish number 99');
+});
+
+test('a part that has nothing to show says so when it is asked for', async () => {
+  const { run, at } = repository({}, ['git']);
+  const filled = repository({ ...docs, '.env': 'SALT=1\n' });
+  const ask = async (place: typeof filled, input: object) => {
+    const context = { workspace: place.at(), signal };
+    const text = await createOverviewTool(place.run, {}).invoke(input, context);
+    return (text as string).split('\n\n').slice(1);
+  };
+  const where = `in ${at()} or at the root of its repository`;
+  expect(await ask({ ...filled, run, at }, { parts: ['variables', 'docs', 'routines'] })).toEqual([
+    `No variables were found in an \`.envrc\` or \`.env\` file ${where}.`,
+    `No documents were found below \`docs/\` ${where}.`,
+    expect.stringContaining(`No dev routines were found ${where}: `),
+  ]);
+  const parts = ['programs', 'variables', 'docs'];
+  expect(await ask(filled, { parts, filter: 'saffron' })).toEqual([
+    'The overview looks for no program like "saffron". Look for it with your shell tool.',
+    'No variable matches "saffron".',
+    'No document or heading matches "saffron".',
+  ]);
+  expect(await ask(filled, { parts: ['state'] })).toEqual([
+    expect.stringContaining(`The state of ${filled.at()} could not be read. `),
+  ]);
 });

@@ -22,6 +22,7 @@ export async function repositoryState({
   signal,
   session,
   folders,
+  here = 'this session',
   now = new Date(),
 }: {
   run: Run;
@@ -31,6 +32,8 @@ export async function repositoryState({
   session?: string;
   /** Where Claude Code records its sessions. Found by itself when left out. */
   folders?: readonly SessionFolder[];
+  /** What the checkout at `place` is to the reader, who may have asked about another one. */
+  here?: string;
   now?: Date;
 }): Promise<string | undefined> {
   const checkout = await Checkout.open(run, place, signal).catch(() => undefined);
@@ -38,7 +41,7 @@ export async function repositoryState({
   const parts = await Promise.all(
     [
       distances(checkout),
-      worktreeLines(checkout, now),
+      worktreeLines(checkout, now, here),
       pullRequestLines(checkout, now),
       agentLines(checkout, now, session, folders),
     ].map((part) => part.catch(() => [])),
@@ -47,7 +50,7 @@ export async function repositoryState({
   if (!lines.length) return undefined; // < A header alone would tell the session nothing.
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   return [
-    `State of this repository at ${time}. Others may be working in it too, so check again before you rely on it.`,
+    `State of this repository at ${time}. Others may be working in it too, so ask again before you rely on it: repo_env_overview with \`parts: ["state"]\`.`,
     ...lines,
   ].join('\n');
 }
@@ -161,7 +164,7 @@ async function distance(
 // ===============================================================
 // == Worktrees
 
-async function worktreeLines(checkout: Checkout, now: Date): Promise<string[]> {
+async function worktreeLines(checkout: Checkout, now: Date, here: string): Promise<string[]> {
   const listed = (await checkout.worktrees()).filter(({ commit }) => commit !== undefined);
   const commits = [...new Set(listed.map(({ commit }) => commit!))];
   const log = await checkout.read(['log', '--no-walk=unsorted', '--format=%H %ct', ...commits]);
@@ -187,8 +190,8 @@ async function worktreeLines(checkout: Checkout, now: Date): Promise<string[]> {
         ? `, ${count(changed.files, 'uncommitted file')}` +
           (changed.newest ? `, last changed ${ago(changed.newest, now)}` : '')
         : '';
-      const here = directory === checkout.place.directory ? ' (this session)' : '';
-      return `- ${branch ?? 'detached HEAD'}${here}: last commit ${ago(committed, now)}${files}. ${directory}`;
+      const own = directory === checkout.place.directory ? ` (${here})` : '';
+      return `- ${branch ?? 'detached HEAD'}${own}: last commit ${ago(committed, now)}${files}. ${directory}`;
     }),
     ...rest(worktrees.length - most.worktrees, 'git worktree list'),
   ];

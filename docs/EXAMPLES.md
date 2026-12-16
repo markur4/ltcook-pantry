@@ -238,7 +238,7 @@ scripts/*.py, run with: python3 scripts/<file>
 Documents with their sections. To read one section, call file_inspect with `file` and `section`.
 docs/guides.md: Light the stove; Clean the oven
 
-Refresh or filter this overview with the repo_env_overview tool.
+Refresh this overview, or only some `parts` of it, with the repo_env_overview tool.
 ```
 
 The list of programs is shortened here. The comment above a recipe or at the top of a script
@@ -254,7 +254,7 @@ invented, and the form is that of the server. The session was started on `main`,
 agent works in the worktree `feat/pie`, and somebody merged three commits in the meantime:
 
 ```text
-State of this repository at 16:41. Others may be working in it too, so check again before you rely on it.
+State of this repository at 16:41. Others may be working in it too, so ask again before you rely on it: repo_env_overview with `parts: ["state"]`.
 main is 3 commits behind origin/main.
 Worktrees, the most recently changed first:
 - feat/pie: last commit 4 min ago, 2 uncommitted files, last changed less than a minute ago. /home/cook/_WORKTREES/menu/feat/pie
@@ -266,4 +266,5 @@ Other Claude Code sessions that are busy now. Each may work outside the folder i
 - "Pie recipe", busy for 9 min, started in /home/cook/menu
 ```
 
-Print it for a checkout of your own with the command of the example above.
+Print it for a checkout of your own with the command of the example above. An agent gets the
+same text later with the call that the first line names.

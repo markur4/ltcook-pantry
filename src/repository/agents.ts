@@ -85,9 +85,12 @@ async function busyIn({ directory, local }: SessionFolder) {
       }
     }),
   );
-  return sessions
-    .filter((session) => session !== undefined)
-    .filter(({ pid }) => !local || isRunning(pid));
+  return (
+    sessions
+      .filter((session) => session !== undefined)
+      // > The session that asks has started this process. Its ID changes with /clear.
+      .filter(({ pid }) => !local || (pid !== process.ppid && isRunning(pid)))
+  );
 }
 
 /** A session that crashed leaves its file behind. */

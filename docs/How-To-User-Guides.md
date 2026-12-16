@@ -325,8 +325,9 @@ In Claude Code, the [overview](Explanations.md#repository-overview) arrives by i
 session starts. You can look at it in three ways:
 
 - **Ask the agent** what it knows about the repository.
-- **Let the agent call `repo_env_overview`.** The tool shows more than the session start and
-  takes a `filter`. With `docs/` it shows every document with its headings, with `oven` only the
+- **Let the agent call `repo_env_overview`.** The tool shows more than the session start.
+  `parts: ["docs"]` shows only the documents, and `parts: ["state"]` looks again at the
+  remote, the worktrees, the pull requests and the busy agents. It also takes a `filter`. With `docs/` it shows every document with its headings, with `oven` only the
   dev routines, variables and headings that contain this word. It only reads, so you can allow
   it with `mcp__plugin_pantry_pantry__repo_env_overview`.
 - **Print it yourself**, as in [this example](EXAMPLES.md#the-overview-without-claude-code).
@@ -339,6 +340,8 @@ name, for all repositories in `~/.claude/settings.json` or for one in its
 ```json
 { "env": { "PANTRY_OVERVIEW_SKIP": "programs,docs" } }
 ```
+
+An agent that needs such a part after all still gets it by naming it in `parts`.
 
 - **Modules:** A `just` recipe in a module has its complete name, so `eval all` runs with
   `just eval all`. The heading names the file that defines the module's recipes.

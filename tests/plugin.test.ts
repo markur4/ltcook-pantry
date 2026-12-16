@@ -73,7 +73,7 @@ test('the session-start hook prints the overview and the repository state', asyn
       'package.json, run with: npm run <script>',
       '    simmer',
       '',
-      'Refresh or filter this overview with the repo_env_overview tool.',
+      'Refresh this overview, or only some `parts` of it, with the repo_env_overview tool.',
       '',
     ]);
     expect(start(place, '').stdout).toMatch(/^Programs found: .*\bnode\b/m);
@@ -90,7 +90,8 @@ test('the session-start hook prints the overview and the repository state', asyn
   } finally {
     rmSync(place, { recursive: true, force: true });
   }
-});
+  // > It starts the hook six times, which can take longer than 5 s on a busy computer.
+}, 20_000);
 
 test('no tracked file names the home folder of a real person', async () => {
   const root = path.join(import.meta.dir, '..');

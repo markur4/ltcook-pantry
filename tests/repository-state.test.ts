@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { createOverviewTool } from '../src/overview/tool.js';
 import { repositoryState } from '../src/repository/state.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -39,6 +40,31 @@ test('fetches first, so that a stale main is named', async () => {
   // > Another agent may be about to merge what it fetched itself.
   expect(existsSync(path.join(place.repo, '.git/FETCH_HEAD'))).toBe(false);
   expect(place.git('tag')).toBe('');
+});
+
+test('an agent can ask for the state again, also for another checkout', async () => {
+  const place = kitchen({ remote: true });
+  const workspace = place.repo;
+  const ask = async (input: object) => {
+    const context = { workspace, signal: new AbortController().signal };
+    const text = await createOverviewTool(place.run, {}).invoke(input, context);
+    const [opening, state, ...rest] = (text as string).split('\n\n');
+    expect(opening).toStartWith('Overview of this repository and its environment.\nSystem: ');
+    expect(rest).toEqual([]);
+    return state!.split('\n');
+  };
+  const parts = ['state'];
+  expect((await ask({ parts }))[1]).toBe('main is up to date with origin/main.');
+  pushElsewhere(place);
+  const [opening, main, ...lines] = await ask({ parts });
+  expect(opening).toMatch(/^State of this repository at \d\d:\d\d\. .* `parts: \["state"\]`\.$/);
+  expect(main).toBe('main is 1 commit behind origin/main.');
+  expect(lines[1]).toStartWith('- main (this session): last commit ');
+  place.git('worktree', 'add', '--quiet', '-b', 'feat/pie', place.at('pie'));
+  const other = await ask({ parts, checkout: place.at('pie') });
+  expect(other.filter((line) => line.includes('(this '))).toEqual([
+    expect.stringMatching(/^- feat\/pie \(this checkout\): /),
+  ]);
 });
 
 test('a session on a branch also learns that the local main is stale', async () => {
@@ -154,6 +180,8 @@ test('lists the other busy sessions, those of this repository first', async () =
   record(here, 'Elsewhere', {});
   record(here, 'Here', { cwd: path.join(place.repo, 'docs') });
   record(here, 'Asking', {});
+  // > The tool does not know the session's ID. The session has started the process of the tool.
+  record(here, 'Asking with the tool', { pid: process.ppid });
   record(here, 'Resting', { status: 'idle' });
   record(here, 'Crashed', { pid: 2 ** 30 });
   record(here, 'Unknown version', { cwd: undefined });
