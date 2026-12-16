@@ -30,6 +30,8 @@ new instructions, the short constants and the names of other files.
 - **Cost:** 19 runs for $1.22 at list prices, about 1 ct for a run of Haiku and 36 ct for one of Opus.
 - **Not measured:** the final version. Its instructions are the ones of the draft, but the re-exports
   were added and the sentence about completeness was made more exact.
+- **Not in auto mode:** There, Claude Code can advise the model to read files through the shell. The runs had no such
+  advice, so they do not show how often agents choose the tool in such a session.
 - **How:** `claude -p` with a shell and isolated settings, as for the runs with a shell below.
 
 ## `code_trace`, and code in `file_inspect`, 2026-12-16
