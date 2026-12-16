@@ -510,7 +510,8 @@ to this call once in a session, after a search for two or more names that the re
 Two searches make the choice for a question alone. One ranks functions by the words they share with the question, and
 one by meaning, with [ColGREP](https://github.com/lightonai/next-plaid), a search program that runs
 on your computer. ColGREP is optional. Its index is built while the first answers already come from
-the words alone.
+the words alone. Four workers build it on the processor, or an NVIDIA card does where ColGREP can use one
+([decision](Design.md#index-with-four-workers-or-on-a-graphics-card)).
 
 The idea, the rules and the test cases come from LTCook's Locate and Trace. The
 [Design](Design.md#trace-a-name-with-one-tool-and-list-code-in-file_inspect) says what the

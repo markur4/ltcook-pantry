@@ -12,13 +12,14 @@ import { cleanKitchens, kitchen } from './kitchen.js';
 afterEach(cleanKitchens);
 
 /** A kitchen whose ColGREP is a stand-in, or is missing. */
-function traced({ colgrep = true, patience = 30 } = {}) {
+function traced({ colgrep = true, patience = 30, card = false } = {}) {
   const place = kitchen({ gh: colgrep });
   if (colgrep)
     place.script(
       'bin/colgrep',
       `exec node '${path.join(import.meta.dir, 'fake-colgrep.mjs')}' "$@"`,
     );
+  if (colgrep) place.script('bin/nvidia-smi', card ? 'echo "GPU 0: Oven"' : 'exit 9');
   const cache = place.at('cache');
   const tool = createCodeTraceTool(place.run, createColgrep(place.run, { cache, patience }));
   const home = path.join(cache, 'ltcook-pantry/code-trace/colgrep');
@@ -37,6 +38,10 @@ function traced({ colgrep = true, patience = 30 } = {}) {
 
 const part = (answer: string, title: string) =>
   answer.split('\n').slice(answer.split('\n').findIndex((line) => line.startsWith(title)));
+
+/** What the stand-in for ColGREP notes when it indexes on the processor. */
+const init = (added: number) =>
+  `init sessions=${process.platform === 'darwin' ? 1 : 4} added=${added}`;
 
 /** The places of one list of the answer to a question. */
 const listed = (answer: string, title: string) => {
@@ -850,8 +855,8 @@ test('ColGREP adds places without a common word, and indexes each piece once for
   const answer = await about();
   expect(answer).toContain('(found by meaning and by words):\nbuild/warmth.ts:3-5 warmth\n');
   expect(answer.split('Places that may belong to it')[1]).not.toContain('src/oven.ts');
-  // > More sessions would take gigabytes of memory.
-  expect(log()).toEqual(['init sessions=1 added=3']);
+  // > More workers would take gigabytes of memory.
+  expect(log()).toEqual([init(3)]);
 
   git('worktree', 'add', '--quiet', at('second'), '-b', 'second');
   writeFileSync(at('second/build/warmth.ts'), 'export function heat() {\n  // same idea\n}\n');
@@ -860,11 +865,28 @@ test('ColGREP adds places without a common word, and indexes each piece once for
   const again = await about();
   expect(again).toContain('warmth.ts:3-5 warmth');
   expect(again).not.toContain('heat');
-  expect(log().slice(1)).toEqual(['init sessions=1 added=1', 'init sessions=1 added=0']);
+  expect(log().slice(1)).toEqual([init(1), init(0)]);
 
   const [folder] = readdirSync(stored());
   expect(readdirSync(path.join(stored(), folder!))).toHaveLength(4);
   expect(existsSync(home('config.json'))).toBe(true);
+});
+
+test('a graphics card indexes when it works, and the processor when it does not', async () => {
+  const { write, ask, log } = traced({ card: true });
+  write('src/warmth.ts', 'export function warmth() {} // same idea\n');
+  expect(await ask({ question: 'ovenState' })).toContain('warmth.ts:1 warmth');
+  await ask({ question: 'ovenState' });
+  expect(log()).toEqual(['no card', init(2), init(0)]);
+
+  const good = traced({ card: true });
+  good.write('src/warmth.ts', 'export function warmth() {} // same idea\n');
+  mkdirSync(good.home(''), { recursive: true });
+  writeFileSync(good.home('card'), '');
+  expect(await good.ask({ question: 'ovenState' })).toContain('warmth.ts:1 warmth');
+  await good.ask({ question: 'ovenState' });
+  const onCard = (added: number) => init(added).replace('init', 'init on the card');
+  expect(good.log()).toEqual([onCard(2), onCard(0)]);
 });
 
 test('checkouts that share little keep their pieces, and only many old ones are cleared', async () => {
@@ -881,7 +903,7 @@ test('checkouts that share little keep their pieces, and only many old ones are 
   const own = log().length;
   await about();
   await about(other);
-  expect(log().slice(own)).toEqual(['init sessions=1 added=0', 'init sessions=1 added=0']);
+  expect(log().slice(own)).toEqual([init(0), init(0)]);
 
   for (let name = 0; name < 12; name++) write(`new-${name}.ts`, `export const n${name} = 1;\n`);
   await about();
@@ -899,7 +921,7 @@ test('an index that is not ready costs only its half of the answer, and a damage
 
   writeFileSync(home('damaged'), '');
   expect(await ask({ question: 'ovenState' })).toContain('warmth.ts:1 warmth');
-  expect(log()).toEqual(['init sessions=1 added=0', 'clear', 'init sessions=1 added=2']);
+  expect(log()).toEqual([init(0), 'clear', init(2)]);
 
   // > Another session that updates the index does not stop this one from reading it.
   writeFileSync(home('busy'), '');
