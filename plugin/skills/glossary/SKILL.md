@@ -58,7 +58,7 @@ The rules of a repository come first. Where it uses effort labels, they mean:
 | Label | The issue | How it is done |
 | --- | --- | --- |
 | `effort/E1` | Needs several Passes, for example because a first result must be merged, installed or measured before the rest can start | A Plan of its own |
-| `effort/E2` | Fits in one Pass, but is too large or too open to join another one. An issue that asks only for an answer or a decision is E2, also when no file changes | A Pass |
+| `effort/E2` | Fits in one Pass, but is too large or too open to join another one. An issue that asks only for an answer or a decision is E2, also when no file changes | A Pass. When no file changes, the answer in the issue takes its place |
 | `effort/E3` | Is small, and its solution is clear. At most routine choices are left | A Task in a related Pass |
 
 Effort is an estimate. It does not say how urgent the issue is.

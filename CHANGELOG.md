@@ -33,8 +33,9 @@ Notable changes to LTCook Pantry, with the newest version first. The
 - **Breaking:** 💥 A **Pass** is a change that is merged on its own, and a **Task** is a part of it. A
   Plan starts with one Pass and splits it only for one of three reasons. Before, a split was allowed
   whenever parts could be integrated independently. If your repository explains the effort labels by
-  how well issues can be batched, replace that text with a link to the glossary, and check the labels
-  of open issues: what was E1 is mostly E2 now.
+  how well issues can be batched, replace that text with a link to the glossary. Then check the open
+  issues: the old `effort/E1`, which deserved its own Pass, is `effort/E2` now. Only an issue that
+  needs several Passes is `effort/E1`.
 
 ## [0.31.0] - 2026-12-16
 
