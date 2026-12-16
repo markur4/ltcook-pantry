@@ -11,7 +11,7 @@ import * as z from 'zod';
 import { languageOf } from '../code/code.js';
 import { createRun, hostPath, locate, type Place, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
-import { aboutCode, FolderReader } from './code.js';
+import { aboutCode, FolderReader, openText } from './code.js';
 import type { InspectFormat } from './inspect/adapters.js';
 import type { InspectCsvOptions } from './inspect/csv.js';
 import type { InspectOptions, InspectResult } from './inspect/engine.js';
@@ -21,6 +21,11 @@ import { estimateCharacters } from './inspect/token-estimation.js';
 
 /** A file shorter than this comes back whole, because an overview can be longer than the file. */
 const WHOLE = 4_000;
+/**
+ * Code and plain text under this number of characters comes back whole, about 300 lines. In real
+ * sessions agents read nearly every line of such files, so a list of functions would only cost one more call.
+ */
+const OPENED = 12_000;
 const MAX_WORKERS = 4;
 const SMALL_INPUT_BYTES = 2 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 16_000;
@@ -51,6 +56,9 @@ const LARGEST_CODE = 20 * MEGABYTE;
 /** Data answers with a few values. Code is read to be understood, so it gets more room. */
 const TOKENS = 1_000;
 const CODE_TOKENS = 4_000;
+/** Functions that were asked for by name. Too little room here costs the agent another call. */
+const PART_TOKENS = 8_000;
+const MOST_NAMES = 30;
 
 const selectors = z
   .array(z.string().min(1).max(MAX_INSPECT_SELECTOR_LENGTH))
@@ -65,9 +73,11 @@ const input = z.strictObject({
   names: z
     .array(z.string().trim().min(1).max(200))
     .min(1)
-    .max(12)
+    .max(MOST_NAMES)
     .optional()
-    .describe('Code: functions, classes or methods to read, such as `save` or `Order.save`.'),
+    .describe(
+      'Code: all functions, classes or methods to read, in one call, such as `save` or `Order.save`.',
+    ),
   around: line.optional().describe('Code: a line, to read the function or class around it.'),
   mode: z
     .enum(['auto', 'structure', 'get', 'select', 'find', 'profile', 'aggregate'])
@@ -113,9 +123,11 @@ const input = z.strictObject({
   maxOutputTokens: z
     .int()
     .min(256)
-    .max(4_000)
+    .max(10_000)
     .optional()
-    .describe('Size of the answer. Defaults to 1000, and to 4000 for code and folders.'),
+    .describe(
+      'Size of the answer. Defaults to 1000, to 4000 for code and folders, and to 8000 for `names`.',
+    ),
   cursor: z
     .string()
     .min(1)
@@ -175,8 +187,7 @@ function packagedWorker(): string | undefined {
     .find((file) => existsSync(file));
 }
 
-function formatOf(file: string, bytes: number, override?: InspectFormat): InspectFormat {
-  if (override) return override;
+function formatOf(file: string): InspectFormat | undefined {
   // > These lock files are TOML under another extension.
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file)) return 'toml';
   switch (path.extname(file).toLowerCase()) {
@@ -198,9 +209,7 @@ function formatOf(file: string, bytes: number, override?: InspectFormat): Inspec
     case '.markdown':
       return 'markdown';
     default:
-      throw new Refusal(
-        `${file} has ${bytes.toLocaleString('en-US')} bytes, and its name tells neither a format nor a programming language. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`,
-      );
+      return undefined;
   }
 }
 
@@ -431,7 +440,7 @@ export function createFileInspectTool({
     const where = hostPath(place);
     const { file: _, maxOutputTokens, ...query } = request;
     const { names, around, match, lines } = query;
-    const most = estimateCharacters(maxOutputTokens ?? CODE_TOKENS);
+    const most = estimateCharacters(maxOutputTokens ?? (names ? PART_TOKENS : CODE_TOKENS));
     if (await isFolder(where)) {
       if (names || around !== undefined || lines)
         throw new Refusal(
@@ -443,7 +452,11 @@ export function createFileInspectTool({
     const budgetCharacters = estimateCharacters(maxOutputTokens ?? TOKENS);
     // > No text under this number of characters has more bytes.
     const bytes = await sizeOf(file, where);
-    const mayBeSmall = bytes < WHOLE * 4;
+    // > A script without an extension names its language in its first line.
+    const start = named || path.extname(file) ? '' : await startOf(where);
+    const isCode = !named && Boolean(languageOf(file, start));
+    const format = named ?? formatOf(file);
+    const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
       const { bytes } = await readSnapshot(file, where, WHOLE * 4);
       const text = new TextDecoder().decode(bytes);
@@ -451,15 +464,26 @@ export function createFileInspectTool({
       if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
         return text;
     }
-    // > A script without an extension names its language in its first line.
-    const start = named || path.extname(file) ? '' : await startOf(where);
-    if (!named && languageOf(file, start)) {
+    if (isCode || !format) {
       checkCodeInputs(request, false);
       const snapshot = await readSnapshot(file, where, LARGEST_CODE);
       const text = new TextDecoder().decode(snapshot.bytes);
-      return aboutCode(file, text, { names, around, lines, match }, most);
+      if (text.length === 0) return `${file} is empty.`;
+      const isWhole =
+        (request.mode ?? 'auto') === 'auto' &&
+        [names, around, lines, match].every((value) => value === undefined);
+      if (isWhole && text.length < OPENED && text.length < most) return openText(file, text, most);
+      if (isCode) {
+        const answer = aboutCode(file, text, { names, around, lines, match }, most);
+        return isWhole
+          ? `${answer}\nRead all the functions you need in one call with \`names\`, such as ["save", "Order.load"].`
+          : answer;
+      }
+      const shown = openText(file, text, most, lines);
+      return isWhole
+        ? `${shown}\nRead on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`
+        : shown;
     }
-    const format = formatOf(file, bytes, named);
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     if (!worker) throw new Error('The packaged file parser is missing.');
@@ -513,20 +537,23 @@ export function createFileInspectTool({
   return {
     name: 'file_inspect',
     description:
-      'Shows what is inside a file or folder without reading it whole. A folder of code comes ' +
-      'back as everything that each file declares or re-exports, and a file of code as its ' +
-      'classes and functions with their lines. Then read only the functions you need with ' +
-      '`names`, or the one around a line with `around`. Use it in place of searching for ' +
-      '`export`, `def` or `class`, or reading a whole source file. ' +
+      'Opens a file or folder whose size you do not know. Use it as the first look, in place of ' +
+      '`wc -l`, `cat`, `head` or Read. A file of code or text under about 300 lines comes back ' +
+      'whole, with line numbers. A longer file of code comes back as its length and all its ' +
+      'classes and functions with their lines: read those you need in one more call with ' +
+      '`names`, or the one around a line with `around`. Mode `structure` lists the functions of a short file too. A folder of code comes back as ' +
+      'everything that each file declares or re-exports. ' +
       'JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an ' +
       'overview: its fields, counts and the paths to use next, or the headings of Markdown. Then ' +
       'read exact values with `paths`, search with `match`, filter rows with mode `select`, and ' +
       'summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. ' +
-      `With only \`file\`, a file under ${WHOLE.toLocaleString('en-US')} characters comes back ` +
-      'whole. Answers name the source lines. It never writes. To edit a file, Read it first, as ' +
+      `Under ${WHOLE.toLocaleString('en-US')} characters, these come back whole too. ` +
+      'It never writes. To edit a file, Read it first, as ' +
       'editing requires.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
+    // > It should be the first look at a file. An agent that must load it first takes the shell.
+    alwaysVisible: true,
 
     async invoke(raw, { workspace, signal }) {
       const request = input.parse(withFile(raw));

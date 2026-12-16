@@ -44,7 +44,7 @@ const lockText = JSON.stringify(lock, null, 2);
 test('a small file comes back whole, and a large one as an overview', async () => {
   const small = '{ "salt": 1 }\n';
   expect(await inspect('small.json', small)).toBe(small);
-  expect(await inspect('small.txt', 'salt\n')).toBe('salt\n');
+  expect(await inspect('small.txt', 'salt\n')).toBe('small.txt: 1 line, 5 characters.\n1 | salt');
   expect(await inspect('empty.json', '')).toBe('empty.json is empty.');
   // > The shape of a small file is still there for whoever asks for it.
   expect(await inspect('small.json', small, { mode: 'structure' })).toMatchObject({
@@ -70,9 +70,9 @@ test('a small file comes back whole, and a large one as an overview', async () =
   // > A shape without values stays a shape without values.
   const shape = await inspect('package-lock.json', lockText, { mode: 'structure' });
   expect(JSON.stringify(shape)).not.toContain('"value"');
-  expect(await inspect('notes.txt', 'x'.repeat(4_001))).toContain(
-    'notes.txt has 4,001 bytes, and its name tells neither a format nor a programming language. Give options.format',
-  );
+  // > A file that no parser knows opens as text, and anything else says that it is none.
+  expect(await inspect('notes.txt', 'salt\n'.repeat(9_000))).toContain('give options.format');
+  expect(await inspect('picture.bin', '\0'.repeat(50))).toBe('picture.bin is not a text file.');
 });
 
 test('a short path reads one value, by key, by quoted key and by a field of a list item', async () => {

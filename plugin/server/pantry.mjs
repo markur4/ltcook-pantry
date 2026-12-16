@@ -45104,32 +45104,57 @@ function aboutCode(file, text, part, most) {
   const count = names.length + (around === undefined ? 0 : 1) + (lines ? 1 : 0);
   if (count === 0)
     return outlineOf(source, most, match);
-  const each = Math.floor(most / count);
   const beyond = (line) => `${file} has ${plural(last, "line")}, and none is ${line}.`;
-  return [
-    ...names.map((name) => named(source, name, each)),
-    ...around === undefined ? [] : [around > last ? beyond(around) : aroundLine(source, around, each)],
-    ...lines ? [lines.start > last ? beyond(lines.start) : between(source, lines, each)] : []
-  ].join(`
+  const parts = [
+    ...names.flatMap((name) => named(source, name)),
+    ...around === undefined ? [] : [(room) => around > last ? beyond(around) : aroundLine(source, around, room)],
+    ...lines ? [
+      (room) => lines.start > last ? beyond(lines.start) : between(source, lines, room)
+    ] : []
+  ];
+  return shared(parts, most).join(`
 
 `);
+}
+function shared(parts, most) {
+  const whole = parts.map((part) => part(Infinity));
+  const texts = [...whole];
+  let left = most;
+  const byLength = whole.map((_, at) => at).sort((a, b) => whole[a].length - whole[b].length);
+  byLength.forEach((at, done) => {
+    const room = Math.floor(left / (byLength.length - done));
+    if (whole[at].length + 2 > room)
+      texts[at] = parts[at](room);
+    left -= texts[at].length + 2;
+  });
+  return texts;
+}
+function openText(file, text, most, lines) {
+  const last = linesIn(text);
+  if (lines) {
+    if (lines.start > last)
+      return `${file} has ${plural(last, "line")}, and none is ${lines.start}.`;
+    return between({ file, text, code: { blocks: [] } }, lines, most);
+  }
+  const head = `${file}: ${plural(last, "line")}, ${text.length.toLocaleString("en-US")} characters.`;
+  return cutLines(head, numbered(text, 1, last), 1, most);
 }
 function between({ file, text }, { start, end }, most) {
   const to = Math.min(Math.max(start, end), linesIn(text));
   return cutLines(`${file}:${spanOf({ start, end: to })}`, numbered(text, start, to), start, most);
 }
-function named(source, name, most) {
+function named(source, name) {
   const blocks = blocksNamed(source.code, name);
   if (blocks.length > 0)
-    return blocks.map((block) => blockText(source, block, most / blocks.length)).join(`
-
-`);
+    return blocks.map((block) => (room) => blockText(source, block, room));
   const own = name.split(".").at(-1).toLowerCase();
   const listed = (found) => [...new Set(found.map((block) => `${block.path} ${spanOf(block)}`))].join(", ");
   const close = source.code.blocks.filter((block) => block.name.toLowerCase().includes(own));
   const top = source.code.blocks.filter(({ path, name: each, kind }) => path === each && kind !== "test");
   const hint = close.length > 0 ? ` Close to it: ${listed(close.slice(0, 20))}.` : top.length > 0 ? ` It has ${listed(top.slice(0, 40))}.` : "";
-  return `${source.file} declares nothing named ${name}.${hint} To find ${name} elsewhere, use code_trace.`;
+  return [
+    () => `${source.file} declares nothing named ${name}.${hint} To find ${name} elsewhere, use code_trace.`
+  ];
 }
 
 class FolderReader {
@@ -45224,6 +45249,7 @@ var MAX_INSPECT_SELECTOR_LENGTH = 1024;
 
 // src/files/tool.ts
 var WHOLE = 4000;
+var OPENED = 12000;
 var MAX_WORKERS = 4;
 var SMALL_INPUT_BYTES = 2 * 1024 * 1024;
 var MAX_RESPONSE_BYTES = 16000;
@@ -45243,11 +45269,13 @@ var LARGEST2 = {
 var LARGEST_CODE = 20 * MEGABYTE;
 var TOKENS = 1000;
 var CODE_TOKENS = 4000;
+var PART_TOKENS = 8000;
+var MOST_NAMES2 = 30;
 var selectors = array(string2().min(1).max(MAX_INSPECT_SELECTOR_LENGTH)).min(1).max(MAX_INSPECT_SELECTORS);
 var line = int().min(1);
 var input2 = strictObject({
   file: string2().min(1).describe("Path of a file or folder, relative to the project directory or absolute."),
-  names: array(string2().trim().min(1).max(200)).min(1).max(12).optional().describe("Code: functions, classes or methods to read, such as `save` or `Order.save`."),
+  names: array(string2().trim().min(1).max(200)).min(1).max(MOST_NAMES2).optional().describe("Code: all functions, classes or methods to read, in one call, such as `save` or `Order.save`."),
   around: line.optional().describe("Code: a line, to read the function or class around it."),
   mode: _enum(["auto", "structure", "get", "select", "find", "profile", "aggregate"]).optional().describe("Needed only for `structure` (shape without values), `select` (rows that a filter accepts, " + "with `fields`), `profile` (missing, empty, distinct and common values, numbers) and " + "`aggregate` (count, min, max, sum, mean). Otherwise it follows from the other inputs."),
   paths: selectors.optional().describe('What to read: `jobs.test.steps[0]`, `packages["node_modules/yaml"].version`, ' + "`package[name=pydantic].version`, with `*` for every key or item. Each line of JSONL is " + "`$[n]`, each row of CSV `$.rows[n]`. With select and aggregate also a filter, as in " + '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`. ' + "Folder: globs such as `api/**`, and `!tests/**` leaves out."),
@@ -45257,7 +45285,7 @@ var input2 = strictObject({
   lines: strictObject({ start: line, end: line }).optional().describe("Markdown and code: the lines to read."),
   depth: int().min(0).max(6).optional().describe("Levels of an overview. Defaults to 3."),
   limit: int().min(1).max(100).optional().describe("Most entries per answer. Defaults to 20."),
-  maxOutputTokens: int().min(256).max(4000).optional().describe("Size of the answer. Defaults to 1000, and to 4000 for code and folders."),
+  maxOutputTokens: int().min(256).max(1e4).optional().describe("Size of the answer. Defaults to 1000, to 4000 for code and folders, and to 8000 for `names`."),
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
     format: _enum(["json", "jsonl", "yaml", "toml", "xml", "csv", "markdown"]).optional().describe("For a file whose name does not tell its format."),
@@ -45287,9 +45315,7 @@ function whenAborted(signal) {
 function packagedWorker() {
   return ["./inspect-worker.mjs", "../../plugin/server/inspect-worker.mjs"].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync2(file));
 }
-function formatOf(file, bytes, override) {
-  if (override)
-    return override;
+function formatOf(file) {
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
     return "toml";
   switch (path4.extname(file).toLowerCase()) {
@@ -45311,7 +45337,7 @@ function formatOf(file, bytes, override) {
     case ".markdown":
       return "markdown";
     default:
-      throw new Refusal2(`${file} has ${bytes.toLocaleString("en-US")} bytes, and its name tells neither a format nor a programming language. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`);
+      return;
   }
 }
 function modeOf({ mode, match, section, lines }) {
@@ -45488,7 +45514,7 @@ function createFileInspectTool({
     const where = hostPath(place);
     const { file: _, maxOutputTokens, ...query } = request;
     const { names, around, match, lines } = query;
-    const most = estimateCharacters(maxOutputTokens ?? CODE_TOKENS);
+    const most = estimateCharacters(maxOutputTokens ?? (names ? PART_TOKENS : CODE_TOKENS));
     if (await isFolder(where)) {
       if (names || around !== undefined || lines)
         throw new Refusal2(`${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`);
@@ -45497,7 +45523,10 @@ function createFileInspectTool({
     }
     const budgetCharacters = estimateCharacters(maxOutputTokens ?? TOKENS);
     const bytes = await sizeOf2(file, where);
-    const mayBeSmall = bytes < WHOLE * 4;
+    const start = named || path4.extname(file) ? "" : await startOf(where);
+    const isCode = !named && Boolean(languageOf(file, start));
+    const format = named ?? formatOf(file);
+    const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
       const { bytes } = await readSnapshot(file, where, WHOLE * 4);
       const text = new TextDecoder().decode(bytes);
@@ -45506,14 +45535,24 @@ function createFileInspectTool({
       if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
         return text;
     }
-    const start = named || path4.extname(file) ? "" : await startOf(where);
-    if (!named && languageOf(file, start)) {
+    if (isCode || !format) {
       checkCodeInputs(request, false);
       const snapshot = await readSnapshot(file, where, LARGEST_CODE);
       const text = new TextDecoder().decode(snapshot.bytes);
-      return aboutCode(file, text, { names, around, lines, match }, most);
+      if (text.length === 0)
+        return `${file} is empty.`;
+      const isWhole = (request.mode ?? "auto") === "auto" && [names, around, lines, match].every((value) => value === undefined);
+      if (isWhole && text.length < OPENED && text.length < most)
+        return openText(file, text, most);
+      if (isCode) {
+        const answer = aboutCode(file, text, { names, around, lines, match }, most);
+        return isWhole ? `${answer}
+Read all the functions you need in one call with \`names\`, such as ["save", "Order.load"].` : answer;
+      }
+      const shown = openText(file, text, most, lines);
+      return isWhole ? `${shown}
+Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.` : shown;
     }
-    const format = formatOf(file, bytes, named);
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     if (!worker)
@@ -45565,9 +45604,10 @@ function createFileInspectTool({
   }
   return {
     name: "file_inspect",
-    description: "Shows what is inside a file or folder without reading it whole. A folder of code comes " + "back as everything that each file declares or re-exports, and a file of code as its " + "classes and functions with their lines. Then read only the functions you need with " + "`names`, or the one around a line with `around`. Use it in place of searching for " + "`export`, `def` or `class`, or reading a whole source file. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, search with `match`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `With only \`file\`, a file under ${WHOLE.toLocaleString("en-US")} characters comes back ` + "whole. Answers name the source lines. It never writes. To edit a file, Read it first, as " + "editing requires.",
+    description: "Opens a file or folder whose size you do not know. Use it as the first look, in place of " + "`wc -l`, `cat`, `head` or Read. A file of code or text under about 300 lines comes back " + "whole, with line numbers. A longer file of code comes back as its length and all its " + "classes and functions with their lines: read those you need in one more call with " + "`names`, or the one around a line with `around`. Mode `structure` lists the functions of a short file too. A folder of code comes back as " + "everything that each file declares or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, search with `match`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Under ${WHOLE.toLocaleString("en-US")} characters, these come back whole too. ` + "It never writes. To edit a file, Read it first, as " + "editing requires.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
+    alwaysVisible: true,
     async invoke(raw, { workspace, signal }) {
       const request = input2.parse(withFile(raw));
       if (active >= MAX_WORKERS)
@@ -58861,7 +58901,8 @@ var instructions = [
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
   "- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and other spellings. When you do not know the name, ask it a question: it lists functions that may fit, and you call it again with one of their names.",
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
-  "- To see what a folder of code or a source file declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. It also reads single functions by name. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole."
+  "- To open a file, start with file_inspect in place of `wc -l`, `cat`, `head` or Read, because you do not know its length yet. A file of code or text under about 300 lines comes back whole, with line numbers. A longer one comes back as its length and every function with its lines, and one more call with `names` reads all the functions you need. So a short file costs no extra call, and a long one does not fill your context.",
+  "- To see what a folder of code declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole."
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.";

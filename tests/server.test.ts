@@ -68,8 +68,9 @@ test('the packaged server merges a branch and describes the project directory', 
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
       ...['web_code_search', 'web_code_fetch'],
     ]);
-    // > Claude Code hides the tools of a plugin until it searches for them. This one is always there.
+    // > Claude Code hides the tools of a plugin until it searches for them. These are always there.
     expect(tools.filter(({ _meta }) => _meta).map(({ name, _meta }) => [name, _meta])).toEqual([
+      ['file_inspect', { 'anthropic/alwaysLoad': true }],
       ['code_trace', { 'anthropic/alwaysLoad': true }],
     ]);
     // > Claude Code cuts a longer description.
@@ -83,7 +84,7 @@ test('the packaged server merges a branch and describes the project directory', 
       );
     expect(named?.join(' ')).toBe(
       'repo_env_overview git_worktree_create git_worktree_remove code_trace ' +
-        'git_deliver_status file_inspect web_search web_fetch web_content web_verify web_code_search web_code_fetch',
+        'git_deliver_status file_inspect file_inspect web_search web_fetch web_content web_verify web_code_search web_code_fetch',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
     // > The research subagent may name only tools that the server offers.
