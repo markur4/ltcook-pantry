@@ -1,6 +1,6 @@
 // A stand-in for ColGREP. It "understands" that every file with the words "same idea" answers
 // every question. Files beside its index steer it: `slow` delays indexing, `damaged` breaks it,
-// and `busy` stands for another program that updates it.
+// `busy` stands for another program that updates it, and `card` is a graphics card that works.
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -32,13 +32,21 @@ const fail = (message) => {
 const at = (name) => path.join(home, name);
 
 if (args[0] === 'init') {
+  const forced = args.includes('--force-gpu');
+  if (forced && !existsSync(at('card'))) {
+    appendFileSync(at('log'), 'no card\n');
+    fail('FORCE_GPU is set, but cuDNN was not initialized');
+  }
   if (existsSync(at('busy'))) fail('Timed out waiting for index lock after 5 seconds.');
   if (existsSync(at('slow'))) await new Promise((resolve) => setTimeout(resolve, 1_500));
   const before = existsSync(index) ? JSON.parse(readFileSync(index, 'utf8')) : [];
   const files = readdirSync(folder);
   const added = files.filter((file) => !before.includes(file)).length;
   writeFileSync(index, JSON.stringify(files));
-  appendFileSync(at('log'), `init sessions=${sessions} added=${added}\n`);
+  appendFileSync(
+    at('log'),
+    `init${forced ? ' on the card' : ''} sessions=${sessions} added=${added}\n`,
+  );
 } else if (args[0] === 'clear') {
   rmSync(at('damaged'), { force: true });
   rmSync(index, { force: true });

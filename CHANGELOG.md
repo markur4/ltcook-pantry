@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.37.0] - 2026-12-17
+
+### 🛠️ Changed
+
+- The search by meaning in `code_trace` builds its index with four workers instead of one. In a small measurement this was
+  more than twice as fast and took half a gigabyte more memory. A Mac keeps one worker.
+- With an NVIDIA card and the libraries that ColGREP needs for it, the card builds the index. This is not tested on
+  a real card yet. If it does not work, the processor does it.
+
 ## [0.36.0] - 2026-12-16
 
 ### ✨ Added
