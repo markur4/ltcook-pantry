@@ -18,7 +18,9 @@
     "build": "bun build.ts"
   },
   "dependencies": {
+    "@babel/parser": "7.29.14",
     "@lezer/markdown": "1.8.1",
+    "@lezer/python": "1.1.19",
     "@modelcontextprotocol/sdk": "1.32.2",
     "csv-parse": "7.0.3",
     "defuddle": "0.19.13",
