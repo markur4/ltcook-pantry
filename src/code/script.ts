@@ -5,6 +5,7 @@ import {
   lineCounter,
   noCode,
   oneLine,
+  type Block,
   type BlockKind,
   type Code,
   type Local,
@@ -111,6 +112,7 @@ export function readScript(file: string, text: string): Code {
       reader.code.comments.push([start, end]);
   const program = tree.program as unknown as Node;
   for (const statement of nodes(program.body)) reader.walk(statement, { path: [] }, program);
+  reader.markInner();
   return reader.code;
 }
 
@@ -127,10 +129,16 @@ function scriptsOnly(text: string): string {
   return kept + text.slice(from).replace(/[^\n]/g, ' ');
 }
 
+/** A member such as `private async save()` or `static #save()`. */
+const hidden =
+  /^(?:(?:static|async|override|readonly|abstract|declare|accessor|get|set)\s+|\*\s*)*(?:private\b|protected\b|#)/;
+
 class ScriptReader {
   readonly code = noCode('parsed');
   private readonly lineAt: (position: number) => number;
   private readonly everyLine: Lines;
+  /** What `export { name }` and `export default name` share. */
+  private readonly shared = new Set<string>();
 
   constructor(
     private readonly source: string,
@@ -139,6 +147,17 @@ class ScriptReader {
   ) {
     this.lineAt = lineCounter(source);
     this.everyLine = [1, this.lineAt(source.length)];
+  }
+
+  /** Marks what no other file can use. One that exports nothing may be a program or a CommonJS module. */
+  markInner(): void {
+    const { blocks } = this.code;
+    const isTop = ({ name, path }: Block) => name === path;
+    const isShared = ({ name, signature }: Block) =>
+      /^export\b/.test(signature) || this.shared.has(name);
+    const shares = blocks.some((block) => isTop(block) && isShared(block));
+    for (const block of blocks)
+      block.inner = isTop(block) ? shares && !isShared(block) : hidden.test(block.signature);
   }
 
   // -- Recording
@@ -390,6 +409,7 @@ class ScriptReader {
       const name = nameOf(local);
       const as = nameOf(exported);
       if (!name || !as) continue;
+      this.shared.add(name);
       if (name !== as) this.code.renames.push({ name, as });
       if (name !== as) this.use(exported as Node, as, 'use');
       this.use(local as Node, name, 'use');
@@ -400,6 +420,7 @@ class ScriptReader {
   private exportDefault(node: Node, scope: Scope): void {
     const declaration = node.declaration as Node;
     const name = nameOf(declaration.id) ?? nameOf(declaration);
+    if (name) this.shared.add(name);
     if (name) this.code.renames.push({ name, as: 'default' });
     else if (declaration.type === 'ClassDeclaration')
       return this.enterClass(declaration, scope, { name: 'default', node: declaration }, node);

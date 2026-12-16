@@ -18,6 +18,8 @@ export interface Block {
   signature: string;
   /** What a class extends or implements. */
   bases: string[];
+  /** Whether the code keeps it from others: not exported, or private. */
+  inner?: boolean;
 }
 
 /** One place of a name in the code. */

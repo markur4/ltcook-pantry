@@ -173,6 +173,31 @@ test('a folder comes back as the classes and functions of its files', async () =
   expect(await ask(at('bin'))).toContain('none holds code');
 });
 
+test('a folder tells what other files cannot use', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/pot.ts',
+    `class Lid {}
+export class Pot {
+  private readonly lid = 1;
+  static async #seal() {}
+  protected drain(): void {}
+  stir(): void {}
+}
+function scrub() {}
+function rinse() {}
+const dry = () => 1;
+export { rinse };
+export default dry;
+`,
+  );
+  write('src/run.cjs', 'function start() {}\nstart();\n');
+  expect(await ask('src')).toContain(
+    'pot.ts 12 lines\n  class Lid 1 (not exported)\n  class Pot 2-7: stir 6; private seal 4, drain 5\n' +
+      '  functions rinse 9, dry 10\n  not exported: scrub 8\nrun.cjs 2 lines\n  functions start 1',
+  );
+});
+
 test('a large folder gives up details in steps, and says which', async () => {
   const { write, ask } = inspected();
   for (let file = 0; file < 40; file++) {

@@ -1,5 +1,6 @@
 // A stand-in for ColGREP. It "understands" that every file with the words "same idea" answers
-// every question. Files beside its index steer it: `slow` delays indexing, `damaged` breaks it.
+// every question. Files beside its index steer it: `slow` delays indexing, `damaged` breaks it,
+// and `busy` stands for another program that updates it.
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -31,6 +32,7 @@ const fail = (message) => {
 const at = (name) => path.join(home, name);
 
 if (args[0] === 'init') {
+  if (existsSync(at('busy'))) fail('Timed out waiting for index lock after 5 seconds.');
   if (existsSync(at('slow'))) await new Promise((resolve) => setTimeout(resolve, 1_500));
   const before = existsSync(index) ? JSON.parse(readFileSync(index, 'utf8')) : [];
   const files = readdirSync(folder);

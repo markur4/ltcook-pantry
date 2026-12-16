@@ -1,5 +1,5 @@
 /** Finds places by what they do: a ranking by shared words, joined with ColGREP's by meaning. */
-import { isWritten, type Source } from '../code/repository.js';
+import { isTest, isWritten, type Source } from '../code/repository.js';
 import type { Place } from '../place/run.js';
 import type { Colgrep } from './colgrep.js';
 import { KeywordIndex } from './keywords.js';
@@ -53,7 +53,10 @@ export class SimilarPlaces {
     );
     const best = onePerFile(ranked);
     const news = best.filter(({ file }) => !withName.has(file));
-    const found = [...news, ...best.filter(({ file }) => withName.has(file))].slice(0, most);
+    const all = [...news, ...best.filter(({ file }) => withName.has(file))];
+    // > A test repeats the words of what it tests, and would stand before it.
+    const late = ({ file }: Piece) => !named && !/\btests?\b/i.test(question) && isTest(file);
+    const found = [...all.filter((each) => !late(each)), ...all.filter(late)].slice(0, most);
     return {
       best: found.map((piece) => ({ piece, lines: words.telling(piece, question, LINES) })),
       how:

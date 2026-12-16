@@ -105,7 +105,8 @@ export function createColgrep(
       };
       const ask = ['search', '--json', '--no-update', '--results', String(count)];
       const attempt = async () => {
-        const updated = await refresh();
+        const done = await refresh();
+        const updated = done !== pending && busy.test(done.stderr) ? pending : done;
         if (updated !== pending && updated.code !== 0) return { updated, result: updated };
         const limits = { signal, timeoutSeconds: 60 };
         return { updated, result: await colgrep([...ask, '--', question, folder], limits) };
@@ -133,6 +134,8 @@ export function createColgrep(
 }
 
 const pending = Symbol('still indexing');
+/** What ColGREP says while another session updates the same index. */
+const busy = /waiting for index lock/i;
 /** What ColGREP says about an index that only a new one replaces. */
 const damaged =
   /index appears corrupted|index load failed|failed to load index|no index found|no data to merge|database disk image is malformed|file is not a database/i;

@@ -27,6 +27,8 @@ const LISTS = 9_000;
 const CODE = 6_000;
 /** How many places an answer to a question shows, and for how many it names callers and calls. */
 const SIMILAR = { withName: 12, withoutName: 8 };
+/** So many more are only named, because the right one is not always among the first. */
+const MORE = 14;
 const WITH_LINKS = 4;
 /** How many steps apart two names may be. */
 const FARTHEST = 8;
@@ -160,7 +162,7 @@ export class Tracer {
       [...names, question].join('. '),
       {
         ...(names.length > 0 ? { named } : {}),
-        most: names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName,
+        most: names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE,
         signal,
       },
     );
@@ -169,7 +171,8 @@ export class Tracer {
       names.length > 0
         ? `Places that may belong to it without its name, the best one per file (found ${how}):`
         : `Best places for "${question}", one per file (found ${how}):`;
-    const shown = best.map(({ piece, lines }, at) => {
+    const detailed = names.length > 0 ? best.length : SIMILAR.withoutName;
+    const shown = best.slice(0, detailed).map(({ piece, lines }, at) => {
       const { file, line, end, name, text } = piece;
       const code = view.places.code(file);
       // > The name of the whole function says more than that of the piece inside of it.
@@ -191,7 +194,11 @@ export class Tracer {
       names.length > 0
         ? 'These are guesses. If one uses another word for it, ask for that word with names.'
         : 'These are guesses. Ask for a name from here with names to see all its places.';
-    return [title, ...shown, hint].join('\n');
+    const more = best.slice(detailed).map(({ piece: { file, line, name } }) => {
+      return `${file}:${line}${name ? ` ${name}` : ''}`;
+    });
+    const rest = more.length > 0 ? [`Less likely: ${more.join(', ')}`] : [];
+    return [title, ...shown, ...rest, hint].join('\n');
   }
 
   /** The files that changed since a revision, also uncommitted ones. Nothing without the revision. */

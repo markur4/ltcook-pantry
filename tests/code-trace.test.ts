@@ -415,6 +415,20 @@ test('a question names files without the name first, and each only once', async 
   expect(files.slice(2)).toEqual(['src/oven.ts']);
 });
 
+test('more places are only named, and tests come after the code unless they are asked for', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('tests/soup.test.ts', "test('stir the soup', () => {}); // stir the soup, stir the soup\n");
+  for (let pot = 0; pot < 9; pot++)
+    write(`src/pot-${pot}.ts`, `export function pot${pot}() {\n  return 'stir the soup';\n}\n`);
+  const answer = await ask({ question: 'stir the soup' });
+  expect(answer.match(/^src\/pot-\d\.ts:1-3/gm)).toHaveLength(8);
+  expect(answer).toMatch(
+    /\nLess likely: src\/pot-\d\.ts:1 pot\d, menu\.md:1, tests\/soup\.test\.ts:1 test\nThese/,
+  );
+  const tests = await ask({ question: 'which test covers how to stir the soup' });
+  expect(tests.split('\n')[1]).toStartWith('tests/soup.test.ts:1');
+});
+
 test('ColGREP adds places without a common word, and indexes each piece once for all worktrees', async () => {
   const { write, git, ask, at, log, home, stored } = traced();
   const about = (more: object = {}) =>
@@ -477,6 +491,14 @@ test('an index that is not ready costs only its half of the answer, and a damage
   writeFileSync(home('damaged'), '');
   expect(await ask({ question: 'ovenState' })).toContain('warmth.ts:1-1 warmth');
   expect(log()).toEqual(['init sessions=1 added=0', 'clear', 'init sessions=1 added=2']);
+
+  // > Another session that updates the index does not stop this one from reading it.
+  writeFileSync(home('busy'), '');
+  expect(await ask({ question: 'ovenState' })).toContain('(found by meaning and by words)');
+  writeFileSync(home('damaged'), '');
+  expect(await ask({ question: 'ovenState' })).toContain('ColGREP is still indexing');
+  rmSync(home('busy'));
+  rmSync(home('damaged'));
 
   writeFileSync(home('slow'), '');
   for (const file of readdirSync(home('.'))) if (/^[0-9a-f]{32}$/.test(file)) rmSync(home(file));

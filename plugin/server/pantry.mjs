@@ -117865,7 +117865,8 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
       };
       const ask = ["search", "--json", "--no-update", "--results", String(count)];
       const attempt = async () => {
-        const updated = await refresh();
+        const done = await refresh();
+        const updated = done !== pending && busy.test(done.stderr) ? pending : done;
         if (updated !== pending && updated.code !== 0)
           return { updated, result: updated };
         const limits = { signal, timeoutSeconds: 60 };
@@ -117890,6 +117891,7 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
   };
 }
 var pending = Symbol("still indexing");
+var busy = /waiting for index lock/i;
 var damaged = /index appears corrupted|index load failed|failed to load index|no index found|no data to merge|database disk image is malformed|file is not a database/i;
 async function within(seconds, work, signal) {
   let timer;
@@ -121826,6 +121828,7 @@ function readScript(file, text) {
   const program = tree.program;
   for (const statement of nodes(program.body))
     reader.walk(statement, { path: [] }, program);
+  reader.markInner();
   return reader.code;
 }
 function scriptsOnly(text) {
@@ -121839,6 +121842,7 @@ function scriptsOnly(text) {
   }
   return kept + text.slice(from).replace(/[^\n]/g, " ");
 }
+var hidden = /^(?:(?:static|async|override|readonly|abstract|declare|accessor|get|set)\s+|\*\s*)*(?:private\b|protected\b|#)/;
 
 class ScriptReader {
   source;
@@ -121846,11 +121850,20 @@ class ScriptReader {
   code = noCode("parsed");
   lineAt;
   everyLine;
+  shared = new Set;
   constructor(source, describes) {
     this.source = source;
     this.describes = describes;
     this.lineAt = lineCounter(source);
     this.everyLine = [1, this.lineAt(source.length)];
+  }
+  markInner() {
+    const { blocks } = this.code;
+    const isTop = ({ name, path }) => name === path;
+    const isShared = ({ name, signature }) => /^export\b/.test(signature) || this.shared.has(name);
+    const shares = blocks.some((block) => isTop(block) && isShared(block));
+    for (const block of blocks)
+      block.inner = isTop(block) ? shares && !isShared(block) : hidden.test(block.signature);
   }
   use(node, name, kind) {
     this.code.uses.set(node.start, { name, line: lineOf(node), kind });
@@ -122084,6 +122097,7 @@ class ScriptReader {
       const as = nameOf(exported);
       if (!name || !as)
         continue;
+      this.shared.add(name);
       if (name !== as)
         this.code.renames.push({ name, as });
       if (name !== as)
@@ -122095,6 +122109,8 @@ class ScriptReader {
   exportDefault(node, scope) {
     const declaration = node.declaration;
     const name = nameOf(declaration.id) ?? nameOf(declaration);
+    if (name)
+      this.shared.add(name);
     if (name)
       this.code.renames.push({ name, as: "default" });
     else if (declaration.type === "ClassDeclaration")
@@ -122580,31 +122596,36 @@ function treeOf(folder, files, most) {
   return fitted([`${head} Only folders are shown. ${hint}`, ...lines], most, "folders", hint);
 }
 function namesOf({ file, text, code }, most) {
-  const names = code.blocks.filter((block) => block.kind !== "value" && isTop(code, block)).map(({ name }) => name);
+  const top = code.blocks.filter((block) => block.kind !== "value" && isTop(code, block));
+  const names = [...top.filter(({ inner }) => !inner), ...top.filter(({ inner }) => inner)];
   const more = names.length > most ? ` +${names.length - most}` : "";
-  const shown = names.slice(0, most).join(", ");
+  const shown = names.slice(0, most).map(({ name }) => name).join(", ");
   return [`${file} ${linesIn(text)}${names.length > 0 ? `: ${shown}${more}` : ""}`];
 }
 var isTop = ({ blocks }, block) => isLandmark(block) && block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end);
 function fileTree({ file, text, code }, members) {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === "test").length;
-  const listed = (kind, title) => {
-    const own = top.filter((block) => block.kind === kind);
-    return own.length > 0 ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(", ")}`] : [];
-  };
+  const listed = (title, own) => own.length > 0 ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(", ")}`] : [];
+  const open = (kind) => top.filter((block) => block.kind === kind && !block.inner);
+  const starts = (own) => own.map(({ name, start }) => `${name} ${start}`).join(", ");
   const classes = top.filter(({ kind }) => kind === "class").map((block) => {
     const own = code.blocks.filter(({ path, name, kind }) => kind === "function" && path === `${block.path}.${name}`);
     const bases = block.bases.length > 0 ? ` (${block.bases.join(", ")})` : "";
-    const inside = members && own.length > 0;
-    return `  class ${block.name}${bases} ${spanOf(block)}` + (inside ? `: ${own.map(({ name, start }) => `${name} ${start}`).join(", ")}` : "");
+    const closed = own.filter(({ inner }) => inner);
+    const parts = [
+      starts(own.filter(({ inner }) => !inner)),
+      closed.length > 0 ? `private ${starts(closed)}` : ""
+    ].filter(Boolean);
+    return `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? " (not exported)" : ""}` + (members && parts.length > 0 ? `: ${parts.join("; ")}` : "");
   });
   return [
     `${file} ${plural(linesIn(text), "line")}`,
     ...classes,
-    ...listed("function", "functions"),
-    ...listed("type", "types"),
-    ...listed("value", "values"),
+    ...listed("functions", open("function")),
+    ...listed("types", open("type")),
+    ...listed("values", open("value")),
+    ...listed("not exported:", top.filter(({ inner, kind }) => inner && kind !== "class")),
     ...tests > 0 ? [`  ${plural(tests, "test")}`] : []
   ];
 }
@@ -123822,7 +123843,9 @@ class SimilarPlaces {
     const withName = new Set(named ? sources.filter(({ text }) => named(text)).map(({ file }) => file) : []);
     const best = onePerFile(ranked);
     const news = best.filter(({ file }) => !withName.has(file));
-    const found = [...news, ...best.filter(({ file }) => withName.has(file))].slice(0, most);
+    const all = [...news, ...best.filter(({ file }) => withName.has(file))];
+    const late = ({ file }) => !named && !/\btests?\b/i.test(question) && isTest(file);
+    const found = [...all.filter((each) => !late(each)), ...all.filter(late)].slice(0, most);
     return {
       best: found.map((piece) => ({ piece, lines: words.telling(piece, question, LINES) })),
       how: "pieces" in byMeaning ? "by meaning and by words" : `by words only, because ${byMeaning.problem}`
@@ -123894,6 +123917,7 @@ function spellingsOf(sources, name) {
 var LISTS = 9000;
 var CODE = 6000;
 var SIMILAR = { withName: 12, withoutName: 8 };
+var MORE = 14;
 var WITH_LINKS = 4;
 var FARTHEST = 8;
 
@@ -123998,13 +124022,14 @@ class Tracer {
     const searched = sources.filter(({ file }) => view.allows(file, 0));
     const { best, how } = await this.similar.find({ place: top, repository: repository.repository, sources: searched }, [...names, question].join(". "), {
       ...names.length > 0 ? { named } : {},
-      most: names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName,
+      most: names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE,
       signal
     });
     if (best.length === 0)
       return `Nothing fits "${question}" (searched ${how}).`;
     const title = names.length > 0 ? `Places that may belong to it without its name, the best one per file (found ${how}):` : `Best places for "${question}", one per file (found ${how}):`;
-    const shown = best.map(({ piece, lines }, at) => {
+    const detailed = names.length > 0 ? best.length : SIMILAR.withoutName;
+    const shown = best.slice(0, detailed).map(({ piece, lines }, at) => {
       const { file, line, end, name, text } = piece;
       const code = view.places.code(file);
       const block = code && blockAt(code, line + lines[0], ({ kind }) => kind !== "field");
@@ -124021,7 +124046,11 @@ class Tracer {
 `);
     });
     const hint = names.length > 0 ? "These are guesses. If one uses another word for it, ask for that word with names." : "These are guesses. Ask for a name from here with names to see all its places.";
-    return [title, ...shown, hint].join(`
+    const more = best.slice(detailed).map(({ piece: { file, line, name } }) => {
+      return `${file}:${line}${name ? ` ${name}` : ""}`;
+    });
+    const rest = more.length > 0 ? [`Less likely: ${more.join(", ")}`] : [];
+    return [title, ...shown, ...rest, hint].join(`
 `);
   }
   async changedSince(place, base, signal) {

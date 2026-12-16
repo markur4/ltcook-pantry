@@ -126,11 +126,13 @@ export function treeOf(folder: string, files: readonly CodeFile[], most: number)
 }
 
 function namesOf({ file, text, code }: CodeFile, most: number): string[] {
-  const names = code.blocks
-    .filter((block) => block.kind !== 'value' && isTop(code, block))
-    .map(({ name }) => name);
+  const top = code.blocks.filter((block) => block.kind !== 'value' && isTop(code, block));
+  const names = [...top.filter(({ inner }) => !inner), ...top.filter(({ inner }) => inner)];
   const more = names.length > most ? ` +${names.length - most}` : '';
-  const shown = names.slice(0, most).join(', ');
+  const shown = names
+    .slice(0, most)
+    .map(({ name }) => name)
+    .join(', ');
   return [`${file} ${linesIn(text)}${names.length > 0 ? `: ${shown}${more}` : ''}`];
 }
 
@@ -143,12 +145,13 @@ const isTop = ({ blocks }: Code, block: Block) =>
 function fileTree({ file, text, code }: CodeFile, members: boolean): string[] {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === 'test').length;
-  const listed = (kind: Block['kind'], title: string) => {
-    const own = top.filter((block) => block.kind === kind);
-    return own.length > 0
+  const listed = (title: string, own: readonly Block[]) =>
+    own.length > 0
       ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(', ')}`]
       : [];
-  };
+  const open = (kind: Block['kind']) => top.filter((block) => block.kind === kind && !block.inner);
+  const starts = (own: readonly Block[]) =>
+    own.map(({ name, start }) => `${name} ${start}`).join(', ');
   const classes = top
     .filter(({ kind }) => kind === 'class')
     .map((block) => {
@@ -156,18 +159,26 @@ function fileTree({ file, text, code }: CodeFile, members: boolean): string[] {
         ({ path, name, kind }) => kind === 'function' && path === `${block.path}.${name}`,
       );
       const bases = block.bases.length > 0 ? ` (${block.bases.join(', ')})` : '';
-      const inside = members && own.length > 0;
+      const closed = own.filter(({ inner }) => inner);
+      const parts = [
+        starts(own.filter(({ inner }) => !inner)),
+        closed.length > 0 ? `private ${starts(closed)}` : '',
+      ].filter(Boolean);
       return (
-        `  class ${block.name}${bases} ${spanOf(block)}` +
-        (inside ? `: ${own.map(({ name, start }) => `${name} ${start}`).join(', ')}` : '')
+        `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? ' (not exported)' : ''}` +
+        (members && parts.length > 0 ? `: ${parts.join('; ')}` : '')
       );
     });
   return [
     `${file} ${plural(linesIn(text), 'line')}`,
     ...classes,
-    ...listed('function', 'functions'),
-    ...listed('type', 'types'),
-    ...listed('value', 'values'),
+    ...listed('functions', open('function')),
+    ...listed('types', open('type')),
+    ...listed('values', open('value')),
+    ...listed(
+      'not exported:',
+      top.filter(({ inner, kind }) => inner && kind !== 'class'),
+    ),
     ...(tests > 0 ? [`  ${plural(tests, 'test')}`] : []),
   ];
 }
