@@ -39,7 +39,8 @@ descriptions as questions.
   them before and for 77 % now, by words.
 - **The gain is the function, not the file.** The file was nearly always there before too. The answer now
   names the right function in it.
-- **ColGREP added little:** three more functions of 94 in the list. On 21 commits it added none.
+- **ColGREP added little:** three more functions of 94 in the list, and three fewer in the first place. On 21 commits
+  it added none to the list.
 - **The second call works:** For 301 of 304 listed functions, the name with `paths` showed the code of exactly this
   function. Before `paths` decided it, 293 did.
 - **Speed:** 0.4 to 2.1 seconds for the first question in a repository, and up to 0.1 seconds after that, by words.
@@ -48,6 +49,38 @@ descriptions as questions.
   that the answer takes at most two sections from each.
 - **How:** [`commits.ts`](code-trace/commits.ts) for the commits. The descriptions come partly from a private
   repository and are not published.
+
+## The complete list of a folder, 2026-12-16
+
+**With new server instructions, all 11 agents listed the folder with `file_inspect`. Haiku 5.5 still
+searched for the same declarations again in every run, so it saved nothing.**
+
+The task was the one of `file-inspect-overview`: name the exported functions and classes of every file, with
+their public methods. It was asked about two folders: seven TypeScript files of LTCook Classic, and
+12 Python files of AppRC with six other files beside them. "Draft" is version 0.29.1 with the
+new instructions, the short constants and the names of other files.
+
+| | Listed the folder with the tool | Of those, searched for declarations again | Characters read |
+| --- | --- | --- | --- |
+| Haiku 5.5, version 0.29.1 | 4 of 8 | 4 of 4 | 13,743 |
+| Haiku 5.5, draft | 8 of 8 | 8 of 8 | 13,248 |
+| Opus 5.5, draft, TypeScript | 2 of 2 | 0 of 2 | 2,887 |
+| Opus 5.5, draft, Python | 1 of 1 | 1 of 1 | 7,461 |
+
+- **The instructions made the difference in choice.** An agent chooses before it sees the list. With eight
+  runs each, a part of the difference between 4 and 8 may be chance.
+- **Two more runs of version 0.29.1** called the tool for each file in place of the folder.
+- **Opus and the TypeScript folder:** In the two [earlier runs](#code_trace-and-code-in-file_inspect-2026-12-16) with the sentence
+  that the list is complete, Opus had searched again both times.
+- **The answers were equally good.** Every run named every function, class and public method.
+- **The Python folder showed a gap.** Its `__init__.py` passes on two classes, and the draft showed only
+  that it has `__all__`. Several agents opened the file. The final version lists these names.
+- **Cost:** 19 runs for $1.22 at list prices, about 1 ct for a run of Haiku and 36 ct for one of Opus.
+- **Not measured:** the final version. Its instructions are the ones of the draft, but the re-exports
+  were added and the sentence about completeness was made more exact.
+- **Not in auto mode:** There, Claude Code can advise the model to read files through the shell. The runs had no such
+  advice, so they do not show how often agents choose the tool in such a session.
+- **How:** `claude -p` with a shell and isolated settings, as for the runs with a shell below.
 
 ## `code_trace`, and code in `file_inspect`, 2026-12-16
 

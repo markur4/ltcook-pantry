@@ -1,6 +1,8 @@
 /** Code and folders in `file_inspect`. The cases of LTCook's outline and of its `location` are here too. */
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readCode } from '../src/code/code.js';
+import { outlineOf } from '../src/code/outline.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -141,6 +143,9 @@ test('lines reads a part of a code file', async () => {
   );
 });
 
+const whole =
+  'Their top-level classes with methods, functions, types and constants are all listed, with lines.';
+
 test('a folder comes back as the classes and functions of its files', async () => {
   const { write, ask, at } = inspected();
   write('src/oven.ts', oven);
@@ -154,7 +159,8 @@ test('a folder comes back as the classes and functions of its files', async () =
 
   const tree = await ask('src');
   expect(tree).toBe(
-    'src: 3 files with code, 143 lines. All they declare, with lines.\n' +
+    'src: 3 files with code, 143 lines. 3 other files: .env, all.js, notes.md. ' +
+      `${whole}\n` +
       'nested/lamp.py 3 lines\n  class Lamp (Base) 1-3: glow 2\n' +
       'oven.test.ts 1 line\n  1 test\n' +
       'oven.ts 139 lines\n  class Stove (Base, Hot) 2-74: warm 5, hot 71\n  functions cook 139\n  types Hot 76-78',
@@ -200,8 +206,112 @@ export default dry;
   write('src/run.cjs', 'function start() {}\nstart();\n');
   expect(await ask('src')).toContain(
     'pot.ts 12 lines\n  class Lid 1 (not exported)\n  class Pot 2-7: stir 6; private seal 4, drain 5\n' +
-      '  functions rinse 9, dry 10\n  not exported: scrub 8\nrun.cjs 2 lines\n  functions start 1',
+      '  functions rinse 9, dry 10\n  exports dry as default\n  not exported: scrub 8\nrun.cjs 2 lines\n  functions start 1',
   );
+});
+
+test('a list has the short constants, and what a file passes on from others', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/menu.ts',
+    `export { bake, boil as cook } from './oven.js';
+export * from './pans.js';
+import { salt } from './salt.js';
+export const portions = 4;
+const spoon = 1;
+const fork = 2;
+export function serve() {
+  const plate = 3;
+  return plate + spoon + fork + salt;
+}
+${filler.join('\n')}
+${filler.join('\n')}
+`,
+  );
+  write(
+    'src/kitchen/__init__.py',
+    'import os\nimport kitchen.sink\nfrom typing import Any\nfrom kitchen.stove import Stove\nfrom .pans import Pan as Pot\nSIZE = 3\n',
+  );
+  const inside = [
+    'short constants portions 4; 2 not exported',
+    're-exports bake, cook from ./oven.js; * from ./pans.js',
+  ];
+  const folder = await ask('src');
+  expect(folder).toContain(
+    '__init__.py 6 lines\n  short constants SIZE 6\n  re-exports Stove from kitchen.stove; Pot from .pans\n',
+  );
+  expect(folder).toContain(`menu.ts 130 lines\n  functions serve 7-10\n  ${inside.join('\n  ')}`);
+  // > On Windows the path may have backslashes.
+  const text = 'from kitchen.stove import Stove\n';
+  const onWindows = { file: 'src\\kitchen\\__init__.py', text };
+  expect(outlineOf({ ...onWindows, code: readCode('__init__.py', text)! }, 1_000)).toEndWith(
+    're-exports Stove from kitchen.stove',
+  );
+  // > The list of one file says the same, and a file may have nothing else.
+  const file = await ask('src/menu.ts');
+  expect(file).toEndWith(['7-10 export function serve()', ...inside].join('\n'));
+  expect(await ask('src/menu.ts', { maxOutputTokens: 256 })).toEndWith(
+    '7-10 export function serve()\n' + inside.join('\n'),
+  );
+  const names = Array.from({ length: 200 }, (_, at) => `dish${at}`).join(', ');
+  write('src/long.ts', `export { ${names} } from './menu.js';\n${oven}`);
+  const long = await ask('src/long.ts', { maxOutputTokens: 400 });
+  expect(long).toContain('const step = () =>');
+  expect(long).toEndWith('Short constants and re-exports are left out.');
+  expect(await ask('src/menu.ts', { match: 'portion' })).toContain('4 export const portions');
+  write('src/index.ts', `export * from './menu.js';\n${filler.join('\n').repeat(2)}\n`);
+  expect(await ask('src/index.ts')).toEndWith('\nre-exports * from ./menu.js');
+});
+
+test('a folder names every other file that Git knows, and says when there is none', async () => {
+  const { write, ask, git, repo } = inspected();
+  write('src/oven.ts', 'export const heat = 1;\n');
+  expect(await ask('src')).toStartWith(
+    `src: 1 file, 1 line. All hold code, and Git knows no others here. ${whole}\n`,
+  );
+  // > Reading the text of all files passes over an empty file and over an image.
+  write('src/empty.py', '');
+  write('src/plate.png', '\0\0');
+  write('src/old.md', '# Old\n');
+  write('src/deep/a.md', '# Deep\n');
+  git('add', '.');
+  git('commit', '-qm', 'Add files');
+  rmSync(`${repo}/src/old.md`);
+  write('src/zest.md', '# New\n');
+  expect(await ask('src')).toStartWith(
+    'src: 1 file with code, 1 line. 4 other files: empty.py, plate.png, zest.md, deep/a.md. ',
+  );
+  // > With paths, the answer speaks only of those.
+  expect(await ask('src', { paths: ['*.ts'] })).toStartWith('src: 1 file with code, 1 line. Their');
+  for (let dish = 0; dish < 40; dish++) write(`src/dishes/dish-${dish}.md`, '# Dish\n');
+  expect(await ask('src')).toMatch(/44 other files: empty\.py, .{200,300} and \d+ more\. Their/);
+});
+
+test('a folder says when a language has no parser', async () => {
+  const { write, ask } = inspected();
+  write('src/a.lua', 'local function cook(dish)\n  return dish\nend\n');
+  write('src/b.ts', 'export const heat = 1;\n');
+  const guess = '1 file had no parser and may declare more.';
+  expect(await ask('src')).toContain(guess);
+  for (let file = 0; file < 60; file++)
+    write(`src/pan${file}.ts`, `export function pan${file}() {}\nexport const size${file} = 1;\n`);
+  const short = await ask('src', { maxOutputTokens: 700 });
+  expect(short).toContain('Only names are shown.');
+  expect(short).toContain(guess);
+});
+
+test('every export of a file is listed, also a default one and one with another name', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/oven.ts',
+    'const warm = 1;\nconst step = 2;\nexport { warm as heat };\nexport default { warm };\n',
+  );
+  write('src/pan.js', 'export default fry;\nfunction fry() {}\n');
+  const folder = await ask('src');
+  expect(folder).toContain(
+    'oven.ts 4 lines\n  short constants warm 1, default 4; 1 not exported\n  exports warm as heat\n',
+  );
+  expect(folder).toContain('pan.js 2 lines\n  functions fry 2\n  exports fry as default');
 });
 
 test('the file may have the names that other tools give it', async () => {
@@ -220,15 +330,21 @@ test('a large folder gives up details in steps, and says which', async () => {
   const { write, ask } = inspected();
   for (let file = 0; file < 40; file++) {
     const methods = Array.from({ length: 12 }, (_, at) => `  method${at}() {}`).join('\n');
-    write(`src/part${file % 4}/file${file}.ts`, `export class Part${file} {\n${methods}\n}\n`);
+    write(
+      `src/part${file % 4}/file${file}.ts`,
+      `export class Part${file} {\n${methods}\n}\nexport const longNameOfAPortion${file} = ${file};\n`,
+    );
   }
   write('src/part.test.ts', "test('x', () => {});\n");
   const tokens = (maxOutputTokens: number) => ask('src', { maxOutputTokens });
-  expect(await tokens(4_000)).toContain('All they declare, with lines.');
+  expect(await tokens(4_000)).toContain(whole);
+  const smaller = await tokens(2_900);
+  expect(smaller).toContain('Short constants and re-exports are left out.');
+  expect(smaller).toContain('method11 13');
   expect(await tokens(1_200)).toContain('Methods are left out.');
   expect(await tokens(1_200)).toContain('1 file with tests left out.');
   expect(await tokens(600)).toContain('Only names are shown.');
-  expect(await tokens(256)).toContain('part0: 10 files, 140 lines');
+  expect(await tokens(256)).toContain('part0: 10 files, 150 lines');
 });
 
 test('a script without an extension is read by the language in its first line', async () => {

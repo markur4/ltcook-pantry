@@ -9,7 +9,7 @@ export const instructions = [
   '- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.',
   '- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and other spellings. When you do not know the name, ask it a question: it lists functions that may fit, and you call it again with one of their names.',
   '- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.',
-  '- To see what a folder or a source file contains, use file_inspect in place of reading files. It lists the classes and functions with their lines, and reads single functions by name. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole.',
+  '- To see what a folder of code or a source file declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. It also reads single functions by name. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole.',
 ].join('\n');
 
 /** Added when the web tools are listed. */

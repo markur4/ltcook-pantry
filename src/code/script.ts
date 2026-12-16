@@ -429,7 +429,8 @@ class ScriptReader {
       const until = declaration.body.start;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     }
-    this.walk(declaration, scope, node, node);
+    const made = { name: 'default', kind: 'value', node: declaration } as const;
+    this.walk(declaration, name ? scope : this.declare(scope, made, node), node, node);
   }
 
   // -- The walk
