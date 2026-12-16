@@ -171,6 +171,12 @@ test('a folder comes back as the classes and functions of its files', async () =
   writeFileSync(at('loose/a.ts'), 'export function loose() {}\n');
   expect(await ask(at('loose'))).toContain('a.ts 1 line\n  functions loose 1');
   expect(await ask(at('bin'))).toContain('none holds code');
+  mkdirSync(at('loose/kept/vendor'), { recursive: true });
+  writeFileSync(at('loose/kept/vendor/lib.ts'), 'export function grill() {}\n');
+  expect(await ask(at('loose/kept'))).toContain(
+    'has 1 text file, and none holds code that a person wrote',
+  );
+  expect(await ask(at('loose/kept/vendor'))).toContain('functions grill 1');
 });
 
 test('a folder tells what other files cannot use', async () => {

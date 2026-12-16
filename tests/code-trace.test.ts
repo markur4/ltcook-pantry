@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createColgrep } from '../src/code-trace/colgrep.js';
 import { KeywordIndex } from '../src/code-trace/keywords.js';
@@ -336,7 +336,22 @@ test('a secret is never shown, and packages and submodules are named as such', a
   expect(answer).toContain('token: hidden, because the file may hold secrets');
   expect(answer).toContain('in generated files or data: dist/oven.js 1 line');
   expect(answer).toContain('Submodules are not read.');
+  expect(answer).toContain('longer names with it, which are not shown: .env.');
+  write('.env.local', 'KEY=gratinabc123\n');
+  expect(await ask({ names: ['gratin'] })).toStartWith(
+    'gratin: no file contains it in any spelling. Files that may hold secrets have longer names with it, which are not shown: .env.local.',
+  );
 });
+
+test('an expression that would run for hours is refused after 3 seconds for all files', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  for (let at = 0; at < 20; at++) write(`src/${at}.md`, 'some words of a line here\n'.repeat(400));
+  const start = performance.now();
+  expect(await ask({ lines: ['^(\\s|\\s+|\\w|\\w+|[^x]|[^x]+)+$x'] })).toContain(
+    'took longer than 3 seconds for 21 files. Name a part with paths',
+  );
+  expect(performance.now() - start).toBeLessThan(9_000);
+}, 15_000);
 
 test('three declarations say that the code of the third is missing', async () => {
   const { write, ask } = traced({ colgrep: false });
@@ -434,16 +449,26 @@ test('a long list gives up details, never places, and always says so', async () 
   );
 });
 
-test('a bundle is only counted, and a folder outside Git is refused with the way to go on', async () => {
+test('a bundle is only counted, and a folder outside Git is read too', async () => {
   const { write, ask, at } = traced({ colgrep: false });
   write('src/oven.ts', 'export function heat() {}\n');
   write('dist/all.js', `function heat() {} ${'x();'.repeat(400)}\n`);
   const answer = await ask({ names: ['heat'] });
   expect(answer).toContain('defined in\n  src/oven.ts:1 ');
   expect(answer).toContain('in generated files or data: dist/all.js 1 line');
-  expect(await ask({ names: ['heat'], checkout: at('bin') })).toContain(
-    'is no Git checkout. code_trace reads Git repositories. Use Grep here.',
+  write('dist/rare.js', 'function simmer() {}\n');
+  expect(await ask({ names: ['simmer'] })).toBe(
+    'simmer: nothing that a person wrote contains it.\nin generated files or data: dist/rare.js 1 line',
   );
+
+  for (const folder of ['', '/node_modules/pan', '/.keys']) {
+    mkdirSync(at(`loose${folder}`), { recursive: true });
+    writeFileSync(at(`loose${folder}/pot.ts`), 'export function stew() {}\nstew();\n');
+  }
+  const loose = await ask({ names: ['stew'], checkout: at('loose') });
+  expect(loose).toStartWith('stew: 2 lines in 1 file.\ndefined in\n  pot.ts:1 ');
+  expect(loose).not.toContain('node_modules');
+  expect(await ask({ names: ['stew'], checkout: at('gone') })).toEndWith('gone does not exist.');
   expect(ask({})).rejects.toThrow('Give names, a question, or lines to find.');
   expect(ask({ question: 'x', to: 'y' })).rejects.toThrow('`to` needs names to start from.');
 });

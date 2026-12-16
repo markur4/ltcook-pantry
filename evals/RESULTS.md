@@ -43,8 +43,11 @@ tools returned.
 - **Renames:** In the three older cases below, one run per arm without a shell, the scores with and
   without the tools were the same: 1.00 for `terra` and `control`, and 0.67 for `bridge`. The agent used
   `code_trace` in one of the three and Grep in the others.
-- **The versions differ a little.** The first two runs with a shell came before the last corrections of the
-  tool, and the third after them.
+- **The final version** answered each question once more with a shell: five complete answers, 7.8 turns and 22,791
+  characters on average, and a tool chosen in 4 of 5. The runs in the tables came before the last corrections. Over all 33
+  runs with the tools, the agent chose one in 30.
+- **The list of a folder is the weak part.** With a shell, the agent chose `file_inspect` for it in 4 of 7 runs.
+  Claude Code shows only the name of this tool until the agent looks it up.
 - **Limits:** One model, five questions written by the author of the tool, and few runs. The questions
   name what they ask for, and real work is less clear.
 - **How:** `evals/run.sh` runs the cases without a shell. The sandbox refused one on this computer, so

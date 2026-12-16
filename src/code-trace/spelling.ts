@@ -10,6 +10,8 @@ export interface Spellings {
   longer: Map<string, number>;
   /** Files whose own name contains it. */
   files: string[];
+  /** Files that may hold secrets and have longer names with it, which could be secrets. */
+  hidden: Set<string>;
 }
 
 /** Matches the name in every spelling: `resultState`, `RESULT_STATE`, "result state", also across a line break. */
@@ -23,7 +25,7 @@ export function patternOf(name: string): RegExp {
 export function spellingsOf(sources: readonly Source[], name: string): Spellings {
   const pattern = patternOf(name);
   const words = wordsIn(name).join(' ');
-  const found: Spellings = { same: new Map(), longer: new Map(), files: [] };
+  const found: Spellings = { same: new Map(), longer: new Map(), files: [], hidden: new Set() };
   for (const { file, text } of sources) {
     if (file.match(pattern)) found.files.push(file);
     let lineAt: ((position: number) => number) | undefined;
@@ -36,9 +38,8 @@ export function spellingsOf(sources: readonly Source[], name: string): Spellings
         .replace(/^-+|-+$/g, '');
       if (form === name) continue;
       if (wordsIn(form).join(' ') !== words) {
-        // > A longer word in such a file can be the secret itself.
-        if (holdsSecrets(file)) continue;
-        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
+        if (holdsSecrets(file)) found.hidden.add(file);
+        else found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
         continue;
       }
       lineAt ??= lineCounter(text);

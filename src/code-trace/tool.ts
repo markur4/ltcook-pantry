@@ -79,9 +79,10 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
       'caller with its function, tests, other uses, imports, mentions in documents, other ' +
       'spellings, and what it calls. Use it in place of Grep and Read to understand a ' +
       'function, to find who uses something before you change or rename it, or, with `steps`, to ' +
-      'follow a flow up to the commands and routes where it starts. With only a `question`, it finds code whose name you do not ' +
-      'know. The list is complete, so no second search is needed. It reads Git repositories, ' +
-      'and follows imports in Python, JavaScript and TypeScript. For one exact line, use Grep.',
+      'follow a flow up to the commands and routes where it starts. With only a `question`, it ' +
+      'finds code whose name you do not know. The list is complete unless the answer says ' +
+      'otherwise, so no second search is needed. It reads the repository or folder, and follows ' +
+      'imports in Python, JavaScript and TypeScript. For one exact line, use Grep.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
     alwaysVisible: true,

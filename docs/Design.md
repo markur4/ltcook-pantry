@@ -639,11 +639,14 @@ place in the pantry are in the
 | Outline through the program `brief`, at most 12 files of 32 KB each, without lines | Every file of a folder, with lines. Parsers for JavaScript, TypeScript and Python. The other languages are read by their lines, which is less exact |
 | Locate: up to four names, three places per kind | Up to eight names, every place |
 | Modes `hybrid`, `semantic`, `exact`, `literal` and `regex` | `names`, `question`, or `lines` alone for a regular expression |
-| Four fields of text and regular expressions to include or exclude | `lines`, where `!` leaves out. JavaScript's regular expressions with a time limit, in place of RE2 |
-| A limit for the number of results | The answer has a fixed size, and gives up details before places |
+| Four fields to include or exclude lines, two for plain text and two for regular expressions | `lines`, where `!` leaves out. Plain text needs `\\` before signs such as `.` and `(`. JavaScript's regular expressions with a limit of 3 seconds, in place of RE2, which is fast for every expression |
+| A limit for the number of results | The answer has a fixed size. What does not fit loses its text first, and then shows only the number of lines for each file or folder |
 | A connection is an import, a re-export, a wrapper, a call or a shared text | A wrapper is shown as a call, and a shared text as the list of its places |
-| Folders such as `dist` and `node_modules`, and files that often hold secrets, are left out | They are counted, and secrets show no text. `build` and `target` are read when Git tracks them |
+| Folders such as `dist` and `node_modules`, and files that often hold secrets, are left out | What Git ignores is not read. When Git tracks such a folder, its lines are counted, and those of secrets show no text. `build`, `target` and `coverage` are read when Git tracks them |
 | Refuses an answer when a file changes during the call | Reads all files at once, and does not check again |
+| Marks in the data for what is missing: search cut off, connection not found, deadline, filter too expensive | Sentences in the answer for what was shortened, left out or could not be read |
+| A report with the number of paths and places that a filter rejected | The number of lines that the filter leaves out |
+| After a description, a second search for the first name it found, and the way to the next places | The four best places show who calls them and what they call |
 | Locate opens the code around a line | `file_inspect` with `around` |
 | Trace shows the code of every place | The code of the definition, and that of the callers on request |
 | Up to three steps down, in JavaScript and TypeScript | Up to eight steps up or down, also in Python |
@@ -662,7 +665,7 @@ place in the pantry are in the
   answers held all 1,808 references: 1,641 as certain, 153 as uncertain, and 14 under another thing of the same name.
 - **Trade-off:** The two parsers add about 790 KB to the server.
 - **Where it does not help:** When the name is unknown, the agent read as much as without the tool.
-  For the exports of one folder, a single search in the shell is as good. For a list of files to rename,
+  For the exports of one folder, a single search in the shell is as good, and the agent chose `file_inspect` for it in only 4 of 7 runs. For a list of files to rename,
   Opus mostly chose Grep.
 - **Limits:** One model, five questions, and two or three runs each. No comparison with a
   compiler exists for Python or for the languages without a parser.

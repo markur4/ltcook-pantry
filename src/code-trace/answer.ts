@@ -187,7 +187,9 @@ function listed(
     few ? withCalls(title, own, found, view) : group(title, own);
 
   return [
-    `${name}: ${plural(all.size, 'line')} in ${plural(files.size, 'file')}.` +
+    (all.size + left === 0 && found.generated.size > 0
+      ? `${name}: nothing that a person wrote contains it.`
+      : `${name}: ${plural(all.size, 'line')} in ${plural(files.size, 'file')}.`) +
       (left > 0 ? ` The filter leaves out ${plural(left, 'other line')}.` : ''),
     ...declared(definitions),
     ...(upwards
@@ -429,7 +431,15 @@ function tree({ definitions }: Found, { places, steps, allows, follow }: View): 
   return [`${up ? 'called or used by' : 'calls'}, up to ${plural(steps, 'step')}`, ...lines];
 }
 
-function spelled({ same, longer, files }: Spellings, view: View, level: Level): string[] {
+/** Says that a file with secrets has longer names, without showing them. */
+export function hiddenIn({ hidden }: Spellings, view: View): string {
+  const files = [...hidden].filter((file) => view.allows(file, 0));
+  return files.length > 0
+    ? ` Files that may hold secrets have longer names with it, which are not shown: ${files.join(', ')}.`
+    : '';
+}
+
+function spelled({ same, longer, files, hidden }: Spellings, view: View, level: Level): string[] {
   const forms = [...same].map(([form, places]): [string, [string, number[]][]] => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -461,7 +471,8 @@ function spelled({ same, longer, files }: Spellings, view: View, level: Level): 
         ]
       : []),
     ...(named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(', ')}`] : []),
-  ];
+    ...(hidden.size > 0 ? [hiddenIn({ same, longer, files, hidden }, view).trim()] : []),
+  ].filter(Boolean);
 }
 
 // -- Short forms

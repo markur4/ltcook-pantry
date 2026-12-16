@@ -96,13 +96,13 @@ export class FolderReader {
     if ('problem' in sources) return sources.problem;
     const key = `${place.distro ?? ''}\0${place.directory}`;
     const allows = pathFilter(paths);
-    const wanted = sources.filter((source) => isWritten(source) && allows(source.file));
-    const files = wanted.flatMap((source): CodeFile[] => {
+    const wanted = sources.filter((source) => allows(source.file));
+    const files = wanted.filter(isWritten).flatMap((source): CodeFile[] => {
       const code = this.reader.read(key, source);
       return code ? [{ ...source, code }] : [];
     });
     if (files.length === 0)
-      return `${folder} has ${plural(wanted.length, 'text file')}${paths ? ' in these paths' : ''}, and none holds code. List them with Glob.`;
+      return `${folder} has ${plural(wanted.length, 'text file')}${paths ? ' in these paths' : ''}, and none holds code${wanted.every(isWritten) ? '' : ' that a person wrote'}. List them with Glob.`;
     if (match === undefined) return treeOf(folder, files, most);
     const part = match.toLowerCase();
     const found = files.flatMap(({ file, code }) =>

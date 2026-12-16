@@ -1,10 +1,11 @@
 /** Answers a question about names, or about what code does, for one repository. */
+import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { blockAt, oneLine } from '../code/code.js';
 import { CodeReader, isTest, pathFilter, readSources, type Source } from '../code/repository.js';
-import type { Place, Run } from '../place/run.js';
-import { aboutFile, aboutLines, aboutName, codeOf, type View } from './answer.js';
+import { hostPath, type Place, type Run } from '../place/run.js';
+import { aboutFile, aboutLines, aboutName, codeOf, hiddenIn, type View } from './answer.js';
 import type { Colgrep } from './colgrep.js';
 import { Places, type Definition } from './places.js';
 import { SimilarPlaces } from './similar.js';
@@ -30,7 +31,7 @@ const SIMILAR = { withName: 12, withoutName: 8 };
 /** So many more are only named, because the right one is not always among the first. */
 const MORE = 14;
 const WITH_LINKS = 4;
-/** So many milliseconds may the expressions of `lines` take, for all files together. */
+/** So many milliseconds may the expressions of `lines` take together, for all files. */
 const PATIENCE = 3_000;
 /** How many steps apart two names may be. */
 const FARTHEST = 8;
@@ -62,19 +63,22 @@ export class Tracer {
     const options = { signal, timeoutSeconds: 60 };
     const folders = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'];
     const where = await this.run(place, 'git', folders, options);
-    if (where.code === 127) return `Git was not found. ${where.searched}`;
+    // > A missing folder fails just like a missing program.
+    if (where.code === 127)
+      return existsSync(hostPath(place))
+        ? `Git was not found. ${where.searched}`
+        : `${place.directory} does not exist.`;
     const [root, shared] = where.stdout.trim().split('\n');
-    if (where.code !== 0 || !root || !shared)
-      return `${place.directory} is no Git checkout. code_trace reads Git repositories. Use Grep here.`;
-    const top = { ...place, directory: root };
+    // > Outside of a repository the folder is read as it is, as LTCook's search did.
+    const top = where.code === 0 && root ? { ...place, directory: root } : place;
     const [sources, changed] = await Promise.all([
-      readSources(this.run, top, signal),
+      readSources(this.run, top, signal, { loose: true }),
       asked.base === undefined ? new Set<string>() : this.changedSince(top, asked.base, signal),
     ]);
     if ('problem' in sources) return sources.problem;
     const missing = changed === undefined;
-    const places = new Places(sources, this.reader, `${place.distro ?? ''}\0${root}`);
-    const { allows, matching, holds } = filterOf(places, asked);
+    const places = new Places(sources, this.reader, `${place.distro ?? ''}\0${top.directory}`);
+    const { allows, matching, holds } = filterOf(sources, asked);
     const view: View = {
       places,
       allows,
@@ -96,7 +100,7 @@ export class Tracer {
     if (question !== undefined) {
       // > Every clone of a repository names the same remote, so they can share one index.
       const remote = await this.run(top, 'git', ['config', '--get', 'remote.origin.url'], options);
-      const repository = remote.stdout.trim() || shared;
+      const repository = remote.stdout.trim() || shared || top.directory;
       parts.push(
         await this.aboutQuestion(question, names, {
           top,
@@ -125,7 +129,8 @@ export class Tracer {
     // > The parts of `Order.save` are common words. Other spellings of them would say nothing.
     const spellings =
       definitions.length > 0 && name.includes('.') ? undefined : spellingsOf(sources, name);
-    const nothing = definitions.length + found.places.length + found.elsewhere.length === 0;
+    const { places, elsewhere, generated } = found;
+    const nothing = definitions.length + places.length + elsewhere.length + generated.size === 0;
     const file = definitions.length === 0 ? view.places.fileNamed(name) : undefined;
     if (file !== undefined) {
       const most = Math.floor(LISTS / count / 2);
@@ -137,7 +142,7 @@ export class Tracer {
         .byWords(sources, name, 3)
         .map(({ file, line, end, name }) => `  ${file}:${line}-${end}${name ? ` ${name}` : ''}`);
       return [
-        `${name}: no file contains it in any spelling.`,
+        `${name}: no file contains it in any spelling.${hiddenIn(spellings!, view)}`,
         ...(close.length > 0 ? ['Places that share words with it:', ...close] : []),
         'Say what it does with question to search by meaning.',
       ].join('\n');
@@ -253,13 +258,13 @@ function withTests(sources: readonly Source[], changed: ReadonlySet<string>): Se
 interface Filter {
   allows: View['allows'];
   /** The lines of a file that both filters let through. */
-  matching: (file: string) => ReadonlySet<number>;
+  matching: (file: string) => readonly number[];
   /** Whether a piece of a file has a wanted line, and none that is to be left out. */
   holds: (piece: { file: string; line: number; end: number }) => boolean;
 }
 
 /** Tests places against `paths` and `lines`. */
-function filterOf(places: Places, { paths, lines = [] }: Question): Filter {
+function filterOf(sources: readonly Source[], { paths, lines = [] }: Question): Filter {
   const inPath = pathFilter(paths);
   const rules = lines.map((rule) => {
     const out = rule.startsWith('!');
@@ -271,68 +276,71 @@ function filterOf(places: Places, { paths, lines = [] }: Question): Filter {
       );
     }
   });
-  let left = PATIENCE;
-  const kept = new Map<string, Fitting>();
-  const fitting = (file: string) => {
-    const known = kept.get(file);
-    if (known) return known;
-    const start = performance.now();
-    const own = fittingLines(rules, places.textOf(file), left);
-    left -= performance.now() - start;
-    kept.set(file, own);
-    return own;
-  };
-  const allows = (file: string, line: number) => {
-    if (!inPath(file)) return false;
-    // > The line 0 asks for the file alone.
-    if (rules.length === 0 || line === 0) return true;
-    const { wanted, out } = fitting(file);
-    return wanted.has(line) && !out.has(line);
-  };
+  if (rules.length === 0)
+    return { allows: inPath, matching: () => [], holds: ({ file }) => inPath(file) };
+  const fits = fittingLines(
+    rules,
+    sources.filter(({ file }) => inPath(file)),
+  );
+  const fitting = (file: string, line: number) => fits.get(file)?.has(line) ?? false;
   return {
-    allows,
-    matching: (file) =>
-      new Set(inPath(file) ? [...fitting(file).wanted].filter((line) => allows(file, line)) : []),
+    // > The line 0 asks for the file alone.
+    allows: (file, line) => inPath(file) && (line === 0 || fitting(file, line)),
+    matching: (file) => [...(fits.get(file)?.wanted ?? [])].filter((line) => fitting(file, line)),
     holds: ({ file, line, end }) => {
-      if (rules.length === 0) return true;
-      const { wanted, out } = fitting(file);
-      const within = (each: number) => line <= each && each <= end;
-      return [...wanted].some(within) && ![...out].some(within);
+      const own = fits.get(file);
+      const span = Array.from({ length: end - line + 1 }, (_, at) => line + at);
+      return (
+        own !== undefined &&
+        !span.some((each) => own.out.has(each)) &&
+        span.some((each) => own.has(each))
+      );
     },
   };
 }
 
-/** The lines that the rules want, and those that a rule with `!` leaves out, counted from 1. */
+/** The lines of a file, counted from 1, that the rules want, and that one with `!` leaves out. */
 interface Fitting {
-  wanted: Set<number>;
-  out: Set<number>;
+  /** Nothing when each rule only leaves out, so that every other line is wanted. */
+  wanted: ReadonlySet<number> | undefined;
+  out: ReadonlySet<number>;
+  has: (line: number) => boolean;
 }
 
-const script = `[false, true].map((out) => {
-  const own = rules.filter((rule) => rule.out === out);
-  const all = !out && own.length === 0;
-  return texts.flatMap((text, at) =>
-    all || own.some(({ pattern }) => pattern.test(text)) ? [at + 1] : [],
-  );
-})`;
-const sandbox = createContext({});
+const script = `texts.map((lines) =>
+  [false, true].map((out) => {
+    const own = rules.filter((rule) => rule.out === out);
+    return lines.flatMap((line, at) =>
+      own.some(({ pattern }) => pattern.test(line)) ? [at + 1] : [],
+    );
+  }),
+)`;
 
-/** Some expressions would run for hours on a short text, and nothing else could answer meanwhile. */
+/**
+ * Tests all files in one run, which ends in time. Some expressions would take hours for a short
+ * text, and nothing else could answer meanwhile.
+ */
 function fittingLines(
   rules: readonly { out: boolean; pattern: RegExp }[],
-  text: string,
-  milliseconds: number,
-): Fitting {
-  sandbox.rules = rules;
-  sandbox.texts = text.split('\n').map((line) => line.slice(0, 2_000));
+  sources: readonly Source[],
+): Map<string, Fitting> {
+  const texts = sources.map(({ text }) => text.split('\n').map((line) => line.slice(0, 2_000)));
+  const some = rules.some(({ out }) => !out);
   try {
-    const timeout = Math.max(1, Math.ceil(milliseconds));
-    const [wanted, out] = runInContext(script, sandbox, { timeout }) as [number[], number[]];
-    return { wanted: new Set(wanted), out: new Set(out) };
+    const sandbox = createContext({ rules, texts });
+    const found = runInContext(script, sandbox, { timeout: PATIENCE }) as [number[], number[]][];
+    return new Map(
+      found.map(([lines, left], at) => {
+        const [wanted, out] = [some ? new Set(lines) : undefined, new Set(left)];
+        const has = (line: number) => (wanted?.has(line) ?? true) && !out.has(line);
+        return [sources[at]!.file, { wanted, out, has }];
+      }),
+    );
   } catch {
-    const own = rules.map(({ pattern }) => pattern.source).join(' ');
+    const own = rules.map(({ out, pattern }) => `${out ? '!' : ''}${pattern.source}`).join(' ');
     throw new Refusal(
-      `lines: ${own} takes too long. Write it without nested repetition, or name a part with paths.`,
+      `lines: ${own} took longer than ${PATIENCE / 1000} seconds for ${sources.length} files. ` +
+        'Name a part with paths, or write it without nested repetition.',
     );
   }
 }

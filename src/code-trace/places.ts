@@ -103,16 +103,16 @@ export class Places {
   }
 
   /** Every line that a search of its own found, with the function around it. */
-  matching(linesIn: (file: string) => ReadonlySet<number>): Pick<Found, 'places' | 'generated'> {
+  matching(linesIn: (file: string) => readonly number[]): Pick<Found, 'places' | 'generated'> {
     const generated = new Map<string, number>();
     const places: Place[] = [];
     const written = new Set(this.written);
     for (const source of this.sources) {
       const { file } = source;
       const lines = linesIn(file);
-      if (lines.size === 0) continue;
+      if (lines.length === 0) continue;
       if (!written.has(source)) {
-        generated.set(file, lines.size);
+        generated.set(file, lines.length);
         continue;
       }
       const code = this.code(file);

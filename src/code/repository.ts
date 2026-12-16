@@ -13,8 +13,11 @@ export interface Problem {
   problem: string;
 }
 
-/** Installed packages, which outside of a repository no ignore rule leaves out. */
-const packages = ['node_modules', '.venv'].map((folder) => `:(exclude,glob)**/${folder}/**`);
+/**
+ * Outside of a repository no ignore rule leaves these out: installed packages, and hidden folders,
+ * which hold caches, keys and settings.
+ */
+const unwanted = ['node_modules', '.*'].map((folder) => `:(exclude,glob)**/${folder}/**`);
 
 /** With more new files than this, one command reads them together with all others. */
 const MOST_NEW_FILES = 200;
@@ -43,7 +46,7 @@ export async function readSources(
   const [tracked, listed] = await Promise.all([read([]), run(place, 'git', others, options)]);
   let result = tracked;
   if (result.code > 1 && loose && /not a git repository/i.test(result.stderr))
-    result = await read(['--no-index', '--exclude-standard'], [...paths, ...packages]);
+    result = await read(['--no-index', '--exclude-standard'], [...paths, ...unwanted]);
   if (result.code === 127) return { problem: `Git was not found. ${result.searched}` };
   // > A command that ran out of time ends with code 1 on some hosts, so its output is not whole.
   if (result.code > 1 || result.timedOut)
@@ -76,15 +79,15 @@ function sourcesOf(output: string): Source[] {
 
 /** Files that often hold secrets. Their lines are counted, but neither shown nor stored. */
 export const holdsSecrets = (file: string) =>
-  /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(
+  /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(
     file,
   );
 
 /** Generated files and data would crowd out what people wrote. */
 const LARGEST = 512 * 1024;
 
-/** LTCook left out `build` and `target` too, but people also write code in such folders. */
-const foreign = /(?:^|\/)(?:node_modules|dist|vendor|coverage|__pycache__|\.venv|\.next|\.cache)\//;
+/** LTCook left out `build`, `target` and `coverage` too, but people also write code in those. */
+const foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\.cache)\//;
 
 /** Whether a program or somebody else probably wrote a file, such as a bundle or a lock file. */
 export const isGenerated = ({ file, text }: Source): boolean =>

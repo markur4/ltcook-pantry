@@ -30473,6 +30473,7 @@ function parse4(text) {
 }
 
 // src/code-trace/trace.ts
+import { existsSync } from "node:fs";
 import { posix as posix4 } from "node:path";
 import { createContext, runInContext } from "node:vm";
 
@@ -34929,7 +34930,7 @@ function classIn(annotation) {
 }
 
 // src/code/repository.ts
-var packages = ["node_modules", ".venv"].map((folder) => `:(exclude,glob)**/${folder}/**`);
+var unwanted = ["node_modules", ".*"].map((folder) => `:(exclude,glob)**/${folder}/**`);
 var MOST_NEW_FILES = 200;
 async function readSources(run, place, signal, { paths = [], loose = false } = {}) {
   const options = { signal, timeoutSeconds: 60, maxOutput: 400 * 1024 * 1024 };
@@ -34938,7 +34939,7 @@ async function readSources(run, place, signal, { paths = [], loose = false } = {
   const [tracked, listed] = await Promise.all([read([]), run(place, "git", others, options)]);
   let result = tracked;
   if (result.code > 1 && loose && /not a git repository/i.test(result.stderr))
-    result = await read(["--no-index", "--exclude-standard"], [...paths, ...packages]);
+    result = await read(["--no-index", "--exclude-standard"], [...paths, ...unwanted]);
   if (result.code === 127)
     return { problem: `Git was not found. ${result.searched}` };
   if (result.code > 1 || result.timedOut)
@@ -34969,9 +34970,9 @@ function sourcesOf(output) {
   return sources.map(({ file, lines }) => ({ file, text: lines.join(`
 `) }));
 }
-var holdsSecrets = (file) => /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(file);
+var holdsSecrets = (file) => /(?:^|\/)\.(?:ssh|aws)\/|(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(file);
 var LARGEST = 512 * 1024;
-var foreign = /(?:^|\/)(?:node_modules|dist|vendor|coverage|__pycache__|\.venv|\.next|\.cache)\//;
+var foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\.cache)\//;
 var isGenerated = ({ file, text }) => foreign.test(file) || /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) || text.length > LARGEST || text.length / text.split(`
 `).length >= 300;
 var isWritten = (source) => !holdsSecrets(source.file) && !isGenerated(source);
@@ -35316,7 +35317,7 @@ function listed(found, spellings, view, level, deep) {
   const few = level === 0 && called.length + mayCall.length <= WITH_CALL;
   const callers = (title, own) => few ? withCalls(title, own, found, view) : group(title, own);
   return [
-    `${name}: ${plural(all.size, "line")} in ${plural(files.size, "file")}.` + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
+    (all.size + left === 0 && found.generated.size > 0 ? `${name}: nothing that a person wrote contains it.` : `${name}: ${plural(all.size, "line")} in ${plural(files.size, "file")}.`) + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
     ...declared2(definitions),
     ...upwards ? [...deep, ...callers("may be called by", unlinked)] : [
       ...callers("called by", called),
@@ -35485,7 +35486,11 @@ function tree({ definitions }, { places, steps, allows, follow }) {
     return [];
   return [`${up ? "called or used by" : "calls"}, up to ${plural(steps, "step")}`, ...lines];
 }
-function spelled({ same, longer, files }, view, level) {
+function hiddenIn({ hidden }, view) {
+  const files = [...hidden].filter((file) => view.allows(file, 0));
+  return files.length > 0 ? ` Files that may hold secrets have longer names with it, which are not shown: ${files.join(", ")}.` : "";
+}
+function spelled({ same, longer, files, hidden }, view, level) {
   const forms = [...same].map(([form, places]) => [
     form,
     [...places].flatMap(([file, lines]) => {
@@ -35506,8 +35511,9 @@ function spelled({ same, longer, files }, view, level) {
     ...more.length > 0 ? [
       `longer names: ${more.slice(0, LONGER).map(([form, count]) => `${form} ${count}`).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`
     ] : [],
-    ...named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(", ")}`] : []
-  ];
+    ...named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(", ")}`] : [],
+    ...hidden.size > 0 ? [hiddenIn({ same, longer, files, hidden }, view).trim()] : []
+  ].filter(Boolean);
 }
 function brief(places, level) {
   const files = groupBy(places, ({ file }) => file);
@@ -35983,10 +35989,10 @@ class Places {
     for (const source of this.sources) {
       const { file } = source;
       const lines = linesIn(file);
-      if (lines.size === 0)
+      if (lines.length === 0)
         continue;
       if (!written.has(source)) {
-        generated.set(file, lines.size);
+        generated.set(file, lines.length);
         continue;
       }
       const code = this.code(file);
@@ -36526,7 +36532,7 @@ function patternOf(name) {
 function spellingsOf(sources, name) {
   const pattern = patternOf(name);
   const words = wordsIn(name).join(" ");
-  const found = { same: new Map, longer: new Map, files: [] };
+  const found = { same: new Map, longer: new Map, files: [], hidden: new Set };
   for (const { file, text } of sources) {
     if (file.match(pattern))
       found.files.push(file);
@@ -36540,8 +36546,9 @@ function spellingsOf(sources, name) {
         continue;
       if (wordsIn(form).join(" ") !== words) {
         if (holdsSecrets(file))
-          continue;
-        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
+          found.hidden.add(file);
+        else
+          found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
         continue;
       }
       lineAt ??= lineCounter(text);
@@ -36590,21 +36597,19 @@ class Tracer {
     const folders = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
     const where = await this.run(place, "git", folders, options);
     if (where.code === 127)
-      return `Git was not found. ${where.searched}`;
+      return existsSync(hostPath(place)) ? `Git was not found. ${where.searched}` : `${place.directory} does not exist.`;
     const [root, shared] = where.stdout.trim().split(`
 `);
-    if (where.code !== 0 || !root || !shared)
-      return `${place.directory} is no Git checkout. code_trace reads Git repositories. Use Grep here.`;
-    const top = { ...place, directory: root };
+    const top = where.code === 0 && root ? { ...place, directory: root } : place;
     const [sources, changed] = await Promise.all([
-      readSources(this.run, top, signal),
+      readSources(this.run, top, signal, { loose: true }),
       asked.base === undefined ? new Set : this.changedSince(top, asked.base, signal)
     ]);
     if ("problem" in sources)
       return sources.problem;
     const missing = changed === undefined;
-    const places = new Places(sources, this.reader, `${place.distro ?? ""}\x00${root}`);
-    const { allows, matching, holds } = filterOf(places, asked);
+    const places = new Places(sources, this.reader, `${place.distro ?? ""}\x00${top.directory}`);
+    const { allows, matching, holds } = filterOf(sources, asked);
     const view = {
       places,
       allows,
@@ -36625,7 +36630,7 @@ class Tracer {
       parts.push(aboutLines(asked.lines ?? [], places.matching(matching), view, LISTS));
     if (question !== undefined) {
       const remote = await this.run(top, "git", ["config", "--get", "remote.origin.url"], options);
-      const repository = remote.stdout.trim() || shared;
+      const repository = remote.stdout.trim() || shared || top.directory;
       parts.push(await this.aboutQuestion(question, names, {
         top,
         repository,
@@ -36645,7 +36650,8 @@ class Tracer {
     const found = view.places.find(name);
     const { definitions } = found;
     const spellings = definitions.length > 0 && name.includes(".") ? undefined : spellingsOf(sources, name);
-    const nothing = definitions.length + found.places.length + found.elsewhere.length === 0;
+    const { places, elsewhere, generated } = found;
+    const nothing = definitions.length + places.length + elsewhere.length + generated.size === 0;
     const file = definitions.length === 0 ? view.places.fileNamed(name) : undefined;
     if (file !== undefined) {
       const most = Math.floor(LISTS / count / 2);
@@ -36657,7 +36663,7 @@ ${aboutName(found, undefined, view, most)}`;
     if (nothing && spellings.same.size + spellings.longer.size === 0) {
       const close = this.similar.byWords(sources, name, 3).map(({ file, line, end, name }) => `  ${file}:${line}-${end}${name ? ` ${name}` : ""}`);
       return [
-        `${name}: no file contains it in any spelling.`,
+        `${name}: no file contains it in any spelling.${hiddenIn(spellings, view)}`,
         ...close.length > 0 ? ["Places that share words with it:", ...close] : [],
         "Say what it does with question to search by meaning."
       ].join(`
@@ -36737,7 +36743,7 @@ function withTests(sources, changed) {
   const tests = sources.filter(({ file }) => isTest(file) && stems.has(stem(file)));
   return new Set([...changed, ...tests.map(({ file }) => file)]);
 }
-function filterOf(places, { paths, lines = [] }) {
+function filterOf(sources, { paths, lines = [] }) {
   const inPath = pathFilter(paths);
   const rules = lines.map((rule) => {
     const out = rule.startsWith("!");
@@ -36747,57 +36753,43 @@ function filterOf(places, { paths, lines = [] }) {
       throw new Refusal(`lines: "${rule}" is no regular expression. Write \\ before . ( [ and the like.`);
     }
   });
-  let left = PATIENCE2;
-  const kept = new Map;
-  const fitting = (file) => {
-    const known = kept.get(file);
-    if (known)
-      return known;
-    const start = performance.now();
-    const own = fittingLines(rules, places.textOf(file), left);
-    left -= performance.now() - start;
-    kept.set(file, own);
-    return own;
-  };
-  const allows = (file, line) => {
-    if (!inPath(file))
-      return false;
-    if (rules.length === 0 || line === 0)
-      return true;
-    const { wanted, out } = fitting(file);
-    return wanted.has(line) && !out.has(line);
-  };
+  if (rules.length === 0)
+    return { allows: inPath, matching: () => [], holds: ({ file }) => inPath(file) };
+  const fits = fittingLines(rules, sources.filter(({ file }) => inPath(file)));
+  const fitting = (file, line) => fits.get(file)?.has(line) ?? false;
   return {
-    allows,
-    matching: (file) => new Set(inPath(file) ? [...fitting(file).wanted].filter((line) => allows(file, line)) : []),
+    allows: (file, line) => inPath(file) && (line === 0 || fitting(file, line)),
+    matching: (file) => [...fits.get(file)?.wanted ?? []].filter((line) => fitting(file, line)),
     holds: ({ file, line, end }) => {
-      if (rules.length === 0)
-        return true;
-      const { wanted, out } = fitting(file);
-      const within = (each) => line <= each && each <= end;
-      return [...wanted].some(within) && ![...out].some(within);
+      const own = fits.get(file);
+      const span = Array.from({ length: end - line + 1 }, (_, at) => line + at);
+      return own !== undefined && !span.some((each) => own.out.has(each)) && span.some((each) => own.has(each));
     }
   };
 }
-var script2 = `[false, true].map((out) => {
-  const own = rules.filter((rule) => rule.out === out);
-  const all = !out && own.length === 0;
-  return texts.flatMap((text, at) =>
-    all || own.some(({ pattern }) => pattern.test(text)) ? [at + 1] : [],
-  );
-})`;
-var sandbox = createContext({});
-function fittingLines(rules, text, milliseconds) {
-  sandbox.rules = rules;
-  sandbox.texts = text.split(`
-`).map((line) => line.slice(0, 2000));
+var script2 = `texts.map((lines) =>
+  [false, true].map((out) => {
+    const own = rules.filter((rule) => rule.out === out);
+    return lines.flatMap((line, at) =>
+      own.some(({ pattern }) => pattern.test(line)) ? [at + 1] : [],
+    );
+  }),
+)`;
+function fittingLines(rules, sources) {
+  const texts = sources.map(({ text }) => text.split(`
+`).map((line) => line.slice(0, 2000)));
+  const some = rules.some(({ out }) => !out);
   try {
-    const timeout = Math.max(1, Math.ceil(milliseconds));
-    const [wanted, out] = runInContext(script2, sandbox, { timeout });
-    return { wanted: new Set(wanted), out: new Set(out) };
+    const sandbox = createContext({ rules, texts });
+    const found = runInContext(script2, sandbox, { timeout: PATIENCE2 });
+    return new Map(found.map(([lines, left], at) => {
+      const [wanted, out] = [some ? new Set(lines) : undefined, new Set(left)];
+      const has = (line) => (wanted?.has(line) ?? true) && !out.has(line);
+      return [sources[at].file, { wanted, out, has }];
+    }));
   } catch {
-    const own = rules.map(({ pattern }) => pattern.source).join(" ");
-    throw new Refusal(`lines: ${own} takes too long. Write it without nested repetition, or name a part with paths.`);
+    const own = rules.map(({ out, pattern }) => `${out ? "!" : ""}${pattern.source}`).join(" ");
+    throw new Refusal(`lines: ${own} took longer than ${PATIENCE2 / 1000} seconds for ${sources.length} files. ` + "Name a part with paths, or write it without nested repetition.");
   }
 }
 function wayText(places, from, to) {
@@ -36860,7 +36852,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
   const tracer = new Tracer(run, colgrep);
   return {
     name: "code_trace",
-    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, mentions in documents, other " + "spellings, and what it calls. Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it finds code whose name you do not " + "know. The list is complete, so no second search is needed. It reads Git repositories, " + "and follows imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
+    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, mentions in documents, other " + "spellings, and what it calls. Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it " + "finds code whose name you do not know. The list is complete unless the answer says " + "otherwise, so no second search is needed. It reads the repository or folder, and follows " + "imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
@@ -38107,7 +38099,7 @@ function merged(data, left) {
 import { execFile } from "node:child_process";
 import { createHash as createHash2, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isUtf8 } from "node:buffer";
-import { constants, existsSync } from "node:fs";
+import { constants, existsSync as existsSync2 } from "node:fs";
 import { open as open2, stat } from "node:fs/promises";
 import { totalmem } from "node:os";
 import path4 from "node:path";
@@ -38166,13 +38158,13 @@ class FolderReader {
       return sources.problem;
     const key = `${place.distro ?? ""}\x00${place.directory}`;
     const allows = pathFilter(paths);
-    const wanted = sources.filter((source) => isWritten(source) && allows(source.file));
-    const files = wanted.flatMap((source) => {
+    const wanted = sources.filter((source) => allows(source.file));
+    const files = wanted.filter(isWritten).flatMap((source) => {
       const code = this.reader.read(key, source);
       return code ? [{ ...source, code }] : [];
     });
     if (files.length === 0)
-      return `${folder} has ${plural(wanted.length, "text file")}${paths ? " in these paths" : ""}, and none holds code. List them with Glob.`;
+      return `${folder} has ${plural(wanted.length, "text file")}${paths ? " in these paths" : ""}, and none holds code${wanted.every(isWritten) ? "" : " that a person wrote"}. List them with Glob.`;
     if (match === undefined)
       return treeOf(folder, files, most);
     const part = match.toLowerCase();
@@ -38284,7 +38276,7 @@ function whenAborted(signal) {
   });
 }
 function packagedWorker() {
-  return ["./inspect-worker.mjs", "../../plugin/server/inspect-worker.mjs"].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
+  return ["./inspect-worker.mjs", "../../plugin/server/inspect-worker.mjs"].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync2(file));
 }
 function formatOf(file, bytes, override) {
   if (override)
@@ -40997,11 +40989,11 @@ async function onWindows(environment) {
 }
 
 // src/overview/system.ts
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync as existsSync3 } from "node:fs";
 import { readFile as readFile5 } from "node:fs/promises";
 import { release, version as version2 } from "node:os";
 function insideWsl() {
-  return process.platform === "linux" && /microsoft/i.test(release()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync2);
+  return process.platform === "linux" && /microsoft/i.test(release()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync3);
 }
 var wslInstruction = "You are inside WSL, which is Linux on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.";
 async function systemLines(run, root, within) {
@@ -50814,7 +50806,7 @@ function problemOf({ url, status, error }, browser = "The browser") {
 
 // src/web/searxng.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
-import { existsSync as existsSync3 } from "node:fs";
+import { existsSync as existsSync4 } from "node:fs";
 import path12 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
@@ -50826,9 +50818,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync3(path12.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+    return existsSync4(path12.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
   const folders = [...(environment.PATH ?? "").split(path12.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync3(path12.join(folder, name))));
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync4(path12.join(folder, name))));
 }
 function createSearxng({
   run,
