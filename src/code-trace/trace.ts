@@ -26,6 +26,7 @@ import type { Colgrep } from './colgrep.js';
 import { Places, type Definition } from './places.js';
 import { SimilarPlaces } from './similar.js';
 import { patternOf, spellingsOf } from './spelling.js';
+import { wholeText } from './whole.js';
 
 export interface Question {
   names?: string[] | undefined;
@@ -33,7 +34,7 @@ export interface Question {
   steps?: number | undefined;
   follow?: 'callers' | 'calls' | undefined;
   to?: string | undefined;
-  code?: 'definition' | 'callers' | 'none' | undefined;
+  code?: 'definition' | 'callers' | 'none' | 'whole' | undefined;
   paths?: string[] | undefined;
   lines?: string[] | undefined;
   base?: string | undefined;
@@ -109,12 +110,23 @@ export class Tracer {
             : 'Outside of Git nothing is known about changes, so no file comes first.',
         ]
       : [];
-    for (const name of names) parts.push(this.aboutOne(name, asked, view, sources, names.length));
+    const whole = asked.code === 'whole';
+    if (whole) {
+      const ranked = this.similar.functions(sources, (file) => places.code(file));
+      const inPaths = (file: string) => allows(file, 0);
+      parts.push(wholeText({ names, question, limit: view.limit, inPaths }, places, ranked));
+      const unused = (['steps', 'follow', 'lines'] as const).filter((each) => asked[each]);
+      if (unused.length > 0)
+        parts.push(
+          `${unused.join(' and ')} had no effect, because code: "whole" does not use them.`,
+        );
+    } else
+      for (const name of names) parts.push(this.aboutOne(name, asked, view, sources, names.length));
     if (to !== undefined) for (const name of names) parts.push(wayText(places, name, to));
     if (names.length === 0 && question === undefined)
       parts.push(aboutLines(asked.lines ?? [], places.matching(matching), view, LISTS));
-    if (asked.lines) parts.push(...unsearched(sources, view, 'with `lines`'));
-    if (question !== undefined) {
+    if (asked.lines && !whole) parts.push(...unsearched(sources, view, 'with `lines`'));
+    if (question !== undefined && !whole) {
       // > Every clone of a repository names the same remote, so they can share one index.
       const remote = await this.run(top, 'git', ['config', '--get', 'remote.origin.url'], options);
       const repository = remote.stdout.trim() || shared || top.directory;

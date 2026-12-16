@@ -2,13 +2,15 @@
  * The pantry's entry point. Without an argument it is the MCP server, which the harness
  * starts over standard input and output. With `session-start` it prints the overview and the
  * state of the repository for a session-start hook. With `worktree-hook create` or `worktree-hook remove` it answers
- * Claude Code's WorktreeCreate or WorktreeRemove hook.
+ * Claude Code's WorktreeCreate or WorktreeRemove hook. With `search-hint` it answers the PostToolUse
+ * hook after a search.
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import manifest from '../../package.json' with { type: 'json' };
+import { searchHint } from '../code-trace/hint.js';
 import { createCodeTraceTool } from '../code-trace/tool.js';
 import { createTurns } from '../deliver/checkout.js';
 import { createDeliverEngine } from '../deliver/engine.js';
@@ -50,6 +52,7 @@ const run = createRun();
 const MOST = { overview: 7_000, together: 9_500 };
 
 if (process.argv[2] === 'session-start') await printSessionStart();
+else if (process.argv[2] === 'search-hint') await printSearchHint();
 else if (process.argv[2] === 'worktree-hook') await answerWorktreeHook(process.argv[3]);
 else {
   // > The packaged server runs from plugin/server/, and the plugin ships its icon in plugin/assets/.
@@ -153,6 +156,23 @@ async function printSessionStart(): Promise<void> {
     if (stateText) console.log(overview ? `\n${stateText}` : stateText);
   } catch {
     // > The session starts without what is missing.
+  }
+}
+
+/** Tells an agent that searches for several names about `code_trace`. Every problem ends in silence. */
+async function printSearchHint(): Promise<void> {
+  // > The agent waits for the hook, so a slow disk must not hold it up for long.
+  setTimeout(() => process.exit(0), 4_000).unref();
+  try {
+    let input = '';
+    for await (const text of process.stdin.setEncoding('utf8')) input += text;
+    const additionalContext = await searchHint(run, input, { signal: AbortSignal.timeout(3_500) });
+    if (additionalContext)
+      console.log(
+        JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }),
+      );
+  } catch {
+    // > The search is complete without the hint.
   }
 }
 
