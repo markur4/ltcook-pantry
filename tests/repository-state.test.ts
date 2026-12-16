@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { repositoryState } from '../src/repository/state.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
@@ -23,12 +23,12 @@ async function stateOf(
 }
 
 /** A commit that another computer pushed to main, so this repository has not seen it yet. */
-function pushElsewhere({ at, git }: ReturnType<typeof kitchen>) {
+function pushElsewhere({ at, git }: ReturnType<typeof kitchen>, tag = 'v1') {
   const clone = (...args: string[]) => git('-C', at('elsewhere'), ...args);
   git('clone', '--quiet', at('remote.git'), at('elsewhere'));
   clone('commit', '--quiet', '--allow-empty', '-m', 'salt');
-  clone('tag', 'v1');
-  clone('push', '--quiet', 'origin', 'main', 'v1');
+  clone('tag', tag);
+  clone('push', '--quiet', 'origin', 'main', tag);
 }
 
 test('fetches first, so that a stale main is named', async () => {
@@ -52,6 +52,37 @@ test('a session on a branch also learns that the local main is stale', async () 
     'feat/pie is 2 commits ahead of origin/main and 1 behind it.',
     'feat/pie is 1 commit ahead of origin/feat/pie.',
     'main is 1 commit behind origin/main.',
+  ]);
+});
+
+test('says that a checkout is outdated, also when the new commits cannot be fetched', async () => {
+  const place = kitchen({ remote: true });
+  place.cook('feat/pie');
+  place.git('switch', '--quiet', 'main');
+  pushElsewhere(place);
+  const run: typeof place.run = Object.assign(
+    (...[at, command, args, options]: Parameters<typeof place.run>) =>
+      args.includes('fetch')
+        ? Promise.resolve({ code: 124, stdout: '', stderr: '', timedOut: true })
+        : place.run(at, command, args, options),
+    { commandLine: place.run.commandLine },
+  );
+  const advice =
+    'The newest commits of origin/main could not be fetched in time. Run `git fetch` before you rely on this checkout.';
+  expect((await stateOf(place, { run })).slice(0, 2)).toEqual([
+    'main is behind origin/main.',
+    advice,
+  ]);
+
+  await stateOf(place); // < Fetches the first commit.
+  rmSync(place.at('elsewhere'), { recursive: true });
+  pushElsewhere(place, 'v2');
+  expect((await stateOf(place, { run }))[0]).toBe('main is at least 1 commit behind origin/main.');
+  place.git('switch', '--quiet', 'feat/pie');
+  expect((await stateOf(place, { run })).slice(0, 3)).toEqual([
+    'feat/pie is 1 commit ahead of origin/main and at least 1 behind it.',
+    'main is at least 1 commit behind origin/main.',
+    advice,
   ]);
 });
 
