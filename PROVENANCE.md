@@ -33,11 +33,16 @@ branch names for Claude Code's worktrees, and the start from the last fetch when
 remote does not answer. The script accepted only the author's own branch types. The
 command accepts any lowercase type, as `git_worktree_create` does.
 
-The `file_inspect` tool, which `src/files/` held, was removed in 0.19.0. It was new code.
-The idea of an overview that shows where to look next and exact reads by path came from
-LTCook's `runtime/src/tools/inspect.ts` and `runtime/src/repository/inspect/`. No code was
-copied: LTCook answers in JSON with paging, and the pantry answered in short text and
-returned a small file whole.
+`src/files/inspect/` is copied from LTCook's `runtime/src/repository/inspect/` at the tag
+`classic-final`, together with the tests `tests/file-inspect.test.ts`,
+`tests/file-inspect-csv.test.ts`, `tests/file-inspect-markdown.test.ts`,
+`tests/file-inspect-xml.test.ts` and `tests/inspect-matcher.ts`. Commit `b73350f` holds the
+unchanged copy, so `git diff b73350f -- src/files/inspect` shows every change since.
+`src/files/tool.ts` follows LTCook's `runtime/src/tools/inspect.ts`. Short paths, Markdown
+sections by heading, small files that come back whole, and the explanation of a path that
+leads nowhere come from the pantry's earlier `file_inspect`, which was new code in the
+versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect.ts`, and
+`tests/file-inspect-pantry.test.ts` continues its tests. JSONL is new.
 
 `src/web/` is new code. The tool names, the limit of four queries and the stored answers
 that later calls read in parts come from LTCook's `runtime/src/tools/web.ts`, and the
@@ -45,6 +50,7 @@ pinned SearXNG image from its `containers/compose.yaml`. LTCook reaches SearXNG 
 separate web service. The pantry calls it directly and starts it itself. `src/web/verify.ts`
 and `plugin/agents/web-researcher.md` are new: LTCook has no research subagent.
 
-`plugin/server/pantry.mjs` contains npm packages. `bun run build` takes the list of
+`plugin/server/pantry.mjs` and `plugin/server/inspect-worker.mjs` contain npm packages. `bun run build` takes the list of
 packages from the bundler and their license texts from `node_modules/`, and writes both
-to `plugin/THIRD_PARTY_NOTICES.md`.
+to `plugin/THIRD_PARTY_NOTICES.md`. The package saxes ships no license text, so
+`src/files/inspect/saxes-license.txt` holds the one from its repository at `v6.0.0`.

@@ -1,6 +1,6 @@
 /**
- * Builds what the plugin ships apart from its own files: the server, the licenses of
- * everything inside it, and the glossary skill. `bun run build` writes the files, and a test
+ * Builds what the plugin ships apart from its own files: the server, the file parser that it
+ * starts, the licenses of everything inside them, and the glossary skill. `bun run build` writes the files, and a test
  * compares them.
  */
 import { readdir } from 'node:fs/promises';
@@ -8,51 +8,64 @@ import path from 'node:path';
 
 const root = import.meta.dir;
 
-/** License texts for packages that ship none, as they stand in a later version of each. */
-const licenseTexts: Record<string, string> = {
-  'boolbase 1.0.0': `Copyright (c) 2014-2015, Felix Boehm <me@feedic.com>
-
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
-ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
-OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`,
+/** License texts from the repository of a package that does not ship its own. */
+const keptLicenses: Record<string, string> = {
+  saxes: 'src/files/inspect/saxes-license.txt',
+  boolbase: 'src/web/boolbase-license.txt',
 };
 
 /** The built files by their path in the repository. */
 export async function build(): Promise<Record<string, string>> {
-  const built = await Bun.build({
-    entrypoints: [path.join(root, 'src/mcp/main.ts')],
-    target: 'node',
-    metafile: true,
-  });
+  const server = await bundle('src/mcp/main.ts');
+  const parser = await bundle('src/files/inspect/worker.ts');
   // > LTCook's web tools run as a program of their own, away from the keys of the harness.
-  const web = await Bun.build({
-    entrypoints: [path.join(root, 'src/web/ltcook/web-mcp.mjs')],
-    target: 'node',
-    metafile: true,
+  const web = await bundle('src/web/ltcook/web-mcp.mjs', {
     minify: { whitespace: true, syntax: true },
     // > Only the extension for Pi uses the first, and the settings turn PDF files off.
     external: ['@earendil-works/*', 'unpdf'],
   });
   return {
-    'plugin/server/pantry.mjs': await built.outputs[0]!.text(),
-    'plugin/server/web.mjs': await web.outputs[0]!.text(),
+    'plugin/server/pantry.mjs': server.text,
+    'plugin/server/inspect-worker.mjs': parser.text,
+    'plugin/server/web.mjs': web.text,
     'plugin/LICENSE': await Bun.file(path.join(root, 'LICENSE')).text(),
     'plugin/skills/glossary/SKILL.md': glossary(
       await Bun.file(path.join(root, 'docs/Explanations.md')).text(),
     ),
     'plugin/THIRD_PARTY_NOTICES.md': await notices([
-      ...Object.keys(built.metafile!.inputs),
-      ...Object.keys(web.metafile!.inputs),
+      ...server.files,
+      ...parser.files,
+      ...web.files,
     ]),
   };
+}
+
+/** For Node, jsonc-parser names a build that loads its parts at run time, which no bundle contains. */
+const bundledJsonc: Bun.BunPlugin = {
+  name: 'bundled-jsonc',
+  setup(builder) {
+    builder.onResolve({ filter: /^jsonc-parser$/ }, () => ({
+      path: path.join(root, 'node_modules/jsonc-parser/lib/esm/main.js'),
+    }));
+  },
+};
+
+/** One program with everything that it imports, and the files that went into it. */
+async function bundle(
+  entry: string,
+  options: Partial<Bun.BuildConfig> = {},
+): Promise<{ text: string; files: string[] }> {
+  const built = await Bun.build({
+    entrypoints: [path.join(root, entry)],
+    target: 'node',
+    metafile: true,
+    plugins: [bundledJsonc],
+    ...options,
+  });
+  // !! Bun writes the folder of this checkout into packages that ask for their own file name. That
+  // !! would differ on every computer and publish a private path.
+  const text = (await built.outputs[0]!.text()).replaceAll(root, '');
+  return { text, files: Object.keys(built.metafile!.inputs) };
 }
 
 /**
@@ -93,20 +106,18 @@ export async function notices(files: readonly string[]): Promise<string> {
       const at = path.resolve(root, folder);
       const { name, version, license } = await Bun.file(path.join(at, 'package.json')).json();
       const texts = (await readdir(at)).filter((file) => /^(?:licen[cs]e|notice)/i.test(file));
-      const known = licenseTexts[`${name} ${version}`];
-      if (texts.length === 0 && !known) throw new Error(`${name} ships no license text.`);
-      const read = await Promise.all(
-        texts.sort().map((file) => Bun.file(path.join(at, file)).text()),
-      );
-      const text = (texts.length ? read : [known!])
-        .map((each) => each.replaceAll('\r\n', '\n').trim())
-        .join('\n\n');
+      const paths = texts.sort().map((file) => path.join(at, file));
+      const kept = keptLicenses[name];
+      if (paths.length === 0 && kept) paths.push(path.join(root, kept));
+      if (paths.length === 0) throw new Error(`${name} ships no license text.`);
+      const read = await Promise.all(paths.map((file) => Bun.file(file).text()));
+      const text = read.map((each) => each.replaceAll('\r\n', '\n').trim()).join('\n\n');
       return `## ${name} ${version}\n\nLicense: ${license}\n\n\`\`\`text\n${text}\n\`\`\`\n`;
     }),
   );
   return [
     '# Third-party notices\n',
-    '`server/pantry.mjs` and `server/web.mjs` contain the packages below. `bun run build` writes this file.\n',
+    'The programs in `server/` contain the packages below. `bun run build` writes this file.\n',
     ...sections.sort(),
     await copiedNotice(),
   ].join('\n');

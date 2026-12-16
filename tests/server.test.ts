@@ -63,7 +63,7 @@ test('the packaged server merges a branch and lists dev routines in the project 
       ...['status', 'commit', 'push', 'pr', 'comment', 'merge'].map(
         (action) => `git_deliver_${action}`,
       ),
-      ...['git_worktree_create', 'git_worktree_remove', 'dev_routines_list'],
+      ...['git_worktree_create', 'git_worktree_remove', 'dev_routines_list', 'file_inspect'],
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
       ...['web_code_search', 'web_code_fetch'],
     ]);
@@ -74,7 +74,7 @@ test('the packaged server merges a branch and lists dev routines in the project 
       ?.match(/\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|file|web)_[a-z_]+\b/g);
     expect(named?.join(' ')).toBe(
       'dev_routines_list git_worktree_create git_worktree_remove git_deliver_status ' +
-        'web_search web_fetch web_content web_verify web_code_search web_code_fetch',
+        'file_inspect web_search web_fetch web_content web_verify web_code_search web_code_fetch',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
     // > The research subagent may name only tools that the server offers.

@@ -17,6 +17,7 @@
   - [Give Claude Code's own worktrees the same rules](#give-claude-codes-own-worktrees-the-same-rules)
 - [Find and read](#find-and-read)
   - [See the repository's dev routines](#see-the-repositorys-dev-routines)
+  - [Explore a large structured file](#explore-a-large-structured-file)
   - [Search and read the web](#search-and-read-the-web)
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
   - [Add a language server for common names](#add-a-language-server-for-common-names)
@@ -75,8 +76,8 @@ These steps are for Claude Code:
 3. Ask the session which command runs the checks. It can answer from the list of
    dev routines that the plugin put into its context, without calling a tool.
 4. Ask which pantry tools it has. It names the six `git_deliver_*` tools, the two
-   `git_worktree_*` tools and `dev_routines_list`. The four `web_*` tools appear only where
-   their [requirements](References.md#requirements) are met.
+   `git_worktree_*` tools, `dev_routines_list` and `file_inspect`. The four `web_*` tools appear
+   only where their [requirements](References.md#requirements) are met.
 
 ## Update it
 
@@ -356,6 +357,65 @@ Refresh or filter this list with the dev_routines_list tool.
 
 A repository without dev routines has no such list. In a Git checkout, the
 [repository state](Explanations.md#repository-state) follows in either case.
+
+## Explore a large structured file
+
+Ask the agent a question about the file, for example which version of a package a lock file
+names. It calls `file_inspect`, which reads JSON, JSONL, YAML, TOML, XML, CSV and Markdown.
+
+1. **Look inside.** With only `file`, a file under 4,000 characters comes back whole. A larger
+   one comes back as an overview of its fields, with the paths that read them. For Markdown
+   these are the headings.
+2. **Read exact values** with `paths`. This call asks a lock file for one version:
+
+   ```json
+   { "file": "uv.lock", "paths": ["package[name=pydantic].version"] }
+   ```
+
+   The answer names the value, its complete path and its line:
+
+   ```json
+   {
+     "file": "uv.lock",
+     "format": "toml",
+     "entries": [
+       {
+         "path": "$['package'][18]['version']",
+         "selector": "package[name=pydantic].version",
+         "span": { "startLine": 226, "endLine": 226 },
+         "value": "2.14.3"
+       }
+     ],
+     "queryComplete": true,
+     "outputOmitted": false,
+     "sampled": false,
+     "returnedMatches": 1,
+     "totalMatches": 1
+   }
+   ```
+
+3. **Ask for more than one value** with the other inputs:
+
+| You want | Inputs |
+| --- | --- |
+| Every job's runner | `paths: ["jobs.*.runs-on"]` |
+| The last line of a log in JSONL | `paths: ["$[-1]"]` |
+| One book in XML | `paths: ["/catalog/book[@id=\"x\"]/title"]` |
+| A text anywhere in keys and values | `match: "yaml"` |
+| The rows above a price, with two fields | `mode: "select"`, `paths: ["$.items[?(@.price > 10)]"]`, `fields: ["name", "price"]` |
+| The same in CSV, whose values are text | also `options: { "numericColumns": ["price"] }`, and `$.rows` in place of `$.items` |
+| Missing, empty and common values of a column | `mode: "profile"`, `fields: ["price"]` |
+| Count, sum and mean of numbers | `mode: "aggregate"`, `paths: ["$.items[*].price"]` |
+| One section of a document | `section: "Install it in Pi"` |
+
+- **More than fits:** The answer has a `cursor`. The same call with that `cursor` goes on.
+  `maxOutputTokens` allows a longer answer.
+- **Files elsewhere:** The path may be absolute and lie outside the project.
+- **Editing** still needs Read first, as Claude Code requires. The answer names the lines.
+- **Permission:** It only reads, so you can allow it with
+  `mcp__plugin_pantry_pantry__file_inspect`.
+- **Size:** The [limits](References.md#limits) depend on the format. A file above them, or one
+  that needs too much memory, gets an answer that says so.
 
 ## Search and read the web
 
