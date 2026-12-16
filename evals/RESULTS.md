@@ -2,6 +2,42 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `file_inspect` in auto mode, 2026-12-16
+
+**In auto mode, agents list a folder with `file_inspect` too, but they read named files without it.** All 8
+agents chose it for a folder, and none of 10 chose it for questions about five files. A draft that
+reads several files in one call did not change that.
+
+In auto mode, Claude Code can tell the model that it may read files with `cat`, `sed -n` and `grep`. In the
+owner's sessions with that text, Opus 5.5 made 2,711 shell calls and 300 calls of Read and Grep. In
+three sessions in auto mode without it, there were 188 and 180.
+
+**Listing a folder.** The task of [the complete list](#the-complete-list-of-a-folder-2026-12-16), with version 0.30.0.
+"With a sentence" adds an instruction of the project to use `file_inspect` for folders and long code files.
+
+| | Listed the folder with the tool | Of those, searched for declarations again |
+| --- | --- | --- |
+| Haiku 5.5 | 4 of 4 | 3 of 4 |
+| Haiku 5.5, with a sentence | 2 of 2 | 1 of 2 |
+| Opus 5.5 | 1 of 1 | 0 of 1 |
+| Opus 5.5, with a sentence | 1 of 1 | 0 of 1 |
+
+**Reading parts of several files.** Five questions about five named files, such as a `justfile`, three Python files
+and a guide. The draft took a list of files, each with its own functions, lines or section, and the
+instructions named it in place of several `cat`, `sed -n` or `grep`.
+
+| Haiku 5.5, five runs each | Used the tool | Steps | Characters read | ct per run |
+| --- | --- | --- | --- | --- |
+| Version 0.30.0 | 0 of 5 | 6.8 | 32,463 | 0.97 |
+| Draft | 0 of 5 | 8.6 | 31,102 | 0.95 |
+
+- **Every answer was right**, in both tasks and all variants. The tool was listed in all runs, and the new
+  instruction in all five with the draft.
+- **How:** `claude -p` in auto mode with isolated settings. Claude Code does not give Haiku the text about the shell.
+  Two undocumented variables of Claude Code 2.1.332 switched it on, except in one run of Haiku with the folder.
+- **Cost:** 18 runs for $0.79 at list prices.
+- **Limits:** Few runs, one task for a folder, and two for several files. Opus 5.5 did not try the draft.
+
 ## `code_trace` with only a question, 2026-12-16
 
 **The short choice of 0.31.0 names a right place more often than the answer before, and is shorter. No
@@ -83,8 +119,8 @@ new instructions, the short constants and the names of other files.
 - **Cost:** 19 runs for $1.22 at list prices, about 1 ct for a run of Haiku and 36 ct for one of Opus.
 - **Not measured:** the final version. Its instructions are the ones of the draft, but the re-exports
   were added and the sentence about completeness was made more exact.
-- **Not in auto mode:** There, Claude Code can advise the model to read files through the shell. The runs had no such
-  advice, so they do not show how often agents choose the tool in such a session.
+- **Not in auto mode:** There, Claude Code can advise the model to read files through the shell. A
+  [later test](#file_inspect-in-auto-mode-2026-12-16) had this advice, and all 8 agents listed the folder with the tool.
 - **How:** `claude -p` with a shell and isolated settings, as for the runs with a shell below.
 
 ## `code_trace`, and code in `file_inspect`, 2026-12-16
