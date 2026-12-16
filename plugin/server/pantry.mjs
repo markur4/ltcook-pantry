@@ -104115,7 +104115,8 @@ function createDevRoutinesTool(run) {
 // src/files/tool.ts
 import { execFile } from "node:child_process";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync } from "node:fs";
+import { isUtf8 } from "node:buffer";
+import { constants, existsSync } from "node:fs";
 import { open as open2, stat } from "node:fs/promises";
 import { totalmem } from "node:os";
 import path4 from "node:path";
@@ -104261,8 +104262,11 @@ async function sizeOf(file, where) {
   let found;
   try {
     found = await stat(where);
-  } catch {
-    throw new Refusal(`There is no file at ${file}.`);
+  } catch (error) {
+    const { code } = error;
+    if (code === "ENOENT" || code === "ENOTDIR")
+      throw new Refusal(`There is no file at ${file}.`);
+    throw new Refusal(`${file} cannot be read.`);
   }
   if (!found.isFile())
     throw new Refusal(`${file} is not a file.`);
@@ -104276,26 +104280,37 @@ async function readSnapshot(file, where, largest) {
   let before;
   try {
     before = await stampOf(where);
-    const handle = await open2(where, "r");
+    const handle = await open2(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
-      bytes = await handle.readFile();
+      if (!(await handle.stat()).isFile())
+        throw new Refusal(`${file} is not a file.`);
+      bytes = Buffer.allocUnsafe(before.size + 1);
+      let end = 0;
+      for (;; ) {
+        const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
+        end += bytesRead;
+        if (bytesRead === 0 || end === bytes.length)
+          break;
+      }
+      bytes = bytes.subarray(0, end);
     } finally {
       await handle.close();
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Refusal)
+      throw error;
     throw new Refusal(`${file} cannot be read.`);
   }
-  if ((await stampOf(where)).stamp !== before.stamp || bytes.length !== before.size)
+  const after = await stampOf(where).catch(() => {
+    return;
+  });
+  if (after?.stamp !== before.stamp || bytes.length !== before.size)
     throw new Refusal(`${file} changed while it was read. Try again.`);
-  let text;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
+  if (!isUtf8(bytes))
     throw new Refusal(`${file} is not UTF-8 text.`);
-  }
-  if (text.includes("\x00"))
+  if (bytes.includes(0))
     throw new Refusal(`${file} is not a text file.`);
-  return { bytes, text, ...before };
+  return { bytes, ...before };
 }
 function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) {
   const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL;
@@ -104361,18 +104376,18 @@ function createFileInspectTool({
     const budgetCharacters = estimateCharacters(maxOutputTokens ?? 1000);
     const mayBeSmall = await sizeOf(file, where) < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
-      const small = await readSnapshot(file, where, WHOLE * 4);
-      if (small.text.length === 0)
+      const { bytes } = await readSnapshot(file, where, WHOLE * 4);
+      const text = new TextDecoder().decode(bytes);
+      if (text.length === 0)
         return `${file} is empty.`;
-      if (small.text.length < WHOLE && (maxOutputTokens === undefined || small.text.length <= budgetCharacters))
-        return small.text;
+      if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
+        return text;
     }
     const format = formatOf(file, named);
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     if (!worker)
       throw new Error("The packaged file parser is missing.");
-    const snapshot = await readSnapshot(file, where, LARGEST[format]);
     const csv = format === "csv" ? { delimiter, header } : undefined;
     const limits = { budgetBytes: MAX_RESPONSE_BYTES, budgetCharacters };
     const { paths, lines, section, fields, match, depth, limit, cursor } = request;
@@ -104382,24 +104397,27 @@ function createFileInspectTool({
       budgetBytes: limits.budgetBytes - CURSOR_SPACE,
       budgetCharacters: limits.budgetCharacters - CURSOR_SPACE
     };
-    const content = createHash("sha256").update(snapshot.bytes).digest("base64url");
-    const scope = JSON.stringify([where, snapshot.stamp, content, options, csv]);
-    const offset = pageOffset(secret, scope, cursor);
-    const parse = () => runWorker(node, worker, snapshot, { options: { ...options, offset }, csv }, signal, seconds);
-    let reply;
-    if (snapshot.size > SMALL_INPUT_BYTES) {
-      const turn = large.then(() => {
-        signal.throwIfAborted();
-        return parse();
-      });
+    const parse = async () => {
+      signal.throwIfAborted();
+      const snapshot = await readSnapshot(file, where, LARGEST[format]);
+      const content = createHash("sha256").update(snapshot.bytes).digest("base64url");
+      const scope = JSON.stringify([where, snapshot.stamp, content, options, csv]);
+      const offset = pageOffset(secret, scope, cursor);
+      const request = { options: { ...options, offset }, csv };
+      const reply = await runWorker(node, worker, snapshot, request, signal, seconds);
+      return { reply, scope, stamp: snapshot.stamp };
+    };
+    let turn;
+    if (await sizeOf(file, where) > SMALL_INPUT_BYTES) {
+      turn = large.then(parse);
       large = turn.catch(() => {});
-      reply = await turn;
     } else
-      reply = await parse();
+      turn = parse();
+    const { reply, scope, stamp } = await turn;
     signal.throwIfAborted();
     if ((await stampOf(where).catch(() => {
       return;
-    }))?.stamp !== snapshot.stamp)
+    }))?.stamp !== stamp)
       throw new Refusal(`${file} changed while it was read. Try again.`);
     if ("diagnostic" in reply)
       return {

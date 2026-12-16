@@ -366,6 +366,16 @@ function parseYaml(text: string, budget: NodeBudget, notes: InspectNote[]): Insp
         message: `The file declares YAML ${document.directives.yaml.version} and is read as YAML 1.2, where words such as yes and no are text.`,
       });
 
+    // > Unknown tags and the version have notes of their own.
+    const [warning] = document.warnings.filter(
+      ({ code, message }) => code !== 'TAG_RESOLVE_FAILED' && !message.includes('YAML version'),
+    );
+    if (warning)
+      notes.push({
+        code: 'yaml-warning',
+        message: `The YAML parser warns about line ${lines(...warning.pos).startLine}: ${warning.message.slice(0, 200)}`,
+      });
+
     const anchors = new Map<string, YamlNode>();
     const aliases = new WeakMap<YamlNode, YamlNode>();
     visit(document, {

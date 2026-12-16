@@ -38,9 +38,11 @@ command accepts any lowercase type, as `git_worktree_create` does.
 `tests/file-inspect-csv.test.ts`, `tests/file-inspect-markdown.test.ts`,
 `tests/file-inspect-xml.test.ts` and `tests/inspect-matcher.ts`. Commit `b73350f` holds the
 unchanged copy, so `git diff b73350f -- src/files/inspect` shows every change since.
-`src/files/tool.ts` follows LTCook's `runtime/src/tools/inspect.ts`. JSONL, short paths,
-Markdown sections by heading, and the explanation of a path that leads nowhere are the
-pantry's. An earlier `file_inspect`, in the versions 0.11.0 to 0.18.0, was new code.
+`src/files/tool.ts` follows LTCook's `runtime/src/tools/inspect.ts`. Short paths, Markdown
+sections by heading, small files that come back whole, and the explanation of a path that
+leads nowhere come from the pantry's earlier `file_inspect`, which was new code in the
+versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect.ts`, and
+`tests/file-inspect-pantry.test.ts` continues its tests. JSONL is new.
 
 `src/web/` is new code. The tool names, the limit of four queries and the stored answers
 that later calls read in parts come from LTCook's `runtime/src/tools/web.ts`, and the

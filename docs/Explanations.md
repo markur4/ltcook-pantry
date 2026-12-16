@@ -310,11 +310,11 @@ The Design lists [every case in which a removal is refused](Design.md#create-and
 ## File inspection
 
 `file_inspect` answers questions about a structured file without putting the file into the
-context. It reads JSON, JSONL, YAML, TOML, XML, CSV and Markdown, also files of several hundred
-megabytes.
+context. It reads JSON, JSONL, YAML, TOML, XML, CSV and Markdown. JSON, JSONL and CSV files may
+have several hundred megabytes, and the [other limits](References.md#limits) are lower.
 
 An agent first has to learn how a file is built, so a call with only the file name gives an
-overview: the fields, how often each occurs, and the paths that read them. With those paths
+overview: the fields, how often each occurs, short values, and the paths that read them. With those paths
 the agent reads exact values, filters rows or lets the tool count. Each value comes with the
 lines it stands in, so the agent can continue with Read where it has to edit. A small file
 comes back whole, because an overview of it can be longer.

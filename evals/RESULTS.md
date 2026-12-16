@@ -24,8 +24,11 @@ The table shows the slowest of three requests: an overview, one value and a filt
 - **Not reached:** JSONL and CSV of 400 MiB ran out of memory or reached the limit of 50 million
   values, after 17 to 25 seconds. The tool said so.
 - **Real files** hold longer texts and need less. A JSON file of 330 MB took 2.3 seconds, and a
-  JSONL log of 223 MB took 2.7.
-- **How:** `bun evals/file-inspect/measure.ts`, inside WSL on one computer with 32 GB.
+  JSONL log of 223 MB took 2.7. These files are private, so nobody else can repeat this part.
+- **Three JSON files of 200 MiB at once** were answered one after the other, in 16 seconds. The
+  server itself grew from 84 to 289 MB, because it holds one file at a time.
+- **How:** `bun evals/file-inspect/measure.ts`, inside WSL on one computer with 32 GB of memory. It
+  takes the size and the formats, as in `measure.ts 200 json csv`.
 
 **Characters against Read and Grep**, on the tasks of the
 [earlier comparison](#file-explorer-on-real-files-2026-12-15):

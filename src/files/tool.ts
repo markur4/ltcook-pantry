@@ -1,7 +1,8 @@
 /** The `file_inspect` tool. */
 import { execFile } from 'node:child_process';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { isUtf8 } from 'node:buffer';
+import { constants, existsSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { totalmem } from 'node:os';
 import path from 'node:path';
@@ -189,7 +190,6 @@ function checkInputs(
 
 interface Snapshot {
   bytes: Buffer;
-  text: string;
   size: number;
   /** Changes with the file. */
   stamp: string;
@@ -205,8 +205,10 @@ async function sizeOf(file: string, where: string): Promise<number> {
   let found;
   try {
     found = await stat(where);
-  } catch {
-    throw new Refusal(`There is no file at ${file}.`);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') throw new Refusal(`There is no file at ${file}.`);
+    throw new Refusal(`${file} cannot be read.`);
   }
   // > Only a regular file is opened: reading a pipe or a device could wait forever.
   if (!found.isFile()) throw new Refusal(`${file} is not a file.`);
@@ -223,25 +225,33 @@ async function readSnapshot(file: string, where: string, largest: number): Promi
   let before;
   try {
     before = await stampOf(where);
-    const handle = await open(where, 'r');
+    // > Without O_NONBLOCK, a pipe swapped in after the check would block the open for ever.
+    const handle = await open(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
-      bytes = await handle.readFile();
+      if (!(await handle.stat()).isFile()) throw new Refusal(`${file} is not a file.`);
+      // > One byte more than expected shows that the file grew, and nothing beyond it is read.
+      bytes = Buffer.allocUnsafe(before.size + 1);
+      let end = 0;
+      for (;;) {
+        const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
+        end += bytesRead;
+        if (bytesRead === 0 || end === bytes.length) break;
+      }
+      bytes = bytes.subarray(0, end);
     } finally {
       await handle.close();
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof Refusal) throw error;
     throw new Refusal(`${file} cannot be read.`);
   }
-  if ((await stampOf(where)).stamp !== before.stamp || bytes.length !== before.size)
+  const after = await stampOf(where).catch(() => undefined);
+  if (after?.stamp !== before.stamp || bytes.length !== before.size)
     throw new Refusal(`${file} changed while it was read. Try again.`);
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new Refusal(`${file} is not UTF-8 text.`);
-  }
-  if (text.includes('\0')) throw new Refusal(`${file} is not a text file.`);
-  return { bytes, text, ...before };
+  // > Both checks work on the bytes, because the text of a large file would double the memory.
+  if (!isUtf8(bytes)) throw new Refusal(`${file} is not UTF-8 text.`);
+  if (bytes.includes(0)) throw new Refusal(`${file} is not a text file.`);
+  return { bytes, ...before };
 }
 
 function runWorker(
@@ -337,19 +347,16 @@ export function createFileInspectTool({
     // > No text under this number of characters has more bytes.
     const mayBeSmall = (await sizeOf(file, where)) < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
-      const small = await readSnapshot(file, where, WHOLE * 4);
-      if (small.text.length === 0) return `${file} is empty.`;
-      if (
-        small.text.length < WHOLE &&
-        (maxOutputTokens === undefined || small.text.length <= budgetCharacters)
-      )
-        return small.text;
+      const { bytes } = await readSnapshot(file, where, WHOLE * 4);
+      const text = new TextDecoder().decode(bytes);
+      if (text.length === 0) return `${file} is empty.`;
+      if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
+        return text;
     }
     const format = formatOf(file, named);
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     if (!worker) throw new Error('The packaged file parser is missing.');
-    const snapshot = await readSnapshot(file, where, LARGEST[format]);
     const csv = format === 'csv' ? { delimiter, header } : undefined;
     const limits = { budgetBytes: MAX_RESPONSE_BYTES, budgetCharacters };
     const { paths, lines, section, fields, match, depth, limit, cursor } = request;
@@ -359,24 +366,26 @@ export function createFileInspectTool({
       budgetBytes: limits.budgetBytes - CURSOR_SPACE,
       budgetCharacters: limits.budgetCharacters - CURSOR_SPACE,
     };
-    const content = createHash('sha256').update(snapshot.bytes).digest('base64url');
-    const scope = JSON.stringify([where, snapshot.stamp, content, options, csv]);
-    const offset = pageOffset(secret, scope, cursor);
-
-    const parse = () =>
-      runWorker(node, worker, snapshot, { options: { ...options, offset }, csv }, signal, seconds);
-    let reply: WorkerReply;
-    if (snapshot.size > SMALL_INPUT_BYTES) {
-      // > Agents call tools in parallel, and several large files at once could fill the memory.
-      const turn = large.then(() => {
-        signal.throwIfAborted();
-        return parse();
-      });
+    const parse = async () => {
+      signal.throwIfAborted();
+      const snapshot = await readSnapshot(file, where, LARGEST[format]);
+      const content = createHash('sha256').update(snapshot.bytes).digest('base64url');
+      const scope = JSON.stringify([where, snapshot.stamp, content, options, csv]);
+      const offset = pageOffset(secret, scope, cursor);
+      const request = { options: { ...options, offset }, csv };
+      const reply = await runWorker(node, worker, snapshot, request, signal, seconds);
+      return { reply, scope, stamp: snapshot.stamp };
+    };
+    let turn: ReturnType<typeof parse>;
+    if ((await sizeOf(file, where)) > SMALL_INPUT_BYTES) {
+      // > Agents call tools in parallel, and several large files at once could fill the memory. A
+      // > file is therefore read only once its turn has come.
+      turn = large.then(parse);
       large = turn.catch(() => {});
-      reply = await turn;
-    } else reply = await parse();
+    } else turn = parse();
+    const { reply, scope, stamp } = await turn;
     signal.throwIfAborted();
-    if ((await stampOf(where).catch(() => undefined))?.stamp !== snapshot.stamp)
+    if ((await stampOf(where).catch(() => undefined))?.stamp !== stamp)
       throw new Refusal(`${file} changed while it was read. Try again.`);
 
     if ('diagnostic' in reply)

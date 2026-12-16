@@ -57,12 +57,13 @@
   the logo, a small composer icon and the brand color from the portable manifest.
   The Claude Code manifest names the icon for Anthropic's plugin directory, and the
   MCP server announces the small icon when a harness connects.
-- `file_inspect` explores JSON, JSONL, YAML, TOML, XML, CSV and Markdown files of up to
-  400 MiB without reading them into the context. It shows the structure, reads exact values and
-  sections, searches, filters rows, profiles columns and aggregates numbers, and it names the
-  source lines. It is LTCook's file explorer, adapted. It replaces a smaller tool of the same
-  name, which 0.19.0 had removed. That tool's `path` is now the list `paths`, and answers are
-  JSON. ([#14](https://github.com/markur4/ltcook-pantry/issues/14))
+- `file_inspect` explores large JSON, JSONL, YAML, TOML, XML, CSV and Markdown files without
+  reading them into the context. It shows the structure, reads exact values and sections,
+  searches, filters rows, profiles columns and aggregates numbers, and it names the source
+  lines. It takes up to 400 MiB of JSON, JSONL and CSV, 100 MiB of XML, and 20 MiB of the other
+  formats. It is LTCook's file explorer, adapted. Versions 0.11.0 to 0.18.0 had a smaller tool
+  of the same name, which 0.19.0 removed. That tool's `path` is now the list `paths`, and
+  answers are JSON. ([#14](https://github.com/markur4/ltcook-pantry/issues/14))
 - A `glossary` skill defines Design, Plan, Pass-Preparation, Pass, Task, Step and Action
   for the three methods. Other instructions can name it instead of keeping a copy. It is
   built from [Domain terminology](docs/Explanations.md#domain-terminology), where people

@@ -555,8 +555,12 @@ place in the pantry are in the
     overview of it can be longer than the file.
   - A path may be short, as in `packages["node_modules/yaml"].version` or
     `package[name=pydantic].version`. `section` reads a Markdown section by its heading.
-  - A path that leads nowhere is answered with the place where it stopped and the keys there.
-    A file that cannot be parsed is answered with the line.
+  - A path that leads nowhere is answered with the place where it stopped and what is there.
+    A file that cannot be parsed is answered with the line. An overview shows short values.
+  - YAML is read as files use it. A version line, an unknown tag or a warning of the parser is
+    noted in the answer. LTCook refused such files, and those with more than 128 aliases. Now
+    what the aliases expand to is limited.
+  - Files above 2 MiB wait for each other. LTCook asked to try again while others were being parsed.
   - The size limits are higher. LTCook's explorer reads JSON up to 16 MiB and every other format
     up to 2 MiB, and a CSV file up to 10,000 rows.
   - A CSV query that compares or adds numbers says that the values of such a file are text, and
@@ -564,11 +568,12 @@ place in the pantry are in the
   - XML may have a DOCTYPE. Nothing that it names is loaded or expanded.
 - **What it loses:** LTCook opens only files of its project. `file_inspect` opens any file that
   the user can read, as Read does, because a data export often lies elsewhere. The owner
-  agreed to this loss.
+  agreed to this loss. Two internal parts stayed in LTCook: the declared schema of the answer,
+  which no other pantry tool has, and the setting that names the Node program.
 - **Protection:** Each file is parsed in a process of its own, which gets the text and no path,
   none of the user's variables, and a limit for its time and its memory. A file that a parser
-  cannot handle therefore ends that process and not the server. Large files wait for each
-  other, because agents call tools in parallel.
+  cannot handle therefore ends that process and not the server. A large file is read only
+  once the one before it is done, because agents call tools in parallel.
 - **Measured limits:** On files made of many small values, JSON, JSONL and CSV of 200 MiB took 5 to 9
   seconds and up to 4.1 GB of memory, and XML of 100 MiB 14 seconds and 3.5 GB. YAML, TOML and
   Markdown of 20 MiB took 3 to 8 seconds and up to 4.6 GB
@@ -576,7 +581,7 @@ place in the pantry are in the
   from this. `bun evals/file-inspect/measure.ts` repeats the measurement.
 - **Trade-off:** For one known value, a JSON answer has more characters than Grep with the right
   pattern: 312 to 968 against 44 to 359 in four tasks. The difference buys the path, the lines
-  and whether the answer is complete. The built parser adds 620 KB to the plugin.
+  and whether the answer is complete. The built parser adds about 640 KB to the plugin.
 - **Alternatives:** Plain text answers are shorter. The pantry's earlier version gave them, and
   they had no line numbers, no paging and no sign of completeness. `jq` and `yq` give short
   answers too, but they need an installation, and an agent has to know the structure first.

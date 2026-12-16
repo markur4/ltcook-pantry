@@ -269,6 +269,9 @@ export function inspectMarkdown(text: string, options: InspectOptions): InspectR
       'markdown-mode',
       'Markdown supports auto, structure, and get modes.',
     );
+  // > Lines outside get mode would be ignored and answered with the headings.
+  if (options.lines !== undefined && mode !== 'get')
+    throw new InspectQueryError('markdown-lines', 'Lines apply in get mode only.');
   if (options.section !== undefined && (mode !== 'get' || options.lines !== undefined))
     throw new InspectQueryError('markdown-section', 'Give section or lines, in get mode.');
   if (mode === 'get' && options.section === undefined)

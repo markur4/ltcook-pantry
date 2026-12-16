@@ -11945,6 +11945,12 @@ function parseYaml(text, budget, notes) {
         code: "yaml-version",
         message: `The file declares YAML ${document.directives.yaml.version} and is read as YAML 1.2, where words such as yes and no are text.`
       });
+    const [warning] = document.warnings.filter(({ code, message }) => code !== "TAG_RESOLVE_FAILED" && !message.includes("YAML version"));
+    if (warning)
+      notes.push({
+        code: "yaml-warning",
+        message: `The YAML parser warns about line ${lines(...warning.pos).startLine}: ${warning.message.slice(0, 200)}`
+      });
     const anchors = new Map;
     const aliases = new WeakMap;
     $visit(document, {
@@ -14184,6 +14190,7 @@ var MAX_FIELDS = 12;
 var MAX_VARIANTS = 4;
 var AUTO_VALUE_BYTES = 384;
 var STRING_PREVIEW_LENGTH = 120;
+var SHORT_TEXT = 60;
 var UNRETURNABLE_PATH = "";
 var EXACT_BUDGET = Symbol("exact-budget");
 function boundedMember(parent, key) {
@@ -14277,6 +14284,11 @@ function walk(node, path, steps, position, work, filters, match, key) {
   }
 }
 var count = (many, what) => `${many.toLocaleString("en-US")} ${what}${many === 1 ? "" : "s"}`;
+function condition({ steps, comparison, literal }) {
+  const field = steps.map((step) => step.kind === "member" ? step.key : `[${step.index}]`);
+  const value = literal.kind === "null" ? "null" : literal.kind === "string" || literal.kind === "written" ? JSON.stringify(literal.value) : String(literal.value);
+  return `${field.join(".")} ${comparison === "==" ? "=" : comparison} ${value}`;
+}
 function explainMissing(root, steps, filters) {
   const work = { remaining: MAX_HINT_OPERATIONS, complete: true };
   let reached = { node: root, path: "$" };
@@ -14292,16 +14304,23 @@ function explainMissing(root, steps, filters) {
       reached = found;
       continue;
     }
-    const wanted = step.kind === "member" ? `key ${JSON.stringify(step.key)}` : step.kind === "index" ? `item [${step.index}]` : step.kind === "wildcard" ? "key or item" : "item that the filter accepts";
-    return `There is no ${wanted} at ${reached.path}, which is ${describe(reached.node)}.`;
+    const wanted = step.kind === "member" ? `key ${JSON.stringify(step.key)}` : step.kind === "index" ? `item [${step.index}]` : step.kind === "wildcard" ? "key or item" : `item with ${condition(step)}`;
+    return {
+      message: `There is no ${wanted} at ${reached.path}, which is ${describe(reached.node)}.`,
+      byFilter: step.kind === "filter"
+    };
   }
-  return "The selected node does not exist.";
+  return { message: "The selected node does not exist." };
 }
 function describe(node) {
   if (node.kind === "array")
     return `a list of ${count(node.items.length, "item")}`;
+  if (node.kind === "null")
+    return "null";
+  if (node.kind === "string")
+    return node.value.length <= SHORT_TEXT ? `the text ${JSON.stringify(node.value)}` : `a text of ${count(node.value.length, "character")}`;
   if (node.kind !== "object")
-    return node.kind === "null" ? "null" : `a ${node.kind}`;
+    return `the ${node.kind} ${node.value}`;
   const keys = [];
   let length = 0;
   for (const { key } of node.entries) {
@@ -14401,11 +14420,13 @@ function fieldShapes(records, path, depth, work) {
       continue;
     }
     const nested = first.kind === "array" || first.kind === "object";
+    const short = work.values && !nested && records.length === 1 && (first.kind !== "string" || first.value.length <= SHORT_TEXT);
     fields.push({
       selector,
       kinds: [...kinds],
       occurrences: count,
       observed,
+      ...short ? { value: first.kind === "null" ? null : first.value } : {},
       ...nested && records.length === 1 && depth > 1 ? { structure: shape(first, selector, depth - 1, work) } : {}
     });
   }
@@ -14669,8 +14690,16 @@ function collectMatches(documents, options, diagnostics) {
   const queries = paths.map((selector) => ({
     selector,
     steps: parseInspectSelector(selector, mode === "select" || mode === "aggregate"),
+    document: options.document,
     aggregate: mode === "aggregate" ? new InspectAggregate : undefined
   }));
+  const numbered = options.format === "yaml" && documents.length > 1 && options.document === undefined && options.paths !== undefined && queries.every(({ steps: [first] }) => first?.kind === "index" && first.index >= 0);
+  if (numbered)
+    for (const query of queries) {
+      const first = query.steps.shift();
+      if (first?.kind === "index")
+        query.document = first.index;
+    }
   const numericColumns = new Set(options.numericColumns);
   const filters = new Map;
   for (const { steps } of queries) {
@@ -14683,25 +14712,28 @@ function collectMatches(documents, options, diagnostics) {
     diagnostics.push(...explainText(mode, filters.keys(), numericColumns));
   if (options.format !== "yaml" && options.document !== undefined)
     throw new InspectQueryError("document-format", "Document selection is only available for YAML.");
-  if (options.format === "yaml" && documents.length > 1 && options.document === undefined && (options.paths !== undefined || ["get", "select", "find", "profile"].includes(mode))) {
-    throw new InspectQueryError("document-required", "Select a document when querying multi-document YAML.");
+  if (options.format === "yaml" && documents.length > 1 && options.document === undefined && !numbered && (options.paths !== undefined || ["get", "select", "find", "profile"].includes(mode))) {
+    throw new InspectQueryError("document-required", `The file has ${documents.length} documents. Name one with options.document, from 0, or start each path with its number, as in [1].name.`);
   }
   const offset = options.offset ?? 0;
   const limit = options.limit ?? 20;
   const page = [];
   const work = { remaining: options.maxWork ?? MAX_QUERY_OPERATIONS, complete: true };
   let count = 0;
-  const queryDocuments = options.document === undefined ? documents.entries() : [[options.document, documents[options.document]]];
-  for (const [index, root] of queryDocuments) {
+  const wanted = options.document === undefined && !numbered ? documents.keys() : new Set(queries.map(({ document }) => document));
+  for (const index of wanted) {
+    const root = documents[index];
     if (!root) {
       diagnostics.push({
         code: "document-missing",
-        message: "The requested document does not exist."
+        message: `There is no document ${index}. The file has ${documents.length}, counted from 0.`
       });
-      break;
+      continue;
     }
     const document = options.format === "yaml" ? index : undefined;
-    for (const { selector, steps, aggregate } of queries) {
+    for (const { selector, steps, aggregate, document: own } of queries) {
+      if (own !== undefined && own !== index)
+        continue;
       let matchedScope = false;
       const report = (node, path) => {
         if (aggregate)
@@ -14719,13 +14751,15 @@ function collectMatches(documents, options, diagnostics) {
       });
       if (!work.complete)
         break;
-      if (!matchedScope && mode !== "select" && mode !== "aggregate") {
-        diagnostics.push({
-          code: "path-missing",
-          message: explainMissing(root, steps, filters),
-          selector,
-          ...document !== undefined ? { document } : {}
-        });
+      if (!matchedScope && options.paths !== undefined) {
+        const { message, byFilter } = explainMissing(root, steps, filters);
+        if (!byFilter || mode !== "select" && mode !== "aggregate")
+          diagnostics.push({
+            code: "path-missing",
+            message,
+            selector,
+            ...document !== undefined ? { document } : {}
+          });
       }
     }
     if (!work.complete)
@@ -14733,9 +14767,9 @@ function collectMatches(documents, options, diagnostics) {
   }
   if (!work.complete)
     diagnostics.push({ code: "query-limit", message: "The query work limit was reached." });
-  const aggregates = mode === "aggregate" && work.complete ? queries.map(({ selector, aggregate }) => ({
+  const aggregates = mode === "aggregate" && work.complete ? queries.map(({ selector, aggregate, document = 0 }) => ({
     path: selector,
-    ...options.format === "yaml" ? { document: options.document ?? 0 } : {},
+    ...options.format === "yaml" ? { document } : {},
     aggregate: aggregate.result()
   })) : [];
   return { page, count, offset, complete: work.complete, aggregates };
@@ -14778,7 +14812,7 @@ function inspectDocuments(documents, options, notes = []) {
   const responseBudget = inspectResponseBudget(options);
   const entryBudget = inspectResponseBudget(options, 160);
   const emptySize = entryBudget.measure(result);
-  const documentOverview = options.format === "yaml" && options.document === undefined && documents.length > 1;
+  const documentOverview = options.format === "yaml" && options.document === undefined && options.paths === undefined && documents.length > 1;
   const depth = options.depth ?? 3;
   let consumed = 0;
   const responseDiagnostics = [];
@@ -14860,8 +14894,9 @@ function inspectDocuments(documents, options, notes = []) {
     const longText = exact && node.kind === "string" ? node.value : undefined;
     if (pathFits && !csvOverview && longText === undefined && (mode === "auto" || mode === "structure" || mode === "find")) {
       const navigation = mode === "auto" && options.format === "json" && options.paths === undefined ? jsonNavigation(node, path) : undefined;
-      for (let level = depth;level >= 0; level--) {
-        const work = { remaining: MAX_SUMMARY_NODES, sampled: false, omitted: false };
+      const attempts = Array.from({ length: depth + 1 }, (_, index) => depth - index).flatMap((level) => (mode === "auto" ? [true, false] : [false]).map((values) => ({ level, values })));
+      for (const { level, values } of attempts) {
+        const work = { remaining: MAX_SUMMARY_NODES, sampled: false, omitted: false, values };
         const shapeResult = shape(node, path, level, work);
         const structure = navigation ? { ...shapeResult, ...navigation } : shapeResult;
         const entry = { ...location, structure };
@@ -14885,10 +14920,10 @@ function inspectDocuments(documents, options, notes = []) {
     result.outputOmitted = true;
     const diagnostic = {
       code: pathFits ? "result-budget" : "path-limit",
-      message: pathFits ? "A selected node exceeds the response limit." : "A selected path exceeds the selector limits.",
+      message: !pathFits ? "A selected path exceeds the selector limits." : longText !== undefined ? "The text exceeds the response limit. Raise maxOutputTokens, or read its lines with Read." : mode === "select" ? "A selected node exceeds the response limit. Name the fields to return." : "A selected node exceeds the response limit. Without mode, its path gives an overview.",
       ...pathFits ? { path } : {},
       ...match.document !== undefined ? { document: match.document } : {},
-      ...longText !== undefined ? { length: longText.length } : {}
+      ...longText !== undefined ? { length: longText.length, span: node.span } : {}
     };
     responseDiagnostics.push(diagnostic);
     if (longText !== undefined)
@@ -19013,6 +19048,8 @@ function inspectMarkdown(text, options) {
   const mode = options.mode ?? "auto";
   if (mode !== "auto" && mode !== "structure" && mode !== "get")
     throw new InspectQueryError("markdown-mode", "Markdown supports auto, structure, and get modes.");
+  if (options.lines !== undefined && mode !== "get")
+    throw new InspectQueryError("markdown-lines", "Lines apply in get mode only.");
   if (options.section !== undefined && (mode !== "get" || options.lines !== undefined))
     throw new InspectQueryError("markdown-section", "Give section or lines, in get mode.");
   if (mode === "get" && options.section === undefined)

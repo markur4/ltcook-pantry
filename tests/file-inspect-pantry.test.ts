@@ -59,10 +59,13 @@ test('a small file comes back whole, and a large one as an overview', async () =
   const overview = await inspect('package-lock.json', lockText);
   expect(JSON.stringify(overview).length).toBeLessThan(3_000);
   expect(overview.entries[0].structure.fields).toMatchObject([
-    { selector: "$['name']" },
-    { selector: "$['lockfileVersion']" },
+    { selector: "$['name']", value: 'kitchen' },
+    { selector: "$['lockfileVersion']", value: 3 },
     { selector: "$['packages']", structure: { count: 302 } },
   ]);
+  // > A shape without values stays a shape without values.
+  const shape = await inspect('package-lock.json', lockText, { mode: 'structure' });
+  expect(JSON.stringify(shape)).not.toContain('"value"');
   expect(await inspect('notes.txt', 'x'.repeat(4_001))).toContain('Give options.format');
 });
 
@@ -79,6 +82,9 @@ test('a short path reads one value, by key, by quoted key and by a field of a li
     expect(await read('package-lock.json', lockText, wanted)).toMatchObject([
       { path: "$['packages']['node_modules/salt']['version']", value: '1.4.2' },
     ]);
+  expect(
+    await read('package-lock.json', lockText, 'packages.node_modules/salt.license'),
+  ).toMatchObject([{ value: 'MIT' }]);
   expect(await read('package-lock.json', lockText, 'packages[""].dependencies')).toMatchObject([
     { value: { salt: '^1.0.0', pepper: '^2.0.0' }, span: { startLine: 7, endLine: 10 } },
   ]);
@@ -116,16 +122,28 @@ test('a missing value names where the path stopped and what is there', async () 
     ),
   });
   expect((await problem('lock.json', lockText, 'lockfileVersion.major')).message).toBe(
-    'There is no key "major" at $[\'lockfileVersion\'], which is a number.',
+    'There is no key "major" at $[\'lockfileVersion\'], which is the number 3.',
+  );
+  expect((await problem('lock.json', lockText, 'name.first')).message).toEndWith(
+    'which is the text "kitchen".',
+  );
+  expect((await problem('lock.json', lockText, 'salt')).message).toBe(
+    'There is no key "salt" at $, which is an object with 3 keys: "name", "lockfileVersion", "packages".',
   );
   expect((await problem('lock.json', lockText, 'packages.*.maker')).message).toContain(
     'There is no key "maker" at',
   );
-  expect((await problem('lock.json', lockText, 'packages[')).code).toBe('invalid-selector');
+  for (const wanted of ['packages[', '["a\\x"]'])
+    expect((await problem('lock.json', lockText, wanted)).code).toBe('invalid-selector');
   const list = '[{ "name": "a" }, { "size": 1 }]';
   expect((await problem('list.json', list, '[name=undefined]')).message).toBe(
-    'There is no item that the filter accepts at $, which is a list of 2 items.',
+    'There is no item with name = "undefined" at $, which is a list of 2 items.',
   );
+  // > A filter of `select` may accept nothing. A wrong key before it is a mistake all the same.
+  const select = async (value: string) =>
+    (await inspect('lock.json', '{"a":[{"b":1}]}', { mode: 'select', paths: [value] })).diagnostics;
+  expect(await select('$.a[?(@.b == 2)]')).toBeUndefined();
+  expect(await select('$.c[?(@.b == 1)]')).toMatchObject([{ code: 'path-missing' }]);
 });
 
 test('a file that cannot be parsed names the line', async () => {
@@ -164,8 +182,24 @@ test('YAML reads whole steps, every job, and one of several documents', async ()
   });
   expect(typeof names.cursor).toBe('string');
   const two = { paths: ['b'], options: { document: 1 } };
-  expect(await inspect('two.yaml', 'a: 1\n---\nb: 2\n', two)).toMatchObject({
+  const documents = 'a: 1\n---\nb: 2\n';
+  expect(await inspect('two.yaml', documents, two)).toMatchObject({
     entries: [{ document: 1, value: 2 }],
+  });
+  expect(await inspect('two.yaml', documents, { paths: ['[1].b', '[0].a'] })).toMatchObject({
+    entries: [
+      { document: 1, path: "$['b']", value: 2 },
+      { document: 0, path: "$['a']", value: 1 },
+    ],
+  });
+  expect(
+    await inspect('two.yaml', documents, { mode: 'aggregate', paths: ['[1].b'] }),
+  ).toMatchObject({ entries: [{ document: 1, aggregate: { count: 1, sum: 2 } }] });
+  expect(await inspect('two.yaml', documents, { paths: ['[2].b'] })).toMatchObject({
+    diagnostics: [{ message: 'There is no document 2. The file has 2, counted from 0.' }],
+  });
+  expect(await inspect('two.yaml', documents, { paths: ['b'] })).toMatchObject({
+    diagnostics: [{ message: expect.stringContaining('as in [1].name') }],
   });
 });
 
@@ -192,6 +226,21 @@ test('YAML keeps number keys as written and names the tags that it leaves out', 
     entries: [],
     diagnostics: [{ code: 'structure-limit' }],
   });
+});
+
+test('several large files are read one after the other, and each gets its answer', async () => {
+  const workspace = place();
+  const names = ['a.json', 'b.json', 'c.json'];
+  for (const name of names)
+    writeFileSync(
+      path.join(workspace, name),
+      JSON.stringify({ name, rows: Array(300_000).fill('salt') }),
+    );
+  const { signal } = new AbortController();
+  const answers = await Promise.all(
+    names.map((file) => tool.invoke({ file, paths: ['name'] }, { workspace, signal })),
+  );
+  expect(answers).toMatchObject(names.map((value) => ({ entries: [{ value }] })));
 });
 
 test('a section of a Markdown file comes back exactly, with its subsections', async () => {
@@ -227,6 +276,9 @@ test('a section of a Markdown file comes back exactly, with its subsections', as
   for (const section of ['Pepper', 'Still code'])
     expect((await kitchen({ section })).diagnostics[0].code).toBe('section-missing');
   expect((await kitchen({ paths: ['a'] })).diagnostics[0].code).toBe('markdown-options');
+  const lines = { start: 1, end: 3 };
+  expect((await kitchen({ lines })).entries[0].value).toBe('---\ntitle: Kitchen\n---');
+  expect((await kitchen({ lines, mode: 'structure' })).diagnostics[0].code).toBe('markdown-lines');
   expect(await inspect('plain.md', 'The cook. '.repeat(500))).toMatchObject({
     entries: [],
     diagnostics: [{ code: 'no-headings' }],
@@ -262,7 +314,12 @@ test('a path reads keys that look like path syntax, and a long text shows its be
   for (const request of [{ paths: ['note'] }, { paths: ['note'], mode: 'get' }]) {
     const { entries, diagnostics } = await inspect('note.json', note, request);
     expect(entries).toEqual([]);
-    expect(diagnostics[0]).toMatchObject({ code: 'result-budget', length: 9_000 });
+    expect(diagnostics[0]).toMatchObject({
+      code: 'result-budget',
+      message: expect.stringContaining('Raise maxOutputTokens'),
+      span: { startLine: 1, endLine: 1 },
+      length: 9_000,
+    });
     expect(diagnostics[0].beginning.length).toBeGreaterThan(2_000);
   }
   const whole = await inspect('note.json', note, { paths: ['note'], maxOutputTokens: 4_000 });
@@ -369,4 +426,5 @@ test('the tool reads beside and outside the project and names a missing file', a
   });
   expect(await ask({ file: 'sugar.json' })).toBe('There is no file at sugar.json.');
   expect(await ask({ file: '.' })).toBe('. is not a file.');
+  expect(await ask({ file: 'a\0.json' })).toBe('a\0.json cannot be read.');
 });

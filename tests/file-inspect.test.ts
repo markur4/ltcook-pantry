@@ -380,7 +380,7 @@ test('previews long strings in auto and supports YAML document and alias navigat
     ],
   });
   expect(() => inspect(yaml, 'yaml', { mode: 'get', paths: ['$.next.a'] })).toThrow(
-    'Select a document',
+    'Name one with options.document',
   );
   expect(inspect(yaml, 'yaml', { document: 1, mode: 'get', paths: ['$.next.a'] })).toMatchObject({
     entries: [
