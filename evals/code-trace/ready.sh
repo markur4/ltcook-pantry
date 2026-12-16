@@ -6,8 +6,8 @@ set -eu
 evals="$(cd "$(dirname "$0")/.." && pwd)"
 for name in "$@"; do
   made="$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/pantry-evals/ready-XXXXXX")"
-  mkdir -p "$made/home/workspace"
-  (cd "$made/home/workspace" && bash "$evals/$name/scaffold.sh")
+  mkdir -p "$made/run/workspace"
+  (cd "$made/run/workspace" && bash "$evals/$name/scaffold.sh")
   rm -rf "$made"
   echo "$name is ready"
 done
