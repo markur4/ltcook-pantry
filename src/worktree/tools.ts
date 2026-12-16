@@ -1,5 +1,5 @@
 /** The `git_worktree_create` and `git_worktree_remove` tools. */
-import { lstat, readdir, rmdir } from 'node:fs/promises';
+import { lstat, readdir, realpath, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
@@ -112,9 +112,12 @@ export async function create(
     basename(worktrees[0]!.directory),
     ...branch.split('/'),
   );
-  const around = worktrees.find((worktree) => within(place, directory, worktree.directory));
-  if (around)
-    stop('blocked', 'INSIDE_CHECKOUT', `${directory} would lie inside ${around.directory}.`);
+  const [real = directory, ...checkouts] = await withoutLinks(checkout, [
+    directory,
+    ...worktrees.map((worktree) => worktree.directory),
+  ]);
+  const around = checkouts.find((folder) => within(place, real, folder));
+  if (around) stop('blocked', 'INSIDE_CHECKOUT', `${real} would lie inside ${around}.`);
   const onDisk = () => lstat(hostPath({ ...place, directory })).catch(() => undefined);
   if (await onDisk()) stop('blocked', 'PATH_TAKEN', `${directory} exists already.`);
 
@@ -351,7 +354,11 @@ async function removeEmptyParents(checkout: Checkout, directory: string): Promis
   const worktrees = await checkout.worktrees().catch(() => undefined);
   const root = await worktreesRoot(checkout).catch(() => undefined);
   if (!worktrees || !root) return [];
-  const repository = join(root, basename(worktrees[0]!.directory));
+  // > Git named the worktree without links, so the folder around it needs the same spelling.
+  const [repository] = await withoutLinks(checkout, [
+    join(root, basename(worktrees[0]!.directory)),
+  ]).catch(() => []);
+  if (!repository) return [];
   const removed: string[] = [];
   for (
     let folder = dirname(directory);
@@ -460,7 +467,43 @@ function samePlace(one: Place, other: Place): boolean {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
 }
 
-/** Whether `directory` is `folder` or lies inside it. */
+/**
+ * The same folders as they are called without links, which is how Git calls a checkout. The end
+ * of a path that does not exist yet stays as it is.
+ */
+async function withoutLinks(
+  { run, place, signal }: Checkout,
+  folders: readonly string[],
+): Promise<string[]> {
+  if (!place.distro && process.platform === 'win32') return Promise.all(folders.map(followLinks));
+  // > Windows cannot follow the links of a distribution, so this runs where the folders are.
+  const script = `for folder do
+  rest=
+  until real=$(cd -P -- "$folder" 2>/dev/null && pwd -P); do
+    rest="/\${folder##*/}$rest"
+    folder=\${folder%/*}
+    folder=\${folder:-/}
+  done
+  printf '%s%s\\0' "$real" "$rest"
+done`;
+  const told = await run(place, 'sh', ['-c', script, 'sh', ...folders], {
+    ...{ signal, timeoutSeconds: 30 },
+  });
+  const found = told.stdout.split('\0').slice(0, -1);
+  if (told.code !== 0 || found.length !== folders.length)
+    stop('failure', 'LINKS_UNKNOWN', `No answer whether ${folders[0]} leads through a link.`);
+  return found.map((folder) => rules(place).normalize(folder)); // < Below `/` a slash is doubled.
+}
+
+/** `withoutLinks` for one folder of this Windows, which has no `sh`. */
+async function followLinks(folder: string): Promise<string> {
+  const real = await realpath(folder).catch(() => undefined);
+  const above = path.dirname(folder);
+  if (real || above === folder) return real ?? folder;
+  return path.join(await followLinks(above), path.basename(folder));
+}
+
+/** Whether `directory` is `folder` or lies inside it. Both need the same spelling. */
 export function within(place: Place, directory: string, folder: string): boolean {
   const { relative, isAbsolute, sep } = rules(place);
   const way = relative(folder, directory);

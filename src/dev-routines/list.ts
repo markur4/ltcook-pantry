@@ -195,7 +195,7 @@ async function justSource(
       ? {
           title,
           runWith: `just <recipe>${inFolder(folder)}`,
-          entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout)),
+          entries: parseJustList(result.stdout, folder, moduleFiles(place, folder, dumped.stdout)),
         }
       : { title, entries: [], problem };
   return { just: source, recipes: dumped.stdout };
@@ -217,19 +217,27 @@ const moduleSchema: z.ZodType<Module> = z.object({
 
 /**
  * The file of each module by the module's complete name, such as `prep sink`. Empty when
- * this version of `just` does not name them.
+ * this version of `just` does not name them. `folder` is the one with the justfile, as named
+ * from the root.
  */
-function moduleFiles(root: Place, dump: string): Map<string, string> {
+function moduleFiles(place: Place, folder: string, dump: string): Map<string, string> {
   const files = new Map<string, string>();
-  const visit = ({ modules = {} }: Module, above: string[]) => {
-    for (const [name, module] of Object.entries(modules)) {
-      const names = [...above, name];
-      if (module.source) files.set(names.join(' '), relative(root, module.source));
-      visit(module, names);
-    }
-  };
   try {
-    visit(moduleSchema.parse(JSON.parse(dump)), []);
+    const top = moduleSchema.parse(JSON.parse(dump));
+    if (!top.source) return files;
+    // > `just` names files without links, and the caller may have come through one. So its paths
+    // > are compared only with each other.
+    const { dirname } = place.distro ? path.posix : path;
+    const own = { ...place, directory: dirname(top.source) };
+    const visit = ({ modules = {} }: Module, above: string[]) => {
+      for (const [name, module] of Object.entries(modules)) {
+        const names = [...above, name];
+        if (module.source)
+          files.set(names.join(' '), path.posix.join(folder, relative(own, module.source)));
+        visit(module, names);
+      }
+    };
+    visit(top, []);
   } catch {
     // > The list is complete without the files.
   }

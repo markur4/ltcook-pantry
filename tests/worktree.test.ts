@@ -126,14 +126,36 @@ test('leaves no branch behind when Git cannot make the worktree', async () => {
   expect(state(place)).toEqual(before);
 });
 
-test('creates no worktree inside a checkout', async () => {
-  const place = kitchen({ worktrees: 'menu/worktrees' });
-  const before = state(place);
-  expect(await place.worktree('create', { branch: 'feat/pie' })).toMatchObject({
-    status: 'blocked',
-    code: 'INSIDE_CHECKOUT',
+test.each(['menu/worktrees', 'linked/worktrees'])(
+  'creates no worktree inside a checkout, with the worktrees in %s',
+  async (worktrees) => {
+    const place = kitchen({ worktrees });
+    symlinkSync(place.repo, place.at('linked'));
+    const before = state(place);
+    expect(await place.worktree('create', { branch: 'feat/pie' })).toMatchObject({
+      status: 'blocked',
+      code: 'INSIDE_CHECKOUT',
+    });
+    expect(state(place)).toEqual(before);
+    expect(existsSync(place.at(worktrees))).toBe(false);
+  },
+);
+
+test('creates and removes a worktree when a link leads to the folder for worktrees', async () => {
+  const place = kitchen({ worktrees: 'linked/worktrees' });
+  mkdirSync(place.at('disk'));
+  symlinkSync(place.at('disk'), place.at('linked'));
+  const { directory } = await station(place);
+  expect(directory).toBe(place.at('linked/worktrees/menu/feat/pie'));
+  place.git('merge', '--quiet', '--no-ff', '-m', 'Merge pie', 'feat/pie');
+  expect(await place.worktree('remove', { checkout: directory })).toEqual({
+    status: 'success',
+    data: {
+      ...{ removed: place.at('disk/worktrees/menu/feat/pie'), branch: 'feat/pie' },
+      ...{ mergedIn: 'main', alsoRemoved: [place.at('disk/worktrees/menu/feat')] },
+    },
   });
-  expect(state(place)).toEqual(before);
+  expect(existsSync(place.at('disk/worktrees/menu'))).toBe(true);
 });
 
 test('says why it cannot fetch, and starts another way only on request', async () => {
