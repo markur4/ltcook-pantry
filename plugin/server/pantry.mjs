@@ -62306,7 +62306,7 @@ function isQuote(c) {
 function isWhitespace(c) {
   return c === CharCode.Space || c === CharCode.Tab || c === CharCode.NewLine || c === CharCode.FormFeed || c === CharCode.CarriageReturn;
 }
-function parse4(selector) {
+function parse5(selector) {
   const subselects = [];
   const endIndex = parseSelector(subselects, selector, 0);
   if (endIndex < selector.length) {
@@ -64754,7 +64754,7 @@ function compile2(parsed) {
 var init_compile = () => {};
 
 // node_modules/nth-check/dist/parse.js
-function parse5(formula) {
+function parse6(formula) {
   formula = formula.trim().toLowerCase();
   switch (formula) {
     case "even": {
@@ -64819,7 +64819,7 @@ var init_parse2 = __esm(() => {
 
 // node_modules/nth-check/dist/index.js
 function nthCheck(formula) {
-  return compile2(parse5(formula));
+  return compile2(parse6(formula));
 }
 var init_dist9 = __esm(() => {
   init_compile();
@@ -64888,7 +64888,7 @@ function compileNth(reverse, ofType) {
     const nthCheck2 = nthCheck(ofMatch ? ofMatch[1].trim() : rule);
     if (nthCheck2 === falseFunc)
       return falseFunc;
-    const ofSelector = ofMatch && compileToken ? compileToken(parse4(ofMatch[2].trim()), copyOptions(options), context) : undefined;
+    const ofSelector = ofMatch && compileToken ? compileToken(parse5(ofMatch[2].trim()), copyOptions(options), context) : undefined;
     if (ofSelector === falseFunc)
       return falseFunc;
     if (nthCheck2 === trueFunc && !ofSelector) {
@@ -65210,7 +65210,7 @@ function compilePseudoSelector(next, selector, options, context, compileToken) {
     if (data != null) {
       throw new Error(`Pseudo ${name} doesn't have any arguments`);
     }
-    const alias = parse4(stringPseudo);
+    const alias = parse5(stringPseudo);
     return subselects["is"](next, alias, options, context, compileToken);
   }
   if (typeof userPseudo === "function") {
@@ -65465,7 +65465,7 @@ function compile3(selector, options, context) {
   return next === falseFunc ? falseFunc : (element) => convertedOptions.adapter.isTag(element) && next(element);
 }
 function _compileUnsafe(selector, options, context) {
-  return compileToken(typeof selector === "string" ? parse4(selector) : selector, convertOptionFormats(options), context);
+  return compileToken(typeof selector === "string" ? parse5(selector) : selector, convertOptionFormats(options), context);
 }
 function getSelectorFunction(searchFunction) {
   return function select(query, elements, options) {
@@ -70825,7 +70825,7 @@ function parseComponentValues(tokens, errors) {
 function validateCustomPropertyValue(values) {
   return validateDeclarationValue(values, true, true);
 }
-function parse6(css, options) {
+function parse7(css, options) {
   return new Parser(tokenize(css), {
     source: css,
     ...options
@@ -77727,7 +77727,7 @@ var require_style_element = __commonJS(function(exports) {
       if (sheet !== null) {
         return sheet;
       }
-      return this[SHEET] = parse6(this.textContent);
+      return this[SHEET] = parse7(this.textContent);
     }
     get innerHTML() {
       return super.innerHTML || "";
@@ -86163,7 +86163,7 @@ var init_style_element = __esm(() => {
       if (sheet !== null) {
         return sheet;
       }
-      return this[SHEET] = parse6(this.textContent);
+      return this[SHEET] = parse7(this.textContent);
     }
     get innerHTML() {
       return super.innerHTML || "";
@@ -87980,7 +87980,7 @@ var init_parser = __esm(() => {
 });
 
 // node_modules/linkedom/esm/shared/parse-json.js
-var parse7;
+var parse8;
 var init_parse_json = __esm(() => {
   init_constants();
   init_symbols();
@@ -87994,7 +87994,7 @@ var init_parse_json = __esm(() => {
   init_document2();
   init_element3();
   init_element2();
-  ({ parse: parse7 } = JSON);
+  ({ parse: parse8 } = JSON);
 });
 
 // node_modules/linkedom/esm/interface/node-filter.js
@@ -102179,7 +102179,7 @@ class StdioServerTransport {
 
 // src/mcp/main.ts
 import { readFileSync } from "node:fs";
-import { homedir as homedir3 } from "node:os";
+import { homedir as homedir4 } from "node:os";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
@@ -102224,11 +102224,6 @@ var package_default = {
     ]
   }
 };
-
-// src/deliver/checkout.ts
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path2 from "node:path";
 
 // src/place/run.ts
 import { spawn as spawn2 } from "node:child_process";
@@ -102401,7 +102396,7 @@ function createWslHelper({
 }
 
 // src/place/run.ts
-var maxOutput = 8 * 1024 * 1024;
+var mostOutput = 8 * 1024 * 1024;
 var pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
 var shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
 function locate(directory, workspace, platform = process.platform) {
@@ -102448,7 +102443,7 @@ function createRun(environment = process.env, lookup = {}) {
       return { problem: "the shell could not be started" };
     }
   }
-  async function start(place, command, args, { signal, timeoutSeconds, input = "", env }, path2, helped = false) {
+  async function start(place, command, args, { signal, timeoutSeconds, input = "", env, maxOutput = mostOutput }, path2, helped = false) {
     signal.throwIfAborted();
     const variables = {
       LC_ALL: "C.UTF-8",
@@ -102594,7 +102589,505 @@ function excerpt({ stdout, stderr }) {
 ${stderr}`.replace(/\/\/[^\s/]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b(token)\s+\S{20,}/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
 }
 
+// src/code-search/colgrep.ts
+import { createHash } from "node:crypto";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import path2 from "node:path";
+var PATIENCE = 45;
+var MOST = 20000;
+var hits = array(object({ unit: object({ file: string2() }) }));
+function createColgrep(run, { patience = PATIENCE, cache } = {}) {
+  const updates = new Map;
+  async function cacheOf(place, signal) {
+    if (cache)
+      return cache;
+    if (!place.distro)
+      return process.env.XDG_CACHE_HOME || path2.join(homedir(), ".cache");
+    const script = 'printf %s "${XDG_CACHE_HOME:-$HOME/.cache}"';
+    const { stdout } = await run({ ...place, directory: "/" }, "sh", ["-c", script], {
+      signal,
+      timeoutSeconds: 10
+    });
+    return stdout;
+  }
+  return {
+    async similar(place, repository, pieces, question, count, signal) {
+      const version = await run(place, "colgrep", ["--version"], { signal, timeoutSeconds: 10 });
+      if (version.code === 127)
+        return { problem: "ColGREP is not installed" };
+      if (pieces.length > MOST)
+        return { problem: `the repository has more than ${MOST.toLocaleString("en-US")} pieces` };
+      const join = place.distro ? path2.posix.join : path2.join;
+      const base = join(await cacheOf(place, signal), "ltcook-pantry", "code-search");
+      const title = slug(repository.replace(/\/?(?:\.git)?\/*$/, "").split(/[\\/:]/).at(-1));
+      const folder = join(base, "pieces", `${title || "repository"}-${hash(repository)}`);
+      const at = (directory) => ({ ...place, directory });
+      const env = { XDG_DATA_HOME: base, COLGREP_DATA_DIR: "" };
+      await settle2(at(join(base, "colgrep")));
+      const files = await share(at(folder), pieces);
+      const colgrep = (args, options) => run(at(folder), "colgrep", args, { ...options, env });
+      const refresh = () => {
+        const before = updates.get(folder);
+        const update = (async () => {
+          await before;
+          const limits = { signal: AbortSignal.timeout(3600000), timeoutSeconds: 3600 };
+          return colgrep(["init", "--yes", "--", folder], limits);
+        })().catch(() => ({ code: 1, stdout: "", stderr: "It could not be started." }));
+        updates.set(folder, update);
+        return within(patience, update, signal);
+      };
+      const ask = ["search", "--json", "--no-update", "--results", String(count)];
+      const attempt = async () => {
+        const updated = await refresh();
+        if (updated !== pending && updated.code !== 0)
+          return { updated, result: updated };
+        const limits = { signal, timeoutSeconds: 60 };
+        return { updated, result: await colgrep([...ask, "--", question, folder], limits) };
+      };
+      let { updated, result } = await attempt();
+      if (updated !== pending && damaged.test(result.stderr)) {
+        await colgrep(["clear", folder], { signal, timeoutSeconds: 60 });
+        ({ updated, result } = await attempt());
+      }
+      if (result.code !== 0)
+        return {
+          problem: updated === pending ? "ColGREP is still indexing this repository, so ask again in a minute" : `ColGREP failed: ${excerpt(result).split(`
+`).at(-1).slice(0, 300)}`
+        };
+      const parsed = hits.safeParse(parse4(result.stdout));
+      if (!parsed.success)
+        return { problem: "ColGREP answered in a format the pantry cannot read" };
+      const known = parsed.data.flatMap(({ unit }) => files.get(baseName(unit.file)) ?? []);
+      return { pieces: [...new Set(known)] };
+    }
+  };
+}
+var pending = Symbol("still indexing");
+var damaged = /index appears corrupted|index load failed|failed to load index|no index found|no data to merge|database disk image is malformed|file is not a database/i;
+async function within(seconds, work, signal) {
+  let timer;
+  let stop;
+  const limit = new Promise((resolve, reject) => {
+    timer = setTimeout(() => resolve(pending), seconds * 1000);
+    stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+}
+async function settle2(place) {
+  await mkdir(hostPath(place), { recursive: true, mode: 448 });
+  await writeFile(hostPath(place, "config.json"), `{ "parallel_sessions": 1 }
+`);
+}
+async function share(place, pieces) {
+  await mkdir(hostPath(place), { recursive: true, mode: 448 });
+  const there = new Set(await readdir(hostPath(place)));
+  const files = new Map;
+  for (const piece of pieces) {
+    const file = fileOf(piece);
+    files.set(file, [...files.get(file) ?? [], piece]);
+  }
+  const missing = [...files].filter(([file]) => !there.has(file));
+  const old = [...there].filter((file) => !files.has(file));
+  const work = [
+    ...missing.map(([file, [piece]]) => () => writeFile(hostPath(place, file), piece.text)),
+    ...(old.length > files.size ? old : []).map((file) => () => rm(hostPath(place, file), { force: true }))
+  ];
+  await Promise.all(Array.from({ length: 32 }, async () => {
+    for (let next = work.pop();next; next = work.pop())
+      await next();
+  }));
+  return files;
+}
+function fileOf({ file, name, text }) {
+  const extension = /\.[a-z0-9]{1,10}$/i.exec(file)?.[0] ?? ".txt";
+  const stem = slug(file.slice(0, file.length - (extension === ".txt" ? 0 : extension.length)));
+  return `${stem.slice(-90)}.${slug(name).slice(0, 60)}.${hash(`${file}
+${text}`)}${extension}`;
+}
+var slug = (text) => text.replace(/[^a-z0-9_]+/gi, "-").replace(/^-+|-+$/g, "");
+var hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+var baseName = (file) => file.split(/[\\/]/).at(-1);
+function parse4(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return;
+  }
+}
+
+// src/code-search/keywords.ts
+var stop = new Set(("a an and are as at be by can do does for from has have how if in into is it its not of on or " + "our that the their then there they this to was we what when where which who why will with you your").split(" "));
+function wordsIn(text) {
+  return text.replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+function terms(text) {
+  return wordsIn(text).flatMap((word) => {
+    if (word.length < 2 || stop.has(word))
+      return [];
+    return [word.length > 5 ? word.replace(/(?:ing|ed|es|s)$/, "") : word];
+  });
+}
+
+class KeywordIndex {
+  counted;
+  having = new Map;
+  average;
+  constructor(pieces) {
+    this.counted = pieces.map((piece) => {
+      const words = terms(`${piece.text}
+${piece.file}
+${`${piece.name} `.repeat(3)}`);
+      const times = new Map;
+      for (const word of words)
+        times.set(word, (times.get(word) ?? 0) + 1);
+      for (const word of times.keys())
+        this.having.set(word, (this.having.get(word) ?? 0) + 1);
+      return { piece, length: words.length, times };
+    });
+    const total = this.counted.reduce((sum, { length }) => sum + length, 0);
+    this.average = total / (this.counted.length || 1);
+  }
+  rank(question) {
+    const wanted = [...new Set(terms(question))].map((word) => [word, this.rarity(word)]);
+    return this.counted.map(({ piece, length, times }) => {
+      const damping = 1.2 * (0.25 + 0.75 * length / this.average);
+      const score = wanted.reduce((sum, [word, rarity]) => {
+        const count = times.get(word) ?? 0;
+        return sum + rarity * count * 2.2 / (count + damping);
+      }, 0);
+      return { piece, score };
+    }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).map(({ piece }) => piece);
+  }
+  telling(piece, question, most) {
+    const wanted = new Set(terms(question));
+    const lines = piece.text.split(`
+`).map((text) => ({ text, words: [...new Set(terms(text))] }));
+    const first = Math.max(0, lines.findIndex(({ text }) => /\p{L}{2}/u.test(text)));
+    const scored = lines.map(({ words }, at) => ({
+      at,
+      shared: words.filter((word) => wanted.has(word)).length,
+      rarity: words.reduce((sum, word) => sum + this.rarity(word), 0)
+    }));
+    const best = scored.filter(({ at, rarity }) => at > first && rarity > 0).sort((a, b) => b.shared - a.shared || b.rarity - a.rarity);
+    return [first, ...best.slice(0, most - 1).map(({ at }) => at)].sort((a, b) => a - b);
+  }
+  rarity(word) {
+    const having = this.having.get(word) ?? 0;
+    return Math.log(1 + (this.counted.length - having + 0.5) / (having + 0.5));
+  }
+}
+
+// src/code-search/pieces.ts
+var LONGEST = 60;
+var SHORTEST = 6;
+function piecesOf(file, lines) {
+  const prose = /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
+  const ranges = prose ? sections(lines) : blocks(lines, 0, lines.length, -1);
+  return ranges.flatMap(([from, to]) => {
+    let [start, end] = [from, to];
+    while (start < end && blank(lines[start]))
+      start++;
+    while (end > start && blank(lines[end - 1]))
+      end--;
+    if (start === end)
+      return [];
+    const own = lines.slice(start, end);
+    const name = prose ? heading(own[0]) : declared(own);
+    return [{ file, line: start + 1, end, name, text: own.join(`
+`) }];
+  });
+}
+var blank = (line) => !line?.trim();
+var indentOf = (line) => line.length - line.trimStart().length;
+var heading = (line) => /^#{1,6}\s+(.*)/.exec(line)?.[1]?.trim() ?? "";
+function blocks(lines, start, end, outer) {
+  if (end - start <= LONGEST)
+    return [[start, end]];
+  let level = Infinity;
+  for (let at = start;at < end; at++) {
+    const indent = indentOf(lines[at]);
+    if (!blank(lines[at]) && indent > outer)
+      level = Math.min(level, indent);
+  }
+  if (level === Infinity)
+    return cut(lines, start, end);
+  const starts = [start];
+  for (let at = start + 1;at < end; at++)
+    if (blank(lines[at - 1]) && /[\p{L}\p{N}]/u.test(lines[at]) && indentOf(lines[at]) <= level) {
+      if (at - starts.at(-1) >= SHORTEST)
+        starts.push(at);
+    }
+  return starts.flatMap((from, index) => blocks(lines, from, starts[index + 1] ?? end, level));
+}
+function sections(lines) {
+  const starts = [0];
+  let fence;
+  lines.forEach((line, at) => {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark && !fence)
+      fence = mark;
+    else if (mark && fence && mark.startsWith(fence))
+      fence = undefined;
+    else if (!fence && at > 0 && /^#{1,6}\s/.test(line))
+      starts.push(at);
+  });
+  return starts.flatMap((from, index) => cut(lines, from, starts[index + 1] ?? lines.length));
+}
+function cut(lines, start, end) {
+  const ranges = [];
+  while (end - start > LONGEST) {
+    let at = start + LONGEST;
+    while (at > start + SHORTEST && !blank(lines[at - 1]))
+      at--;
+    if (at === start + SHORTEST)
+      at = start + LONGEST;
+    ranges.push([start, at]);
+    start = at;
+  }
+  return [...ranges, [start, end]];
+}
+var declaration = /\b(?:function\*?|class|interface|type|enum|namespace|def|fn|func|struct|trait|impl|module|mod|const|let|var|val|sub|proc|object|table|view)\s+([\p{L}_$][\p{L}\p{N}_$]*)/u;
+var assigned = /^\s*(?:[a-z]+\s+)*["']?([\p{L}_$][\p{L}\p{N}_$.-]*)["']?(?:\s[^:=(]*)?\s*[:=(]/u;
+function declared(lines) {
+  const code = lines.filter((line) => !/^\s*(?:\/\/|\/?\*|#(?!\s*define)|--|;|@|""")/.test(line));
+  for (const pattern of [declaration, assigned])
+    for (const line of code.slice(0, 12)) {
+      const name = pattern.exec(line)?.[1];
+      if (name)
+        return name;
+    }
+  return "";
+}
+
+// src/code-search/search.ts
+var SIMILAR = 12;
+var ASKED = 1000;
+var LINES = 4;
+var WITH_TEXT = 25;
+var EXACT = 6000;
+var LARGEST = 512 * 1024;
+async function codeSearch({ run, colgrep }, place, { name, meaning }, signal) {
+  const options = { signal, timeoutSeconds: 60 };
+  const folders = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
+  const where = await run(place, "git", folders, options);
+  if (where.code === 127)
+    return `Git was not found. ${where.searched}`;
+  const [root, shared] = where.stdout.trim().split(`
+`);
+  if (where.code !== 0 || !root || !shared)
+    return `${place.directory} is no Git checkout. code_search reads Git repositories. Use Grep here.`;
+  const remote = await run(place, "git", ["config", "--get", "remote.origin.url"], options);
+  const repository = remote.stdout.trim() || shared;
+  const read = ["grep", "--untracked", "-I", "-n", "-z", "--heading", "--no-color", ""];
+  const all = await run({ ...place, directory: root }, "git", read, {
+    ...{ ...options, maxOutput: 400 * 1024 * 1024 }
+  });
+  if (all.code > 1)
+    return `Git could not read the files of ${root}.`;
+  const sources = sourcesOf(all.stdout);
+  const pattern = name === undefined ? undefined : patternOf(name);
+  const exact = pattern && name ? exactPlaces(sources, name, pattern) : undefined;
+  const pieces = sources.filter(({ file, lines }) => written(file, lines)).flatMap(({ file, lines }) => piecesOf(file, lines));
+  const others = pattern ? pieces.filter(({ text }) => !text.match(pattern)) : pieces;
+  const question = [name, meaning].filter(Boolean).join(". ");
+  const asked = [place, repository, pieces, question, Math.min(pieces.length, ASKED)];
+  const byMeaning = await colgrep.similar(...asked, signal);
+  const open = new Set(others);
+  const keywords = new KeywordIndex(others);
+  const ranked = alternate("pieces" in byMeaning ? byMeaning.pieces.filter((piece) => open.has(piece)) : [], keywords.rank(question));
+  const named = new Set(exact?.files);
+  const best = onePerFile(ranked);
+  const similar = [
+    ...best.filter(({ file }) => !named.has(file)),
+    ...best.filter(({ file }) => named.has(file))
+  ].slice(0, SIMILAR);
+  const source = "pieces" in byMeaning ? "by ColGREP and keyword ranking" : `by keyword ranking only, because ${byMeaning.problem}`;
+  const found = similar.map((piece) => show(piece, keywords.telling(piece, question, LINES))).join(`
+`);
+  const title = name ? `Places that avoid the name but may belong to it, the best one per file (found ${source}):` : `Best matches, one per file (found ${source}):`;
+  return [
+    ...exact ? [exact.text, ""] : [],
+    ...similar.length > 0 ? [title, found] : [`Nothing similar was found (searched ${source}).`],
+    ...name && similar.length > 0 ? [
+      "",
+      "These are guesses. If one uses another word for it, search for that word to get all its places."
+    ] : []
+  ].join(`
+`);
+}
+function sourcesOf(output) {
+  const sources = [];
+  for (const line of output.split(`
+`)) {
+    const at = line.indexOf("\x00");
+    if (at >= 0)
+      sources.at(-1)?.lines.push(line.slice(at + 1).replace(/\r$/, ""));
+    else if (line)
+      sources.push({ file: line, lines: [] });
+  }
+  return sources;
+}
+var secret = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i;
+function written(file, lines) {
+  if (secret.test(file))
+    return false;
+  if (/(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file))
+    return false;
+  const size = lines.reduce((sum, line) => sum + line.length + 1, 0);
+  return size <= LARGEST && size / lines.length < 300;
+}
+function patternOf(name) {
+  const words = wordsIn(name);
+  const literal = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const gap = "(?:[ \\t_./-]{0,2}|[ \\t]*\\n[ \\t]*(?:[*#>|;]+|//+|--)?[ \\t]*)";
+  return new RegExp(words.length > 0 ? words.join(gap) : literal, "giu");
+}
+function exactPlaces(sources, name, pattern) {
+  const forms = new Map;
+  const found = sources.flatMap(({ file, lines }) => {
+    const text = lines.join(`
+`);
+    const places = new Set;
+    let line = 0;
+    let passed = 0;
+    for (const match of text.matchAll(pattern)) {
+      for (let next = text.indexOf(`
+`, passed);next >= 0 && next < match.index; ) {
+        line++;
+        passed = next + 1;
+        next = text.indexOf(`
+`, passed);
+      }
+      places.add(line);
+      const before = /[\p{L}\p{N}_$-]*$/u.exec(text.slice(Math.max(0, match.index - 60), match.index));
+      const after = /^[\p{L}\p{N}_$-]*/u.exec(text.slice(match.index + match[0].length).slice(0, 60));
+      const form = `${before?.[0] ?? ""}${match[0]}${after?.[0] ?? ""}`.replace(/\s+[*#>|;/-]*\s*/g, " ");
+      forms.set(form, (forms.get(form) ?? 0) + 1);
+    }
+    return places.size > 0 ? [{ file, lines, places: [...places] }] : [];
+  });
+  const named = sources.map(({ file }) => file).filter((file) => file.match(pattern));
+  const inNames = named.length > 0 ? [`In the names of files: ${short(named, 20)}`] : [];
+  const count = found.reduce((sum, { places }) => sum + places.length, 0);
+  const files = found.map(({ file }) => file);
+  if (count === 0)
+    return { files, text: [`No line contains "${name}" in any spelling.`, ...inNames].join(`
+`) };
+  const spelled = [...forms].sort((a, b) => b[1] - a[1]).map(([form, times]) => `${form} ${times}`);
+  const text = [
+    `"${name}" in every spelling: ${plural(count, "line")} in ${plural(found.length, "file")}. This list is complete.`,
+    `Written as: ${short(spelled, 20)}`,
+    ...inNames,
+    ...count <= WITH_TEXT ? found.flatMap(({ file, lines, places }) => [
+      file,
+      ...secret.test(file) ? [`  ${spans(places)} (not shown, because the file may hold secrets)`] : places.map((at) => `  ${at + 1}: ${clip(lines[at].trim())}`)
+    ]) : numbered(found)
+  ].join(`
+`);
+  return { text, files };
+}
+function numbered(found) {
+  const entries = found.map(({ file, places }) => ({
+    file,
+    count: places.length,
+    text: `${file}: ${spans(places)}`
+  }));
+  let length = entries.reduce((sum, { text }) => sum + text.length + 1, 0);
+  let shortened = 0;
+  for (const entry of entries.toSorted((a, b) => b.text.length - a.text.length)) {
+    if (length <= EXACT)
+      break;
+    const text = `${entry.file}: ${plural(entry.count, "line")}`;
+    if (text.length >= entry.text.length)
+      continue;
+    length -= entry.text.length - text.length;
+    entry.text = text;
+    shortened++;
+  }
+  const hint = shortened > 0 ? ["Grep names the lines of a file that shows only their number."] : [];
+  if (length <= EXACT)
+    return [...entries.map(({ text }) => text), ...hint];
+  const summaries = [3, 2, 1].map((depth) => byFolder(entries, depth));
+  const fitting = summaries.find((lines) => lines.join(`
+`).length <= EXACT) ?? summaries.at(-1);
+  return ["Too many files to name, so this counts them by folder:", ...fitting];
+}
+function byFolder(entries, depth) {
+  const folders = new Map;
+  for (const { file, count } of entries) {
+    const folder = file.split("/").slice(0, -1).slice(0, depth).join("/") || "(top level)";
+    const { files, lines } = folders.get(folder) ?? { files: 0, lines: 0 };
+    folders.set(folder, { files: files + 1, lines: lines + count });
+  }
+  return [...folders].map(([folder, { files, lines }]) => `${folder}: ${plural(lines, "line")} in ${plural(files, "file")}`);
+}
+function spans(places) {
+  const ranges = [];
+  for (const at of places) {
+    const last = ranges.at(-1);
+    if (last && last[1] === at - 1)
+      last[1] = at;
+    else
+      ranges.push([at, at]);
+  }
+  return ranges.map(([from, to]) => from === to ? `${from + 1}` : `${from + 1}-${to + 1}`).join(" ");
+}
+function alternate(first, second) {
+  const turns = Math.max(first.length, second.length);
+  const both = Array.from({ length: turns }, (_, at) => [first[at], second[at]]).flat();
+  return [...new Set(both.filter((each) => each !== undefined))];
+}
+function onePerFile(pieces) {
+  const seen = new Set;
+  return pieces.filter(({ file }) => !seen.has(file) && seen.add(file));
+}
+function show({ file, line, end, name, text }, chosen) {
+  const lines = text.split(`
+`);
+  return [
+    `${file}:${line}-${end}${name ? ` ${name}` : ""}`,
+    ...chosen.map((at) => `  ${line + at}: ${clip(lines[at].trim())}`)
+  ].join(`
+`);
+}
+var clip = (text) => text.length > 160 ? `${text.slice(0, 157)}...` : text;
+var plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+var short = (items, most) => items.slice(0, most).join(", ") + (items.length > most ? `, and ${items.length - most} more` : "");
+
+// src/code-search/tool.ts
+var input = strictObject({
+  name: string2().trim().min(1).optional().describe('A name as the code or the documents write it, such as ResultState or "dev workflow". ' + "One spelling is enough."),
+  meaning: string2().trim().min(1).optional().describe('One sentence on what it is or does, in other words than the name, such as "whether a ' + 'run passed, failed or was cancelled". With a name, it helps to find places that avoid the name.'),
+  checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory.")
+}).refine(({ name, meaning }) => name !== undefined || meaning !== undefined, {
+  message: "Give a name, a meaning, or both."
+});
+function createCodeSearchTool(run, colgrep = createColgrep(run)) {
+  return {
+    name: "code_search",
+    description: "Finds everything that belongs to a name or an idea in a Git repository, in code and " + "documents. For a `name` it returns two lists. The first is every line with that name in " + 'any spelling (resultState, RESULT_STATE, "result state", also across a line break), with ' + "all longer names that contain it. The second is places about the same subject that never " + "use the name, which rg and Grep cannot find. Use it in place of rg, grep and git grep " + "before you rename something, replace a term or change a concept everywhere, and with only " + "a `meaning` to find code whose name you do not know. For one exact string or a regular " + "expression, use Grep.",
+    inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const { checkout, ...question } = input.parse(raw);
+      const home = locate(workspace);
+      const place = checkout === undefined ? home : locate(checkout, home);
+      return codeSearch({ run, colgrep }, place, question, signal);
+    }
+  };
+}
+
 // src/deliver/checkout.ts
+import { mkdtemp, readFile, rm as rm2 } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path3 from "node:path";
 class Stop extends Error {
   result;
   constructor(result) {
@@ -102602,7 +103095,7 @@ class Stop extends Error {
     this.result = result;
   }
 }
-function stop(status, code, message) {
+function stop2(status, code, message) {
   throw new Stop({ status, code, message });
 }
 function createTurns() {
@@ -102671,12 +103164,12 @@ class Checkout {
       timeoutSeconds: 30
     });
     if (found.code === 127)
-      stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
+      stop2("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
     if (found.timedOut)
-      stop("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
+      stop2("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
     if (found.code !== 0 || !directory)
-      stop("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`);
+      stop2("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`);
     return new Checkout(run, { ...place, directory }, signal);
   }
   detached() {
@@ -102694,17 +103187,17 @@ class Checkout {
     if (!folder)
       return this.git(args, options);
     try {
-      const trace = `${temporary.directory}/${path2.basename(folder)}/trace`;
+      const trace = `${temporary.directory}/${path3.basename(folder)}/trace`;
       const env = { ...options.env, GIT_TRACE2_EVENT: trace };
       const result = await this.git(args, { ...options, env });
       if (!result.timedOut)
         return result;
-      const waitedFor = await readFile(path2.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
+      const waitedFor = await readFile(path3.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
         return;
       });
       return { ...result, waitedFor };
     } finally {
-      await rm(folder, { recursive: true, force: true }).catch(() => {});
+      await rm2(folder, { recursive: true, force: true }).catch(() => {});
     }
   }
   async read(args) {
@@ -102724,7 +103217,7 @@ class Checkout {
     return this.find(["symbolic-ref", "--quiet", "--short", "HEAD"]);
   }
   async requireBranch() {
-    return await this.branch() ?? stop("blocked", "NO_BRANCH", "The checkout is on a detached commit. Switch to a branch.");
+    return await this.branch() ?? stop2("blocked", "NO_BRANCH", "The checkout is on a detached commit. Switch to a branch.");
   }
   emptyTree() {
     return this.read(["hash-object", "-t", "tree", "--stdin"]);
@@ -102762,7 +103255,7 @@ class Checkout {
       if (remote && await this.commit(`refs/remotes/${remote}/${name}`))
         return name;
     }
-    return stop("blocked", "NO_TARGET", "The target branch is unclear. Name it in `target`.");
+    return stop2("blocked", "NO_TARGET", "The target branch is unclear. Name it in `target`.");
   }
   async changes() {
     const args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames"];
@@ -102772,12 +103265,12 @@ class Checkout {
   async requireClean() {
     const changed = (await this.changes()).filter(({ state }) => state !== "??");
     if (changed.length)
-      stop("blocked", "UNCOMMITTED_CHANGES", `${this.place.directory} has ${changed.length} uncommitted changes.`);
+      stop2("blocked", "UNCOMMITTED_CHANGES", `${this.place.directory} has ${changed.length} uncommitted changes.`);
   }
   async requireIdle() {
     for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"])
       if (await this.commit(name))
-        stop("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of another step (${name}).`);
+        stop2("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of another step (${name}).`);
   }
   async worktrees() {
     const listed = await this.read(["worktree", "list", "--porcelain", "-z"]);
@@ -102868,9 +103361,9 @@ var checkRuns = object({
 async function gh({ run, place, signal }, args, input) {
   const result = await run(place, "gh", args, { signal, timeoutSeconds: 60, input });
   if (result.code === 127)
-    stop("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ""}`.trim());
+    stop2("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ""}`.trim());
   if (result.code === 4 || /gh auth login/.test(result.stderr))
-    stop("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
+    stop2("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
   return result;
 }
 
@@ -102937,8 +103430,8 @@ class GitHub {
     if (found.code === 0)
       return pullRequest.parse(JSON.parse(found.stdout));
     if (/HTTP 404/.test(found.stderr))
-      stop("blocked", "NO_PULL_REQUEST", `${this.repository} has no pull request ${number}, or this login cannot see it.`);
-    stop("failure", "GITHUB_UNAVAILABLE", excerpt(found));
+      stop2("blocked", "NO_PULL_REQUEST", `${this.repository} has no pull request ${number}, or this login cannot see it.`);
+    stop2("failure", "GITHUB_UNAVAILABLE", excerpt(found));
   }
   async mergeable(pr) {
     if (typeof pr.mergeable === "boolean")
@@ -103114,7 +103607,7 @@ async function askPullRequest(caller, { repository, number }, fields) {
   }`;
   const asked = await gh(caller, ["api", "--hostname", "github.com", "graphql", "--input", "-"], JSON.stringify({ query, variables: { owner, name, number } }));
   if (/Could not resolve to a PullRequest/.test(asked.stderr))
-    stop("blocked", "NO_PULL_REQUEST", `${repository} has no pull request ${number}.`);
+    stop2("blocked", "NO_PULL_REQUEST", `${repository} has no pull request ${number}.`);
   if (asked.code !== 0)
     throw new Error(`GitHub request failed: ${excerpt(asked)}`);
   return object({ data: object({ repository: object({ pullRequest: unknown() }) }) }).parse(JSON.parse(asked.stdout)).data.repository.pullRequest;
@@ -103174,7 +103667,7 @@ async function routeTo(checkout, remote, via) {
   const github = await GitHub.of(checkout, remote);
   if (via === "gh") {
     if (!github)
-      stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
+      stop2("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
     await github.requireLogin();
     return { remote, login: await github.login(checkout, remote) };
   }
@@ -103414,7 +103907,7 @@ async function anyPullRequest(github, number, commentsSince) {
   }).catch(() => {
     github.caller.signal.throwIfAborted();
     const name = `${github.repository}#${number}`;
-    stop("failure", "GITHUB_UNAVAILABLE", `GitHub did not answer every request for ${name}.`);
+    stop2("failure", "GITHUB_UNAVAILABLE", `GitHub did not answer every request for ${name}.`);
   });
   const text = shorten(pr.body?.trim() ?? "", shownText);
   return {
@@ -103461,7 +103954,7 @@ async function commentState({ caller, repository }, number, { since: named, ownT
     const latest = earlier.at(-1);
     return {
       lastPush: pushedAt ?? null,
-      new: recent.slice(-shownComments).map((comment) => show(comment, ownText)),
+      new: recent.slice(-shownComments).map((comment) => show2(comment, ownText)),
       ...recent.length > shownComments && { moreNew: recent.length - shownComments },
       earlier: earlier.length,
       ...latest && {
@@ -103474,7 +103967,7 @@ async function commentState({ caller, repository }, number, { since: named, ownT
     return "GITHUB_UNAVAILABLE";
   }
 }
-function show({ author, sameAccount, name, text, code: _, ...comment }, ownText) {
+function show2({ author, sameAccount, name, text, code: _, ...comment }, ownText) {
   return {
     ...comment,
     author: author ?? null,
@@ -103496,9 +103989,9 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
   const paths = requested.map((path) => {
     const clean = (process.platform === "win32" ? path.replaceAll("\\", "/") : path).replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
     if (clean === "." || !clean && path.startsWith("."))
-      stop("blocked", "INVALID_PATH", `Name each file or folder that belongs to the commit. "${path}" would take every change in the checkout.`);
+      stop2("blocked", "INVALID_PATH", `Name each file or folder that belongs to the commit. "${path}" would take every change in the checkout.`);
     if (!clean || /^(?:\/|[a-z]:)/i.test(clean) || clean.split("/").includes(".."))
-      stop("blocked", "INVALID_PATH", `Name files or directories inside the checkout, not ${path}.`);
+      stop2("blocked", "INVALID_PATH", `Name files or directories inside the checkout, not ${path}.`);
     return clean;
   });
   const named = (file) => paths.some((path) => file === path || file.startsWith(`${path}/`));
@@ -103507,7 +104000,7 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
   const before = await staged();
   const others = before.filter(({ path }) => !named(path));
   if (others.length)
-    stop("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${others.map(({ path }) => path).join(", ")}`);
+    stop2("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${others.map(({ path }) => path).join(", ")}`);
   await beforeMutation("stage files");
   const added = await checkout.git(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"], { input: paths.join("\x00"), env: { GIT_LITERAL_PATHSPECS: "1" } });
   if (added.code !== 0) {
@@ -103537,9 +104030,9 @@ function success(data, addedByHooks) {
 }
 async function push(checkout, { target: named, via: via2 }, beforeMutation) {
   const branch = await checkout.requireBranch();
-  const remote = await checkout.remote(branch) ?? stop("blocked", "NO_REMOTE", "The repository has no remote to push to.");
+  const remote = await checkout.remote(branch) ?? stop2("blocked", "NO_REMOTE", "The repository has no remote to push to.");
   if (branch === (named ?? await checkout.target(remote)))
-    stop("blocked", "TARGET_BRANCH", `${branch} is the target branch. Push a working branch.`);
+    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch. Push a working branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
   const route = await routeTo(checkout, remote, via2);
   const before = await remoteHead(checkout, route, branch);
@@ -103549,7 +104042,7 @@ async function push(checkout, { target: named, via: via2 }, beforeMutation) {
   if (before.commit === head)
     return { status: "success", data: { ...data, alreadyPushed: true } };
   if (before.commit && !await checkout.isAncestor(before.commit, head))
-    stop("blocked", "REMOTE_HAS_OTHER_COMMITS", `${remote}/${branch} is at ${before.commit}, which this branch does not contain. Fetch and merge it first.`);
+    stop2("blocked", "REMOTE_HAS_OTHER_COMMITS", `${remote}/${branch} is at ${before.commit}, which this branch does not contain. Fetch and merge it first.`);
   await beforeMutation("push");
   const ref = `refs/heads/${branch}`;
   const pushed = await checkout.git([...route.login, "push", "--porcelain", "--set-upstream", "--", remote, `${ref}:${ref}`], { timeoutSeconds: 180 });
@@ -103570,19 +104063,19 @@ async function openPullRequest2(checkout, input, beforeMutation) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
   const into = input.target ?? await checkout.target(remote);
   if (branch === into)
-    stop("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
+    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
   const existing = await github.pullRequest(branch);
   if (existing?.merged_at && existing.head.sha === head && existing.base.ref === into)
-    stop("blocked", "PR_MERGED", `Pull request ${existing.number} is merged, and ${branch} has no newer commit. To change its title or body, use \`gh pr edit ${existing.number}\`.`);
+    stop2("blocked", "PR_MERGED", `Pull request ${existing.number} is merged, and ${branch} has no newer commit. To change its title or body, use \`gh pr edit ${existing.number}\`.`);
   const pushed = await remoteHead(checkout, { remote, login }, branch);
   if (pushed.failure)
     return { status: "failure", ...pushed.failure };
   if (pushed.commit !== head)
-    stop("blocked", "PUSH_FIRST", `${remote}/${branch} does not have the current commit yet.`);
+    stop2("blocked", "PUSH_FIRST", `${remote}/${branch} does not have the current commit yet.`);
   if (existing?.state === "open") {
     if (input.target && existing.base.ref !== input.target)
-      stop("blocked", "OTHER_TARGET", `The pull request targets ${existing.base.ref}.`);
+      stop2("blocked", "OTHER_TARGET", `The pull request targets ${existing.base.ref}.`);
     const { title, body } = input;
     const same = (title ?? existing.title) === existing.title && body === undefined;
     if (!same) {
@@ -103593,7 +104086,7 @@ async function openPullRequest2(checkout, input, beforeMutation) {
     }
     return { status: "success", data: describe2(await github.reload(existing)) };
   }
-  const title = input.title ?? stop("blocked", "TITLE_REQUIRED", "A new pull request needs a title.");
+  const title = input.title ?? stop2("blocked", "TITLE_REQUIRED", "A new pull request needs a title.");
   await beforeMutation("open a pull request");
   const created = await github.create({
     ...{ head: branch, base: into, title },
@@ -103607,7 +104100,7 @@ async function openPullRequest2(checkout, input, beforeMutation) {
 async function comment2(checkout, { name, body, pullRequest }, beforeMutation) {
   const branch = await checkout.branch();
   const { github } = await requireGitHub(checkout, branch);
-  const number = pullRequest ?? (branch ? (await github.pullRequest(branch))?.number : undefined) ?? stop("blocked", "NO_PULL_REQUEST", `${branch ?? "This checkout"} has no pull request. Open one, or name its number.`);
+  const number = pullRequest ?? (branch ? (await github.pullRequest(branch))?.number : undefined) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch ?? "This checkout"} has no pull request. Open one, or name its number.`);
   const find = () => findNamed(checkout, { repository: github.repository, number }, name);
   const text = body.replaceAll(`\r
 `, `
@@ -103631,8 +104124,8 @@ async function comment2(checkout, { name, body, pullRequest }, beforeMutation) {
   return written && isCurrent(written) ? done(change, written.url) : refused(sent, "COMMENT_NOT_WRITTEN");
 }
 async function requireGitHub(checkout, branch) {
-  const remote = await checkout.remote(branch) ?? stop("blocked", "NO_REMOTE", "The repository has no remote.");
-  const github = await GitHub.of(checkout, remote) ?? stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
+  const remote = await checkout.remote(branch) ?? stop2("blocked", "NO_REMOTE", "The repository has no remote.");
+  const github = await GitHub.of(checkout, remote) ?? stop2("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
   return { remote, login: await github.login(checkout, remote), github };
 }
 function refused(result, code) {
@@ -103643,20 +104136,20 @@ async function merge2(checkout, input, beforeMutation) {
   const branch = await checkout.requireBranch();
   const head = await checkout.read(["rev-parse", "HEAD"]);
   if (head !== input.head)
-    stop("blocked", "HEAD_CHANGED", `${branch} is at ${head}, not at the commit you verified.`);
+    stop2("blocked", "HEAD_CHANGED", `${branch} is at ${head}, not at the commit you verified.`);
   const hasRemote = Boolean(await checkout.read(["remote"]));
   return hasRemote ? mergePullRequest(checkout, branch, input, beforeMutation) : mergeLocally(checkout, branch, input, beforeMutation);
 }
 async function mergePullRequest(checkout, branch, { head, message, target: named }, beforeMutation) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
-  let pr = await github.pullRequest(branch) ?? stop("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with \`pr\`.`);
+  let pr = await github.pullRequest(branch) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with \`pr\`.`);
   if (pr.head.sha !== head)
-    stop("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}.`);
+    stop2("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}.`);
   if (named && pr.base.ref !== named)
-    stop("blocked", "OTHER_TARGET", `The pull request targets ${pr.base.ref}.`);
+    stop2("blocked", "OTHER_TARGET", `The pull request targets ${pr.base.ref}.`);
   if (!pr.merged_at) {
     if (pr.state === "closed")
-      stop("blocked", "PR_CLOSED", `Pull request ${pr.number} was closed without merging.`);
+      stop2("blocked", "PR_CLOSED", `Pull request ${pr.number} was closed without merging.`);
     const wasDraft = pr.draft;
     if (wasDraft) {
       await beforeMutation("mark the pull request ready");
@@ -103714,14 +104207,14 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
 async function mergeLocally(checkout, branch, { head, message, target: named }, beforeMutation) {
   const into = named ?? await checkout.target(undefined);
   if (branch === into)
-    stop("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
-  const tip = await checkout.commit(`refs/heads/${into}`) ?? stop("blocked", "NO_TARGET", `There is no local branch ${into}.`);
+    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
+  const tip = await checkout.commit(`refs/heads/${into}`) ?? stop2("blocked", "NO_TARGET", `There is no local branch ${into}.`);
   const finish = async (data) => merged(data, await cleanUp((attempt) => attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation))));
   if (await checkout.isAncestor(head, tip))
     return finish({ commit: tip, target: into, alreadyMerged: true });
   const preview = await checkout.git(["merge-tree", "--write-tree", "--name-only", tip, head]);
   if (preview.code !== 0)
-    stop("blocked", "MERGE_CONFLICT", `Merge ${into} into ${branch} first.
+    stop2("blocked", "MERGE_CONFLICT", `Merge ${into} into ${branch} first.
 ${excerpt(preview)}`);
   const tree = preview.stdout.split(`
 `)[0];
@@ -103779,7 +104272,7 @@ async function checkoutFor(checkout, into, start, beforeMutation) {
   const args = exists || !start ? [into] : ["--create", into, "--track", start];
   const switched = await checkout.git(["switch", "--quiet", "--no-overwrite-ignore", ...args]);
   if (switched.code !== 0)
-    stop("failure", "SWITCH_FAILED", excerpt(switched));
+    stop2("failure", "SWITCH_FAILED", excerpt(switched));
   return checkout;
 }
 async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking) {
@@ -103822,8 +104315,8 @@ function merged(data, left) {
 }
 
 // src/dev-routines/list.ts
-import { access, readdir, readFile as readFile2 } from "node:fs/promises";
-import path3 from "node:path";
+import { access, readdir as readdir2, readFile as readFile2 } from "node:fs/promises";
+import path4 from "node:path";
 var levels = ["full", "signatures", "names"];
 async function listDevRoutines({
   run,
@@ -103867,7 +104360,7 @@ The list is cut here. A filter shows the rest.`,
   };
 }
 async function checkoutRoot(place) {
-  const { dirname } = place.distro ? path3.posix : path3;
+  const { dirname } = place.distro ? path4.posix : path4;
   let { directory } = place;
   for (;; ) {
     const here = { ...place, directory };
@@ -103880,14 +104373,14 @@ async function checkoutRoot(place) {
   }
 }
 function relative(place, target) {
-  return (place.distro ? path3.posix : path3).relative(place.directory, target).replaceAll(path3.sep, "/");
+  return (place.distro ? path4.posix : path4).relative(place.directory, target).replaceAll(path4.sep, "/");
 }
 var inFolder = (folder) => folder ? `, in ${folder}/` : "";
 async function sourcesIn(run, root, folder, signal) {
   let files = [];
   let just;
   try {
-    files = await readdir(hostPath(root, folder));
+    files = await readdir2(hostPath(root, folder));
   } catch (error) {
     const title = folder ? `${folder}/justfile` : "justfile";
     if (!isMissing(error))
@@ -103897,7 +104390,7 @@ async function sourcesIn(run, root, folder, signal) {
   if (justfile)
     just = await justSource(run, root, folder, signal, justfile);
   const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 && !entry.folder.startsWith("..") ? [entry.folder] : []);
-  const manager = managerOf(files) ?? (folder ? managerOf(await readdir(hostPath(root, "")).catch(() => [])) : undefined) ?? "npm";
+  const manager = managerOf(files) ?? (folder ? managerOf(await readdir2(hostPath(root, "")).catch(() => [])) : undefined) ?? "npm";
   const [agents, ...packages] = await Promise.all([
     agentSource(root, folder),
     ...[folder, ...modules].map((name) => packageSource(root, name, manager))
@@ -103908,7 +104401,7 @@ function managerOf(files) {
   return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
 }
 async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path3.posix : path3).join(place.directory, name);
+  const join = (place, name) => (place.distro ? path4.posix : path4).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
   const title = folder ? `${folder}/${justfile}` : justfile;
   const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
@@ -103969,7 +104462,7 @@ function parseJustList(list, folder, moduleFiles) {
       entries.push({
         ...{ kind: "module", depth },
         text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path3.posix.join(folder, ...modules)
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path4.posix.join(folder, ...modules)
       });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
@@ -104015,7 +104508,7 @@ async function agentSource(root, folder) {
   const title = folder ? `${folder}/agents/dev/` : "agents/dev/";
   let files;
   try {
-    files = await readdir(hostPath(root, title), { withFileTypes: true });
+    files = await readdir2(hostPath(root, title), { withFileTypes: true });
   } catch (error) {
     return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
   }
@@ -104104,7 +104597,7 @@ function render(source, level) {
 }
 
 // src/dev-routines/tool.ts
-var input = strictObject({
+var input2 = strictObject({
   checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
   filter: string2().min(1).optional().describe("Keep the dev routines whose name, parameters, comment, group or source contain this text.")
 });
@@ -104112,10 +104605,10 @@ function createDevRoutinesTool(run) {
   return {
     name: "dev_routines_list",
     description: "Returns the repository's dev routines as text: `just` recipes with parameters, comments, " + "groups and modules, package scripts, and the scripts in `agents/dev/`, with the command " + "that runs them from this session and the file that defines them. Call it before you write " + "a script or a long shell command, and when the list from the session start is gone or you " + "need a filter. It beats reading the files yourself: modules are resolved, private recipes " + "are hidden, and no code of the repository runs. It only lists. Start a dev routine with " + "your shell tool.",
-    inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { checkout, filter } = input.parse(raw);
+      const { checkout, filter } = input2.parse(raw);
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
       const list = await listDevRoutines({ run, place, signal, filter });
@@ -104126,12 +104619,12 @@ function createDevRoutinesTool(run) {
 
 // src/files/tool.ts
 import { execFile } from "node:child_process";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash as createHash2, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isUtf8 } from "node:buffer";
 import { constants, existsSync } from "node:fs";
 import { open as open2, stat } from "node:fs/promises";
 import { totalmem } from "node:os";
-import path4 from "node:path";
+import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/files/inspect/token-estimation.ts
@@ -104180,7 +104673,7 @@ var CURSOR_SPACE = 128;
 var MEGABYTE = 1024 * 1024;
 var SMALL = { megabytes: 1024, seconds: 10 };
 var LARGE = { megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)), seconds: 60 };
-var LARGEST = {
+var LARGEST2 = {
   json: 400 * MEGABYTE,
   jsonl: 400 * MEGABYTE,
   csv: 400 * MEGABYTE,
@@ -104191,7 +104684,7 @@ var LARGEST = {
 };
 var selectors = array(string2().min(1).max(MAX_INSPECT_SELECTOR_LENGTH)).min(1).max(MAX_INSPECT_SELECTORS);
 var line = int().min(1);
-var input2 = strictObject({
+var input3 = strictObject({
   file: string2().min(1).describe("Path of the file, relative to the project directory or absolute."),
   mode: _enum(["auto", "structure", "get", "select", "find", "profile", "aggregate"]).optional().describe("Needed only for `structure` (shape without values), `select` (rows that a filter accepts, " + "with `fields`), `profile` (missing, empty, distinct and common values, numbers) and " + "`aggregate` (count, min, max, sum, mean). Otherwise it follows from the other inputs."),
   paths: selectors.optional().describe('What to read: `jobs.test.steps[0]`, `packages["node_modules/yaml"].version`, ' + "`package[name=pydantic].version`, with `*` for every key or item. Each line of JSONL is " + "`$[n]`, each row of CSV `$.rows[n]`. With select and aggregate also a filter, as in " + '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`.'),
@@ -104230,7 +104723,7 @@ function formatOf(file, bytes, override) {
     return override;
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
     return "toml";
-  switch (path4.extname(file).toLowerCase()) {
+  switch (path5.extname(file).toLowerCase()) {
     case ".json":
       return "json";
     case ".jsonl":
@@ -104340,7 +104833,7 @@ function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) 
   const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL;
   return new Promise((resolve) => {
     const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", worker], {
-      cwd: path4.dirname(worker),
+      cwd: path5.dirname(worker),
       env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
       timeout: Math.min(seconds, mostSeconds) * 1000,
       maxBuffer: MAX_RESPONSE_BYTES + 512,
@@ -104424,8 +104917,8 @@ function createFileInspectTool({
     };
     const parse = async () => {
       signal.throwIfAborted();
-      const snapshot = await readSnapshot(file, where, LARGEST[format]);
-      const content = createHash("sha256").update(snapshot.bytes).digest("base64url");
+      const snapshot = await readSnapshot(file, where, LARGEST2[format]);
+      const content = createHash2("sha256").update(snapshot.bytes).digest("base64url");
       const scope = JSON.stringify([where, snapshot.stamp, content, options, csv]);
       const offset = pageOffset(secret, scope, cursor);
       const request = { options: { ...options, offset }, csv };
@@ -104461,10 +104954,10 @@ function createFileInspectTool({
   return {
     name: "file_inspect",
     description: "Explores a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, also a huge one, without " + `reading it whole. With only \`file\`, a file under ${WHOLE.toLocaleString("en-US")} ` + "characters comes back whole, and a larger one as an overview: its fields, counts and the " + "paths to use next, or the headings of Markdown. Then read exact values with `paths`, " + "search with `match`, filter rows with mode `select`, and summarize with `profile` or " + "`aggregate`. Answers are JSON and name the source lines. Use it in place of jq, yq, " + "xmllint or a script, and in place of reading a large file. It never writes. To edit a " + "file, Read it first, as editing requires.",
-    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const request = input2.parse(raw);
+      const request = input3.parse(raw);
       if (active >= MAX_WORKERS)
         return "file_inspect is busy with other files. Try again.";
       active++;
@@ -104485,9 +104978,9 @@ function createFileInspectTool({
 import { stat as stat2 } from "node:fs/promises";
 
 // src/worktree/tools.ts
-import { lstat, readdir as readdir2, rmdir } from "node:fs/promises";
-import { homedir } from "node:os";
-import path5 from "node:path";
+import { lstat, readdir as readdir3, rmdir } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import path6 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
   base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
@@ -104539,24 +105032,24 @@ async function create(checkout, { branch, base, via: via2 }, start = (on, remote
   const { join, basename } = rules(place);
   const worktrees = await checkout.worktrees();
   const directory = join(await worktreesRoot(checkout), basename(worktrees[0].directory), ...branch.split("/"));
-  const around = worktrees.find((worktree) => within(place, directory, worktree.directory));
+  const around = worktrees.find((worktree) => within2(place, directory, worktree.directory));
   if (around)
-    stop("blocked", "INSIDE_CHECKOUT", `${directory} would lie inside ${around.directory}.`);
+    stop2("blocked", "INSIDE_CHECKOUT", `${directory} would lie inside ${around.directory}.`);
   const onDisk = () => lstat(hostPath({ ...place, directory })).catch(() => {
     return;
   });
   if (await onDisk())
-    stop("blocked", "PATH_TAKEN", `${directory} exists already.`);
+    stop2("blocked", "PATH_TAKEN", `${directory} exists already.`);
   const remote = await checkout.remote();
   const exists = async () => {
     for (const ref of [`refs/heads/${branch}`, remote && `refs/remotes/${remote}/${branch}`])
       if (ref && await checkout.commit(ref))
-        stop("blocked", "BRANCH_EXISTS", `${branch} exists already (${ref}).`);
+        stop2("blocked", "BRANCH_EXISTS", `${branch} exists already (${ref}).`);
   };
   await exists();
   const from = base === undefined ? await start(checkout, remote) : { name: base };
   await exists();
-  const commit = await checkout.commit(from.ref ?? `refs/heads/${from.name}`) ?? await checkout.commit(from.ref ?? from.name) ?? stop("blocked", "NO_BASE", `${from.name} names no commit here.`);
+  const commit = await checkout.commit(from.ref ?? `refs/heads/${from.name}`) ?? await checkout.commit(from.ref ?? from.name) ?? stop2("blocked", "NO_BASE", `${from.name} names no commit here.`);
   const added = await checkout.git(["worktree", "add", "--quiet", "--no-track", "-b", branch, "--", directory, commit], { timeoutSeconds: 180 });
   const problem = added.timedOut ? "Git did not finish in time." : added.code !== 0 && excerpt(added);
   const listed = await isListed(checkout, (worktree) => worktree.branch === branch);
@@ -104596,7 +105089,7 @@ async function newestTarget(checkout, remote, via2, timeoutSeconds = 120) {
   });
   if (fetched.code !== 0) {
     const { code, message } = unreachable(route, fetched);
-    stop("failure", code, `${message}
+    stop2("failure", code, `${message}
 To start without a fetch, name a \`base\`.`);
   }
   return { name: `${remote}/${target}`, ref: `refs/remotes/${remote}/${target}` };
@@ -104608,14 +105101,14 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path5.join(homedir(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path6.join(homedir2(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
     root = told.stdout;
   }
   if (!rules(place).isAbsolute(root))
-    stop("blocked", "INVALID_ROOT", `AGENT_WORKTREES must be an absolute path, not "${root}".`);
+    stop2("blocked", "INVALID_ROOT", `AGENT_WORKTREES must be an absolute path, not "${root}".`);
   return root;
 }
 var caches = new Set([
@@ -104630,42 +105123,42 @@ function canBeRebuilt(ignored) {
 }
 async function remove(run, place, session, { target, discard }, signal) {
   if (!rules(place).isAbsolute(place.directory))
-    stop("blocked", "INVALID_PATH", "Name the worktree by its absolute path.");
+    stop2("blocked", "INVALID_PATH", "Name the worktree by its absolute path.");
   const checkout = await Checkout.open(run, place, signal);
   const { directory } = checkout.place;
   const below = await run(place, "git", ["rev-parse", "--show-prefix"], {
     ...{ signal, timeoutSeconds: 30 }
   });
   if (below.code !== 0 || below.stdout.trim())
-    stop("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
+    stop2("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
   const main = worktrees[0].directory;
-  if (within(place, main, directory))
-    stop("blocked", "MAIN_CHECKOUT", `${directory} is the main checkout, not a worktree.`);
-  const inner = worktrees.find((other) => other.directory !== directory && within(place, other.directory, directory));
+  if (within2(place, main, directory))
+    stop2("blocked", "MAIN_CHECKOUT", `${directory} is the main checkout, not a worktree.`);
+  const inner = worktrees.find((other) => other.directory !== directory && within2(place, other.directory, directory));
   if (inner)
-    stop("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
+    stop2("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
   if (session && samePlace(session, place)) {
     const here = await Checkout.open(run, session, signal).catch((error) => {
       if (error instanceof Stop && error.result.code !== "GIT_NO_ANSWER")
         return { place: session };
       throw error;
     });
-    if (within(place, here.place.directory, directory))
-      stop("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
+    if (within2(place, here.place.directory, directory))
+      stop2("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
   }
   await checkout.requireIdle();
   const merged = await requireMerged(checkout, target);
   const { changed, overlooked, ignored } = await unsaved(checkout);
   if (changed.length)
-    stop("blocked", "UNCOMMITTED_CHANGES", `${directory} has uncommitted files: ${some(changed)}. Commit or move them first.`);
+    stop2("blocked", "UNCOMMITTED_CHANGES", `${directory} has uncommitted files: ${some(changed)}. Commit or move them first.`);
   if (overlooked.length)
-    stop("blocked", "OVERLOOKED_FILES", `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`);
+    stop2("blocked", "OVERLOOKED_FILES", `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`);
   const bare = (file) => file.replace(/\/$/, "");
   const named = new Set(discard.map(bare));
   const unnamed = ignored.filter((file) => !named.has(bare(file)));
   if (unnamed.length)
-    stop("blocked", "IGNORED_FILES", `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name each of them in \`discard\`.`);
+    stop2("blocked", "IGNORED_FILES", `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name each of them in \`discard\`.`);
   const { branch, head, into } = merged;
   const home = await checkout.at(main);
   const removed = await home.git(["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "--", directory], { timeoutSeconds: 180 });
@@ -104674,7 +105167,7 @@ async function remove(run, place, session, { target, discard }, signal) {
     const listed = await isListed(home, (other) => other.directory === directory);
     if (listed && !removed.timedOut)
       return { status: "failure", code: "NOT_REMOVED", message: excerpt(removed) };
-    const left = await readdir2(hostPath(checkout.place)).catch(() => {
+    const left = await readdir3(hostPath(checkout.place)).catch(() => {
       return;
     });
     if (listed !== false || left?.length !== 0) {
@@ -104718,7 +105211,7 @@ async function removeEmptyParents(checkout, directory) {
     return [];
   const repository = join(root, basename(worktrees[0].directory));
   const removed = [];
-  for (let folder = dirname(directory);relative(repository, folder) && within(place, folder, repository); folder = dirname(folder)) {
+  for (let folder = dirname(directory);relative(repository, folder) && within2(place, folder, repository); folder = dirname(folder)) {
     const gone = await rmdir(hostPath({ ...place, directory: folder })).then(() => true, () => false);
     if (!gone)
       break;
@@ -104731,8 +105224,8 @@ async function isEmpty(file) {
     const found = await lstat(file);
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
-    for (const name of await readdir2(file))
-      if (!await isEmpty(path5.join(file, name)))
+    for (const name of await readdir3(file))
+      if (!await isEmpty(path6.join(file, name)))
         return false;
     return true;
   } catch {
@@ -104743,7 +105236,7 @@ async function unsaved(checkout) {
   const list = async (args) => {
     const result = await checkout.git(args, { timeoutSeconds: 120 });
     if (result.code !== 0)
-      stop("failure", "STATUS_FAILED", excerpt(result) || "Git did not list the files in time.");
+      stop2("failure", "STATUS_FAILED", excerpt(result) || "Git did not list the files in time.");
     return result.stdout.split("\x00").filter(Boolean);
   };
   const entries = await list([
@@ -104767,7 +105260,7 @@ async function requireMerged(checkout, named) {
   const refs = [`refs/heads/${into}`, ...remote ? [`refs/remotes/${remote}/${into}`] : []];
   const known = await Promise.all(refs.map((ref) => checkout.commit(ref)));
   if (!known.some(Boolean))
-    stop("blocked", "NO_TARGET", `There is no branch ${into}.`);
+    stop2("blocked", "NO_TARGET", `There is no branch ${into}.`);
   for (const [index, ref] of refs.entries())
     if (known[index] && await checkout.isAncestor(head, known[index]))
       return { branch, head, into, by: ref.replace(/^refs\/(?:heads|remotes)\//, "") };
@@ -104782,15 +105275,15 @@ async function requireMerged(checkout, named) {
       problem = " GitHub could not be asked for a merged pull request.";
     }
   }
-  return stop("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
+  return stop2("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
 }
 function rules(place) {
-  return place.distro ? path5.posix : path5;
+  return place.distro ? path6.posix : path6;
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
 }
-function within(place, directory, folder) {
+function within2(place, directory, folder) {
   const { relative, isAbsolute, sep } = rules(place);
   const way = relative(folder, directory);
   return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
@@ -104807,9 +105300,9 @@ function some(files) {
 }
 
 // src/repository/agents.ts
-import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
-import { homedir as homedir2 } from "node:os";
-import path6 from "node:path";
+import { readdir as readdir4, readFile as readFile3 } from "node:fs/promises";
+import { homedir as homedir3 } from "node:os";
+import path7 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -104819,8 +105312,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path6.join(homedir2(), ".claude");
-  const folders = [{ directory: path6.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path7.join(homedir3(), ".claude");
+  const folders = [{ directory: path7.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -104831,8 +105324,8 @@ async function sessionFolders(run, place, signal) {
       });
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
-    for (const user of await readdir3(users).catch(() => []))
-      folders.push({ directory: path6.join(users, user, ".claude", "sessions"), local: false });
+    for (const user of await readdir4(users).catch(() => []))
+      folders.push({ directory: path7.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -104845,10 +105338,10 @@ async function busyAgents(folders, ownSession) {
   }));
 }
 async function busyIn({ directory, local }) {
-  const files = (await readdir3(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
+  const files = (await readdir4(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile3(path6.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile3(path7.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -105003,7 +105496,7 @@ async function agentLines(checkout, now, session, folders) {
   ]);
   if (!agents.length)
     return [];
-  const isHere = (directory) => worktrees.some((worktree) => within(place, directory, worktree.directory));
+  const isHere = (directory) => worktrees.some((worktree) => within2(place, directory, worktree.directory));
   const sorted = [
     ...agents.filter(({ directory }) => isHere(directory)),
     ...agents.filter(({ directory }) => !isHere(directory))
@@ -105117,7 +105610,7 @@ function failed(message) {
 // src/web/searxng.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { existsSync as existsSync2 } from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
@@ -105129,9 +105622,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync2(path7.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path7.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync2(path7.join(folder, name))));
+    return existsSync2(path8.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path8.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync2(path8.join(folder, name))));
 }
 var startLimit = 20 * 60000;
 function createSearxng({
@@ -105489,7 +105982,7 @@ None of ${named} occurs in its ${count2(item.text.length)} characters.`;
   const parts = [];
   let size = 0;
   for (const [shown, [from, to]] of excerpts.entries()) {
-    const text = lines.slice(from, to + 1).map((line, offset) => clip(line, matched.has(from + offset) ? wanted : [])).join(`
+    const text = lines.slice(from, to + 1).map((line, offset) => clip2(line, matched.has(from + offset) ? wanted : [])).join(`
 `);
     if (size + text.length > FOUND && parts.length > 0) {
       parts.push(`… and ${count2(excerpts.length - shown)} more excerpts. Name a narrower text.`);
@@ -105503,7 +105996,7 @@ ${text}`);
 ${tally.join(", ")}.`, ...parts].join(`
 `);
 }
-function clip(line, wanted) {
+function clip2(line, wanted) {
   const limit = wanted.length ? 800 : 300;
   if (line.length <= limit)
     return line;
@@ -105691,6 +106184,7 @@ var instructions = [
   "- Before you write a script or a long shell command, read the dev routines shown at session start, or call dev_routines_list. Run an existing dev routine when one fits.",
   "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
+  "- Before you rename something or change a term everywhere, use code_search in place of rg, grep and git grep. It lists every line with the name in any spelling, and places about the same thing in other words, which a text search cannot find. With only a meaning, it finds code whose name you do not know.",
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
   "- For a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, above all a large one, use file_inspect in place of jq, yq, a script or reading it whole. It shows what is inside, reads exact values and sections, searches, filters and counts."
 ].join(`
@@ -107212,6 +107706,7 @@ else {
       ...createWorktreeTools({ run, inTurn }),
       createDevRoutinesTool(run),
       createFileInspectTool(),
+      createCodeSearchTool(run),
       ...web ? createWebTools(createSearxng({ run })) : []
     ],
     workspace,
@@ -107268,7 +107763,7 @@ async function answerWorktreeHook(event) {
   for await (const text of process.stdin.setEncoding("utf8"))
     input += text;
   if (event === "remove")
-    process.chdir(homedir3());
+    process.chdir(homedir4());
   const { code, stdout, stderr } = await worktreeHook(run, event, input);
   process.stderr.write(stderr);
   process.stdout.write(stdout);

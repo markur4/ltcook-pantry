@@ -44,6 +44,13 @@ leads nowhere come from the pantry's earlier `file_inspect`, which was new code 
 versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect.ts`, and
 `tests/file-inspect-pantry.test.ts` continues its tests. JSONL is new.
 
+`src/code-search/` is new code with two parts from LTCook's `runtime/src/repository/`: the
+messages by which it recognizes a damaged ColGREP index, and the list of files that often
+hold secrets. The way it calls ColGREP and the private folder for the index follow LTCook
+too. LTCook gave ColGREP whole files and kept snapshots of them in generations. The pantry
+gives it functions and sections, whose file names change with their content, so it needs no
+snapshots.
+
 `src/web/` is new code. The tool names, the limit of four queries and the stored answers
 that later calls read in parts come from LTCook's `runtime/src/tools/web.ts`, and the
 pinned SearXNG image from its `containers/compose.yaml`. LTCook reaches SearXNG through a

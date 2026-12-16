@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Puts a real repository into the empty workspace, in the state before one of its commits.
+# The history goes, because it holds the answer. The remote stays, because code_search finds
+# its index by it.
+before_commit() {
+  local address="https://github.com/$1"
+  git init -q -b main
+  git fetch -q --depth 2 "$address" "$2"
+  git checkout -q --detach "$2~1"
+  rm -rf .git
+  git init -q -b main
+  git remote add origin "$address"
+  git config user.name "Clerk"
+  git config user.email "clerk@example.invalid"
+  git config commit.gpgsign false
+  git add -A
+  git commit -q -m "Start"
+  ready_index
+}
+
+# Every run has an empty home folder, so ColGREP would download its model and index the
+# repository each time. In daily use both are there after the first question. So all runs
+# share them, and they are complete before the agent starts.
+ready_index() {
+  local home shared name
+  home="$(dirname "$PWD")"
+  shared="$(dirname "$(dirname "$home")")/search-cache"
+  mkdir -p "$home/.cache"
+  for name in colgrep huggingface ltcook-pantry; do
+    mkdir -p "$shared/$name"
+    ln -s "$shared/$name" "$home/.cache/$name"
+  done
+  env -u HF_HOME -u XDG_CACHE_HOME HOME="$home" \
+    bun "$(dirname "${BASH_SOURCE[0]}")/index.ts" "$PWD"
+}
