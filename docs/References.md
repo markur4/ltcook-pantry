@@ -49,7 +49,9 @@ work. Update this page in the same change that closes an issue.
 | `git_worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
 | Worktree hook command | Pantry, for Claude Code settings | Ready | Gives Claude Code's own worktrees the rules of the two tools, when the user's settings name it. | Not compared. It is a second way to reach the two tools above. The plugin registers no hook, because a hook replaces Claude Code's way for everybody. |
 | `file_inspect` | Both. The pantry's is LTCook's `ltcook_explore_file`, adapted | Ready, [to be counted](https://github.com/markur4/ltcook-pantry/issues/65) | Shows how a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file is built, reads exact values and sections, searches, filters, profiles and aggregates. Answers name the source lines. | The largest files that worked took 3 to 14 seconds. For one known value, Grep with the right pattern has fewer characters ([results](../evals/RESULTS.md#file-explorer-from-ltcook-2026-12-15)). Whether agents choose it is not counted. They ignored a smaller, earlier version ([decision](Design.md#explore-structured-files-with-ltcooks-file-explorer)). |
-| `web_search`, `web_fetch`, `web_content`, `web_verify` | Pantry. LTCook has `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Ready | Search through SearXNG, which the server starts in a container when no address is set, read pages as Markdown, read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
+| `web_search`, `web_fetch`, `web_content`, `web_verify` | Both, LTCook's code since 0.25.0: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content`. `web_verify` is the pantry's | Ready | Search through SearXNG and read pages as Markdown, with Crawl4AI where they need a browser. The server starts both in containers when no address is set. Read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
+| `web_code_search`, `web_code_fetch` | Both, LTCook's `codesearch` and `codefetch` | Ready | Find code in public repositories through grep.app, and read a file from GitHub. | Not compared. LTCook offered them by default ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). |
+| `web-lookup`, `web-explore` skills | Both, LTCook's `ltcook-lookup` and `ltcook-explore` | Ready | Say how to check one known source, and how to compare several when the question is open. | Not compared. |
 | `web-researcher` subagent | Pantry, Claude Code only. LTCook has none | Ready | Researches a question with the four web tools and answers with each fact's address and a quote that `web_verify` found in the page. | Answered 9 of 9 questions, as Claude Code's general-purpose subagent with WebFetch did, for 7.5 instead of 17.9 ct on Haiku 5.5, one run each ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)). |
 
 LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's six tools cover
@@ -108,11 +110,11 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 
 | Program | Needed for |
 | --- | --- |
-| Node.js 22 or newer | Every tool and the session-start hook |
+| Node.js 22.19 or newer | Every tool and the session-start hook |
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the dev routine list |
-| podman or Docker, or the address of a SearXNG instance | The four web tools. Without one of them, the server leaves the web tools out. |
+| podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the server leaves the web tools out. Crawl4AI needs podman or Docker, or its own address. |
 
 For a repository in WSL, install them inside WSL. Node.js inside WSL is optional. With it,
 commands that Windows sends there run through one
@@ -130,7 +132,7 @@ the `PATH` that Windows gives it.
 
 | Part | Claude Code | Codex | Pi |
 | --- | --- | --- | --- |
-| `design`, `plan`, `goal` and `glossary` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
+| `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | Deliver, worktree and web tools, `dev_routines_list` and `file_inspect` | Yes | Tried with `git_deliver_status` and `dev_routines_list` only | No |
 | Dev routine list and repository state at session start | Yes | Not tested | No |
 | `web-researcher` subagent | Yes | No | No |
@@ -160,10 +162,12 @@ defaults to `main`.
 | `git_worktree_remove` | `checkout`\*, `target`, `discard` with the ignored files that may go | The folder and its local branch |
 | `dev_routines_list` | `checkout`, `filter` | No |
 | `file_inspect` | `file`\*, `paths`, `match`, `section`, `lines`, `mode`, `fields`, `depth`, `limit`, `maxOutputTokens`, `cursor`, and `options` with `format`, `document` for YAML, and `delimiter`, `header` and `numericColumns` for CSV ([examples](How-To-User-Guides.md#explore-a-large-structured-file)) | No |
-| `web_search` | `queries`\*, one to four, `language`, which defaults to `en`, `results` per query, 8 by default and 20 at most | No. The first call can start a container. |
-| `web_fetch` | `url`\*, `find` with up to five texts | No |
-| `web_content` | `id`\* such as `s1` or `p2`, `offset`, `limit`, `find` | No |
+| `web_search` | `queries`\*, one to four, `language`, which defaults to `en`, `results` per query, 8 by default and 20 at most, `recencyFilter` with `day`, `week`, `month` or `year`, `domainFilter` with up to 20 sites, `includeContent` | No. The first call can start a container. |
+| `web_fetch` | `url` or `urls` with up to five, `mode` with `readable` or `raw`, `find` with up to ten texts, `findMode` with `case-insensitive`, `exact` or `fuzzy` | No. A page that needs a browser can start a container. |
+| `web_content` | `id`\* such as `s1` or `p2`, `queryIndex` for one query of a search, `offset`, `limit`, `find`, `findMode` | No |
 | `web_verify` | `quotes`\*, one to ten, each with the `id` of its page and the `quote` | No |
+| `web_code_search` | `query`\*, `regex`, `caseSensitive`, `wholeWords`, `repo`, `path`, `lang` | No. The query goes to grep.app. |
+| `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
 
 A change of Deliver or of a worktree answers with a `status`. `success` carries the
 result. `blocked` and `failure` carry a code and mostly a message, and nothing was changed.
@@ -182,7 +186,11 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `AGENT_WORKTREES` | Absolute path of the folder for [worktrees](Explanations.md#worktrees). For a repository in WSL, a session on Windows asks `sh` in the distribution, which does not read `.bashrc` or `.zshrc`. | `~/_WORKTREES` |
-| `PANTRY_SEARXNG_URL` | Address of your own SearXNG instance. Its settings must allow the JSON format in `search.formats`. The pantry then starts no container. | Not set |
+| `PANTRY_SEARXNG_URL` | Address of your own SearXNG instance. Its settings must allow the JSON format in `search.formats`. The pantry then starts no container for it. | Not set |
+| `PANTRY_CRAWL4AI_URL` | Address of your own Crawl4AI, or `off`. The pantry then starts no container for it. | Not set |
+| `CRAWL4AI_API_TOKEN` | Token of the Crawl4AI at that address. The pantry's own container gets a random one. | Not set |
+| `PANTRY_WEB_ALLOW_RANGES` | Private address ranges that `web_fetch` may read, separated by commas, such as `127.0.0.0/8`. | None |
+| `PANTRY_PUBLIC_CODE_SEARCH` | `off` removes `web_code_search` and `web_code_fetch`. | On |
 | `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
 
 ## Commands of the server
@@ -208,11 +216,14 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | `file_inspect`, largest file | 400 MiB for JSON, JSONL and CSV, 100 MiB for XML, and 20 MiB for YAML, TOML and Markdown. JSONL and CSV that hold only small values need too much memory near 400 MiB. 200 MiB worked. |
 | `file_inspect`, several files at once | Files above 2 MiB are read and parsed one after the other. |
 | `file_inspect`, parser | 10 seconds and 1 GB of memory for a file up to 2 MiB. Above that 60 seconds, and 6 GB or half of the computer's memory, whichever is less. A TOML file of 20 MiB needed 4.6 GB. |
-| Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 40,000. |
-| Matches of `find` | About 8,000 characters |
-| Stored web answers | The newest 50, until the server stops |
+| Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 100,000. Several pages in one call share the 6,000, with at least 1,500 each. |
+| Texts for `find` | Ten, with 500 characters each |
+| Matches of `find` | About 8,000 characters, and 20,000 in the modes `exact` and `fuzzy` |
+| Stored web answers | The newest 200, until the server stops |
 | A quote for `web_verify` | At least three words |
-| SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. The first search waits up to 60 seconds for it to answer. |
+| SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. The first search waits up to 60 seconds for it to answer. A SearXNG on `127.0.0.1` that you named gets 10 seconds to become ready. |
+| Crawl4AI container | Named `pantry-crawl4ai`, answers on `127.0.0.1:11236` and reads two pages at a time. A page waits up to 50 seconds for it. The image is `localhost/pantry-crawl4ai:0.9.0-1`. |
+| File for `web_code_fetch` | 2 MiB, text only |
 
 <br>
 

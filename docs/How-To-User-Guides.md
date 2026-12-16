@@ -19,6 +19,7 @@
   - [See the repository's dev routines](#see-the-repositorys-dev-routines)
   - [Explore a large structured file](#explore-a-large-structured-file)
   - [Search and read the web](#search-and-read-the-web)
+  - [Find public code](#find-public-code)
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
   - [Add a language server for common names](#add-a-language-server-for-common-names)
 - [Work with the methods](#work-with-the-methods)
@@ -76,7 +77,7 @@ These steps are for Claude Code:
 3. Ask the session which command runs the checks. It can answer from the list of
    dev routines that the plugin put into its context, without calling a tool.
 4. Ask which pantry tools it has. It names the six `git_deliver_*` tools, the two
-   `git_worktree_*` tools, `dev_routines_list` and `file_inspect`. The four `web_*` tools appear
+   `git_worktree_*` tools, `dev_routines_list` and `file_inspect`. The six `web_*` tools appear
    only where their [requirements](References.md#requirements) are met.
 
 ## Update it
@@ -431,30 +432,83 @@ s1: 2 queries, language en.
    https://code.claude.com/docs/en/hooks
    The additionalContext field passes a string from your hook into Claude's ... Claude Code adds a SessionStart hook's plain-text stdout to Claude's context.
 …
-Engines that did not answer: duckduckgo (CAPTCHA)
+Engines with problems: duckduckgo (blocked)
 ```
 
-- **`web_fetch`** reads a page and turns its HTML into Markdown with
-  [Defuddle](https://github.com/kepano/defuddle), without menus and markup. With `find`, it
-  returns only the lines that contain the words, with two lines around each.
-- **`web_content`** reads a stored answer on from an offset, or finds words in it. The
-  server keeps the newest 50 answers, `s1` and so on for searches and `p1` and so on for
-  pages, until it stops.
+- **Narrow a search** with `recencyFilter`, which is `day`, `week`, `month` or `year`, and
+  with `domainFilter`: `nodejs.org` keeps only that site, and `-pinterest.com` leaves one out.
+- **Read all sources at once** with `includeContent`. Each source becomes a stored page.
+- **`web_fetch`** reads a page, or up to five with `urls`, as Markdown without menus and
+  markup. With `find`, it returns only the lines that contain the words, with two lines
+  around each. `findMode: "fuzzy"` also finds words with typing errors or other accents.
+  `mode: "raw"` returns what the server sent.
+- **GitHub addresses** give more than the page: the files of a repository with its README,
+  or the text and comments of an issue or pull request.
+- **`web_content`** reads a stored answer on from an offset, or finds words in it. For a
+  search with several queries, `queryIndex` reads only one. The server keeps the newest 200
+  answers, `s1` and so on for searches and `p1` and so on for pages, until it stops.
+- **`web_verify`** checks up to ten quotes against stored pages, word for word. It ignores
+  case, punctuation, Markdown and line breaks. A quote that is not there shows its longest
+  part that is.
 - **SearXNG starts itself.** Without `PANTRY_SEARXNG_URL`, the first search starts the
   container `pantry-searxng` with podman, or with Docker when podman is missing, and waits
   for it. It answers only on `127.0.0.1:8890`. On Windows it runs in WSL: in the
   repository's distribution, or else in the default one. The first start downloads the
   image, which can take a minute. After a restart, the next search starts it again.
-  `podman rm -f pantry-searxng` removes it.
 - **Your own instance:** set `PANTRY_SEARXNG_URL` to its address. Its settings must allow
   the JSON format in `search.formats`.
-- **Some sites turn programs away**, for example with HTTP 403. The answer says so, and
-  another source from the search helps.
-- **`web_verify`** checks up to ten quotes against stored pages, word for word. It ignores
-  case, punctuation, Markdown and line breaks. A quote that is not there shows its longest
-  part that is.
-- All four only read, so you can allow them, for example with
+- All of them only read, so you can allow them, for example with
   `mcp__plugin_pantry_pantry__web_search`.
+- The skills `/pantry:web-lookup` and `/pantry:web-explore` guide an agent through checking
+  one source and through comparing several.
+
+### Read pages that need JavaScript
+
+You need not do anything. The first page that plain HTTP cannot read starts the container
+`pantry-crawl4ai` on `127.0.0.1:11236`.
+
+1. The first time, the server builds its image, which takes a few minutes and 812 MB. After
+   50 seconds the answer says so, and the build goes on. Fetch the page again then.
+2. Later pages come at once. The browser needs about 600 MB of memory while the container
+   runs.
+3. `PANTRY_CRAWL4AI_URL` names your own Crawl4AI, with its token in `CRAWL4AI_API_TOKEN`.
+   The value `off` turns Crawl4AI off.
+
+Some sites refuse Crawl4AI too, for example Stack Overflow. The answer says so, and another
+source from the search helps.
+
+### Look after the two containers
+
+```shell
+podman ps --filter name=pantry-                     # What runs
+podman logs --tail 50 pantry-crawl4ai               # Why something does not answer
+podman stop pantry-searxng pantry-crawl4ai          # The next call starts them again
+podman rm -f pantry-searxng pantry-crawl4ai         # Removes them
+podman rmi localhost/pantry-crawl4ai:0.9.0-1        # Frees the 812 MB
+```
+
+On Windows, run these in WSL.
+
+### Read a page in your own network
+
+`web_fetch` refuses private addresses such as `127.0.0.1` and `192.168.x.x`, so that a web
+page cannot lead an agent to your router or a local service. To allow a range, name it in
+`PANTRY_WEB_ALLOW_RANGES`, for example `127.0.0.0/8` for a dev server on your computer.
+
+## Find public code
+
+`web_code_search` finds code in public GitHub repositories, such as real uses of a function.
+It matches the characters of the query, so search for `useEffect(` and not for a question.
+`repo`, `path` and `lang` narrow it, and `regex` reads the query as a pattern.
+`web_code_fetch` reads a file, or some of its lines, by its GitHub address or by `repo`,
+`path` and `ref`.
+
+> [!IMPORTANT]
+> The query goes to [grep.app](https://grep.app), which others run. Never put secrets or
+> private code into it. `PANTRY_PUBLIC_CODE_SEARCH=off` removes both tools.
+
+`web_code_fetch` uses the login of the GitHub CLI, so it can also read your private
+repositories. Without a login it reads public files.
 
 ## Research a question with checked quotes
 

@@ -610,6 +610,11 @@ place in the pantry are in the
 
 ### Search the web through a SearXNG container that the server starts
 
+> [!NOTE]
+> Since 0.25.0, LTCook's code searches and reads, and it replaced Defuddle and the
+> pantry's own reader ([decision](#use-ltcooks-web-code-in-place-of-a-rewrite)). The container
+> and its start are as decided here.
+
 - **Context:** LTCook's web tools need LTCook's services and its secret store. In their
   test, each side won one of two questions against Claude Code's WebSearch, and LTCook's
   answer to the first came as a German page
@@ -644,6 +649,46 @@ place in the pantry are in the
   repository without its README: 279,414 characters of HTML with the file list only. Tables
   with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
   container until the next search.
+
+### Use LTCook's web code in place of a rewrite
+
+- **Context:** the web tools of version 0.15.0 were new code. They lacked features that
+  LTCook had: filters by age and site, reading the sources with the search, several pages per
+  call, raw mode, exact and fuzzy search, GitHub repositories and issues, the block on private
+  addresses, and Crawl4AI for pages that need JavaScript. The pull request listed none of
+  these losses. The owner asked for LTCook's own code instead.
+- **Decision:** copy LTCook's `web.ts`, `web-mcp.mjs` and `searxng.mjs` with their tests, and
+  change only what ties them to LTCook. They use `pi-web-access`. The pantry keeps its tool
+  names, the ids such as `p2`, `web_verify`, the language setting and the start of SearXNG.
+- **Why a second program:** LTCook runs this code apart from the harness, with a short list of
+  environment variables, so that no key reaches it. The pantry keeps that. The program also
+  keeps 4.7 MB out of the server, which starts for every session.
+- **Why an own image for Crawl4AI:** the official one has 3.99 GB. It holds three browsers,
+  Chromium twice, compilers, and libraries that only the analysis with a language model
+  needs. The pantry's has 812 MB: one Chromium without windows, and the same code and
+  versions for the rest. It started in 2.7 instead of 4.6 seconds and used 580 instead of
+  788 MB of memory. Of 12 pages, 10 came back the same, and
+  Stack Overflow refused both. The GitHub page of `just` came back short for whichever image
+  asked first, and at about 167,000 characters from both after that.
+- **Why it is built on your computer:** a ready image would have to be published. The build
+  took 66 to 72 seconds here, without the download of the base image.
+- **Changed against LTCook:** a page shows 6,000 characters at first instead of 30,000,
+  answers are text instead of JSON, and results are in English unless the call says
+  otherwise. Each page has its own id instead of an index. Videos on YouTube are read as
+  plain pages: LTCook tried a Google login that its program never had. The program names
+  itself `ltcook-pantry` to sites, because the package's default names OpenAI and xAI.
+- **Changed against version 0.24.0:** private addresses are refused unless
+  `PANTRY_WEB_ALLOW_RANGES` allows them. The reasons of failed engines are LTCook's classes,
+  such as `blocked`, instead of the engine's words.
+- **Not brought back, open for the owner:** LTCook could also pass on the hosted service
+  Context7, which was off by default, and the browser control `agent-browser`. Its commands
+  `ltcook services start`, `stop`, `status` and `logs` are podman commands in the
+  [guide](How-To-User-Guides.md#look-after-the-two-containers).
+- **Limits:** the image reads pages only. Crawl4AI's extraction with a language model or by
+  grouping texts lacks its libraries, and neither LTCook nor the pantry calls it. The new
+  version is not compared with Claude Code's own tools, and the numbers of `web-researcher`
+  come from the earlier one. grep.app answered 2 of 5 trial searches with a timeout, and one
+  of these a moment later.
 
 ### Answer research questions with a subagent that checks its quotes
 

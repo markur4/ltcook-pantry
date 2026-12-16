@@ -15,7 +15,7 @@ structure. Guides, tables and explanations belong in docs/. Before editing, read
 # LTCook Pantry 🥫
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Node.js 22+](https://img.shields.io/badge/node-22%2B-339933.svg)](https://nodejs.org)
+[![Node.js 22.19+](https://img.shields.io/badge/node-22.19%2B-339933.svg)](https://nodejs.org)
 [![Claude Code · Codex · Pi](https://img.shields.io/badge/for-Claude%20Code%20%7C%20Codex%20%7C%20Pi-FCD902.svg)](docs/References.md#what-each-harness-gets)
 [![Stage: prototype](https://img.shields.io/badge/stage-prototype-orange.svg)](docs/Design.md)
 
@@ -50,7 +50,9 @@ files and the web in small portions.
 | 🌳 [`git_worktree_*`](docs/How-To-User-Guides.md#give-a-branch-its-own-worktree): create a worktree at one agreed place, and remove it only when nothing is lost | Ready, not compared with plain Git |
 | 🧭 [`dev_routines_list`](docs/How-To-User-Guides.md#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
 | 🔬 [`file_inspect`](docs/How-To-User-Guides.md#explore-a-large-structured-file): explore a huge JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, read exact values, search, filter and count | Ready, [tried on JSON up to 400 MiB and on smaller files of the other formats](evals/RESULTS.md#file-explorer-from-ltcook-2026-12-15), not compared in sessions |
-| 🌐 [`web_search`, `web_fetch`, `web_content`, `web_verify`](docs/How-To-User-Guides.md#search-and-read-the-web): search through your own SearXNG, read pages as Markdown and check quotes | Ready, compared only through the research subagent |
+| 🌐 [`web_search`, `web_fetch`, `web_content`, `web_verify`](docs/How-To-User-Guides.md#search-and-read-the-web): search through your own SearXNG, read pages as Markdown, with a browser where they need JavaScript, and check quotes | Ready, LTCook's code since 0.25.0, compared only through the research subagent |
+| 🐙 [`web_code_search`, `web_code_fetch`](docs/How-To-User-Guides.md#find-public-code): find code in public repositories and read files from GitHub | Ready, LTCook's tools, not compared |
+| 🔭 [`web-lookup`, `web-explore`](docs/How-To-User-Guides.md#search-and-read-the-web): skills for checking one source and for comparing several | Ready, LTCook's skills, not compared |
 | 🔎 [`web-researcher`](docs/How-To-User-Guides.md#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as Claude Code's subagent with `WebFetch` in 9 questions, one run each, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
 
 <br>
@@ -82,7 +84,7 @@ files and the web in small portions.
 
 ## Requirements
 
-The tools need Node.js 22 or newer and Git 2.38 or newer. Pull requests need the
+The tools need Node.js 22.19 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
 The web tools need podman or Docker, or the address of your own SearXNG instance. For a
 repository in WSL, install them inside WSL. The
