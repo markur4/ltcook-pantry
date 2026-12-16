@@ -28,12 +28,11 @@ the names chosen from it.
 - **Quality is open.** The count of facts favours version 0.31.0 a little. One reader ranked the 16 answers of
   the told runs without knowing the version, and put the draft at 1.9 and version 0.31.0 at 3.1 of 4. Some answers
   name their calls, so this reading was not fully blind.
-- **Many never saw the list.** It came only with a first call. Of the 30 runs that used the draft, told or not, 14 asked
-  for whole code at once.
+- **Many never saw the list.** It came only with a first call. The draft was called in 30 runs: 17 with a free choice, the
+  8 that were told, and the 5 with the hint below. In 14 of them, the agent asked for whole code at once.
 - **An earlier draft** answered with a map of the named parts and excerpts of their code. It was tested with
   other questions, and only 1 of 17 agents followed its advice to ask again
   ([issue 90](https://github.com/markur4/ltcook-pantry/issues/90)).
-- **Speed:** An answer took 0.4 to 0.5 seconds on average, and at most 1.6.
 - **The hint after a search:** Five more runs, on two of the questions, had the old descriptions and the hook. All five
   called the tool right after the hint. Without it, 1 of 6 used the tool. They needed 11.0 steps against 10.2, so
   the hint alone saved nothing.
@@ -44,6 +43,24 @@ the names chosen from it.
 - **Not measured:** other models, long sessions, in which each step costs more, and auto mode.
 - **How:** `claude -p` with a shell and isolated settings, 53 runs and one trial run for $0.95 at list prices. The questions come from
   private work and are not published.
+
+### Speed of whole code and of the hint
+
+Measured once or twice each on 2026-12-16, with the final version on one computer: Linux in WSL, and Windows where
+it says so. No model was called.
+
+| What | Seconds |
+| --- | --- |
+| The 63 recorded calls with `code: "whole"`, in repositories of up to 680 files: mean, and slowest | 0.4 and 1.6 |
+| Five central classes and functions of LTCook Classic, 680 files, with a question | 2.6 |
+| The hook, for a search without two names to look up, or after the hint | 0.1 |
+| The hook, for a search with two names, in a repository of 680 files | 0.4 to 0.7 |
+| The hook on Windows for a checkout in WSL: with two names, and after the hint | 1.1 and 0.2 |
+| The hook outside of Git, with a session record of 200 MB | 0.4 |
+
+An earlier version of the hook also read folders outside of Git. A search in a large folder for temporary files then took 3.3
+seconds, so the final version leaves such folders out. The hook was started by hand with the input that Claude Code sends:
+`node plugin/server/pantry.mjs search-hint`.
 
 ## Every place of a name, 2026-12-16
 

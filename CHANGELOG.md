@@ -25,8 +25,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
   to 20 names with their callers and calls. With a `question`, it also lists functions around them, and a second call of
   the same form returns those that the agent chose. Other calls answer as before. In a test of a draft, agents used the tool
   more often, but saved nothing certain.
-- In Claude Code, an agent that searches for several functions of your repository gets one line about this call, once in
-  a session. A hook checks each search and gives up after 4 seconds, and then gives no line.
+- In Claude Code, in a Git repository, an agent that searches for several functions of your repository gets one line
+  about this call, once in a session. A hook checks each search and gives up after 4 seconds, and then gives no line.
 
 ## [0.33.0] - 2026-12-16
 

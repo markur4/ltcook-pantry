@@ -542,7 +542,7 @@ If you need more code, choose all names for it from the list, the callers and th
   them, in place of one Read for each.
 - **Without a question**, the answer is only the code, the callers and the calls.
 - **Names can also be** settings that a function only contains, or the path of a file.
-- **In Claude Code**, an agent that searches for several of your functions gets a hint about this call, once in a
+- **In Claude Code**, in a Git repository, an agent that searches for several of your functions gets a hint about this call, once in a
   session.
 
 ### Find code whose name you do not know

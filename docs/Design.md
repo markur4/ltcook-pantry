@@ -751,10 +751,9 @@ place in the pantry are in the
   the call. In the test, all 5 agents that saw the line called the tool next. It comes once in a session,
   and never after a call of `code_trace`, because an agent that passed it by once would only lose room with a
   second one.
-- **Limits:** The search waits for the hook. That took about 0.1 seconds without two names to look up, and 0.4 to 0.7
-  with them, in a repository of 680 files. From Windows, for a checkout in WSL, it took 0.2 and 1.1 seconds.
-  The hook gives up after 4 seconds and then says nothing. It does not look outside of Git repositories.
-  Codex and Pi do not get the hint.
+- **Limits:** The search waits for the hook: about 0.1 seconds without two names to look up, and mostly below a
+  second with them ([measured](../evals/RESULTS.md#speed-of-whole-code-and-of-the-hint)). The hook gives up after
+  4 seconds and then says nothing. It does not look outside of Git repositories. Codex and Pi do not get the hint.
 
 ### List every place of a name, sorted by what it is there
 
