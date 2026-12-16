@@ -1,4 +1,5 @@
 /** Splits files into functions, sections and blocks, so that each can be ranked on its own. */
+import type { Block, Code } from '../code/code.js';
 
 export interface Piece {
   file: string;
@@ -15,6 +16,9 @@ const LONGEST = 60;
 /** Shorter blocks join the next one, so that a list of constants stays together. */
 const SHORTEST = 6;
 
+/** Whether a file holds text for people, which is split at its headings. */
+export const isProse = (file: string) => /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
+
 type Range = readonly [start: number, end: number];
 
 /**
@@ -22,7 +26,7 @@ type Range = readonly [start: number, end: number];
  * every language works a little and none needs a parser.
  */
 export function piecesOf(file: string, lines: readonly string[]): Piece[] {
-  const prose = /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
+  const prose = isProse(file);
   const ranges = prose ? sections(lines) : blocks(lines, 0, lines.length, -1);
   return ranges.flatMap(([from, to]) => {
     let [start, end] = [from, to];
@@ -35,6 +39,64 @@ export function piecesOf(file: string, lines: readonly string[]): Piece[] {
   });
 }
 
+/** A longer function is split, so that one part of it can stand for the question. */
+const LONG_FUNCTION = 70;
+/** What is shorter belongs to the function or class around it, and has no piece of its own. */
+const SMALL = 5;
+/** What is shorter between two declarations says nothing. */
+const GAP = 3;
+export const comment = /^\s*(?:\/\/|\/?\*|#|@)/;
+/** Imports say what a file uses, and not what it does. */
+const imports =
+  /^[ \t]*(?:import\b(?:[^'"]*?from)?\s*['"][^'"\n]*['"];?|from\s+\S+\s+import\s+(?:\([^)]*\)|.*)|import\s+[\w., ]+)[ \t]*$/gm;
+
+/**
+ * The pieces of a parsed file: everything that it declares, each with the comment above it, and
+ * what lies between. The name is the whole path, such as `Order.save`. The piece of a long class
+ * or function leaves out the functions inside of it, because they are pieces of their own.
+ */
+export function piecesOfCode(file: string, lines: readonly string[], { blocks }: Code): Piece[] {
+  const tests = blocks.filter(({ kind }) => kind === 'test');
+  const holds = (outer: Block, { start, end }: Block) => outer.start <= start && outer.end >= end;
+  // > A helper inside of a test says little without the test.
+  const own = blocks.filter(
+    (block) =>
+      block.kind === 'test' ||
+      (block.kind !== 'field' && !tests.some((each) => holds(each, block))),
+  );
+  const pieces: Piece[] = [];
+  /** The last line that a declaration has taken so far. */
+  let taken = 0;
+  const between = (end: number) => {
+    const text = lines.slice(taken, end).join('\n');
+    if (end - taken >= GAP && /\p{L}/u.test(text.replace(imports, '')))
+      pieces.push({ file, line: taken + 1, end, name: '', text });
+  };
+  for (const block of own) {
+    const { start, end, path } = block;
+    if (start <= taken && sizeOf(block) < SMALL) continue;
+    let first = start;
+    while (first > 1 && comment.test(lines[first - 2]!)) first--;
+    if (first > taken) between(first - 1);
+    taken = Math.max(taken, end);
+    const inner =
+      sizeOf(block) > LONGEST
+        ? own.filter((each) => each !== block && holds(block, each) && sizeOf(each) >= SMALL)
+        : [];
+    const kept = Array.from({ length: end - first + 1 }, (_, at) => first + at).filter(
+      (line) => !inner.some((each) => each.start <= line && each.end >= line),
+    );
+    for (let at = 0; at < kept.length; at += LONG_FUNCTION) {
+      const part = kept.slice(at, at + LONG_FUNCTION);
+      const text = part.map((line) => lines[line - 1]).join('\n');
+      pieces.push({ file, line: part[0]!, end: part.at(-1)!, name: path, text });
+    }
+  }
+  between(lines.length);
+  return pieces;
+}
+
+const sizeOf = ({ start, end }: Block) => end - start + 1;
 const blank = (line: string | undefined) => !line?.trim();
 const indentOf = (line: string) => line.length - line.trimStart().length;
 const heading = (line: string) => /^#{1,6}\s+(.*)/.exec(line)?.[1]?.trim() ?? '';

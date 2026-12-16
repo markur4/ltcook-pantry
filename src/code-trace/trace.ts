@@ -21,6 +21,7 @@ import {
   unsearched,
   type View,
 } from './answer.js';
+import { choiceText } from './choice.js';
 import type { Colgrep } from './colgrep.js';
 import { Places, type Definition } from './places.js';
 import { SimilarPlaces } from './similar.js';
@@ -42,10 +43,8 @@ export interface Question {
 /** How long the lists and the code of an answer may be, together for all names. */
 const LISTS = 9_000;
 const CODE = 6_000;
-/** How many places an answer to a question shows, and for how many it names callers and calls. */
-const SIMILAR = { withName: 12, withoutName: 8 };
-/** So many more are only named, because the right one is not always among the first. */
-const MORE = 14;
+/** How many places the list of other words for a name has, and for how many it names callers and calls. */
+const SIMILAR = 12;
 const WITH_LINKS = 4;
 /** How many steps apart two names may be. */
 const FARTHEST = 8;
@@ -169,7 +168,9 @@ export class Tracer {
     const text = aboutName(found, spellings, view, Math.floor(LISTS / count));
     const most = Math.floor(CODE / count);
     const own = definitions.filter(({ file }) => !isTest(file));
-    const ranked = code === 'none' ? [] : own.length > 0 ? own : definitions;
+    const usable = own.length > 0 ? own : definitions;
+    const inPaths = usable.filter(({ file }) => view.allows(file, 0));
+    const ranked = code === 'none' ? [] : [...new Set([...inPaths, ...usable])];
     const targets = ranked.slice(0, 2);
     const users = code === 'callers' ? this.callers(view, targets) : [];
     const first = firstOf(users, view);
@@ -201,29 +202,23 @@ export class Tracer {
     },
   ): Promise<string> {
     const { top, sources, view, holds, signal } = repository;
-    const patterns = names.map(patternOf);
-    const named = (text: string) => patterns.some((pattern) => text.search(pattern) >= 0);
     const searched = sources.filter(({ file }) => view.allows(file, 0));
-    const { best, how } = await this.similar.find(
-      { place: top, repository: repository.repository, sources: searched },
-      [...names, question].join('. '),
-      {
-        ...(names.length > 0 ? { named } : {}),
-        holds,
-        most: Math.min(
-          view.limit,
-          names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE,
-        ),
-        signal,
-      },
-    );
+    const where = { place: top, repository: repository.repository, sources: searched };
+    if (names.length === 0) {
+      const codeOf = (file: string) => view.places.code(file);
+      const fitting = await this.similar.fitting(where, question, { holds, codeOf, signal });
+      return choiceText(question, fitting, view.places, view.limit);
+    }
+    const patterns = names.map(patternOf);
+    const { best, how } = await this.similar.find(where, [...names, question].join('. '), {
+      named: (text) => patterns.some((pattern) => text.search(pattern) >= 0),
+      holds,
+      most: Math.min(view.limit, SIMILAR),
+      signal,
+    });
     if (best.length === 0) return `Nothing fits "${question}" (searched ${how}).`;
-    const title =
-      names.length > 0
-        ? `Places that may belong to it without its name, the best one per file (found ${how}):`
-        : `Best places for "${question}", one per file (found ${how}):`;
-    const detailed = names.length > 0 ? best.length : SIMILAR.withoutName;
-    const shown = best.slice(0, detailed).map(({ piece, lines }, at) => {
+    const title = `Places that may belong to it without its name, the best one per file (found ${how}):`;
+    const shown = best.map(({ piece, lines }, at) => {
       const { file, line, end, name, text } = piece;
       const code = view.places.code(file);
       // > The name of the whole function says more than that of the piece inside of it.
@@ -242,14 +237,8 @@ export class Tracer {
       ].join('\n');
     });
     const hint =
-      names.length > 0
-        ? 'These are guesses. If one uses another word for it, ask for that word with names.'
-        : 'These are guesses. Ask for a name from here with names to see all its places.';
-    const more = best.slice(detailed).map(({ piece: { file, line, name } }) => {
-      return `${file}:${line}${name ? ` ${name}` : ''}`;
-    });
-    const rest = more.length > 0 ? [`Less likely: ${more.join(', ')}`] : [];
-    return [title, ...shown, ...rest, hint].join('\n');
+      'These are guesses. If one uses another word for it, ask for that word with names.';
+    return [title, ...shown, hint].join('\n');
   }
 
   /** The files that changed since a revision, also uncommitted ones. Nothing without the revision. */
