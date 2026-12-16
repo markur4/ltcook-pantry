@@ -74,9 +74,9 @@ keeps deferred work at the end. Follow the
 
 ## P3 / E2 [Feature] - _Show that a question saves agents work_
 
-- **Problem:** `code_trace` with only a `question` returns a short choice of names since version
-  0.31.0. It names a right function more often than before, but no agent has been tested with it. The one
-  existing eval case also asks the agent to explain three long files, so it can hardly show a gain.
+- **Problem:** Told to ask `code_trace` a question first, Haiku 5.5 needed a third fewer turns than without the
+  pantry, with no measurable difference to the answer before 0.31.0. Untold, it asked version 0.31.0 only a question in
+  1 of 22 runs, so the gain does not arrive.
 - **Expected outcome:** Agents that ask `code_trace` a question need fewer turns or less text for
   equally good answers, measured with questions that only ask where something is.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/84
