@@ -1,0 +1,45 @@
+schema_version: '1.1'
+name: code-trace-breaks
+description: 'What breaks when a function starts to throw? The answer needs the callers, their code, and who reaches them.'
+tags: [code-trace]
+plugins: ['../../plugin']
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  prompt: |
+    Today `resolveDeliverRepository` returns undefined when a repository has no GitHub remote. We want it to throw instead. Do not change anything yet. Write answer.md: which functions call it, which of these calls already catch an error, and which functions reach it only through another function? Name the file and the function each time.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-checkout
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'prepareRepositoryCheckout'
+  - name: finds-the-remote
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'configuredRemote'
+  - name: finds-the-scoped-remote
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'scopedRemote'
+  - name: finds-the-cleanup
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'verifyLocalCleanup|managedDeliverTool'
+  - name: finds-the-targets
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'targets'
+  - name: finds-the-publication
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'publish\b'
+  - name: finds-the-preparation
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'prepareCheckout'
+  - name: used-code-trace
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__code_trace

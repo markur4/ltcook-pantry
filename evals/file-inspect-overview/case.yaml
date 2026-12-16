@@ -1,0 +1,57 @@
+schema_version: '1.1'
+name: file-inspect-overview
+description: 'Orientation in a folder of seven files with 1,500 lines. Is the outline enough?'
+tags: [file-inspect]
+plugins: ['../../plugin']
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  prompt: |
+    Write answer.md for a new colleague: for every file in runtime/src/session-memory, name its exported functions, and its exported classes with their public methods. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-store
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'ConversationStore'
+  - name: finds-a-method-of-the-store
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'saveTurn'
+  - name: finds-the-records
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'ConversationRecords'
+  - name: finds-a-long-method
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'suspendObservations'
+  - name: finds-the-last-method
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'lastDelivered'
+  - name: finds-the-documents
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'PastedDocuments'
+  - name: finds-a-method-of-the-documents
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'discard'
+  - name: finds-the-handoff
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'compactHandoffLine'
+  - name: finds-the-text
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'memoryIdentifierMatches'
+  - name: finds-the-units
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'identifyMemoryUnits'
+  - name: used-file-inspect
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__file_inspect

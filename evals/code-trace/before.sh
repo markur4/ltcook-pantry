@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # Puts a real repository into the empty workspace, in the state before one of its commits.
+before_commit() {
+  state_of "$1" "$2" "$2~1"
+}
+
+# The same in the state of the commit itself.
+at_commit() {
+  state_of "$1" "$2" "$2"
+}
+
 # The history goes, because it holds the answer. The remote stays, because code_trace finds
 # its index by it.
-before_commit() {
+state_of() {
   local address="https://github.com/$1"
   git init -q -b main
   git fetch -q --depth 2 "$address" "$2"
-  git checkout -q --detach "$2~1"
+  git checkout -q --detach "$3"
   rm -rf .git
   git init -q -b main
   git remote add origin "$address"
@@ -30,6 +39,7 @@ ready_index() {
     mkdir -p "$shared/$name"
     ln -s "$shared/$name" "$home/.cache/$name"
   done
-  env -u HF_HOME -u XDG_CACHE_HOME HOME="$home" \
+  # > ColGREP refuses a second update of one index, and two runs start at once.
+  env -u HF_HOME -u XDG_CACHE_HOME HOME="$home" flock "$shared/lock" \
     bun "$(dirname "${BASH_SOURCE[0]}")/index.ts" "$PWD"
 }
