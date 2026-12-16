@@ -79,7 +79,10 @@ test('names the variables of a repository and never a value', async () => {
         '}',
         'layout_uv',
         'dotenv_if_exists ./.env # the rest',
+        'dotenv_if_exists .env.missing',
+        'use_vault() { true; }',
         'use_vault hunter6',
+        'use_hunter10',
         'use hunter7',
         'use node 22',
         'source_env hunter8',
@@ -98,7 +101,7 @@ test('names the variables of a repository and never a value', async () => {
     [
       'Environment variables by file. Values are left out, because they can be secret. Do not print these files.',
       '.envrc: KITCHEN_ROOT, SOUP_TOKEN, UV_PROJECT_ENVIRONMENT',
-      '    runs PATH_add bin; source; layout_uv; dotenv_if_exists ./.env; use_vault; use; use node; source_env; dotenv',
+      '    runs PATH_add bin; layout_uv; dotenv_if_exists ./.env; use_vault; use_…; use; use node',
       '.env: OVEN_PASSWORD, OVEN_HEAT',
       '.env.example also names OVEN_DOOR. No file above sets it.',
       expect.stringContaining('direnv exec . <command>'),
@@ -123,16 +126,44 @@ test('takes no part of a secret for a name', () => {
   expect(named('KEY=x', 'aGVsbG8gd29ybGQ=')).toBe('FIRST KEY LAST');
   expect(named('KEY=x', 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP====')).toBe('FIRST KEY LAST');
   expect(named('KEY="never closed', 'HUNTER=2')).toBe('FIRST KEY'); // < Rather too few names.
-  expect(namesIn('export A B # both\ncat <<END\nexport C=1\nEND\nexport D=1', true)).toEqual([
-    'A',
-    'B',
-    'D',
+  expect(named("KEY=$'a", "HUNTER=2'")).toBe('FIRST KEY LAST');
+});
+
+test('takes nothing from a value of a script that goes on over several lines', () => {
+  const inside = ['use_flake', 'use flake', 'export HUNTER=2'];
+  const spread: [start: string, end: string][] = [
+    ...([
+      ['"', '"'],
+      ["'", "'"],
+      ["$'", "'"],
+      ['abc"', '"'],
+      ['"a""', '"'],
+    ] as [string, string][]),
+    ...([
+      ['"\\""\'', "'"],
+      ['"$(echo \'a"b\')', '"'],
+      ['$(', ')'],
+      ['`', '`'],
+    ] as [string, string][]),
+    ...([
+      ["$(cat <<'END-KEY'", 'END-KEY\n)'],
+      ['$(cat <<-END', '\tEND\n)'],
+    ] as [string, string][]),
+    ['$(cat <<A <<B', 'A\nexport HUNTER=3\nB\n)'],
+    ['$(cat <<END', '  END\nexport HUNTER=3\nEND\n)'],
+  ];
+  for (const [start, end] of spread) {
+    const script = ['export A=1', `export KEY=${start}`, ...inside, end, 'export B=1'].join('\n');
+    expect([start, namesIn(script, true), stepsIn(script)]).toEqual([start, ['A', 'KEY', 'B'], []]);
+  }
+  expect(namesIn('export KEY=a\\\nHUNTER=2\nexport B=1', true)).toEqual(['KEY', 'B']);
+  expect(stepsIn('KEYS=(\nuse flake\n)\nlog "it\nuse flake"\nuse nix # it\'s\nuse go')).toEqual([
+    { command: 'use', given: 'nix' },
+    { command: 'use', given: 'go' },
   ]);
-  // > The lines of a value, a `$'` value and a heredoc are no commands, so none of them is a step.
-  expect(stepsIn('export KEY="\nuse hunter2\n"')).toEqual([]);
-  expect(stepsIn("export KEY=$'\nuse hunter2'")).toEqual([]);
-  expect(stepsIn("export KEY=$(cat <<'END-KEY'\nuse hunter2\nEND-KEY\n)")).toEqual([]);
-  expect(namesIn("KEY=$'a\nhunter=2'\nFIRST=1", false)).toEqual(['KEY', 'FIRST']);
+  expect(
+    namesIn('export A B # both\ncat <<END\nexport C=1\nEND\ncat <<<x\nexport D=1', true),
+  ).toEqual(['A', 'B', 'D']);
 });
 
 test('does not read a pipe, because a password manager would ask a person', async () => {

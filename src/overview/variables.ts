@@ -66,7 +66,7 @@ async function readOne(root: Place, file: string): Promise<VariableFile | undefi
 /** The variables that a file sets. In a script, only an exported one reaches a program. */
 export function namesIn(text: string, script: boolean): string[] {
   const names = new Set<string>();
-  for (const line of codeLines(text)) {
+  for (const line of script ? commandLines(text) : settingLines(text)) {
     const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
     if (exported) for (const name of exported[1]!.split(/\s+/)) names.add(name);
     const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
@@ -76,39 +76,83 @@ export function namesIn(text: string, script: boolean): string[] {
 }
 
 /**
- * The lines that are code. The rest of a value, a heredoc or a key that spans several lines is
- * left out, because its text can be a secret. Neither a name nor a step may come from it.
+ * The lines of a shell script on which a command starts. A value, a list or a heredoc can go on
+ * over several lines, and its text can be a secret. Neither a name nor a step may come from it.
  */
-function codeLines(text: string): string[] {
-  const code: string[] = [];
-  let until: RegExp | undefined; // < The end of a value or text that spans several lines.
+function commandLines(text: string): string[] {
+  const starts: string[] = [];
+  const heredocs: { marker: string; indented: boolean }[] = [];
+  let open: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const here = heredocs[0];
+    if (here) {
+      if ((here.indented ? line.replace(/^\t+/, '') : line) === here.marker) heredocs.shift();
+      continue;
+    }
+    if (open.length === 0) starts.push(line);
+    open = openAfter(line, open);
+    for (const [, dash, , marker] of line.matchAll(
+      /(?<!<)<<(?!<)(-?)\s*(["']?)([^\s"'<>|&;()]+)\2/g,
+    ))
+      heredocs.push({ marker: marker!.replace(/^\\/, ''), indented: dash === '-' });
+  }
+  return starts;
+}
+
+/**
+ * The quotes and brackets that are open after a line of a shell script, the innermost last.
+ * A backslash at the end of the line counts as one that the next line closes.
+ */
+function openAfter(line: string, before: readonly string[]): string[] {
+  const open = before.at(-1) === '\\' ? before.slice(0, -1) : [...before];
+  for (let at = 0; at < line.length; at += 1) {
+    const inside = open.at(-1);
+    const char = line[at]!;
+    if (inside === "'") {
+      if (char === "'") open.pop();
+    } else if (char === '\\') {
+      at += 1;
+      if (at === line.length) open.push('\\');
+    } else if (inside === "$'") {
+      if (char === "'") open.pop();
+    } else if (char === '"' || char === '`') {
+      if (inside === char) open.pop();
+      else open.push(char);
+    } else if (line.startsWith('$(', at)) {
+      at += 1;
+      open.push('(');
+    } else if (inside !== '"') {
+      if (char === "'") open.push(line[at - 1] === '$' ? "$'" : "'");
+      else if (char === '(') open.push('(');
+      else if (char === ')' && inside === '(') open.pop();
+      else if (char === '#' && (at === 0 || /[\s;(]/.test(line[at - 1]!))) break;
+    }
+  }
+  return open;
+}
+
+/**
+ * The lines of an `.env` file on which a setting starts. Only a value that begins with a quote,
+ * and a key in PEM form, go on over several lines there.
+ */
+function settingLines(text: string): string[] {
+  const starts: string[] = [];
+  let until: RegExp | undefined;
   for (const line of text.split(/\r?\n/)) {
     if (until) {
       if (until.test(line)) until = undefined;
       continue;
     }
-    code.push(line);
-    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
-    until = endOf(set ? set[3]! : line, set !== null);
+    starts.push(line);
+    const value = /^[^=]*=\s*(.*)$/.exec(line)?.[1] ?? '';
+    const opened = /^\$?(["'`])/.exec(value);
+    if (/-----BEGIN /.test(line)) until = /-----END /.test(line) ? undefined : /-----END /;
+    else if (opened) {
+      const closes = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*${opened[1]}`);
+      if (!closes.test(value.slice(opened[0].length))) until = closes;
+    }
   }
-  return code;
-}
-
-/** What ends a text that goes on after this line, or undefined when the line completes it. */
-function endOf(text: string, isValue: boolean): RegExp | undefined {
-  if (/-----BEGIN /.test(text) && !/-----END /.test(text)) return /-----END /;
-  const here = /<<-?\s*(["']?)([^\s"'<>|&;()]+)\1/.exec(text);
-  if (here) {
-    const marker = here[2]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // < Escaped, as regex text.
-    return new RegExp(`^\\s*${marker}\\s*$`);
-  }
-  // > A value starts with a quote, or with `$'` as in `$'a` and a line break. A backslash escapes
-  // > the quote, as in `"a\"b"`. In a plain `'` a backslash means nothing, but it is treated the
-  // > same way here, which errs toward fewer names.
-  const opened = isValue ? /^\$?(["'`])/.exec(text) : null;
-  if (!opened) return undefined;
-  const closes = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*${opened[1]}`);
-  return closes.test(text.slice(opened[0].length)) ? undefined : closes;
+  return starts;
 }
 
 /** Whether this is written like a variable's name, and not like a piece of an encoded secret. */
@@ -121,7 +165,10 @@ function isName(name: string): boolean {
 
 interface Step {
   command: string;
-  /** The first argument as written. !! It can be a secret until `shownSteps` has looked at it. */
+  /**
+   * The first argument as written, `…` when it is not a plain word, and empty without one.
+   * !! It can be a secret until `shownSteps` has looked at it.
+   */
   given: string;
 }
 
@@ -129,11 +176,21 @@ interface Step {
 export function stepsIn(text: string): Step[] {
   const step =
     /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
-  return codeLines(text).flatMap((line) => {
+  const lines = commandLines(text);
+  return lines.flatMap((line) => {
     const [, command, rest = ''] = step.exec(line) ?? [];
     // > Only a whole argument counts, and not the part of one before a space or a quote.
-    const [, , given = ''] = /^(["']?)([^\s"']+)\1(?=[\s;]|$)/.exec(rest) ?? [];
-    return command ? [{ command, given }] : [];
+    const [, , whole = '…'] = /^(["']?)([^\s"']+)\1(?=[\s;]|$)/.exec(rest) ?? [];
+    const given = /^(?:$|[#;&|])/.test(rest) ? '' : whole;
+    if (!command) return [];
+    // > `layout_uv` is often defined outside the repository. Any other name has to be defined here.
+    const [, kind, name] = /^(layout|use)_(\w+)$/.exec(command) ?? [];
+    const defined = lines.some((other) =>
+      new RegExp(`^\\s*(?:function\\s+)?${command}\\s*\\(\\)`).test(other),
+    );
+    return [
+      { command: !name || environments.test(name) || defined ? command : `${kind}_…`, given },
+    ];
   });
 }
 
@@ -141,12 +198,14 @@ export function stepsIn(text: string): Step[] {
 const environments =
   /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 
-/** The steps as text. An argument is shown only when it is known, or a path that is there. */
+/**
+ * The steps as text. An argument is shown only when it is known, or a path inside the checkout
+ * that is there. A command that loads any other file is left out, because it says nothing then.
+ */
 async function shownSteps(root: Place, file: string, steps: readonly Step[]): Promise<string[]> {
-  // > As seen from the root. What lies outside the checkout is not looked for.
   const exists = async (given: string) => {
-    const target = path.posix.join(path.posix.dirname(file), given);
-    if (given.startsWith('/') || target.startsWith('..')) return false;
+    const target = path.posix.join(path.posix.dirname(file), given); // < As seen from the root.
+    if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith('..')) return false;
     return access(hostPath(root, target)).then(
       () => true,
       () => false,
@@ -154,13 +213,13 @@ async function shownSteps(root: Place, file: string, steps: readonly Step[]): Pr
   };
   const shown = await Promise.all(
     steps.map(async ({ command, given }) => {
-      const known = /^(?:layout|use)$/.test(command)
-        ? environments.test(given)
-        : !/^(?:layout|use)_/.test(command) && /^[\w./@+-]+$/.test(given) && (await exists(given));
-      return known ? `${command} ${given}` : command;
+      if (/^(?:layout|use)/.test(command))
+        return !command.includes('_') && environments.test(given) ? `${command} ${given}` : command;
+      if (!given) return command;
+      return (await exists(given)) ? `${command} ${given}` : [];
     }),
   );
-  return [...new Set(shown)];
+  return [...new Set(shown.flat())];
 }
 
 // ===============================================================

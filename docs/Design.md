@@ -424,7 +424,9 @@ place in the pantry are in the
   values stay inside the function that reads the names. A test puts secrets of several forms
   into such files, also over several lines, and looks for them in the answer. The commands of
   `.envrc` can carry a secret as an argument too. An argument is therefore shown only when it
-  is a known environment such as `uv`, or a path that exists in the repository. A pipe is not
+  is a known environment such as `uv`, or a path that exists in the repository. The quotes and
+  brackets of `.envrc` are followed as Bash reads them, so that no line of a long value counts
+  as a command. When this fails, the overview shows too few names rather than too many. A pipe is not
   read, because a password manager serves `.env` that way and would ask for an approval at
   every session start.
 - **Documents:** File names with headings of the first two levels, read by the code that

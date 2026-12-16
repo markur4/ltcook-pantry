@@ -178,9 +178,10 @@ that a document answers its question. The pantry therefore shows it an overview 
 
 - **No value of a variable is shown.** The server opens `.env` files to read the names.
   The values stay inside that step, also those that span several lines, such as a private
-  key. A pipe is not read, because a password manager would ask you for an approval. Of a
-  command in `.envrc`, such as `layout uv` or `dotenv .env`, the argument is shown only when
-  it is a known environment or a path that exists in the repository.
+  key. A pipe is not read, because a password manager would ask you for an approval. Of the
+  commands in `.envrc`, the overview shows those that load a known environment, such as
+  `layout uv`, and those that load a file which exists in the repository, such as
+  `dotenv .env`. Any other argument could be a secret and is left out.
 - **`.envrc` has a trap.** [direnv](https://direnv.net) loads it only in a shell that has
   direnv's hook. Plain `bash -c`, which agents often use, has no such hook, and can then run
   another Python than your terminal. The overview names the command that always loads it.

@@ -108213,7 +108213,7 @@ async function readOne(root, file) {
 }
 function namesIn(text, script) {
   const names = new Set;
-  for (const line of codeLines(text)) {
+  for (const line of script ? commandLines(text) : settingLines(text)) {
     const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
     if (exported)
       for (const name of exported[1].split(/\s+/))
@@ -108224,8 +108224,63 @@ function namesIn(text, script) {
   }
   return [...names];
 }
-function codeLines(text) {
-  const code = [];
+function commandLines(text) {
+  const starts = [];
+  const heredocs = [];
+  let open = [];
+  for (const line of text.split(/\r?\n/)) {
+    const here = heredocs[0];
+    if (here) {
+      if ((here.indented ? line.replace(/^\t+/, "") : line) === here.marker)
+        heredocs.shift();
+      continue;
+    }
+    if (open.length === 0)
+      starts.push(line);
+    open = openAfter(line, open);
+    for (const [, dash, , marker] of line.matchAll(/(?<!<)<<(?!<)(-?)\s*(["']?)([^\s"'<>|&;()]+)\2/g))
+      heredocs.push({ marker: marker.replace(/^\\/, ""), indented: dash === "-" });
+  }
+  return starts;
+}
+function openAfter(line, before) {
+  const open = before.at(-1) === "\\" ? before.slice(0, -1) : [...before];
+  for (let at = 0;at < line.length; at += 1) {
+    const inside = open.at(-1);
+    const char = line[at];
+    if (inside === "'") {
+      if (char === "'")
+        open.pop();
+    } else if (char === "\\") {
+      at += 1;
+      if (at === line.length)
+        open.push("\\");
+    } else if (inside === "$'") {
+      if (char === "'")
+        open.pop();
+    } else if (char === '"' || char === "`") {
+      if (inside === char)
+        open.pop();
+      else
+        open.push(char);
+    } else if (line.startsWith("$(", at)) {
+      at += 1;
+      open.push("(");
+    } else if (inside !== '"') {
+      if (char === "'")
+        open.push(line[at - 1] === "$" ? "$'" : "'");
+      else if (char === "(")
+        open.push("(");
+      else if (char === ")" && inside === "(")
+        open.pop();
+      else if (char === "#" && (at === 0 || /[\s;(]/.test(line[at - 1])))
+        break;
+    }
+  }
+  return open;
+}
+function settingLines(text) {
+  const starts = [];
   let until;
   for (const line of text.split(/\r?\n/)) {
     if (until) {
@@ -108233,50 +108288,54 @@ function codeLines(text) {
         until = undefined;
       continue;
     }
-    code.push(line);
-    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
-    until = endOf(set ? set[3] : line, set !== null);
+    starts.push(line);
+    const value = /^[^=]*=\s*(.*)$/.exec(line)?.[1] ?? "";
+    const opened = /^\$?(["'`])/.exec(value);
+    if (/-----BEGIN /.test(line))
+      until = /-----END /.test(line) ? undefined : /-----END /;
+    else if (opened) {
+      const closes = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*${opened[1]}`);
+      if (!closes.test(value.slice(opened[0].length)))
+        until = closes;
+    }
   }
-  return code;
-}
-function endOf(text, isValue) {
-  if (/-----BEGIN /.test(text) && !/-----END /.test(text))
-    return /-----END /;
-  const here = /<<-?\s*(["']?)([^\s"'<>|&;()]+)\1/.exec(text);
-  if (here) {
-    const marker = here[2].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`^\\s*${marker}\\s*$`);
-  }
-  const opened = isValue ? /^\$?(["'`])/.exec(text) : null;
-  if (!opened)
-    return;
-  const closes = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*${opened[1]}`);
-  return closes.test(text.slice(opened[0].length)) ? undefined : closes;
+  return starts;
 }
 function isName(name) {
   return (/^[A-Z_][A-Z\d_]*$/.test(name) || /^[a-z_][a-z\d_]*$/.test(name)) && name.length <= (name.includes("_") ? 80 : 24);
 }
 function stepsIn(text) {
   const step = /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
-  return codeLines(text).flatMap((line) => {
+  const lines = commandLines(text);
+  return lines.flatMap((line) => {
     const [, command, rest = ""] = step.exec(line) ?? [];
-    const [, , given = ""] = /^(["']?)([^\s"']+)\1(?=[\s;]|$)/.exec(rest) ?? [];
-    return command ? [{ command, given }] : [];
+    const [, , whole = "…"] = /^(["']?)([^\s"']+)\1(?=[\s;]|$)/.exec(rest) ?? [];
+    const given = /^(?:$|[#;&|])/.test(rest) ? "" : whole;
+    if (!command)
+      return [];
+    const [, kind, name] = /^(layout|use)_(\w+)$/.exec(command) ?? [];
+    const defined = lines.some((other) => new RegExp(`^\\s*(?:function\\s+)?${command}\\s*\\(\\)`).test(other));
+    return [
+      { command: !name || environments.test(name) || defined ? command : `${kind}_…`, given }
+    ];
   });
 }
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
   const exists = async (given) => {
     const target = path7.posix.join(path7.posix.dirname(file), given);
-    if (given.startsWith("/") || target.startsWith(".."))
+    if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
       return false;
     return access2(hostPath(root, target)).then(() => true, () => false);
   };
   const shown = await Promise.all(steps.map(async ({ command, given }) => {
-    const known = /^(?:layout|use)$/.test(command) ? environments.test(given) : !/^(?:layout|use)_/.test(command) && /^[\w./@+-]+$/.test(given) && await exists(given);
-    return known ? `${command} ${given}` : command;
+    if (/^(?:layout|use)/.test(command))
+      return !command.includes("_") && environments.test(given) ? `${command} ${given}` : command;
+    if (!given)
+      return command;
+    return await exists(given) ? `${command} ${given}` : [];
   }));
-  return [...new Set(shown)];
+  return [...new Set(shown.flat())];
 }
 function variableLines(files, {
   wanted,
