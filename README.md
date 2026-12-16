@@ -14,6 +14,7 @@ structure. Guides, tables and explanations belong in docs/. Before editing, read
 
 # LTCook Pantry 🥫
 
+[![CI](https://github.com/markur4/ltcook-pantry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/markur4/ltcook-pantry/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Node.js 22.19+](https://img.shields.io/badge/node-22.19%2B-339933.svg)](https://nodejs.org)
 [![Claude Code · Codex · Pi](https://img.shields.io/badge/for-Claude%20Code%20%7C%20Codex%20%7C%20Pi-FCD902.svg)](docs/References.md#what-each-harness-gets)
@@ -200,7 +201,8 @@ in the page word for word.
   - [Repository layout](docs/Development.md#repository-layout)
   - [Add or change a tool](docs/Development.md#add-or-change-a-tool)
   - [Publish a version](docs/Development.md#publish-a-version)
-- [Design](docs/Design.md) — Read the scope, the decisions and what comes next.
+- [Design](docs/Design.md) — Read the scope and the decisions.
+- [Backlog](BACKLOG.md) — See what is planned, and in which order.
 - [Evals](evals/README.md) — Measure whether a part helps, and read the [results](evals/RESULTS.md).
 - [Changelog](CHANGELOG.md) — See what changed.
 - [Provenance](PROVENANCE.md) — See what came from LTCook.

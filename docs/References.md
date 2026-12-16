@@ -26,7 +26,7 @@
 This page names every component of the pantry and every agent tool of its origin,
 [LTCook](https://github.com/markur4/LTCook-classic): where it lives, what it does, and
 whether the pantry has it, plans it or leaves it out. The
-[roadmap](https://github.com/markur4/ltcook-pantry/issues/24) holds the order of
+[backlog](../BACKLOG.md) holds the order of
 work. Update this page in the same change that closes an issue.
 
 ## In the pantry
@@ -70,7 +70,6 @@ against it. The counts from session logs come from one computer and one author.
 
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
-| Checks on macOS | Nowhere | Planned, [60](https://github.com/markur4/ltcook-pantry/issues/60) | Runs `just check` once on a Mac. The other part of the issue is done: other programs import the Deliver engine [by fixed names](Explanations.md#engine-host-and-seam). | Does not apply. |
 | Output compression | LTCook: `ltcook_original_tool_output` reads the full text back | Deferred, [48](https://github.com/markur4/ltcook-pantry/issues/48) | Shortens long command output and keeps the full text readable. | Little to gain so far: in six days of session logs, only 4 % of the characters in long shell output came from checks, tests and builds. The rest was mostly text that the agent had asked to read. A test hook kept the first and last 10 lines and up to 40 error lines. Claude Haiku 5.5 got 1,201 of 19,469 characters and read the left-out fact from the saved file in 3 of 3 runs ([test](Design.md#shorten-long-shell-output-with-a-hook)). The saving in real work is not measured. |
 | Instruction audit | LTCook: `ltcook eval audit` | To test, [19](https://github.com/markur4/ltcook-pantry/issues/19) | Finds contradictions in instruction files. | Left out so far, because Claude Code has an audit. The issue tests what that audit reads. |
 

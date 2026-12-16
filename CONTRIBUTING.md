@@ -14,7 +14,7 @@ detailed procedures.
 2. [Quick start](#quick-start)
 3. [Working conventions](#working-conventions)
    1. [Rules](#rules)
-   2. [Issues and roadmap](#issues-and-roadmap)
+   2. [Issues and backlog](#issues-and-backlog)
    3. [Changelog and version](#changelog-and-version)
 4. [Documentation and built files](#documentation-and-built-files)
 5. [Before submitting](#before-submitting)
@@ -27,7 +27,8 @@ detailed procedures.
 
 Read the [Design](docs/Design.md) first. It explains what belongs here and what was
 decided against. Check the [existing issues](https://github.com/markur4/ltcook-pantry/issues)
-before starting overlapping work. Coding agents must also follow [AGENTS.md](AGENTS.md).
+and the [backlog](BACKLOG.md) before starting overlapping work. Coding agents must also follow
+[AGENTS.md](AGENTS.md).
 
 ---
 
@@ -79,20 +80,63 @@ changing anything under `plugin/` or `.claude-plugin/`, also
 - **Update both manifests together**: `plugin/plugin.json` and
   `plugin/.claude-plugin/plugin.json`, and `plugin/mcp.json` and `plugin/.mcp.json`.
 
-## Issues and roadmap
+## Issues and backlog
 
-Issues hold the evidence for planned work, and the
-[roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders them. Keep the
-[component tables](docs/References.md#components) current: update them in the same change
-that closes an issue.
+Issues hold the evidence for planned work, and [BACKLOG.md](BACKLOG.md) orders it. Open an
+issue with the [Work item form](.github/ISSUE_TEMPLATE/work-item.yml). An issue from the command
+line uses the fields of the form as headings, in the same order: Problem, Expected outcome and
+Evidence. Issues are public, so leave out secrets, private names and absolute paths.
+
+- **Order the backlog by the intended execution.** Deferred work stays at the end, with an
+  observable event under "Revisit when". An entry does not authorize anyone to start.
+- **Give each selected issue one short entry** in the format below. Evidence and discussion stay
+  in the issue.
+- **Remove the entry in the change that closes its issue.** Update the
+  [component tables](docs/References.md#components) in the same change. When a change resolves
+  only a part, shorten the entry to what is left.
+- **Close a component issue with a result** from the [evals](evals/README.md), or with a recorded
+  decision not to build it. "It seems better" closes no issue.
+
+```markdown
+<a id="issue-NUMBER"></a>
+
+## PRIORITY / EFFORT [TYPE] - _Short problem title_
+
+- **Problem:** What happens today, and why it matters.
+- **Expected outcome:** What would change, or which question would be answered.
+- **Issue:** https://github.com/markur4/ltcook-pantry/issues/NUMBER
+```
+
+An issue that was triaged has one label of each kind, and its backlog entry repeats them:
+
+| Kind | Labels |
+| --- | --- |
+| Priority | `priority/P1` as soon as possible, `priority/P2` before the next milestone, `priority/P3` later |
+| Effort | `effort/E1` deserves its own Pass, `effort/E2` fits with a few others, `effort/E3` fits with many others |
+| Type | `type/bug`, `type/bug-risk`, `type/feature`, `type/code-smell`, `type/docs-drift`, `type/tooling`, `type/security`, `type/question` |
+
+Three more labels are independent of these: `accepted` marks selected work, `needs info` a
+missing fact, and `Deferred` work that is kept for later.
 
 ## Changelog and version
 
-Describe a notable change under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md). **Raise the
-version when the plugin changes**, in `package.json` and in both plugin manifests. Claude
-Code keeps an installed copy while the version is the same, so `claude plugin update` does
-not pick up a change that has no new version.
+**Raise the version when the plugin changes**, in `package.json` and in both plugin manifests.
+Claude Code keeps an installed copy while the version is the same, so `claude plugin update`
+does not pick up a change that has no new version.
 [Publish a version](docs/Development.md#publish-a-version) has the steps.
+
+[CHANGELOG.md](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/)
+and [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
+
+- **Give each version its own section**, headed `## [X.Y.Z] - YYYY-MM-DD`. A test compares the
+  newest one with `package.json`. A change that raises no version goes under `[Unreleased]`, and
+  the next version takes it over.
+- **Describe what users or contributors notice.** Leave out refactors and test-only changes.
+- **Use the six categories with their emojis.** `[Unreleased]` keeps all of them, and a version
+  keeps only those with an entry. 🐛 Fixed is for defects of a published version.
+- **Begin a breaking entry with `**Breaking:** 💥`.** Say who is affected and what they have to do.
+
+The headings have no links that compare versions, because the repository has no Git tags.
 
 ---
 
@@ -113,7 +157,7 @@ Edit the source of a [built file](docs/Development.md#built-files), never the fi
 # Before submitting
 
 - The [checks](docs/Development.md#run-checks) pass, and the built files are committed.
-- The changelog, the version and the affected pages are updated.
+- The changelog, the version, the backlog and the affected pages are updated.
 - A decision that still matters after the merge stands in the [Design](docs/Design.md),
   with its evidence and its limits.
 - The pull request says what was checked and what was not.

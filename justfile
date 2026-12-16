@@ -1,9 +1,28 @@
 PROJECT_STAGE := "prototype"
+# Hosted CI is advice. The local checks stay required before a merge.
+RELEASE_REQUIRE_CI := "false"
+
+# List the recipes
+default:
+    @just --list
+
+# Write the built files of plugin/
+build:
+    bun run build
 
 # Run every check that needs no Claude Code installation
 check:
     bun run check
     bun test
+
+# Run the tests, or only those in the files you name
+[positional-arguments]
+test *args:
+    bun test "$@"
+
+# Format the source files
+format:
+    bun run format
 
 # Try the plugin in the installed Codex, and from WSL also in the Codex app on Windows. This calls no model.
 check-codex:

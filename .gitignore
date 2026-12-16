@@ -1,4 +1,7 @@
 node_modules/
+.claude/settings.local.json
+.claude/worktrees/
+.vscode/
 agents/tmp/
 agents/draft-pr/
 .env*

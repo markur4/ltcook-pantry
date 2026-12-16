@@ -1,0 +1,49 @@
+name: CI
+
+# > Advisory, as RELEASE_REQUIRE_CI in the justfile says. The same checks run locally before a merge.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Checks on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # > Some tests read a real justfile, and skip where `just` is missing.
+      - name: Install just
+        uses: extractions/setup-just@v4
+        with:
+          just-version: '1.56.0'
+      - name: Install the locked packages
+        run: bun install --frozen-lockfile
+      - name: Check the formatting and the types
+        run: bun run check
+      # > A test that starts many programs took longer than Bun's 5 s on GitHub's macOS.
+      - name: Test
+        run: bun test --timeout 30000
