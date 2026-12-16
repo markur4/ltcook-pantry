@@ -415,10 +415,16 @@ the place stands under `may be called by`, or it gets a `?`. With `steps` it goe
 The list has every place. Where it would get too long, entries give up details, and the answer
 counts what it shortened. An agent therefore does not need a second search to be sure.
 
-A question in place of a name is answered by two searches: one ranks functions by the words
-they share with the question, and one by meaning, with
-[ColGREP](https://github.com/lightonai/next-plaid), a search program that runs on your computer.
-ColGREP is optional. Its index is built while the first answers already come from the words alone.
+An agent that does not know the name asks a question instead, and needs two calls. The first returns a
+short choice: functions that may fit, each with its place and a few words on what it does, and
+then sections of documents and tests. The second asks for one of these names and gets everything
+above. The choice is short because a first guess is often wrong, so its code would fill the context
+for nothing ([decision](Design.md#answer-a-question-with-a-short-choice-of-functions)).
+
+Two searches make the choice. One ranks functions by the words they share with the question, and
+one by meaning, with [ColGREP](https://github.com/lightonai/next-plaid), a search program that runs
+on your computer. ColGREP is optional. Its index is built while the first answers already come from
+the words alone.
 
 The idea, the rules and the test cases come from LTCook's Locate and Trace. The
 [Design](Design.md#trace-a-name-with-one-tool-and-list-code-in-file_inspect) says what the

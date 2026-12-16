@@ -12,10 +12,11 @@ keeps deferred work at the end. Follow the
 
 1. [Planned Passes](#planned-passes)
    1. [P1 / E2 - Count which tools agents choose](#issue-65)
-   2. [P2 / E1 - Find code by a question](#issue-84)
+   2. [P2 / E1 - Explain how the parts that an agent names work together](#issue-90)
    3. [P2 / E1 - Find every place of a rename](#issue-85)
    4. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
-   5. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   5. [P3 / E1 - Show that a question saves agents work](#issue-84)
+   6. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -36,15 +37,16 @@ keeps deferred work at the end. Follow the
   choose each tool in most of the cases it is made for. The count removes no tool.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/65
 
-<a id="issue-84"></a>
+<a id="issue-90"></a>
 
-## P2 / E1 [Feature] - _Find code by a question, without knowing its name_
+## P2 / E1 [Feature] - _Explain how the parts that an agent names work together_
 
-- **Problem:** `code_trace` with only a `question` often ranks the wrong files first and shows at
-  most four lines of each place, so agents open the files anyway and are not faster with it.
-- **Expected outcome:** Agents that ask `code_trace` a question need fewer turns or less text for
-  equally good answers, measured with questions that nobody used to tune the ranking.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/84
+- **Problem:** Agents mostly ask how a feature works from end to end and already know some of its
+  parts. `code_trace` accepts `names` with a `question`, but it describes each name on its own and
+  does not show how they connect.
+- **Expected outcome:** One call shows how the named parts connect, with the code that matters for the
+  question, and says which parts it could not connect. Agents need fewer turns or less text for it.
+- **Issue:** https://github.com/markur4/ltcook-pantry/issues/90
 
 <a id="issue-85"></a>
 
@@ -66,6 +68,17 @@ keeps deferred work at the end. Follow the
 - **Expected outcome:** Opus does not search again after the list. It is known for which files
   the tool is better than reading them, and agents choose it for those.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/86
+
+<a id="issue-84"></a>
+
+## P3 / E1 [Feature] - _Show that a question saves agents work_
+
+- **Problem:** `code_trace` with only a `question` returns a short choice of names since version
+  0.31.0. It names a right function more often than before, but no agent has been tested with it. The one
+  existing eval case also asks the agent to explain three long files, so it can hardly show a gain.
+- **Expected outcome:** Agents that ask `code_trace` a question need fewer turns or less text for
+  equally good answers, measured with questions that only ask where something is.
+- **Issue:** https://github.com/markur4/ltcook-pantry/issues/84
 
 <a id="issue-19"></a>
 

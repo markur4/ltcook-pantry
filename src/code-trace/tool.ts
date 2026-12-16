@@ -22,8 +22,8 @@ const input = z
       .max(1_000)
       .optional()
       .describe(
-        'What the code does, when you do not know its name. With names, it also finds places ' +
-          'that belong to them under other words.',
+        'What the code does, when you do not know its name. Returns a short choice of names to ' +
+          'call again with. With names, it also finds places that belong to them under other words.',
       ),
     steps: z
       .int()
@@ -64,7 +64,10 @@ const input = z
       .min(1)
       .max(200)
       .optional()
-      .describe('Show at most this many places per list, and count the rest. Defaults to all.'),
+      .describe(
+        'Show at most this many places per list, and count the rest. Defaults to all. A question ' +
+          'alone gets a short choice, and what that leaves out is not counted.',
+      ),
     checkout: text.optional().describe('Absolute path of another checkout or worktree.'),
   })
   .refine(
@@ -86,7 +89,8 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
       'spellings, and what it calls. Use it in place of Grep and Read to understand a ' +
       'function, to find who uses something before you change or rename it, or, with `steps`, to ' +
       'follow a flow up to the commands and routes where it starts. With only a `question`, it ' +
-      'finds code whose name you do not know. The list is complete unless the answer says ' +
+      'names functions, documents and tests that may fit, and you call it again with one of the ' +
+      'names. For a name, the list is complete unless the answer says ' +
       'otherwise, so no second search is needed. It reads the repository or folder, and follows ' +
       'imports in Python, JavaScript and TypeScript. For one exact line, use Grep.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },

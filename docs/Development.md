@@ -186,6 +186,7 @@ src/
 │   ├── packages.ts          Finds packages of the same repository, and the aliases of paths
 │   ├── spelling.ts          The other spellings of a name
 │   ├── answer.ts            Writes the answer within a number of characters
+│   ├── choice.ts            Writes the short choice for a question without a name
 │   ├── similar.ts           Joins both rankings for a question
 │   ├── keywords.ts          Ranks by shared words
 │   ├── colgrep.ts           Ranks by meaning, with ColGREP
