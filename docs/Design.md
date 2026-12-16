@@ -714,7 +714,8 @@ place in the pantry are in the
   container image. The pantry would have to build one, publish it and follow its security fixes.
   It is the first one to try again when that changes.
 - **Why a container for each page:** a page runs the code of strangers. A container of its own
-  adds 0.6 seconds, keeps nothing for the next page, and needs no memory between pages. It may not write to its disk, has no privileges and at most 1 GB of memory.
+  adds 0.6 seconds, keeps nothing for the next page, and needs no memory between pages. It may
+  not write to its disk, has no privileges and at most 1 GB of memory.
 - **Why the browser keeps out of your network:** a public page can send a browser on to a
   private address. Lightpanda refuses these. Tried were the address itself, a name that leads
   to one, its IPv6 form, `fetch`, a script that changes the page, and a redirect: none arrived.
@@ -729,8 +730,9 @@ place in the pantry are in the
   know it, so both stay as they are. The address is on `127.0.0.1` under a random port, and only
   the web program gets its token.
 - **Lost against 0.25.0:** Chromium itself. Of the 64 pages, `observablehq.com` let Chromium in
-  and keeps Lightpanda out with a check for bots. `leetcode.com` did so in one later run. A page that uses a feature that Lightpanda
-  lacks can stay incomplete. A Crawl4AI of your own reads such pages.
+  and keeps Lightpanda out with a check for bots. `leetcode.com` did so in one later run. A
+  page that uses a feature that Lightpanda lacks can stay incomplete. For such pages, you can
+  name a Crawl4AI of your own.
 - **Limits:** Lightpanda sends its makers usage data unless it is told not to, and the pantry
   tells it. It is under AGPL-3.0 and runs unmodified from its own image, so nothing of it is in
   the plugin.
