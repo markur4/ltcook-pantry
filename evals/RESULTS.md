@@ -139,13 +139,13 @@ three descriptions and the first commit message. Haiku 5.5 answered each questio
 
 | Arm | Asked before any other search | Right function | Turns | Characters read | Cost per run |
 | --- | --- | --- | --- | --- | --- |
-| 0.34.0 | 1 of 8 | 7 of 8 | 10.2 | 27,733 | 1.11 ct |
+| 0.34.0 | 1 of 8 | 7 of 8 | 10.3 | 27,733 | 1.11 ct |
 | 0.34.0 with the line | 8 of 8 | 8 of 8 | 6.6 | 18,095 | 0.83 ct |
 
 - **The rule was set before the runs:** the line works if at least 4 of 8 agents ask first, and no fewer are right than
   without it. It meets the rule.
 - **Turns, text and cost were not judged,** because eight questions are too few. For the two commit messages, the turns
-  hardly differed (12 against 13).
+  hardly differed (12 with the line, 13 without).
 - **Limits:** One model, one run for each question and arm, and only tasks that look for code. Whether the line
   causes needless calls in other tasks is not tested, nor what agents do while the search index is still being built.
 - **What was released differs slightly:** Version 0.35.0 also drops the sentence at the end of the paragraph, because the
