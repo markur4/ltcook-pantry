@@ -532,6 +532,13 @@ test('every spelling of a name is listed, also across a line break and in new fi
   const word = await ask({ names: ['heat'] });
   expect(word).toEndWith('\nother spellings\n  HEAT: 1 line in 1 file');
   expect(word).not.toMatch(/\.env:|secrets/);
+  // > The count stands there with and without such a file, and follows the filter.
+  write('src/heat.txt', 'HEAT\n');
+  const count = 'other spellings\n  HEAT: 1 line in 1 file';
+  expect(await ask({ names: ['heat'], paths: ['src'] })).toContain(count);
+  write('.env', 'OVEN_STATE=s3cret\novenState=s3cret\n');
+  expect(await ask({ names: ['heat'], paths: ['src'] })).toContain(count);
+  expect(await ask({ names: ['heat'] })).toContain(count);
   expect(await ask({ names: ['oven state'] })).toContain('.env:1-2: hidden, because');
   expect(await ask({ names: ['freezer'] })).toStartWith(
     'freezer: no file contains it in any spelling.',
