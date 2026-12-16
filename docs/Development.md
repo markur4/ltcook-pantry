@@ -137,10 +137,11 @@ src/
 ├── web/
 │   ├── ltcook/              LTCook's web tools, copied: the program, its client and the search
 │   ├── public-code/         Search on grep.app and files from GitHub, copied too
-│   ├── reader.ts            Asks the program, and starts Crawl4AI when a page needs it
-│   ├── container.ts         Starts a service in a container, or builds its image first
+│   ├── reader.ts            Asks the program for sources and pages, and explains what failed
+│   ├── container.ts         Starts a service in a container, and finds podman or Docker
 │   ├── searxng.ts           The SearXNG container, or your own address
-│   ├── crawl4ai.ts          The Crawl4AI container, with its recipe beside it
+│   ├── lightpanda.ts        Reads one page in Lightpanda, in a container of its own
+│   ├── browser.ts           Gives the program Lightpanda, or your own Crawl4AI
 │   ├── pages.ts             Stores answers to read on, and finds text in them
 │   ├── verify.ts            Finds a quote in a stored page, word for word
 │   └── tools.ts             `web_search`, `web_fetch`, `web_content` and `web_verify`

@@ -147,6 +147,8 @@ const fetchSchema = Type.Object(
     findText: Type.Optional(findText),
     findMode: Type.Optional(findMode),
     fullText: Type.Optional(Type.Boolean()),
+    /** Asks the browser at once. Only together with `fullText`. */
+    rendered: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false, oneOf: [{ required: ['url'] }, { required: ['urls'] }] },
 );

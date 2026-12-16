@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Place, Run, RunResult } from '../src/place/run.js';
-import { CRAWL4AI_CONTAINER, CRAWL4AI_IMAGE, createCrawl4ai } from '../src/web/crawl4ai.js';
+import { createBrowser } from '../src/web/browser.js';
+import {
+  createLightpanda,
+  LIGHTPANDA_IMAGE,
+  type LightpandaOptions,
+} from '../src/web/lightpanda.js';
 import { createWebStore } from '../src/web/pages.js';
 import { createPublicCodeTools } from '../src/web/public-code/tools.js';
 import { createWebReader, type ReaderOptions, type WebReader } from '../src/web/reader.js';
@@ -47,7 +52,7 @@ const launcher = {
 /** The web tools with the packaged web program, which may read the stand-ins on this computer. */
 function webTools(searxng: string, options: Partial<ReaderOptions> = {}) {
   const reader = createWebReader({
-    ...{ launcher, crawl4ai: undefined, allowRanges: '127.0.0.1/32' },
+    ...{ launcher, browser: undefined, allowRanges: '127.0.0.1/32' },
     ...options,
   });
   readers.push(reader);
@@ -486,142 +491,238 @@ test('a private address is refused until the setting allows it', async () => {
   );
 });
 
-/** A stand-in for Crawl4AI that answers only with the token of its container. */
-function crawl4aiStandIn() {
-  const state = { up: false, asked: [] as string[], token: '', words: 160 };
-  const local = serve((request) => {
-    if (!state.up) return new Response('starting', { status: 503 });
-    if (new URL(request.url).pathname === '/health') return new Response('OK');
-    if (request.headers.get('authorization') !== `Bearer ${state.token}`)
-      return new Response('no', { status: 401 });
-    state.asked.push(new URL(request.url).pathname);
-    const markdown = `# Menu\n\n${'The soup of the day needs a browser. '.repeat(20)}`;
-    const words = markdown.split(' ').slice(0, state.words);
-    return Response.json({ markdown: words.join(' '), success: true });
+// > A page that declares links, as many do for agents, still has no text of its own.
+const needsScript =
+  '<html><head><link rel="describedby" href="/llms.txt"></head>' +
+  '<body><script>document.body.append("menu")</script></body></html>';
+const soup = 'The soup of the day needs a browser. '.repeat(20);
+/** What `lightpanda fetch --json` prints for a page. */
+const rendered = (page: object) =>
+  result(
+    0,
+    JSON.stringify({ http_status: 200, title: 'Menu', content: soup, error: null, ...page }),
+  );
+/** A browser whose container engine is a stand-in. `asked` collects what the engine was told. */
+function lightpandaWith(
+  answer: (args: readonly string[]) => RunResult | Promise<RunResult>,
+  options: Partial<LightpandaOptions> = {},
+) {
+  const asked: string[][] = [];
+  const run = fakeRun(async (_, command, args) => {
+    asked.push([command, ...args]);
+    return answer(args);
   });
-  return { state, local };
+  const lightpanda = createLightpanda({ run, platform: 'linux', ...options });
+  return { asked, browser: createBrowser(lightpanda, {}) };
 }
 
-test('a page that needs JavaScript starts Crawl4AI and comes back with its text', async () => {
-  const script = '<script>document.body.append("menu")</script>';
-  // > A page that declares links, as many do for agents, still has no text of its own.
-  const links = '<link rel="describedby" href="/llms.txt">';
-  const base = serve((request) => {
-    const head = new URL(request.url).pathname === '/empty' ? '' : links;
-    return new Response(`<html><head>${head}</head><body>${script}</body></html>`, {
-      headers: html,
-    });
-  });
-  const { state, local } = crawl4aiStandIn();
-  const calls: string[] = [];
-  let recipe = '';
-  let old = '';
-  let built = false;
-  let online = true;
-  const run = Object.assign(
-    async (
-      _: Place,
-      command: string,
-      args: readonly string[],
-      { input = '' }: { input?: string } = {},
-    ) => {
-      calls.push(`${command} ${args[0]}`);
-      if (args[0] === 'start') return state.up ? result(0) : result(125, '', 'no such container');
-      if (args[0] === 'image') return result(built ? 0 : 125);
-      if (args[0] === 'build') {
-        if (!online) return result(125, '', 'no network');
-        recipe = input;
-        built = true;
-      }
-      if (args[0] === 'run') {
-        expect(args).toContain(CRAWL4AI_CONTAINER);
-        expect(args.at(-1)).toBe(CRAWL4AI_IMAGE);
-        state.token = args.find((each) => each.startsWith('CRAWL4AI_API_TOKEN='))!.split('=')[1]!;
-        state.up = true;
-      }
-      if (args.includes('{{.Config.Image}}')) return old ? result(0, `${old}\n`) : result(125);
-      if (args[0] === 'inspect') return result(0, `["A=b","CRAWL4AI_API_TOKEN=${state.token}"]`);
-      if (args[0] === 'rm') state.up = false;
-      return result(0);
-    },
-    { commandLine: async () => '' },
-  ) as unknown as Run;
-  const crawl4ai = createCrawl4ai({ run, environment: {}, platform: 'linux', local });
-  const [, read] = webTools(base, { crawl4ai });
-
-  expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
-  const steps = (...all: string[]) => all.map((each) => `podman ${each}`);
-  const started = steps('inspect', 'start', 'image', 'build', 'run', 'inspect');
-  expect(calls).toEqual(started);
-  expect(recipe).toContain('playwright install --only-shell chromium');
-  expect(state.token).toMatch(/^[0-9a-f]{48}$/);
-  // > The next page goes straight to the container.
-  await read!.invoke({ url: `${base}/other` }, context);
-  expect(calls).toEqual(started);
-  expect(state.asked).toEqual(['/md', '/md']);
-
-  // > A page that the browser found nearly empty was not read.
-  state.words = 3;
-  expect(await read!.invoke({ url: `${base}/empty` }, context)).toBe(
-    `${base}/empty could not be read: Could not extract readable content from HTML structure. Crawl4AI did not read it either: Crawl4AI md found only 4 words: "# Menu The soup"`,
+test('a page that needs JavaScript is read by Lightpanda in a locked container', async () => {
+  const base = serve(() => new Response(needsScript, { headers: html }));
+  const { asked, browser } = lightpandaWith(
+    (args) => (args[0] === 'run' ? rendered({}) : result(0)),
+    { allowRanges: '127.0.0.1/32, 10.0.0.0/8' },
   );
-  const linked = await read!.invoke({ url: `${base}/linked` }, context);
-  expect(linked).toStartWith(`${base}/linked could not be read: `);
-  expect(linked).toContain(`${base}/llms.txt`);
-  state.words = 160;
+  const [, read] = webTools(base, { browser });
+  const menu = await read!.invoke({ url: `${base}/menu` }, context);
+  expect(menu).toStartWith(`p1: Menu (${base}/menu)`);
+  expect(menu).toContain('needs a browser.');
+  expect(asked.map((each) => each.slice(0, 2))).toEqual([
+    ['podman', 'image'],
+    ['podman', 'run'],
+  ]);
 
-  // > After an update of the pantry, a running container of an older image makes way, but only
-  // > once the new image is there.
-  old = 'localhost/pantry-crawl4ai:0.0.1-1';
-  built = false;
-  online = false;
-  calls.length = 0;
-  const update = async () => {
-    const [, updated] = webTools(base, {
-      crawl4ai: createCrawl4ai({ run, environment: {}, platform: 'linux', local }),
-    });
-    expect(await updated!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
-  };
-  await update();
-  expect(calls).toEqual(steps('inspect', 'image', 'build', 'start', 'inspect'));
-  online = true;
-  calls.length = 0;
-  await update();
-  expect(calls).toEqual(
-    steps('inspect', 'image', 'build', 'rm', 'rmi', 'start', 'image', 'run', 'inspect'),
+  const command = asked[1]!.join(' ');
+  expect(command).toMatch(/^podman run --rm --name pantry-lightpanda-\w{8} --cap-drop all /);
+  expect(command).toContain('--read-only');
+  expect(command).toContain('--env LIGHTPANDA_DISABLE_TELEMETRY=true');
+  expect(command).toContain(`${LIGHTPANDA_IMAGE} /bin/lightpanda fetch`);
+  expect(command).toContain(
+    '--block-private-networks --block-cidrs -127.0.0.1/32 --block-cidrs -10.0.0.0/8',
+  );
+  expect(command).toEndWith(` ${base}/menu`);
+
+  // > The next page needs only its own container.
+  await read!.invoke({ url: `${base}/other` }, context);
+  expect(asked).toHaveLength(3);
+});
+
+test('at most four pages are read at once, and only web addresses', async () => {
+  let reading = 0;
+  let most = 0;
+  const run = fakeRun(async (_, __, args) => {
+    if (args[0] !== 'run') return result(0);
+    most = Math.max(most, ++reading);
+    await Bun.sleep(20);
+    reading--;
+    return rendered({});
+  });
+  const lightpanda = createLightpanda({ run, platform: 'linux' });
+  const { signal } = new AbortController();
+  const read = (url: string) => lightpanda.read(url, '/home/cook/pantry', signal);
+  const urls = Array.from({ length: 10 }, (_, page) => `https://example.org/${page}`);
+  const pages = await Promise.all(urls.map(read));
+  expect(pages).toEqual(urls.map(() => ({ title: 'Menu', markdown: soup.trim() })));
+  expect(most).toBe(4);
+  for (const url of ['--help', 'file:///etc/passwd'])
+    expect(await read(url)).toEqual({ problem: 'the address is not an http or https address.' });
+});
+
+test('search and plain pages work when the browser has no address', async () => {
+  const base = serve(() => article('Menu', 'Only the first course.'));
+  const { browser } = lightpandaWith(() => rendered({}));
+  const address = () => Promise.reject(new Error('listen EPERM'));
+  const [, read] = webTools(base, { browser: { ...browser!, address } });
+  expect(await read!.invoke({ url: base }, context)).toContain('Only the first course.');
+});
+
+test('a caller that gives up ends the container of its page', async () => {
+  const stop = new AbortController();
+  const { asked, browser } = lightpandaWith(async (args) => {
+    if (args[0] === 'run') {
+      setTimeout(() => stop.abort(new Error('The cook left.')), 20);
+      await Bun.sleep(300);
+    }
+    return rendered({});
+  });
+  const base = serve(() => new Response(needsScript, { headers: html }));
+  const [, read] = webTools(base, { browser });
+  const call = read!.invoke({ url: base }, { ...context, signal: stop.signal });
+  await expect(call).rejects.toThrow();
+  await Bun.sleep(200);
+  expect(asked.at(-1)).toEqual(['podman', 'kill', asked[1]![4]!]);
+});
+
+test('a page that shows little text at first gets more time', async () => {
+  const base = serve(() => new Response(needsScript, { headers: html }));
+  const { asked, browser } = lightpandaWith((args) =>
+    args[0] !== 'run'
+      ? result(0)
+      : rendered({ content: args.includes('done') ? `# Menu\n\n${soup}` : 'Loading.' }),
+  );
+  const [, read] = webTools(base, { browser });
+  expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
+  expect(asked).toHaveLength(3);
+});
+
+test('the mode rendered asks the browser without plain HTTP, which found only a part', async () => {
+  let visits = 0;
+  const base = serve(() => {
+    visits++;
+    return article('Menu', 'Only the first course.');
+  });
+  const { browser } = lightpandaWith((args) => (args[0] === 'run' ? rendered({}) : result(0)));
+  const [, read] = webTools(base, { browser });
+  expect(await read!.invoke({ url: base }, context)).toContain('Only the first course.');
+  expect(visits).toBe(1);
+  expect(await read!.invoke({ url: base, mode: 'rendered' }, context)).toContain(
+    'needs a browser.',
+  );
+  expect(visits).toBe(1);
+
+  const [, strict] = webTools(base, { browser, allowRanges: undefined });
+  expect(await strict!.invoke({ url: base, mode: 'rendered' }, context)).toContain(
+    'is a private address, which web_fetch does not read.',
+  );
+  const [, off] = webTools(base);
+  expect(await off!.invoke({ url: base, mode: 'rendered' }, context)).toBe(
+    `${base} was not read: PANTRY_CRAWL4AI_URL turns the browser off.`,
   );
 });
 
-test('a Crawl4AI that is still being built, or is off, is named in the answer', async () => {
-  const base = serve((request) =>
-    new URL(request.url).pathname === '/menu'
-      ? new Response('<html><body><script>render()</script></body></html>', { headers: html })
-      : new Response('no robots', { status: 403 }),
+test('the answer says why the browser did not read a page either', async () => {
+  const base = serve(() => new Response('no robots', { status: 403 }));
+  const refused = `${base} answered HTTP 403. The site refuses automated reads: take another source from the search.`;
+  const answerTo = async (page: RunResult) => {
+    const { browser } = lightpandaWith((args) => (args[0] === 'run' ? page : result(0)));
+    const [, read] = webTools(base, { browser });
+    return read!.invoke({ url: base }, context);
+  };
+  expect(await answerTo(rendered({ http_status: 403 }))).toBe(
+    `${refused} Lightpanda did not read it either: the site answered HTTP 403.`,
   );
-  const local = serve(() => new Response('down', { status: 503 }));
-  const run = fakeRun(async (_, __, args) => {
-    if (args[0] === 'build') await Bun.sleep(1_000);
-    return result(125, '', 'no network');
-  });
-  const building = createCrawl4ai({
-    ...{ run, environment: {}, platform: 'linux', local },
-    patienceSeconds: 0.1,
-  });
-  const [, read] = webTools(base, { crawl4ai: building });
-  expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain(
-    'Crawl4AI, which can read such pages, is still being prepared.',
+  expect(await answerTo(rendered({ http_status: 429, bot_challenge: 'vercel' }))).toBe(
+    `${refused} Lightpanda did not read it either: the site lets only people in.`,
   );
-
-  expect(createCrawl4ai({ run, environment: { PANTRY_CRAWL4AI_URL: 'off' } })).toBeUndefined();
+  const unreachable = {
+    ...{ http_status: 0, title: '', error: 'CouldntConnect' },
+    content: '# Navigation failed\n\nReason: CouldntConnect',
+  };
+  expect(await answerTo(rendered(unreachable))).toBe(
+    `${refused} Lightpanda did not read it either: it could not open the address (CouldntConnect).`,
+  );
+  expect(await answerTo(rendered({ content: '' }))).toBe(
+    `${refused} Lightpanda did not read it either: the page shows no text.`,
+  );
+  expect(await answerTo(rendered({ content: 'Please wait.' }))).toBe(
+    `${refused} Lightpanda did not read it either: found only 4 words: "# Menu Please wait."`,
+  );
+  expect(await answerTo(result(125, '', 'Error: no space\nleft on device'))).toBe(
+    `${refused} Lightpanda did not read it either: podman could not run it: Error: no space left on device`,
+  );
   const [, plain] = webTools(base);
-  expect(await plain!.invoke({ url: `${base}/kitchen` }, context)).toBe(
-    `${base}/kitchen answered HTTP 403. The site refuses automated reads: take another source from the search.`,
+  expect(await plain!.invoke({ url: base }, context)).toBe(refused);
+});
+
+test('the first page downloads Lightpanda and removes the Crawl4AI of version 0.25.0', async () => {
+  const base = serve(() => new Response(needsScript, { headers: html }));
+  let slow = true;
+  const { asked, browser } = lightpandaWith(
+    async (args) => {
+      if (args[0] === 'image') return result(1);
+      if (args[0] === 'pull' && slow) await Bun.sleep(300);
+      return args[0] === 'run' ? rendered({}) : result(0);
+    },
+    { patienceSeconds: 0.1 },
   );
-  const own = createCrawl4ai({
-    run: noCommand,
-    environment: { PANTRY_CRAWL4AI_URL: 'http://crawl.example/', CRAWL4AI_API_TOKEN: 'salt' },
+  const [, read] = webTools(base, { browser });
+  const early = await read!.invoke({ url: `${base}/menu` }, context);
+  expect(early).toStartWith(`${base}/menu could not be read: `);
+  expect(early).toContain(
+    'Lightpanda did not read it either: its image of 60 MB is still being downloaded.',
+  );
+  expect(early).toContain(`${base}/llms.txt`);
+  slow = false;
+  await Bun.sleep(400);
+  expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
+  expect(asked.slice(0, 4).map((each) => each.join(' '))).toEqual([
+    `podman image inspect ${LIGHTPANDA_IMAGE}`,
+    `podman pull ${LIGHTPANDA_IMAGE}`,
+    'podman rm --force pantry-crawl4ai',
+    'podman rmi localhost/pantry-crawl4ai:0.9.6-1',
+  ]);
+
+  const none = lightpandaWith(() => result(127));
+  const [, without] = webTools(base, { browser: none.browser });
+  expect(await without!.invoke({ url: `${base}/menu` }, context)).toContain(
+    'Lightpanda did not read it either: neither podman nor docker was found.',
+  );
+});
+
+test('a Crawl4AI of your own takes the place of Lightpanda, and off means no browser', async () => {
+  const base = serve(() => new Response(needsScript, { headers: html }));
+  const asked: (string | null)[] = [];
+  const crawl4ai = serve((request) => {
+    asked.push(new URL(request.url).pathname, request.headers.get('authorization'));
+    return Response.json({ markdown: `# Menu\n\n${soup}`, success: true });
   });
-  expect(own).toEqual({ url: 'http://crawl.example', token: 'salt' });
+  const lightpanda = createLightpanda({ run: noCommand });
+  const own = { PANTRY_CRAWL4AI_URL: `${crawl4ai}/`, CRAWL4AI_API_TOKEN: 'salt' };
+  const [, read] = webTools(base, { browser: createBrowser(lightpanda, own) });
+  expect(await read!.invoke({ url: base }, context)).toContain('needs a browser.');
+  expect(asked).toEqual(['/md', 'Bearer salt']);
+  expect(createBrowser(lightpanda, { PANTRY_CRAWL4AI_URL: 'off' })).toBeUndefined();
+});
+
+test('only the web program can send pages to Lightpanda', async () => {
+  const { asked, browser } = lightpandaWith(() => rendered({}));
+  const { url, token } = await browser!.address('/home/cook/pantry');
+  const ask = (headers: Record<string, string>) =>
+    fetch(`${url}/md`, { method: 'POST', headers, body: '{"url":"https://example.org"}' });
+  expect((await ask({})).status).toBe(401);
+  expect((await ask({ authorization: 'Bearer pepper' })).status).toBe(401);
+  expect(asked).toEqual([]);
+  expect((await ask({ authorization: `Bearer ${token}` })).status).toBe(200);
+  browser!.close();
 });
 
 test('public code is found on grep.app, and a file comes with the login of the GitHub CLI', async () => {

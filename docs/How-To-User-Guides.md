@@ -464,27 +464,29 @@ Engines with problems: duckduckgo (blocked)
 
 ### Read pages that need JavaScript
 
-You need not do anything. The first page that plain HTTP cannot read starts the container
-`pantry-crawl4ai` on `127.0.0.1:11236`.
+You need not do anything. A page that plain HTTP cannot read goes to Lightpanda, a small
+browser that the server runs with podman or Docker.
 
-1. The first time, the server builds its image, which takes a few minutes and 893 MB. After
-   50 seconds the answer says so, and the build goes on. Fetch the page again then.
-2. Later pages take a few seconds, because the browser waits until the text stops growing. The browser needs about 500 MB of memory while the container
-   runs.
-3. `PANTRY_CRAWL4AI_URL` names your own Crawl4AI, with its token in `CRAWL4AI_API_TOKEN`.
-   The value `off` turns Crawl4AI off.
+1. The first time, the server downloads its image of 60 MB. If that takes longer than 30
+   seconds, the answer says so and the download goes on. Fetch the page again in a minute.
+2. Later pages take two to five seconds. Nothing keeps running between them.
+3. When a page comes back with only a part of its text, fetch it with `mode: "rendered"`. That
+   asks the browser at once. Plain HTTP cannot always tell that something is missing.
 
-Some sites refuse Crawl4AI too, for example Stack Overflow. The answer says so, and another
-source from the search helps.
+A few sites let only people in, for example `observablehq.com`. The answer says so, and another
+source from the search helps. For such sites you can name your own
+[Crawl4AI](https://docs.crawl4ai.com), which reads with Chromium, in `PANTRY_CRAWL4AI_URL` and
+its token in `CRAWL4AI_API_TOKEN`. It then reads pages in place of Lightpanda. The value `off`
+turns the browser off.
 
-### Look after the two containers
+### Look after the containers
 
 ```shell
-podman ps --filter name=pantry-                     # What runs
-podman logs --tail 50 pantry-crawl4ai               # Why something does not answer
-podman stop pantry-searxng pantry-crawl4ai          # The next call starts them again
-podman rm -f pantry-searxng pantry-crawl4ai         # Removes them
-podman rmi localhost/pantry-crawl4ai:0.9.6-1        # Frees the 893 MB
+podman ps --filter name=pantry-            # What runs. Lightpanda shows up only while it reads
+podman logs --tail 50 pantry-searxng       # Why the search does not answer
+podman stop pantry-searxng                 # The next search starts it again
+podman rm -f pantry-searxng                # Removes it. The next search creates a new one
+podman images docker.io/lightpanda/browser # The browser's image
 ```
 
 On Windows, run these in WSL.
@@ -493,8 +495,9 @@ On Windows, run these in WSL.
 
 `web_fetch` refuses private addresses such as `127.0.0.1` and `192.168.x.x`, so that a web
 page cannot lead an agent to your router or a local service. To allow a range, name it in
-`PANTRY_WEB_ALLOW_RANGES`, for example `127.0.0.0/8` for a dev server on your computer. The browser in Crawl4AI refuses
-private addresses in any case, so a page there that needs JavaScript cannot be read.
+`PANTRY_WEB_ALLOW_RANGES`, for example `127.0.0.0/8` for a dev server on your computer. Inside
+the browser's container, `127.0.0.1` is the container itself. So a page of your dev server that
+needs JavaScript cannot be read.
 
 ## Find public code
 

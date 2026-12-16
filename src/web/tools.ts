@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { Tool } from '../tools/tool.js';
 import type { QueryResult, WebPage } from './ltcook/web.js';
 import { createWebStore, findIn, KEPT, PAGE, pageOf, type WebStore } from './pages.js';
-import { problemOf, type WebReader } from './reader.js';
+import type { WebReader } from './reader.js';
 import { ADDRESS_VARIABLE, type Searxng } from './searxng.js';
 import { formatChecks, MIN_WORDS } from './verify.js';
 
@@ -59,10 +59,12 @@ const fetchInput = z
       .optional()
       .describe('Up to five addresses, in place of `url`.'),
     mode: z
-      .enum(['readable', 'raw'])
+      .enum(['readable', 'raw', 'rendered'])
       .optional()
       .describe(
-        '`raw` returns what the server sent, such as HTML. Defaults to readable, the main text.',
+        'Defaults to readable, the main text. `rendered` reads the page in a browser at once: ' +
+          'use it when the text misses what the page should hold. `raw` returns what the server ' +
+          'sent, such as HTML.',
       ),
     find: find.optional(),
     findMode: findMode.optional(),
@@ -174,7 +176,7 @@ export function createWebTools(
           found.pages.map((page) => {
             const item = keep(page);
             const size = item && `${item.text.length.toLocaleString('en-US')} characters`;
-            const problem = problemOf(page);
+            const { problem } = page;
             return [
               page.url,
               item ? `${item.id}, ${size}${problem ? `. ${problem}` : ''}` : problem,
@@ -194,7 +196,7 @@ export function createWebTools(
         'Reads up to five web pages and returns their main text as Markdown, without navigation ' +
         `and markup, ${PAGE.toLocaleString('en-US')} characters at a time. Text files come back ` +
         'as they are, and a GitHub address as the files, issue or pull request behind it. A page ' +
-        'that needs JavaScript or refuses the plain request is read with a browser, Crawl4AI. ' +
+        'that needs JavaScript or refuses the plain request is read with a browser. ' +
         'With `find` it returns only the lines that hold the text, with their surroundings. Each ' +
         'page is stored as an id such as p2: web_content reads on or finds more in it. It ' +
         'returns the words of the page, not a summary, so they can be quoted. A page that needs ' +
@@ -222,7 +224,7 @@ export function createWebTools(
         return pages
           .map((page) => {
             const item = keep(page);
-            const problem = problemOf(page);
+            const { problem } = page;
             const text =
               item &&
               (find === undefined ? pageOf(item, 0, limit) : findIn(item, list(find), findMode));

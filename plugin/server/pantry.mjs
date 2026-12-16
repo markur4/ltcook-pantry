@@ -14702,7 +14702,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.25.1",
+  version: "0.26.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -17636,8 +17636,79 @@ function failed(message) {
 ` };
 }
 
-// src/web/crawl4ai.ts
+// src/web/browser.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
+import { createServer } from "node:http";
+var CRAWL4AI_VARIABLE = "PANTRY_CRAWL4AI_URL";
+function createBrowser(lightpanda, environment = process.env) {
+  const configured = environment[CRAWL4AI_VARIABLE]?.trim().replace(/\/+$/, "");
+  if (configured?.toLowerCase() === "off")
+    return;
+  if (configured)
+    return {
+      name: "Crawl4AI",
+      address: async () => ({ url: configured, token: environment.CRAWL4AI_API_TOKEN }),
+      close() {}
+    };
+  const token = randomBytes2(24).toString("hex");
+  let workspace = "";
+  let server;
+  let listening;
+  async function answer(request, signal) {
+    if (request.headers.authorization !== `Bearer ${token}`)
+      return [401, { error: "No token." }];
+    if (request.method !== "POST" || request.url !== "/md")
+      return [404, { error: "Not here." }];
+    let text = "";
+    for await (const part of request.setEncoding("utf8"))
+      text += part;
+    const { url } = JSON.parse(text);
+    const page = await lightpanda.read(url, workspace, signal);
+    if ("problem" in page)
+      return [200, { success: false, error: page.problem.replace(/\s+/g, " ") }];
+    const headed = /^[ \t]*#[ \t]+\S/m.test(page.markdown) || !page.title;
+    const markdown = headed ? page.markdown : `# ${page.title}
+
+${page.markdown}`;
+    return [200, { success: true, markdown }];
+  }
+  function listen() {
+    return new Promise((resolve, reject) => {
+      server = createServer((request, response) => {
+        const gone = new AbortController;
+        response.on("close", () => gone.abort());
+        answer(request, gone.signal).catch((error) => [
+          200,
+          { success: false, error: error instanceof Error ? error.message : String(error) }
+        ]).then(([status, body]) => {
+          if (response.destroyed)
+            return;
+          response.writeHead(status, { "content-type": "application/json" });
+          response.end(JSON.stringify(body));
+        });
+      });
+      server.on("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}`));
+      server.unref();
+    });
+  }
+  return {
+    name: "Lightpanda",
+    async address(from) {
+      workspace = from;
+      listening ??= listen();
+      return { url: await listening, token };
+    },
+    close() {
+      server?.close();
+      server?.closeAllConnections();
+      listening = undefined;
+    }
+  };
+}
+
+// src/web/lightpanda.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
 
 // src/web/container.ts
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17649,7 +17720,6 @@ function createLocalService({
   title,
   container,
   image,
-  containerfile,
   local,
   health,
   waitSeconds,
@@ -17658,15 +17728,12 @@ function createLocalService({
   instead
 }) {
   let starting;
-  let current = !containerfile;
   async function start(workspace, signal) {
-    const place = await engineHome(workspace, signal);
+    const place = await engineHome({ run, platform, title, instead }, workspace, signal);
     if ("problem" in place)
       return place;
     const where = place.distro ? ` in WSL (${place.distro})` : "";
     for (const engine of engines) {
-      if (!current)
-        await removeOutdated(place, engine, signal);
       const resumed = await run(place, engine, ["start", container], {
         signal,
         timeoutSeconds: 60
@@ -17674,26 +17741,24 @@ function createLocalService({
       if (resumed.code === 127)
         continue;
       if (resumed.code !== 0) {
-        const failed = await build(place, engine, signal) ?? await create(place, engine, signal);
+        const failed = await create(place, engine, signal);
         if (failed) {
           const again = await run(place, engine, ["start", container], {
             signal,
             timeoutSeconds: 60
           });
-          const { step, what, text } = /no such container/i.test(again.stderr) ? failed : { step: "start", what: `container ${container}`, text: excerpt(again) };
+          const text = excerpt(/no such container/i.test(again.stderr) ? failed : again);
           if (again.code !== 0)
             return {
-              problem: `${engine} could not ${step} the ${what}${where}: ${text}
+              problem: `${engine} could not start the container ${container}${where}: ${text}
 Fix that, ${instead}`
             };
         }
       }
       const until = Date.now() + waitSeconds * 1000;
       do {
-        if (await answers(local + health, signal)) {
-          current = true;
+        if (await answers(local + health, signal))
           return { url: local };
-        }
         await sleep(500, undefined, { signal });
       } while (Date.now() < until);
       return {
@@ -17702,34 +17767,6 @@ Fix that, ${instead}`
     }
     return { problem: `Neither podman nor docker was found${where}. Install podman, ${instead}` };
   }
-  async function removeOutdated(place, engine, signal) {
-    const limits = { signal, timeoutSeconds: 60 };
-    const shown = await run(place, engine, ["inspect", "--format", "{{.Config.Image}}", container], limits);
-    const used = shown.stdout.trim();
-    if (shown.code !== 0 || !used || used === image)
-      return;
-    if (await build(place, engine, signal))
-      return;
-    await run(place, engine, ["rm", "--force", container], limits);
-    if (used.startsWith(image.slice(0, image.lastIndexOf(":") + 1)))
-      await run(place, engine, ["rmi", used], limits);
-  }
-  async function build(place, engine, signal) {
-    if (!containerfile)
-      return;
-    const present = await run(place, engine, ["image", "inspect", image], {
-      signal,
-      timeoutSeconds: 60
-    });
-    if (present.code === 0)
-      return;
-    const built = await run(place, engine, ["build", "--tag", image, "-"], {
-      signal,
-      timeoutSeconds: 1500,
-      input: containerfile
-    });
-    return built.code === 0 ? undefined : { step: "build", what: `image ${image}`, text: excerpt(built) };
-  }
   async function create(place, engine, signal) {
     const created = await run(place, engine, [
       ...["run", "--detach", "--name", container, "--restart", "unless-stopped"],
@@ -17737,28 +17774,11 @@ Fix that, ${instead}`
       image,
       ...command
     ], { signal, timeoutSeconds: 600 });
-    return created.code === 0 ? undefined : { step: "start", what: `container ${container}`, text: excerpt(created) };
-  }
-  async function engineHome(workspace, signal) {
-    if (platform !== "win32")
-      return { directory: "/" };
-    const home = locate(workspace, undefined, platform);
-    if (home.distro)
-      return { distro: home.distro, directory: "/" };
-    const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], {
-      signal,
-      timeoutSeconds: 60
-    });
-    const distro = asked.code === 0 ? asked.stdout.trim() : "";
-    if (distro)
-      return { distro, directory: "/" };
-    return {
-      problem: `WSL has no default distribution to run ${title} in. Install podman in WSL, ${instead}`
-    };
+    return created.code === 0 ? undefined : created;
   }
   return {
     async address(workspace, signal) {
-      if (current && await answers(local + health, signal))
+      if (await answers(local + health, signal))
         return { url: local };
       starting ??= start(workspace, AbortSignal.timeout(startLimit)).catch((error) => ({
         problem: `The pantry could not start ${container}: ${error instanceof Error ? error.message : String(error)}`
@@ -17766,20 +17786,29 @@ Fix that, ${instead}`
         starting = undefined;
       });
       return untilAborted(starting, signal);
-    },
-    async variable(name, workspace, signal) {
-      const place = await engineHome(workspace, signal);
-      if ("problem" in place)
-        return;
-      for (const engine of engines) {
-        const shown = await run(place, engine, ["inspect", "--format", "{{json .Config.Env}}", container], { signal, timeoutSeconds: 30 });
-        if (shown.code !== 0)
-          continue;
-        const entries = JSON.parse(shown.stdout);
-        return entries?.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
-      }
-      return;
     }
+  };
+}
+async function engineHome({
+  run,
+  platform,
+  title,
+  instead
+}, workspace, signal) {
+  if (platform !== "win32")
+    return { directory: "/" };
+  const home = locate(workspace, undefined, platform);
+  if (home.distro)
+    return { distro: home.distro, directory: "/" };
+  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], {
+    signal,
+    timeoutSeconds: 60
+  });
+  const distro = asked.code === 0 ? asked.stdout.trim() : "";
+  if (distro)
+    return { distro, directory: "/" };
+  return {
+    problem: `WSL has no default distribution to run ${title} in. Install podman in WSL, ${instead}`
   };
 }
 function untilAborted(promise, signal) {
@@ -17803,248 +17832,151 @@ async function answers(url, signal) {
   }
 }
 
-// src/web/crawl4ai.Containerfile
-var crawl4ai_default = `# The server of Crawl4AI 0.9.6 with what reading a page needs. The official image has 3.99 GB: three
-# browsers, Chromium twice, compilers, and libraries for grouping texts and for asking a model.
-# This one has about 890 MB. Crawl4AI's code is the same, except that it waits for a page to settle.
-# One stage only: podman would keep another one as an unnamed image of 538 MB.
-# !! Only /md without a model is supported. Raise the number in crawl4ai.ts with every change here.
-FROM docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d
-ENV PYTHONUNBUFFERED=1 PYTHON_ENV=production REDIS_HOST=localhost REDIS_PORT=6379 PLAYWRIGHT_BROWSERS_PATH=/browsers
-RUN python - <<'EOF'
-import hashlib, io, shutil, tarfile, urllib.request
-from pathlib import Path
-url = 'https://github.com/unclecode/crawl4ai/archive/refs/tags/v0.9.6.tar.gz'
-source = urllib.request.urlopen(url).read()
-assert hashlib.sha256(source).hexdigest() == '76d2a5b1b20d0ea35b34c263edefa7da5363e3dbe53128a1619771082ac22ee6', 'The source of Crawl4AI 0.9.6 changed.'
-tarfile.open(fileobj=io.BytesIO(source)).extractall('/source', filter='data')
-shutil.move('/source/crawl4ai-0.9.6/deploy/docker', '/app')
-shutil.rmtree('/source')
-for unused in [*Path('/app').glob('*test*.py'), *Path('/app').glob('*.md')]:
-    unused.unlink()
-EOF
-# Crawl4AI takes the text once a page has loaded, when many scripts have not filled it yet: a
-# profile on Bluesky came back with 3 of its 1,500 words. Now it waits until the text has not grown
-# for one second, or for four when there is hardly any, and for ten at most.
-RUN python - <<'EOF'
-from pathlib import Path
-settled = '''js:(() => {
-  let length = -1, since = 0;
-  return () => {
-    const now = performance.now(), seen = document.body ? document.body.innerText.length : 0;
-    if (seen !== length) [length, since] = [seen, now];
-    return now - since > (length > 500 ? 1000 : 4000);
-  };
-})()'''
-api = Path('/app/api.py')
-start, markdown = api.read_text().split('async def handle_markdown_request', 1)
-before = 'cache_mode=cache_mode\\n'
-assert before in markdown, 'The code of Crawl4AI changed.'
-markdown = markdown.replace(before, f'cache_mode=cache_mode, wait_for={settled!r}, wait_for_timeout=10000\\n', 1)
-api.write_text(start + 'async def handle_markdown_request' + markdown)
-EOF
-# What pip chose for Crawl4AI 0.9.6 on 2026-12-16. Left out: scipy, shapely, nltk, litellm, openai, tokenizers and what
-# only they need. supervisor comes from Debian there, which brings a second Python.
-COPY <<'EOF' /requirements.txt
-aiofiles==25.1.0
-aiohappyeyeballs==2.7.1
-aiohttp==3.14.5
-aiosignal==1.4.0
-aiosqlite==0.22.1
-annotated-doc==0.0.7
-annotated-types==0.8.0
-anyio==4.9.0
-attrs==26.1.0
-beautifulsoup4==4.15.0
-brotli==1.2.1
-certifi==2026.11.20
-cffi==2.1.1
-chardet==7.7.0
-charset-normalizer==3.5.3
-click==8.5.1
-cryptography==51.0.1
-cssselect==1.6.0
-Deprecated==3.0.1
-distro==1.9.0
-dnspython==2.9.2
-email_validator==2.2.0
-fake-useragent==2.2.0
-fastapi==0.136.3
-frozenlist==1.8.0
-greenlet==3.5.6
-gunicorn==27.0.1
-h11==0.16.0
-h2==4.4.1
-hpack==4.2.0
-httpcore==1.0.9
-httpx==0.29.0
-httpx-sse==0.4.3
-humanize==4.17.0
-hyperframe==6.1.0
-idna==3.22
-Jinja2==3.1.6
-jsonschema==4.26.0
-jsonschema-specifications==2025.9.1
-lark==1.3.1
-limits==5.8.0
-lxml==6.2.1
-markdown-it-py==4.3.0
-MarkupSafe==3.0.4
-mcp==1.30.0
-mdurl==0.1.2
-multidict==7.3.0
-numpy==2.5.5
-packaging==26.4
-patchright==1.64.4
-pillow==13.0.0
-playwright==1.66.0
-playwright-stealth==2.0.3
-prometheus-fastapi-instrumentator==8.1.1
-prometheus_client==0.27.0
-propcache==0.5.4
-psutil==7.2.2
-pycparser==3.12
-pydantic==2.14.4
-pydantic-settings==2.16.4
-pydantic_core==2.50.5
-pyee==14.0.0
-Pygments==2.21.0
-PyJWT==2.10.1
-pyOpenSSL==26.5.1
-python-dotenv==1.2.4
-python-multipart==0.0.34
-PyYAML==6.0.5
-rank-bm25==0.2.2
-redis==8.2.1
-referencing==0.37.0
-regex==2026.12.10
-requests==2.34.2
-rich==15.0.0
-rpds-py==2026.9.1
-slowapi==0.1.9
-sniffio==1.3.1
-snowballstemmer==2.2.0
-soupsieve==4.1.5
-sse-starlette==2.2.1
-starlette==1.10.0
-tiktoken==0.14.0
-typing-inspection==0.4.5
-typing_extensions==4.16.0
-urllib3==2.8.1
-uvicorn==0.57.0
-websockets==17.4
-wrapt==2.5.2
-xxhash==3.8.2
-yarl==1.25.1
-crawl4ai==0.9.6
-supervisor==4.3.0
-EOF
-# patchright brings a second Node.js. Only Crawl4AI's hidden browser would start it.
-RUN pip install --no-cache-dir --no-deps -r /requirements.txt \\
- && rm -rf /usr/local/lib/python3.12/site-packages/patchright/driver
-RUN apt-get update \\
- && apt-get install -y --no-install-recommends redis-server fonts-liberation libasound2 libatk-bridge2.0-0 \\
-    libatk1.0-0 libatspi2.0-0 libcairo2 libcups2 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0 libnspr4 libnss3 \\
-    libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \\
- && rm -rf /var/lib/apt/lists/* \\
- && playwright install --only-shell chromium \\
- && rm -rf /browsers/ffmpeg-* \\
- && useradd --create-home --uid 1000 appuser \\
- && mkdir -p /var/lib/crawl4ai && chown appuser /var/lib/crawl4ai /var/lib/redis
-# Crawl4AI asks for the full Chromium. The smaller one without windows answers in its place.
-RUN python - <<'EOF'
-import pathlib
-from playwright.sync_api import sync_playwright
-names = ('chrome-headless-shell', 'headless_shell')
-shell = next(p for p in pathlib.Path('/browsers').rglob('*') if p.name in names and p.is_file())
-with sync_playwright() as playwright:
-    chrome = pathlib.Path(playwright.chromium.executable_path)
-if chrome != shell:
-    chrome.parent.mkdir(parents=True, exist_ok=True)
-    chrome.write_text(f'#!/bin/sh\\nexec {shell} "$@"\\n')
-    chrome.chmod(0o755)
-    (chrome.parent.parent / 'INSTALLATION_COMPLETE').touch()
-EOF
-COPY <<'EOF' /app/config.yml
-app:
-  title: "Pantry Crawl4AI"
-  host: "0.0.0.0"
-  port: 11235
-  workers: 1
-  timeout_keep_alive: 300
-limits:
-  max_pages: 2
-  max_depth: 2
-security:
-  enabled: true
-  jwt_enabled: false
-  trusted_hosts: ["localhost", "127.0.0.1", "crawl4ai"]
-crawler:
-  pool:
-    max_pages: 2
-    idle_ttl_sec: 300
-    max_pages_before_recycle: 200
-observability:
-  prometheus:
-    enabled: false
-EOF
-WORKDIR /app
-USER appuser
-EXPOSE 11235
-CMD ["bash", "entrypoint.sh"]
-`;
-
-// src/web/crawl4ai.ts
-var CRAWL4AI_IMAGE = "localhost/pantry-crawl4ai:0.9.6-1";
-var CRAWL4AI_CONTAINER = "pantry-crawl4ai";
-var CRAWL4AI_PORT = 11236;
-var CRAWL4AI_VARIABLE = "PANTRY_CRAWL4AI_URL";
-function createCrawl4ai({
+// src/web/lightpanda.ts
+var LIGHTPANDA_IMAGE = "docker.io/lightpanda/browser@sha256:fcb78f955450b80cf8cdf4fbf8687bfebd8fcc4ace6b887805b1fdd0502e1b3d";
+var locked = [
+  ...["--cap-drop", "all", "--security-opt", "no-new-privileges", "--read-only"],
+  ...["--memory", "512m", "--pids-limit", "256"],
+  ...["--env", "LIGHTPANDA_DISABLE_TELEMETRY=true"]
+];
+var instead = "or set PANTRY_CRAWL4AI_URL to a Crawl4AI instance, or to off.";
+var AT_ONCE = 4;
+var SHORT = 500;
+function createLightpanda({
   run,
-  environment = process.env,
   platform = process.platform,
-  waitSeconds = 90,
-  patienceSeconds = 50,
-  local = `http://127.0.0.1:${CRAWL4AI_PORT}`
+  allowRanges = "",
+  patienceSeconds = 30
 }) {
-  const configured = environment[CRAWL4AI_VARIABLE]?.trim().replace(/\/+$/, "");
-  if (configured?.toLowerCase() === "off")
-    return;
-  if (configured)
-    return { url: configured, token: environment.CRAWL4AI_API_TOKEN };
-  const service = createLocalService({
-    ...{ run, platform, local, waitSeconds, containerfile: crawl4ai_default },
-    title: "Crawl4AI",
-    container: CRAWL4AI_CONTAINER,
-    image: CRAWL4AI_IMAGE,
-    health: "/health",
-    options: () => {
-      const token = randomBytes2(24).toString("hex");
-      return [
-        ...["--publish", `127.0.0.1:${CRAWL4AI_PORT}:11235`],
-        ...["--env", `CRAWL4AI_API_TOKEN=${token}`, "--env", `SECRET_KEY=${token}`]
-      ];
-    },
-    instead: `or set ${CRAWL4AI_VARIABLE} to a Crawl4AI instance, or to off.`
-  });
-  return {
-    url: local,
-    async start(workspace, signal) {
-      const patience = AbortSignal.timeout(patienceSeconds * 1000);
-      let address;
-      try {
-        address = await service.address(workspace, AbortSignal.any([signal, patience]));
-      } catch (error) {
-        signal.throwIfAborted();
-        if (!patience.aborted)
-          throw error;
-        return {
-          problem: "Crawl4AI, which can read such pages, is still being prepared. The first time builds " + "its image, which takes a few minutes. Fetch the page again then."
-        };
+  const allowed = allowRanges.split(",").map((range) => range.trim()).filter(Boolean).flatMap((range) => ["--block-cidrs", `-${range}`]);
+  let preparing;
+  async function prepare(workspace) {
+    const signal = AbortSignal.timeout(30 * 60000);
+    const place = await engineHome({ run, platform, title: "Lightpanda", instead }, workspace, signal);
+    if ("problem" in place)
+      return place;
+    const where = place.distro ? ` in WSL (${place.distro})` : "";
+    for (const engine of engines) {
+      const present = await run(place, engine, ["image", "inspect", LIGHTPANDA_IMAGE], {
+        signal,
+        timeoutSeconds: 60
+      });
+      if (present.code === 127)
+        continue;
+      if (present.code === 0)
+        return { place, engine };
+      const pulled = await run(place, engine, ["pull", LIGHTPANDA_IMAGE], {
+        signal,
+        timeoutSeconds: 1500
+      });
+      if (pulled.code === 0) {
+        const limits = { signal, timeoutSeconds: 60 };
+        await run(place, engine, ["rm", "--force", "pantry-crawl4ai"], limits);
+        await run(place, engine, ["rmi", "localhost/pantry-crawl4ai:0.9.6-1"], limits);
+        return { place, engine };
       }
-      if ("problem" in address)
-        return address;
-      return { token: await service.variable("CRAWL4AI_API_TOKEN", workspace, signal) };
+      return {
+        problem: `${engine} could not download Lightpanda${where}: ${excerpt(pulled)}
+Fix that, ${instead}`
+      };
+    }
+    return { problem: `neither podman nor docker was found${where}. Install podman, ${instead}` };
+  }
+  async function prepared(workspace, signal) {
+    preparing ??= prepare(workspace).catch((error) => ({
+      problem: error instanceof Error ? error.message : String(error)
+    })).then((found) => {
+      if ("problem" in found)
+        preparing = undefined;
+      return found;
+    });
+    const patience = AbortSignal.timeout(patienceSeconds * 1000);
+    try {
+      return await untilAborted(preparing, AbortSignal.any([signal, patience]));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!patience.aborted)
+        throw error;
+      return {
+        problem: "its image of 60 MB is still being downloaded. Fetch the page again in a minute. Later pages come at once."
+      };
+    }
+  }
+  let reading = 0;
+  const waiting = [];
+  async function inTurn(signal, work) {
+    if (reading >= AT_ONCE)
+      await new Promise((begin) => waiting.push(begin));
+    else
+      reading++;
+    try {
+      signal.throwIfAborted();
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next)
+        next();
+      else
+        reading--;
+    }
+  }
+  async function open({ place, engine }, url, until, signal) {
+    const name = `pantry-lightpanda-${randomBytes3(4).toString("hex")}`;
+    const end = () => {
+      const limits = { signal: AbortSignal.timeout(30000), timeoutSeconds: 20 };
+      run(place, engine, ["kill", name], limits).catch(() => {});
+    };
+    signal.addEventListener("abort", end, { once: true });
+    const shown = await run(place, engine, [
+      ...["run", "--rm", "--name", name, ...locked, LIGHTPANDA_IMAGE],
+      ...["/bin/lightpanda", "fetch"],
+      ...["--json", "--dump", "markdown", "--dump-max-bytes", "3000000"],
+      ...["js", "css", "shell"].flatMap((part) => ["--strip-mode", part]),
+      ...["--wait-until", until, "--wait-selector", "body"],
+      ...["--wait-ms", "12000", "--terminate-ms", "25000"],
+      ...["--user-agent", "ltcook-pantry", "--log-level", "fatal"],
+      ...["--block-private-networks", ...allowed],
+      url
+    ], { signal, timeoutSeconds: 45 }).finally(() => signal.removeEventListener("abort", end));
+    if (shown.timedOut)
+      return { problem: "the page did not finish within 45 seconds." };
+    let page;
+    try {
+      page = JSON.parse(shown.stdout);
+    } catch {
+      return { problem: `${engine} could not run it: ${excerpt(shown) || `code ${shown.code}`}` };
+    }
+    if (page.bot_challenge || page.error === "BotChallenge")
+      return { problem: "the site lets only people in." };
+    if (page.http_status === 0)
+      return { problem: `it could not open the address (${page.error ?? "no answer"}).` };
+    if (page.http_status >= 400)
+      return { problem: `the site answered HTTP ${page.http_status}.` };
+    const markdown = (page.content ?? "").trim();
+    if (!markdown)
+      return { problem: "the page shows no text." };
+    return { title: (page.title ?? "").trim(), markdown };
+  }
+  return {
+    async read(url, workspace, signal) {
+      const target = URL.parse(url);
+      if (!target || !/^https?:$/.test(target.protocol))
+        return { problem: "the address is not an http or https address." };
+      const engine = await prepared(workspace, signal);
+      if ("problem" in engine)
+        return engine;
+      return inTurn(signal, async () => {
+        const started = Date.now();
+        const first = await open(engine, target.href, "networkidle", signal);
+        if ("problem" in first || first.markdown.length >= SHORT)
+          return first;
+        if (Date.now() - started > 1e4)
+          return first;
+        const second = await open(engine, target.href, "done", signal);
+        if ("problem" in second)
+          return first;
+        return second.markdown.length > first.markdown.length ? second : first;
+      });
     }
   };
 }
@@ -26124,7 +26056,8 @@ var fetchSchema = _Object_({
   mode: Optional(Union([Literal("readable"), Literal("raw")])),
   findText: Optional(findText),
   findMode: Optional(findMode),
-  fullText: Optional(Boolean2())
+  fullText: Optional(Boolean2()),
+  rendered: Optional(Boolean2())
 }, { additionalProperties: false, oneOf: [{ required: ["url"] }, { required: ["urls"] }] });
 var contentSchema = _Object_({
   responseId: String2({ minLength: 1 }),
@@ -26378,25 +26311,31 @@ function boundWebText(text) {
 }
 
 // src/web/reader.ts
-var CRAWL4AI_FAILED = "Crawl4AI fallback failed: ";
 function createWebReader({
   launcher,
-  crawl4ai,
+  browser,
   allowRanges,
   environment = process.env
 }) {
   let searxngUrl = "";
-  let token = crawl4ai?.token;
+  let browserAddress;
   const configuration = () => ({
     searxngUrl,
-    crawl4aiUrl: crawl4ai?.url,
-    crawl4aiToken: token,
+    crawl4aiUrl: browserAddress?.url,
+    crawl4aiToken: browserAddress?.token,
     allowRanges
   });
+  const explained = (page) => {
+    const problem = problemOf(page, browser?.name);
+    return problem ? { ...page, problem } : page;
+  };
   const service = new WebToolService(launcher, configuration, environment);
   let generation = 0;
   const running = new Map;
   async function call(workspace, signal, work) {
+    browserAddress = await browser?.address(workspace).catch(() => {
+      return;
+    });
     const agentId = String(generation);
     running.set(agentId, (running.get(agentId) ?? 0) + 1);
     try {
@@ -26415,33 +26354,6 @@ function createWebReader({
     if (!running.get(old))
       service.disposeAgent(old).catch(() => {});
   }
-  async function fetchPages(urls, mode, workspace, signal) {
-    const groups = [];
-    for (let at = 0;at < urls.length; at += 5)
-      groups.push(urls.slice(at, at + 5));
-    const pages = [];
-    for (const group of groups) {
-      const answer = await call(workspace, signal, (context) => service.call(context, "ltcook_web_fetch", { urls: group, mode, fullText: true }));
-      pages.push(...answer.pages ?? []);
-    }
-    return pages;
-  }
-  async function withCrawl4ai(pages, mode, workspace, signal) {
-    const waiting = pages.filter((page) => page.error?.includes(CRAWL4AI_FAILED));
-    const unreachable = waiting.filter((page) => !/Crawl4AI md (?!error (?:401|503))/.test(page.error));
-    if (unreachable.length === 0 || !crawl4ai?.start)
-      return pages;
-    const started = await crawl4ai.start(workspace, signal);
-    if ("problem" in started)
-      return pages.map((page) => unreachable.includes(page) ? { ...page, error: `${firstLine(page.error)}
-${CRAWL4AI_FAILED}${started.problem}` } : page);
-    if (started.token !== token) {
-      token = started.token;
-      renew();
-    }
-    const again = await fetchPages(unreachable.map((page) => page.url), mode, workspace, signal);
-    return pages.map((page) => again[unreachable.indexOf(page)] ?? page);
-  }
   return {
     async search(url, { includeContent, ...options }, workspace, signal) {
       if (url !== searxngUrl) {
@@ -26453,30 +26365,47 @@ ${CRAWL4AI_FAILED}${started.problem}` } : page);
         includeContent: includeContent ?? false,
         fullText: true
       }));
-      const pages = await withCrawl4ai(answer.pages ?? [], "readable", workspace, signal);
-      return { queries: answer.queries, pages };
+      return { queries: answer.queries, pages: (answer.pages ?? []).map(explained) };
     },
     async read(urls, mode, workspace, signal) {
-      const pages = await fetchPages(urls, mode, workspace, signal);
-      return withCrawl4ai(pages, mode, workspace, signal);
+      if (mode === "rendered" && !browser)
+        return urls.map((url) => ({
+          ...{ url, title: "", content: "" },
+          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off.`
+        }));
+      const pages = [];
+      for (let at = 0;at < urls.length; at += 5) {
+        const group = urls.slice(at, at + 5);
+        const answer = await call(workspace, signal, (context) => service.call(context, "ltcook_web_fetch", {
+          ...{ urls: group, fullText: true },
+          ...mode === "rendered" ? { rendered: true } : { mode }
+        }));
+        pages.push(...answer.pages ?? []);
+      }
+      return pages.map(explained);
     },
-    close: () => service.close()
+    async close() {
+      browser?.close();
+      await service.close();
+    }
   };
 }
-var firstLine = (text) => text.split(`
-`, 1)[0];
-function problemOf({ url, status, error }) {
+var BROWSER_FAILED = /^Crawl4AI (?:fallback failed: (?:Crawl4AI md )?|md )(?:unsuccessful: )?/;
+function problemOf({ url, status, error }, browser = "The browser") {
   if (!error && !(status && status >= 400))
     return;
-  const first = firstLine(error ?? "");
+  const lines = (error ?? "").split(`
+`);
+  const first = lines[0];
   if (/^Blocked internal/.test(first))
     return `${url} is a private address, which web_fetch does not read. PANTRY_WEB_ALLOW_RANGES can allow it, for example with 127.0.0.0/8.`;
   const type = /^PDF extraction is disabled/.test(first) ? "application/pdf" : /^Image fetching is disabled/.test(first) ? "an image" : /^Unsupported content type: (.+)$/.exec(first)?.[1];
   if (type)
     return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text.`;
-  const crawl4ai = error?.split(`
-`).find((line) => line.startsWith(CRAWL4AI_FAILED))?.slice(CRAWL4AI_FAILED.length);
-  const after = crawl4ai ? ` Crawl4AI did not read it either: ${crawl4ai}` : "";
+  const refused = lines.find((line) => BROWSER_FAILED.test(line))?.replace(BROWSER_FAILED, "");
+  if (refused !== undefined && BROWSER_FAILED.test(first))
+    return `${url} could not be read. ${browser}: ${refused}`;
+  const after = refused === undefined ? "" : ` ${browser} did not read it either: ${refused}`;
   if (status && [401, 403, 429].includes(status))
     return `${url} answered HTTP ${status}. The site refuses automated reads: take another source from the search.${after}`;
   if (status && status >= 400)
@@ -26485,7 +26414,7 @@ function problemOf({ url, status, error }) {
 }
 
 // src/web/searxng.ts
-import { randomBytes as randomBytes3 } from "node:crypto";
+import { randomBytes as randomBytes4 } from "node:crypto";
 import { existsSync as existsSync2 } from "node:fs";
 import path8 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
@@ -26493,7 +26422,7 @@ var CONTAINER = "pantry-searxng";
 var PORT = 8890;
 var ADDRESS_VARIABLE = "PANTRY_SEARXNG_URL";
 var settings3 = "{use_default_settings: true, server: {limiter: false, image_proxy: false}, " + "search: {formats: [html, json]}}";
-var instead = `or set ${ADDRESS_VARIABLE} to a SearXNG instance whose settings allow JSON output.`;
+var instead2 = `or set ${ADDRESS_VARIABLE} to a SearXNG instance whose settings allow JSON output.`;
 function webAvailable(environment = process.env, platform = process.platform, usual = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]) {
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
@@ -26513,14 +26442,14 @@ function createSearxng({
   if (configured)
     return { address: async () => ({ url: configured }) };
   return createLocalService({
-    ...{ run, platform, local, waitSeconds, instead },
+    ...{ run, platform, local, waitSeconds, instead: instead2 },
     title: "SearXNG",
     container: CONTAINER,
     image: IMAGE,
     health: "/healthz",
     options: () => [
       ...["--publish", `127.0.0.1:${PORT}:8080`],
-      ...["--env", `SEARXNG_SECRET=${randomBytes3(24).toString("hex")}`],
+      ...["--env", `SEARXNG_SECRET=${randomBytes4(24).toString("hex")}`],
       ...["--env", `PANTRY_SEARXNG_SETTINGS=${settings3}`],
       ...["--entrypoint", "sh"]
     ],
@@ -27285,7 +27214,7 @@ var searchInput2 = strictObject({
 var fetchInput2 = strictObject({
   url: string2().min(1).optional().describe("The http or https address of the page."),
   urls: array(string2().min(1)).min(1).max(5).optional().describe("Up to five addresses, in place of `url`."),
-  mode: _enum(["readable", "raw"]).optional().describe("`raw` returns what the server sent, such as HTML. Defaults to readable, the main text."),
+  mode: _enum(["readable", "raw", "rendered"]).optional().describe("Defaults to readable, the main text. `rendered` reads the page in a browser at once: " + "use it when the text misses what the page should hold. `raw` returns what the server " + "sent, such as HTML."),
   find: find.optional(),
   findMode: findMode2.optional()
 }).refine(({ url, urls }) => url === undefined !== (urls === undefined), {
@@ -27333,7 +27262,7 @@ function createWebTools(searxng, reader, store = createWebStore()) {
         const read = new Map(found.pages.map((page) => {
           const item = keep(page);
           const size = item && `${item.text.length.toLocaleString("en-US")} characters`;
-          const problem = problemOf(page);
+          const { problem } = page;
           return [
             page.url,
             item ? `${item.id}, ${size}${problem ? `. ${problem}` : ""}` : problem
@@ -27353,7 +27282,7 @@ ${text}`;
     },
     {
       name: "web_fetch",
-      description: "Reads up to five web pages and returns their main text as Markdown, without navigation " + `and markup, ${PAGE.toLocaleString("en-US")} characters at a time. Text files come back ` + "as they are, and a GitHub address as the files, issue or pull request behind it. A page " + "that needs JavaScript or refuses the plain request is read with a browser, Crawl4AI. " + "With `find` it returns only the lines that hold the text, with their surroundings. Each " + "page is stored as an id such as p2: web_content reads on or finds more in it. It " + "returns the words of the page, not a summary, so they can be quoted. A page that needs " + "a login gives no text: use another source.",
+      description: "Reads up to five web pages and returns their main text as Markdown, without navigation " + `and markup, ${PAGE.toLocaleString("en-US")} characters at a time. Text files come back ` + "as they are, and a GitHub address as the files, issue or pull request behind it. A page " + "that needs JavaScript or refuses the plain request is read with a browser. " + "With `find` it returns only the lines that hold the text, with their surroundings. Each " + "page is stored as an id such as p2: web_content reads on or finds more in it. It " + "returns the words of the page, not a summary, so they can be quoted. A page that needs " + "a login gives no text: use another source.",
       inputSchema: schema7(fetchInput2),
       readOnly: true,
       async invoke(raw, { workspace, signal }) {
@@ -27375,7 +27304,7 @@ ${text}`;
         const limit = Math.max(1500, Math.floor(PAGE / pages.length));
         return pages.map((page) => {
           const item = keep(page);
-          const problem = problemOf(page);
+          const { problem } = page;
           const text = item && (find === undefined ? pageOf(item, 0, limit) : findIn(item, list(find), findMode));
           return [problem, text].filter(Boolean).join(`
 `) || `${page.url} has no readable text.`;
@@ -27958,13 +27887,14 @@ ${webInstructions}` : instructions,
   await server.connect(new StdioServerTransport);
 }
 function webTools() {
+  const allowRanges = process.env.PANTRY_WEB_ALLOW_RANGES;
   const reader = createWebReader({
     launcher: {
       command: process.execPath,
       entrypoint: fileURLToPath3(new URL("./web.mjs", import.meta.url))
     },
-    crawl4ai: createCrawl4ai({ run }),
-    allowRanges: process.env.PANTRY_WEB_ALLOW_RANGES
+    browser: createBrowser(createLightpanda({ run, allowRanges })),
+    allowRanges
   });
   process.stdin.once("end", () => void reader.close().catch(() => {}));
   process.once("SIGTERM", () => process.exit(143));
