@@ -48,7 +48,7 @@ files and the web in small portions.
 | 📖 [`glossary`](docs/Explanations.md#domain-terminology): one definition of Pass, Task and the other work terms, for people and for agents | Ready |
 | 🚚 [`git_deliver_*`](docs/Explanations.md#deliver): commit, push, open pull requests, comment on them and merge by fixed rules | Ready, [kept after a trial on real pull requests](docs/Design.md#keep-all-five-deliver-tools) |
 | 🌳 [`git_worktree_*`](docs/How-To-User-Guides.md#give-a-branch-its-own-worktree): create a worktree at one agreed place, and remove it only when nothing is lost | Ready, not compared with plain Git |
-| 🧭 [`dev_routines_list`](docs/How-To-User-Guides.md#see-the-repositorys-dev-routines): show the repository's dev routines before the agent writes a script | Ready, [helps Haiku 5.5 and, in a small test, Sonnet 5.5](evals/RESULTS.md) |
+| 🧭 [`repo_env_overview`](docs/How-To-User-Guides.md#see-the-overview-of-a-repository): show the system, programs, names of environment variables, dev routines and documents of a repository | Ready, [the dev routines and the documents help Haiku 5.5](evals/RESULTS.md), the other parts are not measured |
 | 🔬 [`file_inspect`](docs/How-To-User-Guides.md#explore-a-large-structured-file): explore a huge JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, read exact values, search, filter and count | Ready, [tried on JSON up to 400 MiB and on smaller files of the other formats](evals/RESULTS.md#file-explorer-from-ltcook-2026-12-15), not compared in sessions |
 | 🌐 [`web_search`, `web_fetch`, `web_content`, `web_verify`](docs/How-To-User-Guides.md#search-and-read-the-web): search through your own SearXNG, read pages as Markdown and check quotes | Ready, compared only through the research subagent |
 | 🔎 [`web-researcher`](docs/How-To-User-Guides.md#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as Claude Code's subagent with `WebFetch` in 9 questions, one run each, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
@@ -151,10 +151,13 @@ including the removal of its worktree.
 
 ## Show what the repository can already do
 
-In Claude Code, every session starts with the list of the repository's `just` recipes,
-package scripts and scripts in `agents/dev/`. The agent then runs an existing command
-instead of writing a new script. You do not have to do anything for it.
-[See a list](docs/How-To-User-Guides.md#see-the-repositorys-dev-routines)
+In Claude Code, every session starts with an
+[overview of the repository](docs/Explanations.md#repository-overview). It lists the `just`
+recipes, package scripts and other scripts, so that the agent runs an existing command
+instead of writing a new one. It also names the system, the installed programs, the
+environment variables without their values, and the documents with their headings. You do
+not have to do anything for it, and you can switch off single parts.
+[See an overview](docs/How-To-User-Guides.md#see-the-overview-of-a-repository)
 
 ## Show where the repository stands
 

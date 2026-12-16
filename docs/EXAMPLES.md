@@ -5,7 +5,7 @@
 - [Claude Code settings for everyday use](#claude-code-settings-for-everyday-use)
 - [A change from worktree to merge](#a-change-from-worktree-to-merge)
 - [Instructions that use the work terms](#instructions-that-use-the-work-terms)
-- [The dev routine list without Claude Code](#the-dev-routine-list-without-claude-code)
+- [The overview without Claude Code](#the-overview-without-claude-code)
 - [The repository state at session start](#the-repository-state-at-session-start)
 
 Each example is complete and says when to choose it. The results were recorded with the
@@ -38,7 +38,7 @@ complete `~/.claude/settings.json`. If you already have one, merge the entries i
       "mcp__plugin_pantry_pantry__git_deliver_pr",
       "mcp__plugin_pantry_pantry__git_deliver_comment",
       "mcp__plugin_pantry_pantry__git_worktree_create",
-      "mcp__plugin_pantry_pantry__dev_routines_list",
+      "mcp__plugin_pantry_pantry__repo_env_overview",
       "mcp__plugin_pantry_pantry__file_inspect",
       "mcp__plugin_pantry_pantry__web_search",
       "mcp__plugin_pantry_pantry__web_fetch",
@@ -162,7 +162,7 @@ what an agent sees and when.
 
 <br>
 
-# The dev routine list without Claude Code
+# The overview without Claude Code
 
 Choose this when a harness has no session-start hook for the pantry, or to see what an
 agent gets. The scratch repository contains this `justfile`:
@@ -177,7 +177,8 @@ taste:
     grep -q ready soup.txt
 ```
 
-It also has a `package.json` with one script and an executable `agents/dev/weigh.sh`:
+It also has a `package.json` with one script, an executable `agents/dev/weigh.sh`, a Python
+script `scripts/recipe.py`, and a document `docs/guides.md` with two headings:
 
 ```json
 { "scripts": { "serve": "node serve.js" } }
@@ -189,6 +190,15 @@ It also has a `package.json` with one script and an executable `agents/dev/weigh
 wc -c *
 ```
 
+Its `.envrc` sets one variable and loads `.env`, which holds a token. `.env.example` names the
+token and a second variable:
+
+```shell
+export KITCHEN_ROOT="$PWD"
+layout python3
+dotenv_if_exists .env
+```
+
 Run the server's `session-start` command in that folder, with the path of your own
 checkout of the pantry:
 
@@ -197,6 +207,19 @@ node ~/ltcook-pantry/plugin/server/pantry.mjs session-start < /dev/null
 ```
 
 ```text
+Overview of this repository and its environment.
+System: Fedora Linux 44 inside WSL on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.
+
+Programs found: git, gh, just, direnv, python3, uv, node, npm, podman, rg, jq
+Not found: make, python, pnpm, yarn, bun, deno, cargo, go, java, dotnet, ruby, docker, psql, sqlite3, duckdb, fd, yq, ast-grep, shellcheck, pandoc
+
+Environment variables by file. Values are left out, because they can be secret. Do not print these files.
+.envrc: KITCHEN_ROOT
+    runs layout python3; dotenv_if_exists .env
+.env: OVEN_TOKEN
+.env.example also names OVEN_URL. No file above sets it.
+direnv loads .envrc, but `bash -c` does not. To run a command with it, use this at the root: direnv exec . <command>. If direnv calls the file blocked, leave `direnv allow` to the user.
+
 Dev routines in this repository. Check here before you write a script.
 justfile, run with: just <recipe>
     cook  # Cook the soup
@@ -206,11 +229,18 @@ package.json, run with: npm run <script>
     serve
 agents/dev/, run with: agents/dev/<file>
     weigh.sh  # Weigh every ingredient
-Refresh or filter this list with the dev_routines_list tool.
+scripts/*.py, run with: python3 scripts/<file>
+    recipe.py  # Turn a shopping list into a recipe.
+
+Documents with their sections. To read one section, call file_inspect with `file` and `section`.
+docs/guides.md: Light the stove; Clean the oven
+
+Refresh or filter this overview with the repo_env_overview tool.
 ```
 
-The comment above a recipe or at the top of a script becomes its description. The folder
-is no Git checkout, so nothing follows. In a checkout, the next example comes after the list.
+The list of programs is shortened here. The comment above a recipe or at the top of a script
+becomes its description. The folder is no Git checkout, so nothing follows. In a checkout, the
+next example comes after the overview.
 
 <br>
 
