@@ -2,6 +2,44 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `file_inspect` as the first look at a long file, 2026-12-16
+
+**Opus 5.5 opened a long file with `file_inspect` once its description was always in view.** A new instruction
+alone was enough for Haiku 5.5, but not for Opus.
+
+An agent does not know the length of a file before it opens it. The new instruction names this reason: start with
+`file_inspect` in place of `wc -l` and `cat`, because a short file comes back whole and a long one as its length and its
+functions. The task had five questions about one named file of about 1,400 lines, in Python or in
+TypeScript. It did not say that the file is long.
+
+| In auto mode, with the text about the shell | First look with the tool | Steps | Characters read | ct per run |
+| --- | --- | --- | --- | --- |
+| Haiku 5.5, version 0.32.0 | 1 of 3 | 12.3 | 47,284 | 1.90 |
+| Haiku 5.5, with the instruction | 3 of 3 | 12.7 | 41,004 | 1.60 |
+| Haiku 5.5, also always in view | 2 of 2 | 11.5 | 41,411 | 1.85 |
+| Opus 5.5, version 0.32.0, Python file | 0 of 1 | 10 | 29,408 | 52.5 |
+| Opus 5.5, with the instruction, Python file | 0 of 1 | 9 | 23,419 | 50.9 |
+| Opus 5.5, also always in view, Python file | 1 of 1 | 6 | 13,900 | 44.0 |
+| Opus 5.5, also always in view, TypeScript file | 1 of 1 | 7 | 23,705 | 51.0 |
+
+- **Every answer held the facts that a script looked for.** Two answers about the TypeScript file named 8 of its 10
+  top-level functions.
+- **The list served as a map.** Opus then read the lines it wanted with `sed`, and never asked for `names`. `sed` shows no line
+  numbers, and some lines in the answers were off by one. One answer of Haiku named wrong lines.
+- **Functions were cut too early.** In the runs with the instruction, 6 of 10 and 6 of 8 functions were cut, and Haiku
+  read them again. The version that is always in view has twice the space and shares it by need: the same calls now
+  cut 1 of 10 and 2 of 8.
+- **A shell command was no way out.** Before this, the plugin offered `inspect` as a command in the shell, announced at
+  session start. None of 6 agents with Haiku and 2 with Opus used it for questions about several files. The
+  longest had 304 lines of code or 487 of a `justfile`.
+- **Where it can pay off:** In the owner's sessions of one week, Opus printed files under 300 lines nearly whole. Of 22 code
+  files above 1,000 lines it printed none whole and saw 11 % of the lines. From
+  about 800 lines, a list and the needed functions should cost less than the whole file. That is an estimate.
+- **Cost:** 12 runs for $2.13 at list prices, and 8 runs for $0.53 with the shell command.
+- **Limits:** One or two runs for each line with Opus, and one file compared between versions. The choice is clear, but
+  the saving is only a hint. Nothing was measured for short files, or without auto mode. The auto mode was
+  switched on as in [the test before](#file_inspect-in-auto-mode-2026-12-16).
+
 ## Whole code for names that an agent knows, 2026-12-16
 
 **With a draft of `code: "whole"`, Haiku 5.5 used `code_trace` more often, though not certainly (p = 0.12), and made

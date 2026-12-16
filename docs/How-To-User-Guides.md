@@ -433,8 +433,9 @@ tools.ts 524 lines
 
 | You want | Inputs |
 | --- | --- |
-| The signatures in a file | `file` with a source file |
-| One function or method | `file` and `names: ["hookBranch"]`, or `["Order.save"]` |
+| A short file whole, or the signatures in a long one | `file` with a source file |
+| The signatures in a short file | `file` and `mode: "structure"` |
+| Up to 30 functions or methods | `file` and `names: ["hookBranch", "Order.save"]` |
 | The function around a line, for example from an error message | `file` and `around: 120` |
 | Exact lines | `file` and `lines: { "start": 10, "end": 40 }` |
 | Only some files of a folder | `paths: ["api/**", "!tests/**"]` |

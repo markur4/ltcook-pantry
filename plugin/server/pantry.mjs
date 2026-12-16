@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.34.1",
+  version: "0.35.0",
   private: true,
   type: "module",
   license: "MIT",
