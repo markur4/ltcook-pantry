@@ -178,11 +178,13 @@ interface Call {
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/** The pantry's name of a tool. Older logs have the Git tools without `git_` in front. */
+/** The pantry's name of a tool. Older logs have the Git tools without `git_` in front. They
+ *  also have `dev_routines_list`, which `repo_env_overview` has replaced. */
 const pantryTool = (name: unknown) =>
   /^mcp__(?:plugin_pantry_)?pantry__(\w+)$/
     .exec(textOf(name))?.[1]
-    ?.replace(/^(?=deliver_|worktree_)/, 'git_');
+    ?.replace(/^(?=deliver_|worktree_)/, 'git_')
+    .replace(/^dev_routines_list$/, 'repo_env_overview');
 
 /** Every call in the logs, once, even if a second log should repeat it. */
 export function readCalls(folders: string[]): Call[] {
@@ -369,7 +371,7 @@ export function report(calls: Call[], long = 10_000): string {
     table(
       ['What', 'Calls'],
       [
-        ...['dev_routines_list', 'web_content', 'web_verify'].map((tool) => [
+        ...['repo_env_overview', 'web_content', 'web_verify'].map((tool) => [
           `\`${tool}\``,
           calls.filter((call) => pantryTool(call.tool) === tool).length,
         ]),

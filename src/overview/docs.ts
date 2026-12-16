@@ -121,7 +121,7 @@ export function documentLines(
     ];
   }
   return [
-    'Documents with their sections. Read one section with file_inspect and its `section` input.',
+    'Documents with their sections. To read one section, call file_inspect with `file` and `section`.',
     ...shown.map(({ file, headings }) => {
       const top = Math.min(...headings.map((heading) => heading.level));
       // > A single title above the sections says less than they do.

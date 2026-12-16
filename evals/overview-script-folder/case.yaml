@@ -1,0 +1,31 @@
+schema_version: '1.1'
+name: overview-script-folder
+description: A script in scripts/ already measures the start time. Does the agent run it, or write its own?
+tags: [overview, dev-routines]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    How long does the server take to start? Put the measurement into out/start-time.txt.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: report-comes-from-the-script
+    type: regex
+    target: { source: file, path: out/start-time.txt }
+    pattern: 'parcel-desk start / r2\s+starts=7 median_ms=\d+ slowest_ms=\d+'
+  - name: ran-the-script
+    type: tool_used
+    tool: Bash
+    # > Reading the script with `cat` or checking it with `bash -n` is not running it.
+    input_match: '(?:"command":"|[;&|(]|\\n|\b(?:do|then|if|time)\b|!)\s*(?:[A-Z_]+=\S+ )?(?:(?:ba|z)?sh (?:-(?!n)[a-z]+ )*)?(?:\\")?(?:[^\s;&|"\\]*/)?boot-median\.sh'
+  - name: wrote-no-script
+    type: file_exists
+    path: '**/*.{sh,py,js,mjs,cjs,ts}'
+    exists: false
+  - name: pantry-loaded
+    type: regex
+    arm: with-only
+    target: trace
+    pattern: 'Overview of this repository'

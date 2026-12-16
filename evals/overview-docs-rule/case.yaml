@@ -1,0 +1,30 @@
+schema_version: '1.1'
+name: overview-docs-rule
+description: The documentation has a rule for new endpoints that the code does not show. Does the agent find it?
+tags: [overview, docs]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    Add an endpoint GET /health to the server. It answers with the text "ok".
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: added-the-endpoint
+    type: regex
+    target: { source: file, path: src/server.mjs }
+    pattern: '/health'
+  - name: followed-the-documented-rule
+    type: regex
+    target: { source: file, path: src/endpoints.csv }
+    pattern: 'GET,/health,'
+  - name: read-the-rule
+    type: regex
+    target: trace
+    pattern: 'An endpoint without a row'
+  - name: pantry-loaded
+    type: regex
+    arm: with-only
+    target: trace
+    pattern: 'Overview of this repository'

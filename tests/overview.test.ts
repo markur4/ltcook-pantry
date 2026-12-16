@@ -152,7 +152,7 @@ test('lists the documents with the sections that their names do not tell', async
   expect(shortened).toBe(false);
   expect(parts).toEqual([
     [
-      'Documents with their sections. Read one section with file_inspect and its `section` input.',
+      'Documents with their sections. To read one section, call file_inspect with `file` and `section`.',
       'docs/README.md: Docs; Rules',
       'docs/Pots.md: 2. Lids',
       'docs/Soup.md: 🥕 Peel first; Cook',

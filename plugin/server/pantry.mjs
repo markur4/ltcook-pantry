@@ -102183,7 +102183,7 @@ import { homedir as homedir3 } from "node:os";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.24.0",
+  version: "0.25.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -108069,7 +108069,7 @@ function documentLines({ documents, more }, level, wanted) {
     ];
   }
   return [
-    "Documents with their sections. Read one section with file_inspect and its `section` input.",
+    "Documents with their sections. To read one section, call file_inspect with `file` and `section`.",
     ...shown.map(({ file, headings }) => {
       const top = Math.min(...headings.map((heading) => heading.level));
       const alone = headings.filter((heading) => heading.level === top).length === 1;
