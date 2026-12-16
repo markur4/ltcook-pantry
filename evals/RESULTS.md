@@ -21,8 +21,17 @@ being built at that time.
 | 8 | 1 | 4.5 | 2.2 GB |
 | 16 | 1 | 5.0 | 3.1 GB |
 
-- **Limits:** One run each, and a small sample. Whole repositories need more memory: up to 2.1 GB with one worker. Four
-  workers were not measured there, and no graphics card was.
+Three whole repositories with one worker and batches of one piece, as the pantry did it before:
+
+| Pieces | Seconds | Memory |
+| --- | --- | --- |
+| 4,665 | 238 | 2.1 GB |
+| 10,039 | 367 | 2.1 GB |
+| 4,108 | 248 | 2.1 GB |
+
+- **Limits:** One run each. The 296 pieces are a small sample, and larger batches were measured with one worker only. Four
+  workers were not measured on a whole repository, and no graphics card was. While the three repositories were indexed,
+  another session was indexing for a part of the time.
 
 ## `file_inspect` as the first look at a long file, 2026-12-16
 

@@ -734,17 +734,21 @@ place in the pantry are in the
 
 ### Index with four workers, or on a graphics card
 
-- **Context:** ColGREP needed 4 to 6 minutes for the first index of three repositories with 4,100 to 10,000 pieces, because
-  the pantry allowed it one worker. With its own setting, one worker for each core, it once took 7.8 GB of memory.
-- **Decision:** Four workers on the processor. For the same 296 pieces, they needed 5.5 seconds instead of 13, and 1.6
+- **Context:** ColGREP needed 4 to 6 minutes for the first index of each of three repositories with 4,100 to 10,000
+  pieces, because the pantry allowed it one worker. Its own setting starts one for each core, up to 16, and each one
+  needs memory.
+- **Decision:** Four workers. On the processor they needed 5.5 seconds instead of 13 for the same 296 pieces, and 1.6
   instead of 1.1 GB. Eight needed 4.5 seconds and 2.2 GB. The owner chose four on 2026-12-17 to save memory
   ([results](../evals/RESULTS.md#workers-and-batches-for-the-index-2026-12-16)).
-- **An NVIDIA card comes first.** If `nvidia-smi` names one, the pantry tells ColGREP to use it. ColGREP then chooses one
-  worker and batches of 64. If it cannot use the card, the processor indexes, and the card is not tried again
-  until the server restarts.
-- **No larger batches on the processor:** They made it slower, 28 seconds with 4 pieces in a batch and 55 with 16.
+- **An NVIDIA card comes first.** If `nvidia-smi` names one, the pantry tells ColGREP to use it, and ColGREP then takes
+  batches of 64. If that fails, the processor indexes, and the card is not tried again until the server restarts.
+- **Four workers on the card too,** although ColGREP advises one there. All repositories share one settings file, so a
+  number only for the card could reach an index that runs on the processor.
+- **No larger batches on the processor:** There, ColGREP takes one piece at a time. With one worker, batches of 4 needed 28
+  seconds and batches of 16 needed 55.
 - **Limits:** The card was tested only with a stand-in, because no computer with one was at hand. A Mac keeps one worker,
-  which ColGREP advises for Apple's acceleration. On Linux, ColGREP cannot use cards from Intel or AMD.
+  which ColGREP advises for Apple's acceleration. For the index, ColGREP names no support for cards from Intel or AMD
+  on Linux.
 
 ### Return whole code for parts that an agent chose
 

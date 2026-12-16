@@ -97,8 +97,7 @@ export function createColgrep(
       const at = (directory: string): Place => ({ ...place, directory });
       // > ColGREP then keeps its settings and indexes here and leaves the user's own alone.
       const env = { XDG_DATA_HOME: base, COLGREP_DATA_DIR: '' };
-      const settings = at(join(base, 'colgrep'));
-      await settle(settings, cards.get(place.distro) ? undefined : workersOf(place));
+      await settle(at(join(base, 'colgrep')), workersOf(place));
       const files = await share(at(folder), pieces);
 
       const colgrep = (args: string[], options: Omit<RunOptions, 'env'>) =>
@@ -113,13 +112,10 @@ export function createColgrep(
             colgrep(['init', ...options, '--yes', '--', folder], limits);
           if (!cards.has(place.distro)) cards.set(place.distro, await hasCard(run, place));
           if (cards.get(place.distro)) {
-            // > Without a number, ColGREP uses one worker and large batches on a card.
-            await settle(settings);
             const done = await index('--force-gpu');
             // > A failure that has nothing to do with the card is handled below, as on the processor.
             if (done.code === 0 || busy.test(done.stderr) || damaged.test(done.stderr)) return done;
             cards.set(place.distro, false);
-            await settle(settings, workersOf(place));
           }
           return index();
         })().catch(() => ({ code: 1, stdout: '', stderr: 'It could not be started.' }));
@@ -163,7 +159,7 @@ const busy = /waiting for index lock/i;
 const damaged =
   /index appears corrupted|index load failed|failed to load index|no index found|no data to merge|database disk image is malformed|file is not a database/i;
 
-/** Whether the system has an NVIDIA card, the only kind that ColGREP can use on Linux. */
+/** Whether the system has an NVIDIA card. ColGREP then also chooses larger batches by itself. */
 async function hasCard(run: Run, place: Place): Promise<boolean> {
   const limits = { signal: AbortSignal.timeout(10_000), timeoutSeconds: 10 };
   return run(place, 'nvidia-smi', ['-L'], limits).then(
@@ -196,8 +192,11 @@ async function within<T>(
   }
 }
 
-/** Says how many workers index. Without a number, ColGREP decides. */
-async function settle(place: Place, workers?: number): Promise<void> {
+/**
+ * Says how many workers index. The number is the same on a card, because all repositories share this
+ * file, and without one ColGREP could start a worker for each core.
+ */
+async function settle(place: Place, workers: number): Promise<void> {
   await mkdir(hostPath(place), { recursive: true, mode: 0o700 }); // < It holds copies of private code.
   await writeFile(
     hostPath(place, 'config.json'),

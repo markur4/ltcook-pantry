@@ -885,7 +885,7 @@ test('a graphics card indexes when it works, and the processor when it does not'
   writeFileSync(good.home('card'), '');
   expect(await good.ask({ question: 'ovenState' })).toContain('warmth.ts:1 warmth');
   await good.ask({ question: 'ovenState' });
-  const onCard = (added: number) => `init on the card sessions=undefined added=${added}`;
+  const onCard = (added: number) => init(added).replace('init', 'init on the card');
   expect(good.log()).toEqual([onCard(2), onCard(0)]);
 });
 

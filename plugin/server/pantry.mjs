@@ -35824,8 +35824,7 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
       const folder = join(base, "pieces", `${title || "repository"}-${hash2(repository)}`);
       const at = (directory) => ({ ...place, directory });
       const env = { XDG_DATA_HOME: base, COLGREP_DATA_DIR: "" };
-      const settings = at(join(base, "colgrep"));
-      await settle2(settings, cards.get(place.distro) ? undefined : workersOf(place));
+      await settle2(at(join(base, "colgrep")), workersOf(place));
       const files = await share(at(folder), pieces);
       const colgrep = (args, options) => run(at(folder), "colgrep", args, { ...options, env });
       const refresh = () => {
@@ -35837,12 +35836,10 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
           if (!cards.has(place.distro))
             cards.set(place.distro, await hasCard(run, place));
           if (cards.get(place.distro)) {
-            await settle2(settings);
             const done = await index("--force-gpu");
             if (done.code === 0 || busy.test(done.stderr) || damaged.test(done.stderr))
               return done;
             cards.set(place.distro, false);
-            await settle2(settings, workersOf(place));
           }
           return index();
         })().catch(() => ({ code: 1, stdout: "", stderr: "It could not be started." }));
