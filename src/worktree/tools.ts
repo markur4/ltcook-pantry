@@ -7,7 +7,7 @@ import { Checkout, type createTurns, Stop, stop } from '../deliver/checkout.js';
 import { GitHub } from '../deliver/github.js';
 import { routeTo, unreachable, via } from '../deliver/remote.js';
 import type { DeliverResult } from '../deliver/seam.js';
-import { excerpt, hostPath, locate, type Place, type Run } from '../place/run.js';
+import { excerpt, hostPath, locate, type Place, type Run, windowsDrive } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 
 const creation = z.strictObject({
@@ -470,7 +470,8 @@ export function within(place: Place, directory: string, folder: string): boolean
 /** How a Windows session opens the files of a repository in WSL. */
 function windowsPath({ distro, directory }: Place) {
   if (!distro) return {};
-  return { windowsPath: `\\\\wsl.localhost\\${distro}${directory.replaceAll('/', '\\')}` };
+  const share = `\\\\wsl.localhost\\${distro}${directory.replaceAll('/', '\\')}`;
+  return { windowsPath: windowsDrive(directory) ?? share };
 }
 
 function some(files: string[]): string {
