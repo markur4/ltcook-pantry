@@ -8,8 +8,10 @@ import { totalmem } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
-import { hostPath, locate } from '../place/run.js';
+import { languageOf } from '../code/code.js';
+import { createRun, hostPath, locate, type Place, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
+import { aboutCode, FolderReader } from './code.js';
 import type { InspectFormat } from './inspect/adapters.js';
 import type { InspectCsvOptions } from './inspect/csv.js';
 import type { InspectOptions, InspectResult } from './inspect/engine.js';
@@ -44,6 +46,11 @@ const LARGEST: Record<InspectFormat, number> = {
   toml: 20 * MEGABYTE,
   markdown: 20 * MEGABYTE,
 };
+const LARGEST_CODE = 20 * MEGABYTE;
+
+/** Data answers with a few values. Code is read to be understood, so it gets more room. */
+const TOKENS = 1_000;
+const CODE_TOKENS = 4_000;
 
 const selectors = z
   .array(z.string().min(1).max(MAX_INSPECT_SELECTOR_LENGTH))
@@ -54,7 +61,14 @@ const input = z.strictObject({
   file: z
     .string()
     .min(1)
-    .describe('Path of the file, relative to the project directory or absolute.'),
+    .describe('Path of a file or folder, relative to the project directory or absolute.'),
+  names: z
+    .array(z.string().trim().min(1).max(200))
+    .min(1)
+    .max(12)
+    .optional()
+    .describe('Code: functions, classes or methods to read, such as `save` or `Order.save`.'),
+  around: line.optional().describe('Code: a line, to read the function or class around it.'),
   mode: z
     .enum(['auto', 'structure', 'get', 'select', 'find', 'profile', 'aggregate'])
     .optional()
@@ -69,14 +83,18 @@ const input = z.strictObject({
       'What to read: `jobs.test.steps[0]`, `packages["node_modules/yaml"].version`, ' +
         '`package[name=pydantic].version`, with `*` for every key or item. Each line of JSONL is ' +
         '`$[n]`, each row of CSV `$.rows[n]`. With select and aggregate also a filter, as in ' +
-        '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`.',
+        '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`. ' +
+        'Folder: globs such as `api/**`, and `!tests/**` leaves out.',
     ),
   match: z
     .string()
     .min(1)
     .max(1_024)
     .optional()
-    .describe('Text to find in keys, paths and values, without regard to case.'),
+    .describe(
+      'Text to find in keys, paths and values, without regard to case. Code and folders: list ' +
+        'only declarations with this text.',
+    ),
   fields: selectors
     .optional()
     .describe('The fields of each row for select and profile, such as `name` or `owner.id`.'),
@@ -89,7 +107,7 @@ const input = z.strictObject({
   lines: z
     .strictObject({ start: line, end: line })
     .optional()
-    .describe('Markdown: the lines to read.'),
+    .describe('Markdown and code: the lines to read.'),
   depth: z.int().min(0).max(6).optional().describe('Levels of an overview. Defaults to 3.'),
   limit: z.int().min(1).max(100).optional().describe('Most entries per answer. Defaults to 20.'),
   maxOutputTokens: z
@@ -97,7 +115,7 @@ const input = z.strictObject({
     .min(256)
     .max(4_000)
     .optional()
-    .describe('Size of the answer. Defaults to 1000.'),
+    .describe('Size of the answer. Defaults to 1000, and to 4000 for code and folders.'),
   cursor: z
     .string()
     .min(1)
@@ -171,7 +189,7 @@ function formatOf(file: string, bytes: number, override?: InspectFormat): Inspec
       return 'markdown';
     default:
       throw new Refusal(
-        `${file} has ${bytes.toLocaleString('en-US')} bytes, and its name does not tell its format. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`,
+        `${file} has ${bytes.toLocaleString('en-US')} bytes, and its name tells neither a format nor a programming language. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`,
       );
   }
 }
@@ -184,13 +202,15 @@ function modeOf({ mode, match, section, lines }: Input): NonNullable<InspectOpti
 }
 
 function checkInputs(
-  { fields, match, section, lines, options = {} }: Input,
+  { names, around, fields, match, section, lines, options = {} }: Input,
   format: InspectFormat,
 ) {
   const { delimiter, header, numericColumns, document } = options;
   return (mode: InspectOptions['mode']) => {
+    if (names || around !== undefined)
+      throw new Refusal('names and around apply only to code. Use paths here.');
     if ((lines || section !== undefined) && format !== 'markdown')
-      throw new Refusal('lines and section apply only to Markdown.');
+      throw new Refusal('section applies only to Markdown, and lines to Markdown and code.');
     if (format !== 'csv' && (delimiter !== undefined || header !== undefined || numericColumns))
       throw new Refusal('Delimiter, header, and numeric columns apply only to CSV.');
     if (format !== 'yaml' && document !== undefined)
@@ -200,6 +220,25 @@ function checkInputs(
     if ((mode === 'find') !== (match !== undefined))
       throw new Refusal('Find needs a literal match, and match applies only to find.');
   };
+}
+
+/** What is made for data says nothing about code, so the answer names what to use. */
+function checkCodeInputs(
+  { mode, paths, fields, section, depth, limit, cursor, options }: Input,
+  isFolder: boolean,
+) {
+  const data = isFolder ? {} : { paths };
+  const wrong = Object.entries({ ...data, fields, section, depth, limit, cursor, options })
+    .filter(([, value]) => value !== undefined)
+    .map(([name]) => name);
+  if (mode && ['select', 'profile', 'aggregate'].includes(mode)) wrong.push(`mode ${mode}`);
+  if (wrong.length > 0)
+    throw new Refusal(
+      `${wrong.join(', ')} ${wrong.length > 1 ? 'apply' : 'applies'} only to data and Markdown. ` +
+        (isFolder
+          ? 'A folder takes match and paths.'
+          : 'Code takes names, around, lines and match.'),
+    );
 }
 
 interface Snapshot {
@@ -215,6 +254,10 @@ async function stampOf(where: string): Promise<{ stamp: string; size: number }> 
   return { stamp: [dev, ino, size, mtimeNs, ctimeNs].join(':'), size: Number(size) };
 }
 
+async function isFolder(where: string): Promise<boolean> {
+  return (await stat(where).catch(() => undefined))?.isDirectory() ?? false;
+}
+
 async function sizeOf(file: string, where: string): Promise<number> {
   let found;
   try {
@@ -227,6 +270,16 @@ async function sizeOf(file: string, where: string): Promise<number> {
   // > Only a regular file is opened: reading a pipe or a device could wait forever.
   if (!found.isFile()) throw new Refusal(`${file} is not a file.`);
   return found.size;
+}
+
+async function startOf(where: string): Promise<string> {
+  const handle = await open(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(200), 0, 200, 0);
+    return buffer.toString('utf8', 0, bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 async function readSnapshot(file: string, where: string, largest: number): Promise<Snapshot> {
@@ -339,11 +392,13 @@ function pageOffset(secret: Buffer, scope: string, cursor?: string): number {
 
 /** The options are for tests: `seconds` shortens the time that the parser may take. */
 export function createFileInspectTool({
+  run = createRun(),
   node = process.execPath,
   worker = packagedWorker(),
   seconds = Infinity,
-}: { node?: string; worker?: string; seconds?: number } = {}): Tool {
+}: { run?: Run; node?: string; worker?: string; seconds?: number } = {}): Tool {
   const secret = randomBytes(32);
+  const folders = new FolderReader(run);
   let active = 0;
   let large: Promise<unknown> = Promise.resolve();
 
@@ -356,9 +411,23 @@ export function createFileInspectTool({
       request;
     const home = locate(workspace);
     const absolute = /^(?:[a-z]:)?[\\/]/i.test(file);
-    const where = absolute ? hostPath(locate(file, home)) : hostPath(home, file);
+    const join = home.distro ? path.posix.join : path.join;
+    const place: Place = absolute
+      ? locate(file, home)
+      : { ...home, directory: join(home.directory, file) };
+    const where = hostPath(place);
     const { file: _, maxOutputTokens, ...query } = request;
-    const budgetCharacters = estimateCharacters(maxOutputTokens ?? 1_000);
+    const { names, around, match, lines } = query;
+    const most = estimateCharacters(maxOutputTokens ?? CODE_TOKENS);
+    if (await isFolder(where)) {
+      if (names || around !== undefined || lines)
+        throw new Refusal(
+          `${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`,
+        );
+      checkCodeInputs(request, true);
+      return folders.read(place, { folder: file, match, paths: query.paths, most }, signal);
+    }
+    const budgetCharacters = estimateCharacters(maxOutputTokens ?? TOKENS);
     // > No text under this number of characters has more bytes.
     const bytes = await sizeOf(file, where);
     const mayBeSmall = bytes < WHOLE * 4;
@@ -369,13 +438,21 @@ export function createFileInspectTool({
       if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
         return text;
     }
+    // > A script without an extension names its language in its first line.
+    const start = named || path.extname(file) ? '' : await startOf(where);
+    if (!named && languageOf(file, start)) {
+      checkCodeInputs(request, false);
+      const snapshot = await readSnapshot(file, where, LARGEST_CODE);
+      const text = new TextDecoder().decode(snapshot.bytes);
+      return aboutCode(file, text, { names, around, lines, match }, most);
+    }
     const format = formatOf(file, bytes, named);
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     if (!worker) throw new Error('The packaged file parser is missing.');
     const csv = format === 'csv' ? { delimiter, header } : undefined;
     const limits = { budgetBytes: MAX_RESPONSE_BYTES, budgetCharacters };
-    const { paths, lines, section, fields, match, depth, limit, cursor } = request;
+    const { paths, section, fields, depth, limit, cursor } = request;
     const options: InspectOptions = {
       ...{ file, format, mode, paths, lines, section, document, fields, match, numericColumns },
       ...{ depth, limit },
@@ -423,14 +500,17 @@ export function createFileInspectTool({
   return {
     name: 'file_inspect',
     description:
-      'Explores a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file, also a huge one, without ' +
-      `reading it whole. With only \`file\`, a file under ${WHOLE.toLocaleString('en-US')} ` +
-      'characters comes back whole, and a larger one as an overview: its fields, counts and the ' +
-      'paths to use next, or the headings of Markdown. Then read exact values with `paths`, ' +
-      'search with `match`, filter rows with mode `select`, and summarize with `profile` or ' +
-      '`aggregate`. Answers are JSON and name the source lines. Use it in place of jq, yq, ' +
-      'xmllint or a script, and in place of reading a large file. It never writes. To edit a ' +
-      'file, Read it first, as editing requires.',
+      'Shows what is inside a file or folder without reading it whole. A folder of code comes ' +
+      'back as the classes and functions of each file, and a file of code as its classes and ' +
+      'functions with their lines. Then read only the functions you need with `names`, or the ' +
+      'one around a line with `around`. Use it in place of reading a whole source file. ' +
+      'JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an ' +
+      'overview: its fields, counts and the paths to use next, or the headings of Markdown. Then ' +
+      'read exact values with `paths`, search with `match`, filter rows with mode `select`, and ' +
+      'summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. ' +
+      `With only \`file\`, a file under ${WHOLE.toLocaleString('en-US')} characters comes back ` +
+      'whole. Answers name the source lines. It never writes. To edit a file, Read it first, as ' +
+      'editing requires.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
 

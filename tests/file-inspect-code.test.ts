@@ -1,0 +1,229 @@
+/** Code and folders in `file_inspect`. The cases of LTCook's outline and of its `location` are here too. */
+import { afterEach, expect, test } from 'bun:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createFileInspectTool } from '../src/files/tool.js';
+import { cleanKitchens, kitchen } from './kitchen.js';
+
+afterEach(cleanKitchens);
+
+function inspected() {
+  const place = kitchen({ gh: false });
+  const tool = createFileInspectTool({ run: place.run, node: Bun.which('node')! });
+  return {
+    ...place,
+    ask: (file: string, more: object = {}) =>
+      tool.invoke(
+        { file, ...more },
+        { workspace: place.repo, signal: new AbortController().signal },
+      ) as Promise<string>,
+  };
+}
+
+/** A file of more than 4,000 characters, because a shorter one comes back whole. */
+const filler = Array.from(
+  { length: 60 },
+  (_, at) => `  // stir slowly, and count to ${at}, then rest`,
+);
+const oven = [
+  '/** A stove. */',
+  'export class Stove extends Base implements Hot {',
+  '  heat = 0;',
+  '  /** Warms it. */',
+  '  async warm(to: number, /** In minutes. */ time = 5): Promise<void> {',
+  ...filler,
+  '    const step = () => {',
+  '      return to + time;',
+  '    };',
+  '    step();',
+  '  }',
+  '  get hot() {',
+  '    return this.heat > 90;',
+  '  }',
+  '}',
+  '',
+  'export interface Hot {',
+  '  heat: number;',
+  '}',
+  ...filler,
+  'export const cook = (dish: string) => dish;',
+  '',
+].join('\n');
+
+test('an outline shows classes, functions and their lines in place of the code', async () => {
+  const { write, ask } = inspected();
+  write('src/oven.ts', oven);
+  const outline = await ask('src/oven.ts');
+  expect(outline).toStartWith('src/oven.ts: 139 lines, ');
+  expect(outline.split('\n').slice(1)).toEqual([
+    '2-74 export class Stove extends Base implements Hot',
+    '  5-70 async warm(to: number, time = 5): Promise<void>',
+    '    66-68 const step = () =>',
+    '  71-73 get hot()',
+    '76-78 export interface Hot',
+    '139 export const cook = (dish: string) =>',
+  ]);
+  const found = await ask('src/oven.ts', { match: 'HOT' });
+  expect(found).toContain('2-74 export class Stove');
+  expect(found).not.toContain('cook');
+  expect(await ask('src/oven.ts', { match: 'soup' })).toContain('Nothing it declares contains');
+});
+
+test('names read single functions, and a wrong name says what there is', async () => {
+  const { write, ask } = inspected();
+  write('src/oven.ts', oven);
+  expect(await ask('src/oven.ts', { names: ['Stove.hot', 'cook'] })).toBe(
+    'src/oven.ts:71-73 Stove.hot\n71 |   get hot() {\n72 |     return this.heat > 90;\n73 |   }\n\n' +
+      'src/oven.ts:139 cook\n139 | export const cook = (dish: string) => dish;',
+  );
+  expect(await ask('src/oven.ts', { names: ['wa'] })).toContain('Close to it: Stove.warm 5-70.');
+  expect(await ask('src/oven.ts', { names: ['soup'] })).toBe(
+    'src/oven.ts declares nothing named soup. It has Stove 2-74, Hot 76-78, cook 139. ' +
+      'To find soup elsewhere, use code_trace.',
+  );
+  // > A class that is too long shows its members. A function that is too long is cut.
+  const long = await ask('src/oven.ts', { names: ['Stove'], maxOutputTokens: 400 });
+  expect(long).toContain('too long to show, so this lists what it contains.');
+  expect(long).toContain('71-73 get hot()');
+  expect(long).toContain('Read one with its name, such as Stove.warm.');
+  const cut = await ask('src/oven.ts', { names: ['warm'], maxOutputTokens: 400 });
+  expect(cut).toMatch(/The rest, lines \d+-70, is not shown\.$/);
+});
+
+test('around opens the smallest complete block, and keeps the line when it is cut', async () => {
+  const { write, ask } = inspected();
+  write(
+    'source.ts',
+    [
+      "import { test } from 'bun:test';",
+      "test('wrapper', () => {",
+      '  function nested() {',
+      '    return 17;',
+      '  }',
+      '  nested();',
+      '});',
+    ].join('\n'),
+  );
+  write(
+    'test_sample.py',
+    [
+      '@decorator',
+      'def test_wrapper():',
+      '    value = """a string',
+      '  with an unindented line"""',
+      '    assert value',
+      '',
+      'def unrelated():',
+      '    pass',
+    ].join('\n'),
+  );
+  expect(await ask('source.ts', { around: 4 })).toBe(
+    'source.ts:3-5 wrapper.nested\n3 |   function nested() {\n4 |     return 17;\n5 |   }',
+  );
+  expect(await ask('source.ts', { around: 6 })).toStartWith('source.ts:2-7 wrapper\n');
+  expect(await ask('test_sample.py', { around: 1 })).toStartWith(
+    'test_sample.py:1-5 test_wrapper\n1 | @decorator\n',
+  );
+  expect(await ask('source.ts', { around: 1 })).toContain('outside of any function or class');
+  expect(await ask('source.ts', { around: 8 })).toBe('source.ts has 7 lines, and none is 8.');
+  write('src/oven.ts', oven);
+  const cut = await ask('src/oven.ts', { around: 67, maxOutputTokens: 1_000 });
+  expect(cut).toStartWith('src/oven.ts:66-68 Stove.warm.step\n');
+  const far = await ask('src/oven.ts', { around: 40, maxOutputTokens: 1_000 });
+  expect(far).toContain('a part of Stove.warm (5-70)');
+  expect(far).toContain('\n40 | ');
+});
+
+test('lines reads a part of a code file', async () => {
+  const { write, ask } = inspected();
+  write('src/oven.ts', oven);
+  expect(await ask('src/oven.ts', { lines: { start: 138, end: 999 } })).toMatch(
+    /^src\/oven\.ts:138-139\n138 \| .*\n139 \| export const cook/,
+  );
+});
+
+test('a folder comes back as the classes and functions of its files', async () => {
+  const { write, ask, at } = inspected();
+  write('src/oven.ts', oven);
+  write('src/nested/lamp.py', 'class Lamp(Base):\n    def glow(self):\n        pass\n');
+  write('src/oven.test.ts', "test('warms', () => {});\n");
+  write('src/notes.md', '# Notes\n');
+  write('src/.env', 'KEY=s3cret\n');
+  write('.gitignore', 'dist/\n');
+  write('src/dist/built.ts', 'export function built() {}\n');
+  write('src/all.js', `function bundled() {} ${'x();'.repeat(400)}\n`);
+
+  const tree = await ask('src');
+  expect(tree).toBe(
+    'src: 3 files with code, 143 lines. Each name has its lines.\n' +
+      'nested/lamp.py 3 lines\n  class Lamp (Base) 1-3: glow 2\n' +
+      'oven.test.ts 1 line\n  1 test\n' +
+      'oven.ts 139 lines\n  class Stove (Base, Hot) 2-74: warm 5, hot 71\n  functions cook 139\n  types Hot 76-78',
+  );
+  expect(await ask('src', { paths: ['**/*.py'] })).toStartWith('src: 1 file with code, 3 lines.');
+  expect(await ask('src', { paths: ['!nested'], match: 'lamp' })).toBe(
+    'Nothing that src declares contains "lamp".',
+  );
+  expect(await ask('src', { match: 'lamp' })).toContain('nested/lamp.py:1-3 class Lamp(Base)');
+  expect(await ask('src', { names: ['cook'] })).toContain('src is a folder. Name a file');
+
+  // > A folder outside of any repository works too.
+  mkdirSync(at('loose'));
+  writeFileSync(at('loose/a.ts'), 'export function loose() {}\n');
+  expect(await ask(at('loose'))).toContain('a.ts 1 line\n  functions loose 1');
+  expect(await ask(at('bin'))).toContain('none holds code');
+});
+
+test('a large folder gives up details in steps, and says which', async () => {
+  const { write, ask } = inspected();
+  for (let file = 0; file < 40; file++) {
+    const methods = Array.from({ length: 12 }, (_, at) => `  method${at}() {}`).join('\n');
+    write(`src/part${file % 4}/file${file}.ts`, `export class Part${file} {\n${methods}\n}\n`);
+  }
+  write('src/part.test.ts', "test('x', () => {});\n");
+  const tokens = (maxOutputTokens: number) => ask('src', { maxOutputTokens });
+  expect(await tokens(4_000)).toContain('Each name has its lines.');
+  expect(await tokens(1_200)).toContain('Methods are left out.');
+  expect(await tokens(1_200)).toContain('1 file with tests left out.');
+  expect(await tokens(600)).toContain('Only names are shown.');
+  expect(await tokens(256)).toContain('part0: 10 files, 140 lines');
+});
+
+test('a script without an extension is read by the language in its first line', async () => {
+  const { write, ask } = inspected();
+  write('bin/serve', `#!/usr/bin/env bash\nserve() {\n${'  echo soup\n'.repeat(500)}}\nserve\n`);
+  const outline = await ask('bin/serve');
+  expect(outline).toContain('Read by its lines, without a parser.');
+  expect(outline).toContain('\n2-503 serve()');
+  write('bin/notes', 'soup\n'.repeat(1_000));
+  expect(await ask('bin/notes')).toContain('neither a format nor a programming language');
+});
+
+test('inputs for data are refused for code, and those for code are refused for data', async () => {
+  const { write, ask } = inspected();
+  write('src/oven.ts', oven);
+  expect(await ask('src/oven.ts', { paths: ['Stove'], mode: 'select' })).toBe(
+    'paths, mode select apply only to data and Markdown. Code takes names, around, lines and match.',
+  );
+  expect(await ask('src', { section: 'x' })).toContain('A folder takes match and paths.');
+  write('menu.json', '{"soup": 1}');
+  expect(await ask('menu.json', { names: ['soup'] })).toBe(
+    'names and around apply only to code. Use paths here.',
+  );
+});
+
+test('broken code and languages without a parser are outlined by their lines', async () => {
+  const { write, ask } = inspected();
+  write('lib/a.lua', 'local function cook(dish)\n  return dish\nend\n');
+  write('lib/b.scala', 'case class Dish(name: String) {\n  def serve() = name\n}\n');
+  write('lib/c.go', 'func (o *Oven) Heat(to int) error {\n\treturn nil\n}\n');
+  write('lib/d.java', 'public class Oven {\n  public int heat(int to) {\n    return to;\n  }\n}\n');
+  expect(await ask('lib')).toContain(
+    'a.lua 3 lines\n  functions cook 1-3\nb.scala 3 lines\n  class Dish 1-3: serve 2\n' +
+      'c.go 3 lines\n  functions Heat 1-3\nd.java 5 lines\n  class Oven 1-5: heat 2',
+  );
+  write(
+    'src/broken.ts',
+    `export function heat() {\n${filler.join('\n')}\n}\nfunction cool( {{{\n${filler.join('\n')}\n`,
+  );
+  expect(await ask('src/broken.ts')).toContain('export function heat()');
+});
