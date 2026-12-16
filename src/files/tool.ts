@@ -145,6 +145,16 @@ const input = z.strictObject({
 });
 
 type Input = z.infer<typeof input>;
+
+/**
+ * Agents that have not read the inputs yet call the file as Claude Code's own tools do. Taking
+ * that name costs nothing, and a refusal costs them a whole turn.
+ */
+function withFile(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || 'file' in raw) return raw;
+  const { file_path, path: named, ...rest } = raw as Record<string, unknown>;
+  return { ...rest, file: file_path ?? named };
+}
 type WorkerReply = { result: InspectResult } | { diagnostic: { code: string; message: string } };
 
 /** Something that the agent can correct. Its message is the answer. */
@@ -515,7 +525,7 @@ export function createFileInspectTool({
     readOnly: true,
 
     async invoke(raw, { workspace, signal }) {
-      const request = input.parse(raw);
+      const request = input.parse(withFile(raw));
       if (active >= MAX_WORKERS) return 'file_inspect is busy with other files. Try again.';
       active++;
       try {

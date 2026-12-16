@@ -1,6 +1,6 @@
 {
   "name": "ltcook-pantry",
-  "version": "0.24.0",
+  "version": "0.27.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -9,7 +9,7 @@
     "./deliver/comments": "./src/deliver/comments.ts",
     "./deliver/engine": "./src/deliver/engine.ts",
     "./deliver/seam": "./src/deliver/seam.ts",
-    "./dev-routines/tool": "./src/dev-routines/tool.ts",
+    "./overview/tool": "./src/overview/tool.ts",
     "./place/run": "./src/place/run.ts"
   },
   "scripts": {
@@ -23,11 +23,11 @@
     "@lezer/python": "1.1.19",
     "@modelcontextprotocol/sdk": "1.32.2",
     "csv-parse": "7.0.3",
-    "defuddle": "0.19.13",
     "jsonc-parser": "3.3.1",
-    "linkedom": "0.18.15",
+    "pi-web-access": "0.47.0",
     "saxes": "6.0.0",
     "toml-eslint-parser": "1.0.3",
+    "typebox": "1.3.27",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },
@@ -41,5 +41,8 @@
     "skills": [
       "./plugin/skills"
     ]
+  },
+  "patchedDependencies": {
+    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch"
   }
 }

@@ -35,8 +35,8 @@ work. Update this page in the same change that closes an issue.
 | --- | --- | --- | --- | --- |
 | `design`, `plan`, `goal` | Both, separate texts | Ready | Skills that guide an agent from an idea to an approved plan, or toward a goal. | Not measured. They bring fixed templates and approval rules. |
 | `glossary` | Both: the pantry's is built from [Domain terminology](Explanations.md#domain-terminology) | Ready | Gives agents the seven work terms, so that instructions need no copy of them. | Not measured. Claude Code has no such terms. |
-| `dev_routines_list` | Pantry | Ready | Lists `just` recipes, package scripts and the scripts in `agents/dev/` with the command that runs them. | Agents used an existing routine that they otherwise missed ([results](../evals/RESULTS.md)). |
-| Session-start hook | Pantry, for Claude Code | Ready | Puts the same list into the context of a session, and the repository state after it. | The list is measured together with `dev_routines_list`. |
+| `repo_env_overview` | Pantry. LTCook has a part of it in `ltcook_ried` | Ready | Shows the system, common programs, the names of environment variables, the dev routines with the command that runs them, and the documents with their headings. | With the dev routines, agents used an existing routine that they otherwise missed. With the documents, Haiku 5.5 followed a documented rule in 35 of 35 runs instead of 22 of 35 ([results](../evals/RESULTS.md)). The other parts are not measured. |
+| Session-start hook | Pantry, for Claude Code | Ready | Puts the same overview into the context of a session, and the repository state after it. | Measured together with `repo_env_overview`. |
 | Repository state | Pantry. LTCook has a part of it in `ltcook_ried` | Ready | Tells a session how far its branch is from the remote, and which worktrees, pull requests and other agents are active. | Not measured, because the sandbox of `claude plugin eval` blocks `git`. In 21 of 38 recorded sessions, agents edited without a step that can reveal an outdated checkout ([decision](Design.md#show-the-state-of-the-repository-at-session-start)). |
 | Server instructions and tool descriptions | Pantry | Ready | Tell the model when to use each tool, and that reading history stays with plain Git. | With a text that names `gh pr view`, and with what agents had asked `gh` for, Opus 5.5 chose `git_deliver_status` first in 9 of 9 runs instead of 0 of 9, and Haiku 5.5 in 10 of 12 instead of 0 of 12 ([results](../evals/RESULTS.md#two-unused-tools-2026-12-15)). In real sessions agents chose the other Git tools in 130 of 143 cases ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)). |
 | `git_deliver_status` | Both, separate code | Ready, [to be counted again](https://github.com/markur4/ltcook-pantry/issues/65) | Shows the branch, its changes and its pull request with checks, new comments and whether it merges, or any pull request by its number or address. | Not compared with plain Git. One call replaces about three commands before a merge, and more when comments count ([trial](Design.md#keep-all-five-deliver-tools)). In real sessions agents chose it in 3 of 40 cases, before it could show any pull request ([decision](Design.md#show-any-pull-request-in-the-status)). |
@@ -49,7 +49,9 @@ work. Update this page in the same change that closes an issue.
 | `git_worktree_remove` | Pantry. LTCook has a recipe and a command | Ready | Removes a merged worktree and its branch. | Not compared with plain Git. Git deletes ignored files such as `.env` without a word and does not look for a merge ([decision](Design.md#create-and-remove-worktrees-with-two-tools)). |
 | Worktree hook command | Pantry, for Claude Code settings | Ready | Gives Claude Code's own worktrees the rules of the two tools, when the user's settings name it. | Not compared. It is a second way to reach the two tools above. The plugin registers no hook, because a hook replaces Claude Code's way for everybody. |
 | `file_inspect` | Both. The pantry's is LTCook's `ltcook_explore_file`, adapted | Ready, [to be counted](https://github.com/markur4/ltcook-pantry/issues/65) | Shows how a JSON, JSONL, YAML, TOML, XML, CSV or Markdown file is built, reads exact values and sections, searches, filters, profiles and aggregates. Answers name the source lines. | The largest files that worked took 3 to 14 seconds. For one known value, Grep with the right pattern has fewer characters ([results](../evals/RESULTS.md#file-explorer-from-ltcook-2026-12-15)). Whether agents choose it is not counted. They ignored a smaller, earlier version ([decision](Design.md#explore-structured-files-with-ltcooks-file-explorer)). |
-| `web_search`, `web_fetch`, `web_content`, `web_verify` | Pantry. LTCook has `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content` | Ready | Search through SearXNG, which the server starts in a container when no address is set, read pages as Markdown, read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
+| `web_search`, `web_fetch`, `web_content`, `web_verify` | Both, LTCook's code since 0.25.0: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content`. `web_verify` is the pantry's | Ready | Search through SearXNG and read pages as Markdown, with Lightpanda where they need a browser. The server runs both in containers when no address is set. Read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
+| `web_code_search`, `web_code_fetch` | Both, LTCook's `codesearch` and `codefetch` | Ready | Find code in public repositories through grep.app, and read a file from GitHub. | Not compared. LTCook offered them by default ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). |
+| `web-lookup`, `web-explore` skills | Both, LTCook's `ltcook-lookup` and `ltcook-explore` | Ready | Say how to check one known source, and how to compare several when the question is open. | Not compared. |
 | `web-researcher` subagent | Pantry, Claude Code only. LTCook has none | Ready | Researches a question with the four web tools and answers with each fact's address and a quote that `web_verify` found in the page. | Answered 9 of 9 questions, as Claude Code's general-purpose subagent with WebFetch did, for 7.5 instead of 17.9 ct on Haiku 5.5, one run each ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)). |
 
 LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's six tools cover
@@ -95,8 +97,8 @@ against it. The counts from session logs come from one computer and one author.
 - **`ltcook_workspace`** is no tool. It is the name of an MCP server of LTCook.
 - **`ltcook_ried`** is one tool with several sections: inventory, Git details, a
   directory map, a source outline and workflows. Only the outline has a row here. The
-  workflows section is what `dev_routines_list` does in the pantry, and the repository
-  state has a part of the Git details.
+  inventory, its programs and the workflows are what `repo_env_overview` shows in the
+  pantry, and the repository state has a part of the Git details.
 
 _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 
@@ -108,11 +110,12 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 
 | Program | Needed for |
 | --- | --- |
-| Node.js 22 or newer | Every tool and the session-start hook |
+| Node.js 22.19 or newer | Every tool and the session-start hook |
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
-| [`just`](https://just.systems) | `just` recipes in the dev routine list |
-| podman or Docker, or the address of a SearXNG instance | The four web tools. Without one of them, the server leaves the web tools out. |
+| [`just`](https://just.systems) | `just` recipes in the repository overview |
+| [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
+| podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the server leaves the web tools out. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
 
 For a repository in WSL, install them inside WSL. Node.js inside WSL is optional. With it,
 commands that Windows sends there run through one
@@ -130,9 +133,10 @@ the `PATH` that Windows gives it.
 
 | Part | Claude Code | Codex | Pi |
 | --- | --- | --- | --- |
-| `design`, `plan`, `goal` and `glossary` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
-| Deliver, worktree and web tools, `dev_routines_list` and `file_inspect` | Yes | Tried with `git_deliver_status` and `dev_routines_list` only | No |
-| Dev routine list and repository state at session start | Yes | Not tested | No |
+| `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
+| Deliver, worktree and web tools, `repo_env_overview` and `file_inspect` | Yes | Tried with `git_deliver_status` and `dev_routines_list`, the forerunner of `repo_env_overview` | No |
+| Repository overview and state at session start | Yes | Not tested. Codex runs a plugin's hooks only after you trust them with `/hooks`. | No |
+| A first line in the server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |
 | `web-researcher` subagent | Yes | No | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
 
@@ -158,12 +162,14 @@ defaults to `main`.
 | `git_deliver_merge` | `head`\*, the full ID of the verified commit, `message`, `checkout`, `target` | The target branch, then the merged branch is removed |
 | `git_worktree_create` | `branch`\* as `<type>/<words-with-hyphens>`, `base`, `checkout`, `via: "gh"` | A new branch and folder |
 | `git_worktree_remove` | `checkout`\*, `target`, `discard` with the ignored files that may go | The folder and its local branch |
-| `dev_routines_list` | `checkout`, `filter` | No |
+| `repo_env_overview` | `checkout`, `filter` | No |
 | `file_inspect` | `file`\*, `paths`, `match`, `section`, `lines`, `mode`, `fields`, `depth`, `limit`, `maxOutputTokens`, `cursor`, and `options` with `format`, `document` for YAML, and `delimiter`, `header` and `numericColumns` for CSV ([examples](How-To-User-Guides.md#explore-a-large-structured-file)) | No |
-| `web_search` | `queries`\*, one to four, `language`, which defaults to `en`, `results` per query, 8 by default and 20 at most | No. The first call can start a container. |
-| `web_fetch` | `url`\*, `find` with up to five texts | No |
-| `web_content` | `id`\* such as `s1` or `p2`, `offset`, `limit`, `find` | No |
+| `web_search` | `queries`\*, one to four, `language`, which defaults to `en`, `results` per query, 8 by default and 20 at most, `recencyFilter` with `day`, `week`, `month` or `year`, `domainFilter` with up to 20 sites, `includeContent` | No. The first call can start a container. |
+| `web_fetch` | `url` or `urls` with up to five, `mode` with `readable`, `raw` or `rendered`, which asks the browser at once, `find` with up to ten texts, `findMode` with `case-insensitive`, `exact` or `fuzzy` | No. A page that needs a browser runs in a container for a few seconds. |
+| `web_content` | `id`\* such as `s1` or `p2`, `queryIndex` for one query of a search, `offset`, `limit`, `find`, `findMode` | No |
 | `web_verify` | `quotes`\*, one to ten, each with the `id` of its page and the `quote` | No |
+| `web_code_search` | `query`\*, `regex`, `caseSensitive`, `wholeWords`, `repo`, `path`, `lang` | No. The query goes to grep.app. |
+| `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
 
 A change of Deliver or of a worktree answers with a `status`. `success` carries the
 result. `blocked` and `failure` carry a code and mostly a message, and nothing was changed.
@@ -182,7 +188,12 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `AGENT_WORKTREES` | Absolute path of the folder for [worktrees](Explanations.md#worktrees). For a repository in WSL, a session on Windows asks `sh` in the distribution, which does not read `.bashrc` or `.zshrc`. | `~/_WORKTREES` |
-| `PANTRY_SEARXNG_URL` | Address of your own SearXNG instance. Its settings must allow the JSON format in `search.formats`. The pantry then starts no container. | Not set |
+| `PANTRY_SEARXNG_URL` | Address of your own SearXNG instance. Its settings must allow the JSON format in `search.formats`. The pantry then starts no container for it. | Not set |
+| `PANTRY_OVERVIEW_SKIP` | Parts of the [repository overview](Explanations.md#repository-overview) to leave out, separated by commas: `programs`, `variables`, `routines`, `docs`, and `state` for the repository state at session start. The tool says which parts are switched off, and names a word that it does not know. | Not set, so everything is shown |
+| `PANTRY_CRAWL4AI_URL` | Address of your own Crawl4AI, which then reads pages in place of Lightpanda, or `off` for no browser. | Not set, so Lightpanda reads |
+| `CRAWL4AI_API_TOKEN` | Token of the Crawl4AI at that address. | Not set |
+| `PANTRY_WEB_ALLOW_RANGES` | Private address ranges that `web_fetch` may read, separated by commas, such as `127.0.0.0/8`. | None |
+| `PANTRY_PUBLIC_CODE_SEARCH` | `off` removes `web_code_search` and `web_code_fetch`. | On |
 | `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
 
 ## Commands of the server
@@ -190,7 +201,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Command | Result |
 | --- | --- |
 | `node plugin/server/pantry.mjs` | Starts the MCP server on standard input and output. |
-| `node plugin/server/pantry.mjs session-start` | Prints the [dev routine list](Explanations.md#dev-routines) and the [repository state](Explanations.md#repository-state) of the current directory, or of the `cwd` in a hook's JSON input. Leaves out the session that the input names in `session_id`. Prints nothing for a folder that has no dev routines and is no Git checkout, and leaves out what fails. |
+| `node plugin/server/pantry.mjs session-start` | Prints the [repository overview](Explanations.md#repository-overview) and the [repository state](Explanations.md#repository-state) of the current directory, or of the `cwd` in a hook's JSON input. Leaves out the session that the input names in `session_id`. Prints nothing for a folder that does not exist, and leaves out what fails. |
 | `node plugin/server/pantry.mjs worktree-hook create` | Answers Claude Code's WorktreeCreate hook. |
 | `node plugin/server/pantry.mjs worktree-hook remove` | Answers Claude Code's WorktreeRemove hook. |
 
@@ -201,18 +212,22 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Comments in `git_deliver_status` | The newest 100 comments, the newest 100 reviews and the first 100 line comments of each review are read. The newest 20 since the last push are shown, with 2,000 characters each. `moreNew` counts the other new ones, and `notRead` counts those beyond the 100. |
 | Text of a pull request in `git_deliver_status` | 6,000 characters, shown when the call names `pullRequest` |
 | Text for `git_deliver_comment` | 65,000 characters |
-| Dev routine list | 6,000 characters. Above that it loses its comments first, then its parameters. If it is still too long, it is cut and says so. |
-| Repository state | The 8 worktrees that changed last, 3 pull requests and 6 busy sessions. Further worktrees and sessions are counted. A name or title is cut at 90 characters. The fetch may take 6 seconds, and everything together 9. |
+| Repository overview | 7,000 characters at session start, less when the repository state is long, and 14,000 from the tool. Above that the second level of headings goes first, then all headings, then the comments of the dev routines, then their parameters. Headings come back where this leaves room. The variables get at most 40 %. What is still too long is cut, and the text says so. |
+| Repository overview, what is read | The root and the folder of the session. 150 documents of up to 1 MiB, in folders up to 4 levels below `docs/`. 60 files per script folder. Scripts and `.env` files up to 256 KiB. 40 names per `.env` file, or 12 or 4 when space is short, unless a filter is given. |
+| Repository state | The 8 worktrees that changed last, 3 pull requests and 6 busy sessions. Further worktrees and sessions are counted. A name or title is cut at 90 characters. Asking the remote may take 4 seconds, the fetch 5, and everything together 10.5. |
 | `file_inspect`, whole file | Under 4,000 characters, when the call names only the file |
 | `file_inspect`, answer | About 1,000 tokens and 20 entries by default. `maxOutputTokens` allows 4,000, and `limit` 100 entries. |
 | `file_inspect`, largest file | 400 MiB for JSON, JSONL and CSV, 100 MiB for XML, and 20 MiB for YAML, TOML and Markdown. JSONL and CSV that hold only small values need too much memory near 400 MiB. 200 MiB worked. |
 | `file_inspect`, several files at once | Files above 2 MiB are read and parsed one after the other. |
 | `file_inspect`, parser | 10 seconds and 1 GB of memory for a file up to 2 MiB. Above that 60 seconds, and 6 GB or half of the computer's memory, whichever is less. A TOML file of 20 MiB needed 4.6 GB. |
-| Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 40,000. |
-| Matches of `find` | About 8,000 characters |
-| Stored web answers | The newest 50, until the server stops |
+| Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 100,000. Each page of a call gets an equal part of the 6,000, but at least 1,500, so five pages can return 7,500 characters. |
+| Texts for `find` | Ten, with 500 characters each |
+| Matches of `find` | About 8,000 characters, and 20,000 in the modes `exact` and `fuzzy` |
+| Stored web answers | The newest 200, until the server stops |
 | A quote for `web_verify` | At least three words |
-| SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. The first search waits up to 60 seconds for it to answer. |
+| SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. After the start, the first search waits up to 60 seconds for it to answer. A start that downloads the image takes longer. A SearXNG on `127.0.0.1` that you named gets 10 seconds to become ready. It keeps its container across updates of the pantry, so `podman rm -f pantry-searxng` makes the next search start one from the pinned image. |
+| Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
+| File for `web_code_fetch` | 2 MiB, text only |
 
 <br>
 

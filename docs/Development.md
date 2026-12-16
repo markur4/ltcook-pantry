@@ -88,8 +88,8 @@ Load the plugin of your checkout into one Claude Code session without installing
 claude --plugin-dir ./plugin
 ```
 
-Without Claude Code, `node plugin/server/pantry.mjs session-start` prints the dev routine
-list and the repository state, as in [this example](EXAMPLES.md#the-dev-routine-list-without-claude-code).
+Without Claude Code, `node plugin/server/pantry.mjs session-start` prints the overview and the
+repository state, as in [this example](EXAMPLES.md#the-overview-without-claude-code).
 
 ## Repository layout
 
@@ -98,20 +98,23 @@ plugin/                      What a harness installs
 ├── plugin.json              Agent Plugins 1.0 manifest
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
-├── hooks/hooks.json         Claude Code hook that prints the dev routines and the state
+├── hooks/hooks.json         Claude Code hook that prints the overview and the state
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
 ├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
+├── server/web.mjs           LTCook's web program, built from src/web/ltcook/
 ├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
 ├── LICENSE                  Copy of the repository's license, built too
 └── skills/                  Agent Skills, shared by all harnesses
     ├── design/, plan/, goal/  The three methods with their templates
+    ├── web-lookup/, web-explore/  Check one source, or compare several
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
 ├── tools/tool.ts            Harness-neutral shape of a tool
 ├── place/
 │   ├── run.ts               Runs programs here or inside WSL, with the user's PATH
+│   ├── root.ts              Finds the root of the checkout around a folder
 │   └── wsl-helper.ts        The program that stays inside WSL, and how Windows talks to it
 ├── deliver/
 │   ├── seam.ts              Contract for the Deliver tools
@@ -126,22 +129,36 @@ src/
 ├── repository/
 │   ├── state.ts             Writes the repository state for the session-start hook
 │   └── agents.ts            Finds the busy Claude Code sessions of this computer
+├── overview/
+│   ├── overview.ts          Reads all parts, and writes them within a number of characters
+│   ├── system.ts            The operating system, and whether it is WSL
+│   ├── programs.ts          Which common programs are installed
+│   ├── variables.ts         The names in `.envrc` and `.env` files, and never a value
+│   ├── docs.ts              The documents with their headings
+│   └── tool.ts              The `repo_env_overview` tool
 ├── dev-routines/
-│   ├── list.ts              Reads the dev routine sources and writes the list
-│   └── tool.ts              The `dev_routines_list` tool
+│   ├── list.ts              Reads the recipes and package scripts, and writes the list
+│   └── scripts.ts           Finds scripts in folders, and the commands of a Python project
 ├── files/
 │   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
 │   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
 ├── web/
-│   ├── searxng.ts           Finds or starts SearXNG, and searches it
-│   ├── pages.ts             Reads pages as Markdown, and stores answers to read on
+│   ├── ltcook/              LTCook's web tools, copied: the program, its client and the search
+│   ├── public-code/         Search on grep.app and files from GitHub, copied too
+│   ├── reader.ts            Asks the program for sources and pages, and explains what failed
+│   ├── container.ts         Starts a service in a container, and finds podman or Docker
+│   ├── searxng.ts           The SearXNG container, or your own address
+│   ├── lightpanda.ts        Reads one page in Lightpanda, in a container of its own
+│   ├── browser.ts           Gives the program Lightpanda, or your own Crawl4AI
+│   ├── pages.ts             Stores answers to read on, and finds text in them
 │   ├── verify.ts            Finds a quote in a stored page, word for word
-│   └── tools.ts             The four web tools
+│   └── tools.ts             `web_search`, `web_fetch`, `web_content` and `web_verify`
 └── mcp/
     ├── main.ts              Starts the server, or answers a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
 build.ts                     Writes the built files of plugin/
+patches/                     Changes to packages, which `bun install` applies
 tests/                       Tests of the source, the packaged server and the documentation
 evals/                       Cases that compare Claude Code with and without the plugin, and a
                              count of the tools that agents choose
@@ -159,12 +176,11 @@ package.json                 Its `pi` entry points Pi at plugin/skills
 A model chooses a tool by its name and description. A tool that only says what it
 does stays unused next to the built-in route the model already knows.
 
-- **Name a tool `<area>_<action>`**, as in `git_deliver_status` and `dev_routines_list`.
+- **Name a tool `<area>_<action>`**, as in `git_deliver_status` and `file_inspect`.
   One job per tool. No acronyms and no `ltcook_` prefix. A tool that works on Git starts
   with `git_`, and its area follows
   ([why](Design.md#start-the-names-of-git-tools-with-git_)).
-- **Say "dev routine"** for a `just` recipe, a package script or a script in
-  `agents/dev/` that a repository keeps for a recurring job. Always use both words,
+- **Say "dev routine"** for a `just` recipe, a package script or another script that a repository keeps for a recurring job. Always use both words,
   and never call it a workflow: that word already names how agents work, Claude
   Code's Workflow scripts and GitHub Actions.
 - **Write a description in three parts:** what the tool returns, when it beats the

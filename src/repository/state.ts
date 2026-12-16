@@ -58,60 +58,104 @@ export async function repositoryState({
 async function distances(checkout: Checkout): Promise<string[]> {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
-  const [target, upstream, fetched] = await Promise.all([
+  const [target, upstream] = await Promise.all([
     checkout.target(remote),
     branch && checkout.find(['rev-parse', '--abbrev-ref', '@{upstream}']),
-    remote !== undefined && refresh(checkout, remote).catch(() => false),
   ]);
+  const compared = [`${remote}/${target}`, upstream].flatMap((name) =>
+    name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : [],
+  );
+  const outdated =
+    remote === undefined
+      ? []
+      : await refresh(checkout, remote, [...new Set(compared)]).catch(() => undefined);
+  const isOutdated = (name: string) =>
+    Boolean(outdated?.some((each) => name === `${remote}/${each}`));
 
   const main = remote ? `${remote}/${target}` : target;
   const own = branch ?? 'The detached HEAD';
   const lines = await Promise.all([
-    distance(checkout, own, 'HEAD', main),
+    distance(checkout, own, 'HEAD', main, main, isOutdated(main)),
     upstream && upstream !== main
-      ? distance(checkout, own, 'HEAD', `refs/remotes/${upstream}`, upstream)
+      ? distance(checkout, own, 'HEAD', `refs/remotes/${upstream}`, upstream, isOutdated(upstream))
       : undefined,
     // > An agent on another branch may still read or compare with the local target branch.
     remote && branch !== target
-      ? distance(checkout, target, `refs/heads/${target}`, main)
+      ? distance(checkout, target, `refs/heads/${target}`, main, main, isOutdated(main))
       : undefined,
   ]);
   const known = lines.filter((line) => line !== undefined);
-  if (remote && !fetched && known.length)
+  if (known.length && !outdated)
     known.push(`${remote} could not be asked, so this is as of the last fetch.`);
+  if (known.length && outdated?.length)
+    known.push(
+      `The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(' and ')} could not be fetched in time. Run \`git fetch\` before you rely on this checkout.`,
+    );
   return known;
 }
 
 /**
- * Fetch without anyone being asked for an approval. The GitHub CLI's login needs none, and
- * the pull requests need it anyway. An SSH key may wait for a person at every session start.
+ * Brings these branches of the remote up to date, and returns those that still are not.
+ * Undefined means that the remote could not be asked.
+ *
+ * Nobody is asked for an approval: the GitHub CLI's login needs none, and the pull requests
+ * need it anyway. An SSH key may wait for a person at every session start.
  */
-async function refresh(checkout: Checkout, remote: string): Promise<boolean> {
+async function refresh(
+  checkout: Checkout,
+  remote: string,
+  branches: readonly string[],
+): Promise<string[] | undefined> {
   const github = await GitHub.of(checkout, remote);
-  if (!github) return false;
+  if (!github) return undefined;
   const login = await github.login(checkout, remote);
+  const refs = branches.map((branch) => `refs/heads/${branch}`);
+  const listed = await checkout.git([...login, 'ls-remote', '--refs', '--', remote, ...refs], {
+    timeoutSeconds: 4,
+  });
+  if (listed.code !== 0) return undefined;
+  const there = new Map(
+    listed.stdout.split('\n').map((line) => line.split('\t').reverse() as [string, string]),
+  );
+  const outdated = async () => {
+    const known = await Promise.all(
+      branches.map((branch) => checkout.commit(`refs/remotes/${remote}/${branch}`)),
+    );
+    return branches.filter((branch, index) => {
+      const newest = there.get(`refs/heads/${branch}`);
+      return newest !== undefined && newest !== known[index];
+    });
+  };
+  const behind = await outdated();
+  if (!behind.length) return [];
+  // > Only these branches, because a fetch of everything can take too long in a large repository.
   // > Another agent may be between its own `git fetch` and `git merge FETCH_HEAD`.
   const quietly = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance'];
-  const fetched = await checkout.git([...login, 'fetch', ...quietly, '--', remote], {
-    timeoutSeconds: 6,
+  const wanted = behind.map((branch) => `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
+  await checkout.git([...login, 'fetch', ...quietly, '--', remote, ...wanted], {
+    timeoutSeconds: 5,
   });
-  return fetched.code === 0;
+  return outdated(); // < Another session may have fetched them in the meantime.
 }
 
+/** With `newer`, the remote has commits that this repository does not know yet. */
 async function distance(
   checkout: Checkout,
   name: string,
   from: string,
   to: string,
   toName = to,
+  newer = false,
 ): Promise<string | undefined> {
   const counts = name === toName ? undefined : await checkout.distance(from, to);
   if (!counts) return undefined;
   const { ahead, behind } = counts;
-  if (!ahead && !behind) return `${name} is up to date with ${toName}.`;
-  if (!ahead) return `${name} is ${count(behind, 'commit')} behind ${toName}.`;
-  if (!behind) return `${name} is ${count(ahead, 'commit')} ahead of ${toName}.`;
-  return `${name} is ${count(ahead, 'commit')} ahead of ${toName} and ${behind} behind it.`;
+  const least = newer ? 'at least ' : '';
+  if (!ahead && !behind) return `${name} is ${newer ? 'behind' : 'up to date with'} ${toName}.`;
+  if (!ahead) return `${name} is ${least}${count(behind, 'commit')} behind ${toName}.`;
+  if (!behind)
+    return `${name} is ${count(ahead, 'commit')} ahead of ${toName}${newer ? ' and behind it' : ''}.`;
+  return `${name} is ${count(ahead, 'commit')} ahead of ${toName} and ${least}${behind} behind it.`;
 }
 
 // ===============================================================

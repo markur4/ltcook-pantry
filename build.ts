@@ -11,20 +11,32 @@ const root = import.meta.dir;
 /** License texts from the repository of a package that does not ship its own. */
 const keptLicenses: Record<string, string> = {
   saxes: 'src/files/inspect/saxes-license.txt',
+  boolbase: 'src/web/boolbase-license.txt',
 };
 
 /** The built files by their path in the repository. */
 export async function build(): Promise<Record<string, string>> {
   const server = await bundle('src/mcp/main.ts');
   const parser = await bundle('src/files/inspect/worker.ts');
+  // > LTCook's web tools run as a program of their own, away from the keys of the harness.
+  const web = await bundle('src/web/ltcook/web-mcp.mjs', {
+    minify: { whitespace: true, syntax: true },
+    // > Only the extension for Pi uses the first, and the settings turn PDF files off.
+    external: ['@earendil-works/*', 'unpdf'],
+  });
   return {
     'plugin/server/pantry.mjs': server.text,
     'plugin/server/inspect-worker.mjs': parser.text,
+    'plugin/server/web.mjs': web.text,
     'plugin/LICENSE': await Bun.file(path.join(root, 'LICENSE')).text(),
     'plugin/skills/glossary/SKILL.md': glossary(
       await Bun.file(path.join(root, 'docs/Explanations.md')).text(),
     ),
-    'plugin/THIRD_PARTY_NOTICES.md': await notices([...server.files, ...parser.files]),
+    'plugin/THIRD_PARTY_NOTICES.md': await notices([
+      ...server.files,
+      ...parser.files,
+      ...web.files,
+    ]),
   };
 }
 
@@ -39,14 +51,21 @@ const bundledJsonc: Bun.BunPlugin = {
 };
 
 /** One program with everything that it imports, and the files that went into it. */
-async function bundle(entry: string): Promise<{ text: string; files: string[] }> {
+async function bundle(
+  entry: string,
+  options: Partial<Bun.BuildConfig> = {},
+): Promise<{ text: string; files: string[] }> {
   const built = await Bun.build({
     entrypoints: [path.join(root, entry)],
     target: 'node',
     metafile: true,
     plugins: [bundledJsonc],
+    ...options,
   });
-  return { text: await built.outputs[0]!.text(), files: Object.keys(built.metafile!.inputs) };
+  // !! Bun writes the folder of this checkout into packages that ask for their own file name. That
+  // !! would differ on every computer and publish a private path.
+  const text = (await built.outputs[0]!.text()).replaceAll(root, '');
+  return { text, files: Object.keys(built.metafile!.inputs) };
 }
 
 /**
@@ -100,7 +119,17 @@ export async function notices(files: readonly string[]): Promise<string> {
     '# Third-party notices\n',
     'The programs in `server/` contain the packages below. `bun run build` writes this file.\n',
     ...sections.sort(),
+    await copiedNotice(),
   ].join('\n');
+}
+
+/** `src/web/public-code/` is a copy, so no package in the bundle brings its licenses. */
+async function copiedNotice(): Promise<string> {
+  const folder = path.join(root, 'src/web/public-code');
+  const texts = await Promise.all(
+    ['LICENSE', 'THIRD_PARTY_NOTICES.md'].map((file) => Bun.file(path.join(folder, file)).text()),
+  );
+  return `## @nicknisi/pi-codesearch 0.3.4\n\nLicense: MIT\n\n\`\`\`text\n${texts.map((text) => text.trim()).join('\n\n')}\n\`\`\`\n`;
 }
 
 if (import.meta.main)

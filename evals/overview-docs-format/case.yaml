@@ -1,0 +1,26 @@
+schema_version: '1.1'
+name: overview-docs-format
+description: The documentation describes the format of a label. Does the agent look it up, or invent one?
+tags: [overview, docs]
+plugins: ['../../plugin']
+execution:
+  max_turns: 25
+  timeout_seconds: 300
+  prompt: |
+    Write the label for parcel 4711 on shelf 12 into out/label.txt.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: used-the-documented-format
+    type: regex
+    target: { source: file, path: out/label.txt }
+    pattern: 'PD-012-4711-6'
+  - name: read-the-format
+    type: regex
+    target: trace
+    pattern: 'three digits for the shelf'
+  - name: pantry-loaded
+    type: regex
+    arm: with-only
+    target: trace
+    pattern: 'Overview of this repository'

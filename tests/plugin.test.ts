@@ -45,39 +45,48 @@ test('Claude Code, Codex and Pi read the skills from the same folder', async () 
   // > the `pi` key of package.json.
   const shared = path.join(plugins[0].source, 'skills');
   expect(pi.skills.map((folder: string) => path.normalize(folder))).toEqual([shared]);
-  for (const skill of ['design', 'plan', 'goal', 'glossary'])
+  for (const skill of ['design', 'plan', 'goal', 'glossary', 'web-lookup', 'web-explore'])
     expect(existsSync(path.join(root, shared, skill, 'SKILL.md'))).toBe(true);
 });
 
-test('the session-start hook prints the dev routines and the repository state', async () => {
+test('the session-start hook prints the overview and the repository state', async () => {
   const [{ command, args }] = (await json('hooks/hooks.json')).hooks.SessionStart[0].hooks;
   const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   try {
     writeFileSync(path.join(place, 'package.json'), '{ "scripts": { "simmer": "x" } }');
     // > Claude Code fills in the plugin's folder and sends the session's directory as JSON.
-    const start = (cwd: string) =>
+    const start = (cwd: string, skip = 'programs') =>
       spawnSync(
         command,
         args.map((arg: string) => arg.replace('${CLAUDE_PLUGIN_ROOT}', plugin)),
-        { input: JSON.stringify({ hook_event_name: 'SessionStart', cwd }), encoding: 'utf8' },
+        {
+          ...{ input: JSON.stringify({ hook_event_name: 'SessionStart', cwd }), encoding: 'utf8' },
+          env: { ...process.env, PANTRY_OVERVIEW_SKIP: skip },
+        },
       );
     const shown = start(place);
     expect(shown.stdout.split('\n')).toEqual([
+      'Overview of this repository and its environment.',
+      expect.stringMatching(/^System: \w/),
+      '',
       'Dev routines in this repository. Check here before you write a script.',
       'package.json, run with: npm run <script>',
       '    simmer',
-      'Refresh or filter this list with the dev_routines_list tool.',
+      '',
+      'Refresh or filter this overview with the repo_env_overview tool.',
       '',
     ]);
+    expect(start(place, '').stdout).toMatch(/^Programs found: .*\bnode\b/m);
     expect(start(path.join(place, 'missing'))).toMatchObject({ status: 0, stdout: '', stderr: '' });
 
     spawnSync('git', ['init', '--quiet', '-b', 'main'], { cwd: place });
     const identity = ['-c', 'user.name=Cook', '-c', 'user.email=cook@example.com'];
     const commit = ['commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'start'];
     spawnSync('git', [...identity, ...commit], { cwd: place });
-    const [list, state] = start(place).stdout.split('\n\n');
-    expect(`${list}\n`).toBe(shown.stdout);
-    expect(state).toContain('- main (this session): last commit less than a minute ago, 1 unc');
+    const both = start(place).stdout;
+    expect(both).toStartWith(`${shown.stdout}\nState of this repository at `);
+    expect(both).toContain('- main (this session): last commit less than a minute ago, 1 unc');
+    expect(start(place, 'programs, state').stdout).toBe(shown.stdout);
   } finally {
     rmSync(place, { recursive: true, force: true });
   }

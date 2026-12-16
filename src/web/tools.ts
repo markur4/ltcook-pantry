@@ -1,23 +1,29 @@
 /** The `web_search`, `web_fetch`, `web_content` and `web_verify` tools. */
 import * as z from 'zod';
 import type { Tool } from '../tools/tool.js';
-import { createWebStore, findIn, PAGE, pageOf, readPage, type WebStore } from './pages.js';
-import { ADDRESS_VARIABLE, formatSearch, search, type Searxng } from './searxng.js';
+import type { QueryResult, WebPage } from './ltcook/web.js';
+import { createWebStore, findIn, KEPT, PAGE, pageOf, type WebStore } from './pages.js';
+import type { WebReader } from './reader.js';
+import { ADDRESS_VARIABLE, type Searxng } from './searxng.js';
 import { formatChecks, MIN_WORDS } from './verify.js';
 
+const term = z.string().trim().min(1).max(500);
 const find = z
-  .union([
-    z.string().trim().min(1).max(200),
-    z.array(z.string().trim().min(1).max(200)).min(1).max(5),
-  ])
+  .union([term, z.array(term).min(1).max(10)])
   .describe(
-    'Text to find, or up to five texts, ignoring case. Returns each line that holds one, with ' +
-      'two lines around it and the position where the excerpt starts.',
+    'Text to find, or up to ten texts. Returns each line that holds one, with two lines around ' +
+      'it and the position where the excerpt starts.',
+  );
+const findMode = z
+  .enum(['case-insensitive', 'exact', 'fuzzy'])
+  .describe(
+    'How `find` compares. `exact` heeds case. `fuzzy` forgives accents and typing errors. ' +
+      'Defaults to case-insensitive.',
   );
 
 const searchInput = z.strictObject({
   queries: z
-    .array(z.string().trim().min(1).max(500))
+    .array(z.string().trim().min(1).max(2_000))
     .min(1)
     .max(4)
     .describe('One to four search queries. They run at the same time.'),
@@ -27,18 +33,58 @@ const searchInput = z.strictObject({
     .optional()
     .describe('The language of the results, such as en, de or en-US, or all. Defaults to en.'),
   results: z.number().int().min(1).max(20).optional().describe('Sources per query. Defaults to 8.'),
+  recencyFilter: z
+    .enum(['day', 'week', 'month', 'year'])
+    .optional()
+    .describe('Only results of the last day, week, month or year.'),
+  domainFilter: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .max(20)
+    .optional()
+    .describe('Only results from these domains, such as nodejs.org. A leading - leaves one out.'),
+  includeContent: z
+    .boolean()
+    .optional()
+    .describe('Also reads every source and stores it as a page, for web_content and web_verify.'),
 });
 
-const fetchInput = z.strictObject({
-  url: z.string().min(1).describe('The http or https address of the page.'),
-  find: find.optional(),
-});
+const fetchInput = z
+  .strictObject({
+    url: z.string().min(1).optional().describe('The http or https address of the page.'),
+    urls: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(5)
+      .optional()
+      .describe('Up to five addresses, in place of `url`.'),
+    mode: z
+      .enum(['readable', 'raw', 'rendered'])
+      .optional()
+      .describe(
+        'Defaults to readable, the main text. `rendered` reads the page in a browser at once: ' +
+          'use it when the text misses what the page should hold. `raw` returns what the server ' +
+          'sent, such as HTML.',
+      ),
+    find: find.optional(),
+    findMode: findMode.optional(),
+  })
+  .refine(({ url, urls }) => (url === undefined) !== (urls === undefined), {
+    message: 'Pass either url or urls.',
+  });
 
 const contentInput = z.strictObject({
   id: z
     .string()
     .regex(/^[sp]\d+$/)
     .describe('What web_search or web_fetch returned, such as s1 or p2.'),
+  queryIndex: z
+    .number()
+    .int()
+    .min(0)
+    .max(3)
+    .optional()
+    .describe('Reads only one query of a search. The first one is 0.'),
   offset: z
     .number()
     .int()
@@ -49,10 +95,11 @@ const contentInput = z.strictObject({
     .number()
     .int()
     .min(500)
-    .max(40_000)
+    .max(100_000)
     .optional()
     .describe(`How many characters to return. Defaults to ${PAGE.toLocaleString('en-US')}.`),
   find: find.optional(),
+  findMode: findMode.optional(),
 });
 
 const verifyInput = z.strictObject({
@@ -82,53 +129,110 @@ const schema = (input: z.ZodType) => ({
 });
 const list = (terms: string | string[]) => (Array.isArray(terms) ? terms : [terms]);
 
-export function createWebTools(searxng: Searxng, store: WebStore = createWebStore()): Tool[] {
+export function createWebTools(
+  searxng: Searxng,
+  reader: WebReader,
+  store: WebStore = createWebStore(),
+): Tool[] {
+  /** Stores what was read of a page. A page without text gets no id. */
+  const keep = (page: WebPage) =>
+    page.content.trim()
+      ? store.add('page', page.title || page.url, page.content, { url: page.url })
+      : undefined;
+
   return [
     {
       name: 'web_search',
       description:
         'Searches the web through SearXNG with up to four queries at once. Returns for each ' +
         'query sources with title, address and snippet, and names the search engines that did ' +
-        'not answer. Results are in English unless `language` says otherwise. The answer is ' +
-        'stored as an id such as s1, which web_content reads again. Read a source with ' +
-        `web_fetch. Without ${ADDRESS_VARIABLE}, the first search starts a local SearXNG ` +
-        'container, which takes up to a minute. It runs several queries in one call and lists ' +
-        'each source with its address and snippet. If SearXNG cannot start or does not answer, ' +
-        'use the built-in search.',
+        'not answer. Results are in English unless `language` says otherwise. `recencyFilter` ' +
+        'and `domainFilter` narrow them by age and site. The answer is stored as an id such as ' +
+        's1, which web_content reads again. Read a source with web_fetch, or all of them at once ' +
+        `with \`includeContent\`. Without ${ADDRESS_VARIABLE}, the first search starts a local ` +
+        'SearXNG container, which takes up to a minute, and longer when its image is downloaded ' +
+        'first. If SearXNG cannot start or does not answer, use the built-in search. For code, ' +
+        'use web_code_search.',
       inputSchema: schema(searchInput),
       readOnly: true,
 
       async invoke(raw, { workspace, signal }) {
-        const { queries, language = 'en', results = 8 } = searchInput.parse(raw);
+        const { queries, language = 'en', results = 8, ...options } = searchInput.parse(raw);
         const address = await searxng.address(workspace, signal);
         if ('problem' in address) return address.problem;
-        const found = await Promise.all(
-          queries.map((query) => search(address.url, query, { language, results }, signal)),
+        let found;
+        try {
+          found = await reader.search(
+            address.url,
+            { queries, language, numResults: results, ...options },
+            workspace,
+            signal,
+          );
+        } catch (error) {
+          signal.throwIfAborted();
+          return `SearXNG at ${address.url} could not be asked: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        const read = new Map(
+          found.pages.map((page) => {
+            const item = keep(page);
+            const size = item && `${item.text.length.toLocaleString('en-US')} characters`;
+            const { problem } = page;
+            return [
+              page.url,
+              item ? `${item.id}, ${size}${problem ? `. ${problem}` : ''}` : problem,
+            ];
+          }),
         );
-        const text = formatSearch(found);
-        if (found.every(({ problem }) => problem)) return text;
-        const item = store.add('search', queries.join(' | '), text);
+        const parts = formatSearch(found.queries, address.url, read);
+        const text = parts.join('\n\n');
+        if (found.queries.every((query) => 'error' in query)) return text;
+        const item = store.add('search', queries.join(' | '), text, { parts });
         return `${item.id}: ${queries.length === 1 ? 'one query' : `${queries.length} queries`}, language ${language}.\n\n${text}`;
       },
     },
     {
       name: 'web_fetch',
       description:
-        'Reads a web page over HTTP and returns its main text as Markdown, without navigation ' +
+        'Reads up to five web pages and returns their main text as Markdown, without navigation ' +
         `and markup, ${PAGE.toLocaleString('en-US')} characters at a time. Text files come back ` +
-        'as they are. With `find` it returns only the lines that hold the text, with their ' +
-        'surroundings. The page is stored as an id such as p2: web_content reads on or finds ' +
-        'more in it. It returns the words of the page, not a summary, so they can be quoted. ' +
-        'Pages that need JavaScript or a login give no text: use another source.',
+        'as they are, and a GitHub address as the files, issue or pull request behind it. A page ' +
+        'that needs JavaScript or refuses the plain request is read with a browser. ' +
+        'With `find` it returns only the lines that hold the text, with their surroundings. Each ' +
+        'page is stored as an id such as p2: web_content reads on or finds more in it. It ' +
+        'returns the words of the page, not a summary, so they can be quoted. A page that needs ' +
+        'a login gives no text: use another source.',
       inputSchema: schema(fetchInput),
       readOnly: true,
 
-      async invoke(raw, { signal }) {
-        const { url, find } = fetchInput.parse(raw);
-        const page = await readPage(url, signal);
-        if ('problem' in page) return page.problem;
-        const item = store.add('page', page.title, page.text, page.url);
-        return find === undefined ? pageOf(item) : findIn(item, list(find));
+      async invoke(raw, { workspace, signal }) {
+        const { url, urls = [url!], mode = 'readable', find, findMode } = fetchInput.parse(raw);
+        const wrong = urls.find((each) => {
+          const parsed = URL.parse(each.trim());
+          return !parsed || !/^https?:$/.test(parsed.protocol);
+        });
+        if (wrong !== undefined)
+          return `web_fetch reads http and https addresses. ${wrong} is not one.`;
+        const wanted = [...new Set(urls.map((each) => each.trim()))];
+        let pages;
+        try {
+          pages = await reader.read(wanted, mode, workspace, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          return `${wanted.join(', ')} could not be read: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        const limit = Math.max(1_500, Math.floor(PAGE / pages.length));
+        return pages
+          .map((page) => {
+            const item = keep(page);
+            const { problem } = page;
+            const text =
+              item &&
+              (find === undefined ? pageOf(item, 0, limit) : findIn(item, list(find), findMode));
+            return (
+              [problem, text].filter(Boolean).join('\n') || `${page.url} has no readable text.`
+            );
+          })
+          .join('\n\n');
       },
     },
     {
@@ -136,16 +240,24 @@ export function createWebTools(searxng: Searxng, store: WebStore = createWebStor
       description:
         'Reads a stored answer of web_search or web_fetch by its id: the next part with ' +
         '`offset` and `limit`, or the lines that hold a text with `find`, which ignores ' +
-        '`offset`. The pantry keeps the last 50 answers until its server stops.',
+        `\`offset\`. The pantry keeps the last ${KEPT} answers until its server stops.`,
       inputSchema: schema(contentInput),
       readOnly: true,
 
       async invoke(raw) {
-        const { id, offset, limit, find } = contentInput.parse(raw);
-        const item = store.get(id);
+        const { id, queryIndex, offset, limit, find, findMode } = contentInput.parse(raw);
+        let item = store.get(id);
         if (!item)
-          return `There is no stored answer ${id}. The pantry keeps the last 50 until its server stops.`;
-        return find === undefined ? pageOf(item, offset, limit) : findIn(item, list(find));
+          return `There is no stored answer ${id}. The pantry keeps the last ${KEPT} until its server stops.`;
+        if (queryIndex !== undefined) {
+          const text = item.parts?.[queryIndex];
+          if (text === undefined)
+            return `${id} has no query ${queryIndex}. ${item.parts ? `It holds ${item.parts.length}, counted from 0.` : 'Only a web_search answer has queries.'}`;
+          item = { ...item, text };
+        }
+        return find === undefined
+          ? pageOf(item, offset, limit)
+          : findIn(item, list(find), findMode);
       },
     },
     {
@@ -164,4 +276,40 @@ export function createWebTools(searxng: Searxng, store: WebStore = createWebStor
       },
     },
   ];
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** The answer to each query as text: sources with title, address, snippet and stored page. */
+function formatSearch(
+  all: QueryResult[],
+  address: string,
+  read: Map<string, string | undefined>,
+): string[] {
+  return all.map((result) => {
+    const lines = [`## ${result.query}`];
+    if ('error' in result) {
+      // > A refusal nearly always means that the instance allows no JSON.
+      const hint = /error 403/.test(result.error)
+        ? ' This usually means that its JSON output is off.'
+        : '';
+      lines.push(`SearXNG at ${address} gave no sources: ${result.error}${hint}`);
+    } else {
+      if (result.answer) lines.push(`Answer: ${oneLine(result.answer)}`);
+      result.sources.forEach(({ title, url, snippet }, index) => {
+        lines.push(`${index + 1}. ${oneLine(title)}`, `   ${url}`);
+        if (snippet) lines.push(`   ${oneLine(snippet)}`);
+        const page = read.get(url);
+        if (page) lines.push(`   Page: ${page}`);
+      });
+      if (result.sources.length === 0) lines.push('No sources.');
+    }
+    if (result.engineIssues?.length)
+      lines.push(
+        `Engines with problems: ${result.engineIssues
+          .map(({ engine, reason }) => `${engine} (${reason.replaceAll('_', ' ')})`)
+          .join(', ')}`,
+      );
+    return lines.join('\n');
+  });
 }

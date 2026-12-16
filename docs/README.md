@@ -55,15 +55,16 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [Harness](Explanations.md#standards-and-harnesses) | Claude Code, Codex, Pi | The program that runs the agent. |
 | [Method](Explanations.md#the-three-methods) | `design`, `plan` and `goal` in `plugin/skills/` | A skill that guides an agent through one kind of work. |
 | [Glossary skill](Explanations.md#the-three-methods) | `plugin/skills/glossary/SKILL.md` | The built skill that gives agents the work terms. |
-| [Dev routine](Explanations.md#dev-routines) | `just` recipe, package script, or script in `agents/dev/` | A command that a repository keeps for a recurring job. |
+| [Repository overview](Explanations.md#repository-overview) | `repo_env_overview` in `src/overview/` | What an agent should know before it starts: the system, programs, names of environment variables, dev routines and documents. |
+| [Dev routine](Explanations.md#dev-routines) | `just` recipe, package script, command of a Python project, or script in a folder such as `agents/dev/` or `scripts/` | A command that a repository keeps for a recurring job. |
 | [Repository state](Explanations.md#repository-state) | `src/repository/` | Where the branch, the worktrees, the pull requests and the busy agents of a repository stand when a session starts. |
-| [Session-start hook](Explanations.md#the-server) | `plugin/hooks/hooks.json` | Puts the list of dev routines and the repository state into the context of a Claude Code session. |
+| [Session-start hook](Explanations.md#the-server) | `plugin/hooks/hooks.json` | Puts the repository overview and the repository state into the context of a Claude Code session. |
 | [Deliver](Explanations.md#deliver) | The six `git_deliver_*` tools in `src/deliver/` | Commit, push, pull request, comment and merge by fixed rules. |
 | [Seam, engine and host](Explanations.md#engine-host-and-seam) | `src/deliver/seam.ts`, `src/deliver/engine.ts` | The contract of Deliver, the part that delivers, and the part that says who may. |
 | [Worktree tools](Explanations.md#worktrees) | `git_worktree_create` and `git_worktree_remove` in `src/worktree/` | Create and remove a branch's own folder without losing work. |
 | [Worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules) | `pantry.mjs worktree-hook` | Gives Claude Code's own worktrees the rules of the two tools. |
 | [`file_inspect`](Explanations.md#file-inspection) | `src/files/` | Explores large structured files in parts, and returns small ones whole. |
-| [Web tools](Explanations.md#web-tools-and-research) | The four `web_*` tools in `src/web/` | Search, read pages, read on, and check quotes. |
+| [Web tools](Explanations.md#web-tools-and-research) | The six `web_*` tools in `src/web/` | Search, read pages, read on, check quotes, and find public code. |
 | [`web-researcher`](Explanations.md#web-tools-and-research) | `plugin/agents/web-researcher.md` | The Claude Code subagent that answers with checked quotes. |
 | [LTCook](References.md#names-that-mislead) | [LTCook Classic](https://github.com/markur4/LTCook-classic) | The application that the pantry's first parts came from. |
 

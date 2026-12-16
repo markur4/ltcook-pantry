@@ -283,3 +283,9 @@ export function inspectMarkdown(text: string, options: InspectOptions): InspectR
     ? inspectSection(text, headings, options)
     : inspectHeadings(headings, options);
 }
+
+/** Every heading of a text with its level, for an overview of several files. */
+export function markdownHeadings(text: string): { heading: string; level: number }[] {
+  const source = withoutFrontMatter(text.replace(/\r\n?/g, '\n'));
+  return headingsOf(source, linesOf(source));
+}

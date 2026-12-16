@@ -198,6 +198,18 @@ export default dry;
   );
 });
 
+test('the file may have the names that other tools give it', async () => {
+  const { write, repo } = inspected();
+  write('src/oven.ts', oven);
+  const tool = createFileInspectTool({ node: Bun.which('node')! });
+  const at = { workspace: repo, signal: new AbortController().signal };
+  for (const name of ['file', 'file_path', 'path'])
+    expect(await tool.invoke({ [name]: 'src/oven.ts', names: ['cook'] }, at)).toBe(
+      'src/oven.ts:139 cook\n139 | export const cook = (dish: string) => dish;',
+    );
+  expect(tool.invoke({ names: ['cook'] }, at)).rejects.toThrow('file');
+});
+
 test('a large folder gives up details in steps, and says which', async () => {
   const { write, ask } = inspected();
   for (let file = 0; file < 40; file++) {

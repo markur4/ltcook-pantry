@@ -2,7 +2,7 @@
 # Run the eval cases with and without the pantry. `just eval` and `just eval-case` call this script.
 # Usage: evals/run.sh <case glob> <model> <runs> <ceiling in USD>
 # EVAL_KEEP=1 keeps every run's workspace and transcript below ~/.cache/pantry-evals.
-# EVAL_NO_BASH=1 leaves the shell out, for a computer on which the sandbox refuses it.
+# EVAL_WITHOUT_BASH=1 grants no shell, for a computer on which the sandbox refuses one.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -20,6 +20,9 @@ if [ "$(uname)" = Linux ] && ! type -aP just | grep -qv '^/home/'; then
   stop "the sandbox needs a just outside /home. Install it with your system's package manager."
 fi
 
+bash=1
+[ -z "${EVAL_WITHOUT_BASH:-}" ] || bash=
+
 # > Below /tmp the sandbox makes a case's workspace read-only.
 export TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/pantry-evals"
 mkdir -p "$TMPDIR"
@@ -31,7 +34,7 @@ mkdir -p "$out"
 cd "$TMPDIR"
 claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "$4" -j 2 \
   --scaffold --mocks off --trust-plugin --no-publish --threshold 0 \
-  --allow-tools $([ -n "${EVAL_NO_BASH:-}" ] || echo Bash) Write Edit WebSearch WebFetch mcp__plugin_pantry_pantry__dev_routines_list \
+  --allow-tools ${bash:+Bash} Write Edit WebSearch WebFetch mcp__plugin_pantry_pantry__repo_env_overview \
   mcp__plugin_pantry_pantry__code_trace mcp__plugin_pantry_pantry__file_inspect \
   mcp__plugin_pantry_pantry__web_search mcp__plugin_pantry_pantry__web_fetch \
   mcp__plugin_pantry_pantry__web_content mcp__plugin_pantry_pantry__web_verify \

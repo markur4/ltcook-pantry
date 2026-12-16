@@ -52,11 +52,13 @@ everything reusable follows a standard that other harnesses read too.
   staged in the meantime.
 - The packaged server works on a repository in WSL when Windows starts it, and
   finds there the programs that the user's terminal finds.
-- A session in a repository with dev routines has their list in its context from
-  the first turn. A repository without dev routines adds no list.
+- A session has the overview of its repository in its context from the first turn: the
+  system, the programs, the names of environment variables, the dev routines and the
+  documents. A part without content is left out.
+- The overview shows no value of an environment variable.
 - A session in a Git checkout has the repository's state in its context. Outside one, or
   when something fails, the session starts without it.
-- Listing dev routines runs no code of the repository.
+- The overview runs no code of the repository.
 
 ## Architecture
 
@@ -401,16 +403,70 @@ place in the pantry are in the
   start and the second for `git_deliver_status`. This version starts neither. The test
   suite runs on Linux and cannot cover this.
 
+### Show the repository and its environment in one overview
+
+- **Context:** The pantry first had a list of dev routines and nothing else. LTCook's tool
+  `ltcook_ried` also showed programs, variables and folders. These parts were left out, with
+  the argument that hardly any recorded call failed because a program was missing. That
+  argument was worthless: the logs came from one computer on which all these programs are
+  installed. The pantry serves other computers and other agents too.
+- **Decision:** One tool, `repo_env_overview`, replaces `dev_routines_list` and loses none of
+  its features. The session-start hook prints the same text.
+- **System:** Codex does not always notice that it works inside WSL. The overview therefore
+  names the system first. The server instructions name WSL too, because a harness can show
+  them without running the hook. This line is the only part of the instructions that depends
+  on the computer.
+- **Programs:** A fixed list of about 30 names, without versions. A version would mean
+  starting each program. The missing ones are named too, because that is what an agent does
+  not expect.
+- **Variables:** Names and files, never values. The names of the variables that an agent
+  needs to run a program are useful, and a value in the context would be a leaked secret. The
+  values stay inside the function that reads the names. A test puts secrets of several forms
+  into such files, also over several lines, and looks for them in the answer. The commands of
+  `.envrc` can carry a secret as an argument too. An argument is therefore shown only when it
+  is a known environment such as `uv`, or a path that exists in the repository. The quotes and
+  brackets of `.envrc` are followed as Bash reads them, so that no line of a long value counts
+  as a command. Programs that read `.env` as a list of settings and Bash see different names
+  when a quote opens inside a word. A name that only one of them sees is left out, and the
+  overview says how many. After a text such as `NOTE=it's hot`, this can be every name up to the
+  next quote. A pipe is not read, because a password manager serves `.env` that way and
+  would ask for an approval at every session start.
+- **Evidence for the variables:** `bun evals/overview-variables/compare.ts` writes random
+  scripts with quotes, expansions, brackets, comments, heredocs and Windows line endings, and
+  compares the listed names with those that real Bash sets. In 240,000 scripts, of which about
+  28,000 were valid, none of the 29,000 listed names came from a value. About 4 % of the names
+  were missing. The comparison leaves out pipes and `&&`, and it cannot prove that no other
+  form exists.
+- **Documents:** File names with headings of the first two levels, read by the code that
+  `file_inspect` already has. On Haiku 5.5 a rule that stood only in a document was followed
+  in 35 of 35 runs, and in 22 of 35 without the pantry ([results](../evals/RESULTS.md#repository-overview-2026-12-16)).
+- **Every part is on by default.** `PANTRY_OVERVIEW_SKIP` switches parts off. An agent that
+  lacks a fact does not know that it could switch it on.
+- **Length:** The hook has 10,000 characters in Claude Code, and the overview gets 7,000 of
+  them. The headings go first, because the file names alone still lead to a document.
+- **Alternatives:** A tool for each part, which would add five descriptions to every session.
+  Only the hook without a tool, which leaves out every harness without the hook.
+- **Trade-offs:** In the 36 repositories tried, the overview without the repository state had
+  about 500 to 6,900 characters, mostly 1,400 to 5,800, and took 0.4 to 0.7 s in WSL. The
+  context pays for it at each session start and compaction.
+- **Limits:** The benefit of the system line, the programs and the variables is not measured.
+  Codex has not been tried with the hook, and it runs a plugin's hooks only after the user
+  trusts them. The state of the repository comes only from the hook, so Codex lacks it without
+  that trust. `.env` files in other subfolders are not listed. macOS is not tried.
+
 ### Show the repository's dev routines unasked
 
 - **Context:** An agent has no memory of earlier sessions. It writes a new script
   for a job that a `just` recipe already does, unless something shows it the
   recipes. A tool alone does not help, because calling it is the step agents skip.
-- **Decision:** `dev_routines_list` returns the list, and a session-start hook
-  prints the same list into the context when a session starts, resumes, is cleared
-  or is compacted. The server instructions carry only fixed guidance.
+- **Decision:** A session-start hook prints the list into the context when a session
+  starts, resumes, is cleared or is compacted. `repo_env_overview` returns it on request.
 - **Sources:** `just` recipes, the `scripts` of `package.json` in the root and in
-  the folders of `just` modules, and the files in `agents/dev/`.
+  the folders of `just` modules, the commands and tasks in `pyproject.toml`, the files in
+  `agents/dev/`, and those in folders such as `scripts/` and `tools/`.
+- **Script folders:** They also hold files that nobody should start. A file there is listed
+  only when it looks made to be started: it begins with `#!`, has a main block in Python, or
+  exports nothing in JavaScript. Tests, and scripts that a recipe or a package script already starts, are left out.
 - **Rationale for the hook:** Its limit of 10,000 characters and its firing after
   compaction are documented. The limit of server instructions is not.
 - **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
@@ -427,13 +483,17 @@ place in the pantry are in the
   in an outdated checkout searches and edits old files, and nothing tells it so.
 - **Evidence for the need:** In the author's session logs, agents looked at the local Git
   state before their first edit in 36 of 38 sessions. Only 17 ran something that can
-  reveal an outdated checkout, such as `git fetch`. All of them had listed files, and
-  about 24 of nearly 33,000 calls failed because a program was missing. The state therefore
-  has no folder map and no list of programs. The logs do not show how often an outdated
-  checkout did harm.
+  reveal an outdated checkout, such as `git fetch`. All of them had listed files, so the
+  state has no folder map. The logs do not show how often an outdated checkout did harm.
 - **Decision:** The session-start hook prints the distance from the remote, the worktrees,
   the three open pull requests that were updated last, and the busy Claude Code sessions.
   It has no tool of its own. `git_deliver_status` answers for one branch later on.
+- **Ask first, then fetch:** The hook first asks the remote for the newest commit of each
+  branch, which took 0.8 s for a repository of 280 MB. It then fetches only the branches that
+  it compares, for at most 5 s. In that repository the fetch of `main` alone took 25 s, so no
+  sensible limit is long enough. The first version fetched at once, ran out of time, and then
+  said "up to date" for a checkout that was 56 commits behind. The text now says "behind" and
+  tells the agent to run `git fetch`.
 - **Fetch with the GitHub CLI's login:** A hook has nobody to ask, and an SSH key may wait
   for an approval at every session start. The pull requests need that login anyway. A
   remote outside GitHub is not fetched, and the text says so. The fetch leaves `FETCH_HEAD`
@@ -610,6 +670,11 @@ place in the pantry are in the
 
 ### Search the web through a SearXNG container that the server starts
 
+> [!NOTE]
+> Since 0.25.0, LTCook's code searches and reads, and it replaced Defuddle and the
+> pantry's own reader ([decision](#use-ltcooks-web-code-in-place-of-a-rewrite)). The container
+> and its start are as decided here.
+
 - **Context:** LTCook's web tools need LTCook's services and its secret store. In their
   test, each side won one of two questions against Claude Code's WebSearch, and LTCook's
   answer to the first came as a German page
@@ -644,6 +709,95 @@ place in the pantry are in the
   repository without its README: 279,414 characters of HTML with the file list only. Tables
   with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
   container until the next search.
+
+### Use LTCook's web code in place of a rewrite
+
+- **Context:** the web tools of version 0.15.0 were new code. They lacked features that
+  LTCook had: filters by age and site, reading the sources with the search, several pages per
+  call, raw mode, exact and fuzzy search, GitHub repositories and issues, the block on private
+  addresses, and Crawl4AI for pages that need JavaScript. The pull request listed none of
+  these losses. The owner asked for LTCook's own code instead.
+- **Decision:** copy LTCook's `web.ts`, `web-mcp.mjs` and `searxng.mjs` with their tests, and
+  change only what ties them to LTCook. They use `pi-web-access`. The pantry keeps its tool
+  names, the ids such as `p2`, `web_verify`, the language setting and the start of SearXNG.
+- **Why a second program:** LTCook runs this code apart from the harness, with a short list of
+  environment variables, so that no key reaches it. The pantry keeps that. The program also
+  keeps 4.7 MB out of the server, which starts for every session.
+- **Which browser reads a page:** version 0.25.0 built its own Crawl4AI image. Lightpanda
+  replaced it in 0.26.0 ([decision](#read-pages-that-need-javascript-with-lightpanda)).
+- **Changed against LTCook:** a page shows 6,000 characters at first instead of 30,000,
+  answers are text instead of JSON, and results are in English unless the call says
+  otherwise. Each page has its own id instead of an index. Videos on YouTube are read as
+  plain pages: LTCook tried a Google login that its program never had. The program names
+  itself `ltcook-pantry` to sites, because the package's default names OpenAI and xAI.
+- **Changed against version 0.24.0:** private addresses are refused unless
+  `PANTRY_WEB_ALLOW_RANGES` allows them. The reasons of failed engines are LTCook's classes,
+  such as `blocked`, instead of the engine's words.
+- **Not brought back, open for the owner:** LTCook could also pass on the hosted service
+  Context7, which was off by default, and the browser control `agent-browser`. Its settings for
+  running its own services are gone too: the path of podman, a podman machine or connection, the
+  compose file and its program, and a tunnel through Paseo. A service somewhere else is named by
+  its address, in `PANTRY_SEARXNG_URL` or `PANTRY_CRAWL4AI_URL`. Its commands
+  `ltcook services start`, `stop`, `status` and `logs` are podman commands in the
+  [guide](How-To-User-Guides.md#look-after-the-containers).
+- **Limits:** the new version is not compared with Claude Code's own tools, and the numbers of `web-researcher`
+  come from the earlier one. grep.app answered 2 of 5 trial searches with a timeout, and one
+  of these a moment later.
+
+### Read pages that need JavaScript with Lightpanda
+
+- **Context:** plain HTTP misses the text of many pages. Version 0.25.0 read them with a
+  Crawl4AI image that it built on the user's computer: 893 MB on disk, about a minute to build,
+  and a container that kept running with about 500 MB of memory. The owner asked for something
+  smaller, for a comparison of the programs that can do this, and for a decision.
+- **Decision:** read such pages with [Lightpanda](https://lightpanda.io) 1.0.9, a browser without
+  windows that does not build on Chromium. Its official image is a download of 60 MB and takes
+  160 MB on disk. Every page gets a container of its own that is gone afterwards.
+  `PANTRY_CRAWL4AI_URL` still names a Crawl4AI of your own, which then takes its place.
+- **Measured on 2026-12-16:** 64 public pages, read twice by each program: documentation,
+  package registries, forums, news, status pages and public offices. A read counts when it
+  holds at least 80 % of the text on which two different browsers agreed.
+
+  | Program | Complete reads of 128 | Median time | What it needs |
+  | --- | --- | --- | --- |
+  | Plain HTTP | 70 | 0.3 s | Nothing |
+  | **Lightpanda 1.0.9** | 115 | 2.4 s | Official image, 60 MB to download |
+  | Moli 1.1.32 | 125 | 3.0 s | No image. The pantry would build and publish one |
+  | Crawl4AI 0.9.6, waiting three seconds more | 119 | 4.1 s | An image of 893 MB, built by the pantry |
+  | Chrome Headless Shell | 106 | 1.3 s | An image of its own, with Chromium's updates |
+  | Obscura | 104 | 4.8 s | Official image, 100 MB to download |
+
+- **Why Lightpanda:** it read nearly as many pages as the Crawl4AI image, in less time and from
+  the smallest image. Six of its 13 misses came from three sites that refuse its name: arXiv,
+  Codeberg and dev.to. They let the name `ltcook-pantry` in, which the pantry uses.
+- **Why not Moli, which read the most:** it was four months old, had 1,220 open issues and no
+  container image. The pantry would have to build one, publish it and follow its security fixes.
+  It is the first one to try again when that changes.
+- **Why a container for each page:** a page runs the code of strangers. A container of its own
+  adds 0.6 seconds, keeps nothing for the next page, and needs no memory between pages. It may
+  not write to its disk, has no privileges and at most 512 MB of memory. Seven heavy pages needed
+  42 to 179 MB each. At most four are read at once, and others wait for their turn.
+- **Why the browser keeps out of your network:** a public page can send a browser on to a
+  private address. Lightpanda refuses these. Tried were the address itself, a name that leads
+  to one, its IPv6 form, `fetch`, a script that changes the page, and a redirect: none arrived.
+  `PANTRY_WEB_ALLOW_RANGES` opens the same ranges for the browser and for plain HTTP.
+- **Why it waits until the network is quiet:** that gave the same text in both rounds. Two
+  faster settings lost text. Waiting for every timer took 12.6 seconds a page, so only a page
+  that shows fewer than 500 characters within ten seconds gets that. The Crawl4AI image waited
+  until the text stopped growing, and Lightpanda has no such setting.
+- **Why `rendered`:** on 13 of the 64 pages, plain HTTP found some text and reported no error,
+  but 44 % to 97 % of the words that the browser shows were missing. The program cannot know
+  that, but an agent that misses something can, and then asks the browser at once.
+- **Why the server answers in Crawl4AI's format:** LTCook's program and `pi-web-access` already
+  know it, so both stay as they are. The address is on `127.0.0.1` under a random port, and only
+  the web program gets its token.
+- **Lost against 0.25.0:** Chromium itself. Of the 64 pages, `observablehq.com` let Chromium in
+  and keeps Lightpanda out with a check for bots. `leetcode.com` did so in one later run. A
+  page that uses a feature that Lightpanda lacks can stay incomplete. For such pages, you can
+  name a Crawl4AI of your own.
+- **Limits:** Lightpanda sends its makers usage data unless it is told not to, and the pantry
+  tells it. It is under AGPL-3.0 and runs unmodified from its own image, so nothing of it is in
+  the plugin.
 
 ### Answer research questions with a subagent that checks its quotes
 
@@ -730,9 +884,9 @@ place in the pantry are in the
 
 - **Context:** The list first called its entries dev workflows. "Workflow" also
   names how agents work, Claude Code's Workflow scripts and GitHub Actions.
-- **Decision:** A `just` recipe, a package script or a script in `agents/dev/` is
-  a dev routine, and the tool is `dev_routines_list`. A routine is a fixed sequence
-  that is run again and again. In programming, a routine is called by its name.
+- **Decision:** A command that a repository keeps for a recurring job is a dev routine, such
+  as a `just` recipe, a package script or a script in `agents/dev/`. A routine is a fixed
+  sequence that is run again and again. In programming, a routine is called by its name.
 - **Alternatives:** Task, which already means assigned work. Recipe, which belongs
   to `just` alone. Command, script and runbook.
 - **Trade-off:** The tools that define the entries call them recipes and scripts,
@@ -742,7 +896,7 @@ place in the pantry are in the
 ### Format `just --list` and parse no justfile
 
 - **Decision:** Call `just --list --list-submodules --no-dotenv --color never`,
-  remove the padding, and shorten by rule. Above 6,000 characters the comments go
+  remove the padding, and shorten by rule. When the list gets too long, the comments go
   first, then the parameters, so that each group keeps its names on one line.
 - **Rationale:** `just` knows its own files best, hides private recipes and
   resolves modules. Listing runs no recipe, no backtick and no `shell()` call, and
@@ -903,7 +1057,8 @@ place in the pantry are in the
 - **Context:** The tools work on the checkout in which the session was opened. Claude Code
   names it in a variable. Codex 0.171 starts a plugin's server in the plugin's own folder and
   passes no such variable. `git_deliver_status` therefore answered that its folder is no
-  checkout, and `dev_routines_list` found nothing, unless the agent named `checkout`.
+  checkout, and `dev_routines_list`, now `repo_env_overview`, found nothing, unless the agent
+  named `checkout`.
 - **Decision:** The server announces the capability `codex/sandbox-state-meta`. Codex then
   sends the session's folder with every call, and the call works there. Without it, the
   server works in the folder from Claude Code's variable, or else in its own.
@@ -1051,6 +1206,8 @@ list already prevents nearly every case that was measured.
 
 ## Open questions
 
+- **What are the system line, the programs and the variables worth?** Nobody has measured
+  them. A fair test needs a computer on which programs are missing, or Codex inside WSL.
 - **Does the dev routine list help other models?** It helped Claude Haiku 5.5 and,
   in a small test, Claude Sonnet 5.5 ([results](../evals/RESULTS.md)). Opus and Fable
   are not measured.

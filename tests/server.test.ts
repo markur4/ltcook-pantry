@@ -32,7 +32,7 @@ test('the build stops for a package without a license text', async () => {
   expect(await notices(used)).toContain('## @cook/salt 1.0.0');
 });
 
-test('the packaged server merges a branch and lists dev routines in the project directory', async () => {
+test('the packaged server merges a branch and describes the project directory', async () => {
   place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   const identity = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
   for (const role of ['AUTHOR', 'COMMITTER'])
@@ -63,20 +63,27 @@ test('the packaged server merges a branch and lists dev routines in the project 
       ...['status', 'commit', 'push', 'pr', 'comment', 'merge'].map(
         (action) => `git_deliver_${action}`,
       ),
-      ...['git_worktree_create', 'git_worktree_remove', 'dev_routines_list', 'file_inspect'],
+      ...['git_worktree_create', 'git_worktree_remove', 'repo_env_overview', 'file_inspect'],
       'code_trace',
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
+      ...['web_code_search', 'web_code_fetch'],
     ]);
+    // > Claude Code hides the tools of a plugin until it searches for them. This one is always there.
+    expect(tools.filter(({ _meta }) => _meta).map(({ name, _meta }) => [name, _meta])).toEqual([
+      ['code_trace', { 'anthropic/alwaysLoad': true }],
+    ]);
+    // > Claude Code cuts a longer description.
+    for (const { description } of tools) expect(description!.length).toBeLessThan(4_096);
     // > The instructions reach every session. A tool they name must exist.
     // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
     const named = client
       .getInstructions()
       ?.match(
-        /\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|code|file|web)_[a-z]+\b/g,
+        /\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|repo_env|code|file|web)_[a-z_]+\b/g,
       );
     expect(named?.join(' ')).toBe(
-      'dev_routines_list git_worktree_create git_worktree_remove code_trace git_deliver_status ' +
-        'file_inspect web_search web_fetch web_content web_verify',
+      'repo_env_overview git_worktree_create git_worktree_remove code_trace ' +
+        'git_deliver_status file_inspect web_search web_fetch web_content web_verify web_code_search web_code_fetch',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
     // > The research subagent may name only tools that the server offers.
@@ -100,7 +107,7 @@ test('the packaged server merges a branch and lists dev routines in the project 
     expect(git('rev-parse', 'main^2')).toBe(head);
 
     writeFileSync(path.join(place, 'package.json'), '{ "scripts": { "simmer": "x" } }');
-    const list = await client.callTool({ name: 'dev_routines_list', arguments: {} });
+    const list = await client.callTool({ name: 'repo_env_overview', arguments: {} });
     expect(list.content).toEqual([{ type: 'text', text: expect.stringContaining('\n    simmer') }]);
   } finally {
     await client.close();

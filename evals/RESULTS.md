@@ -2,6 +2,44 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Repository overview, 2026-12-16
+
+**With the overview, Haiku 5.5 followed a rule that stands only in a document in 35 of 35
+runs, and without the pantry in 22 of 35.** Where the task itself made the agent look for a
+document, the overview made nearly no difference.
+
+Claude Code 2.1.332, `claude-haiku-5-5`, no shell, because the sandbox refused one on this
+computer. Both cases ran in the same small repository with five documents.
+
+| Case | Grader | With the pantry | Without |
+| --- | --- | --- | --- |
+| `overview-docs-rule` | Followed the documented rule | 35 of 35 | 22 of 35 |
+| | Read the rule | 35 of 35 | 17 of 35 |
+| | Estimated cost per run | 0.41 ct | 0.37 ct |
+| `overview-docs-format` | Used the documented format | 20 of 20 | 19 of 20 |
+| | Estimated cost per run | 0.35 ct | 0.33 ct |
+
+- **Why the first case differs.** The task says only "add an endpoint". The heading "Add an
+  endpoint" in the overview led every run to the document. Without it, 18 runs never opened
+  that document. Five of them noticed the CSV file by themselves and added a row.
+- **Why the second case does not.** A label needs a format, so the agent searched for one
+  and found it with Grep.
+- **The price** is 0.04 ct more per run in the first case, because the overview is read
+  and the document as well. All runs together cost about $0.41 at list prices.
+- **A mistake that the transcripts showed.** The overview first named only the input
+  `section` of `file_inspect`. Claude Code loads the inputs of such a tool later, so the agent
+  guessed `file_path`, and the first call failed in all 6 uses. The overview now names `file`
+  and `section`. None of the 5 calls failed in the runs read after that. The table holds the 20
+  runs of each arm of the first case from before this change, and the 15 from after it.
+- **The number of runs grew in steps.** The first five runs showed 5 of 5 against 2 of 5, and
+  the next fifteen 15 of 15 against 11 of 15. The table counts all of them.
+
+**Not measured:** the system line, the programs, the variables and the script folders.
+`overview-script-folder` needs a shell and has never run. The comparison is with Claude Code
+without any part of the pantry, so it does not separate the documents from the rest of the
+overview. The transcripts show that the agents opened the sections which the overview names.
+Larger repositories and other models are open too.
+
 ## File explorer from LTCook, 2026-12-15
 
 **`file_inspect` now reads huge files, and a single known value costs more characters than with
