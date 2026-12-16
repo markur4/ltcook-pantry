@@ -17909,18 +17909,9 @@ Fix that, ${instead}`
     };
     signal.addEventListener("abort", end, { once: true });
     const shown = await run(place, engine, [
-      ...[
-        "run",
-        "--rm",
-        "--name",
-        name,
-        ...locked,
-        LIGHTPANDA_IMAGE,
-        "/bin/lightpanda",
-        "fetch",
-        "--json"
-      ],
-      ...["--dump", "markdown", "--dump-max-bytes", "3000000"],
+      ...["run", "--rm", "--name", name, ...locked, LIGHTPANDA_IMAGE],
+      ...["/bin/lightpanda", "fetch"],
+      ...["--json", "--dump", "markdown", "--dump-max-bytes", "3000000"],
       ...["js", "css", "shell"].flatMap((part) => ["--strip-mode", part]),
       ...["--wait-until", until, "--wait-selector", "body"],
       ...["--wait-ms", "12000", "--terminate-ms", "25000"],

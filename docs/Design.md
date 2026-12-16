@@ -722,14 +722,14 @@ place in the pantry are in the
 - **Why it waits until the network is quiet:** that gave the same text in both rounds. Two
   faster settings lost text. Waiting for every timer took 12.6 seconds a page, so only a page
   that shows fewer than 500 characters gets that.
-- **Why `rendered`:** on at least 13 of the 64 pages, plain HTTP found some text and reported no
-  error, but most of the page was missing: 237 of 7,636 words on one. The program cannot know
+- **Why `rendered`:** on 13 of the 64 pages, plain HTTP found some text and reported no error,
+  but 44 % to 97 % of the words that the browser shows were missing. The program cannot know
   that, but an agent that misses something can, and then asks the browser at once.
 - **Why the server answers in Crawl4AI's format:** LTCook's program and `pi-web-access` already
   know it, so both stay as they are. The address is on `127.0.0.1` under a random port, and only
   the web program gets its token.
 - **Lost against 0.25.0:** Chromium itself. Of the 64 pages, `observablehq.com` let Chromium in
-  and keeps Lightpanda out with a check for bots. A page that uses a feature that Lightpanda
+  and keeps Lightpanda out with a check for bots. `leetcode.com` did so in one later run. A page that uses a feature that Lightpanda
   lacks can stay incomplete. A Crawl4AI of your own reads such pages.
 - **Limits:** Lightpanda sends its makers usage data unless it is told not to, and the pantry
   tells it. It is under AGPL-3.0 and runs unmodified from its own image, so nothing of it is in

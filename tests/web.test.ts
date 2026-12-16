@@ -491,7 +491,10 @@ test('a private address is refused until the setting allows it', async () => {
   );
 });
 
-const needsScript = '<html><body><script>document.body.append("menu")</script></body></html>';
+// > A page that declares links, as many do for agents, still has no text of its own.
+const needsScript =
+  '<html><head><link rel="describedby" href="/llms.txt"></head>' +
+  '<body><script>document.body.append("menu")</script></body></html>';
 const soup = 'The soup of the day needs a browser. '.repeat(20);
 /** What `lightpanda fetch --json` prints for a page. */
 const rendered = (page: object) =>
@@ -643,9 +646,12 @@ test('the first page downloads Lightpanda and removes the Crawl4AI of version 0.
     { patienceSeconds: 0.1 },
   );
   const [, read] = webTools(base, { browser });
-  expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain(
+  const early = await read!.invoke({ url: `${base}/menu` }, context);
+  expect(early).toStartWith(`${base}/menu could not be read: `);
+  expect(early).toContain(
     'Lightpanda did not read it either: its image of 60 MB is still being downloaded.',
   );
+  expect(early).toContain(`${base}/llms.txt`);
   slow = false;
   await Bun.sleep(400);
   expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
