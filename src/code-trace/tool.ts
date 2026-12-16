@@ -55,10 +55,16 @@ const input = z
       .max(12)
       .optional()
       .describe(
-        'List only places whose line matches a regular expression. `!` leaves out. Without names ' +
+        'List only places whose line matches a regular expression (RE2). `!` leaves out. Without names ' +
           'and question, list every line that matches, with the function around it.',
       ),
     base: text.optional().describe('List files first that changed since this revision.'),
+    limit: z
+      .int()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Show at most this many places per list, and count the rest. Defaults to all.'),
     checkout: text.optional().describe('Absolute path of another checkout or worktree.'),
   })
   .refine(

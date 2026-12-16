@@ -296,7 +296,7 @@ test('paths and lines leave out places, and say how many', async () => {
   expect(await ask1({ lines: ['!old', '^heat'] })).toEndWith(
     'src/cook.ts: top level\n    2: heat();',
   );
-  expect(await ask1({ lines: ['('] })).toContain('is no regular expression');
+  expect(await ask1({ lines: ['('] })).toContain('is no RE2 expression');
 });
 
 test('lines alone list every match of an expression, with the function around it', async () => {
@@ -374,15 +374,62 @@ test('a secret is never shown, and packages and submodules are named as such', a
   );
 });
 
-test('an expression that would run for hours is refused after 3 seconds for all files', async () => {
+test('an expression that would run for hours elsewhere is answered at once', async () => {
   const { write, ask } = traced({ colgrep: false });
   for (let at = 0; at < 20; at++) write(`src/${at}.md`, 'some words of a line here\n'.repeat(400));
   const start = performance.now();
   expect(await ask({ lines: ['^(\\s|\\s+|\\w|\\w+|[^x]|[^x]+)+$x'] })).toContain(
-    'took longer than 3 seconds for 21 files. Name a part with paths',
+    '0 lines in 0 files',
   );
-  expect(performance.now() - start).toBeLessThan(9_000);
-}, 15_000);
+  expect(await ask({ lines: ['(?i)WORDS OF'], paths: ['src/7.md'] })).toContain(
+    '400 lines in 1 file',
+  );
+  expect(performance.now() - start).toBeLessThan(3_000);
+  expect(await ask({ lines: ['('] })).toStartWith('lines: "(" is no RE2 expression.');
+  expect(await ask({ lines: ['a(?=b)'] })).toContain('use no lookahead');
+});
+
+test('a limit shortens each list and counts the rest, with changed files first', async () => {
+  const { write, git, ask } = traced({ colgrep: false });
+  write('src/pan.ts', 'export function heat() {}\n');
+  for (const at of [1, 2, 3, 4, 5]) {
+    const own = `import { heat } from './pan.js';\nexport function cook${at}() {\n  heat();\n}\n`;
+    write(`src/cook${at}.ts`, own);
+    write(
+      `src/cook${at}.test.ts`,
+      `import { heat } from './pan.js';\ntest('${at}', () => heat());\n`,
+    );
+    write(`docs/${at}.md`, 'Use `heat` here.\n');
+  }
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  write(
+    'src/cook4.ts',
+    "import { heat } from './pan.js';\nexport function cook4() {\n  heat(); // more\n}\n",
+  );
+
+  const all = await ask({ names: ['heat'], code: 'none' });
+  expect(all).toContain('\ncalled by\n');
+  expect(all).toContain('cook5.ts');
+  const asked = { names: ['heat'], code: 'none', limit: 2, base };
+  const some = await ask(asked);
+  expect(some).toContain(
+    'called by, 2 of 5\n  src/cook4.ts (changed): cook4\n    3: heat(); // more\n  src/cook1.ts: cook1\n    3: heat();\n',
+  );
+  expect(some).toContain('tests, 2 of 5\n  src/cook4.test.ts (changed)');
+  expect(some).toContain('mentioned in text, 2 of 5\n');
+  expect(some).toStartWith('heat: 26 lines in 16 files.');
+  expect(await ask({ ...asked, steps: 2 })).toContain(
+    'up to 2 steps\n  cook4 src/cook4.ts:3 (nothing here calls it)\n  cook1 src/cook1.ts:3 (nothing here calls it)\n  and 3 more\n',
+  );
+  expect(await ask({ lines: ['heat\\(\\)'], limit: 3 })).toContain(
+    '11 lines in 11 files. The first 3:\n',
+  );
+  expect(await ask({ names: ['src/pan.ts'], limit: 2 })).toContain('imported by, 2 of 5\n');
+  const found = await ask({ question: 'Where do we cook with heat?', limit: 2 });
+  expect(found.match(/^\S+:\d+-\d+/gm)).toHaveLength(2);
+});
 
 test('a function that one file defines again says that its callers may mean either', async () => {
   const { write, ask } = traced({ colgrep: false });

@@ -254,6 +254,26 @@ test('inputs for data are refused for code, and those for code are refused for d
   );
 });
 
+test('a function may be called like a statement of another language', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/pan.rs',
+    'impl Pan {\n    pub fn new(size: u8) -> Pan {\n        Pan { size }\n    }\n}\n',
+  );
+  write('src/pan.rb', 'def delete(dish)\n  dish\nend\n');
+  write('src/run.sh', 'sudo() {\n  command sudo "$@"\n}\necho () \n');
+  write(
+    'src/Pan.java',
+    'class Pan {\n  int heat(int to) {\n    return to;\n  }\n  } else if (hot) {\n}\n',
+  );
+  const answer = await ask('src');
+  expect(answer).toContain('class Pan 1-5: new 2');
+  expect(answer).toContain('functions delete 1');
+  expect(answer).toContain('functions sudo 1');
+  expect(answer).toContain('class Pan 1-6: heat 2');
+  expect(answer).not.toContain(' if ');
+});
+
 test('broken code and languages without a parser are outlined by their lines', async () => {
   const { write, ask } = inspected();
   write('lib/a.lua', 'local function cook(dish)\n  return dish\nend\n');

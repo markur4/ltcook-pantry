@@ -31,13 +31,9 @@ const shell: [BlockKind, RegExp][] = [
   ['function', /^\s*function\s+([\w:.-]+)/],
 ];
 /** A function of C, C++, C# or Java has no word of its own: a type, a name and parameters. */
-const typed: [BlockKind, RegExp][] = [
-  ...keywords,
-  [
-    'function',
-    /^\s*(?:@\w+\s+)?(?:[\w:.]+(?:<[^()=]*>)?(?:\[\])?[\s*&]+)+([\w:~]+)\s*\([^;=]*(?:\)[^;=]*)?\{?\s*(?:\}|;)?\s*$/,
-  ],
-];
+const method =
+  /^\s*(?:@\w+\s+)?(?:[\w:.]+(?:<[^()=]*>)?(?:\[\])?[\s*&]+)+([\w:~]+)\s*\([^;=]*(?:\)[^;=]*)?\{?\s*(?:\}|;)?\s*$/;
+const typed: [BlockKind, RegExp][] = [...keywords, ['function', method]];
 
 /** How the language of a file declares things. */
 function patternsOf(file: string): readonly [BlockKind, RegExp][] {
@@ -69,7 +65,7 @@ export function readLines(file: string, text: string): Code {
       code.comments.push([start, start + line.length]);
       return;
     }
-    const found = statement.test(line) ? undefined : declared(line, patterns);
+    const found = patterns !== shell && statement.test(line) ? undefined : declared(line, patterns);
     if (!found) return;
     const { kind, name } = found;
     const end = endOf(lines, at);
@@ -90,7 +86,8 @@ function declared(
 ): { kind: BlockKind; name: string } | undefined {
   for (const [kind, pattern] of patterns) {
     const name = pattern.exec(line)?.[1]?.replace(/[:.]+$/, '');
-    if (name && !statement.test(name)) return { kind, name };
+    // > `fn new` and `def delete` name a function. `else if (` only looks like a method.
+    if (name && (pattern !== method || !statement.test(name))) return { kind, name };
   }
   return undefined;
 }

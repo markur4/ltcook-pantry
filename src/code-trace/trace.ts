@@ -1,7 +1,7 @@
 /** Answers a question about names, or about what code does, for one repository. */
 import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
-import { createContext, runInContext } from 'node:vm';
+import { RE2JS, RE2JSSyntaxException } from 're2js';
 import { blockAt, oneLine } from '../code/code.js';
 import {
   CodeReader,
@@ -12,7 +12,15 @@ import {
   type Source,
 } from '../code/repository.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
-import { aboutFile, aboutLines, aboutName, codeOf, unsearched, type View } from './answer.js';
+import {
+  aboutFile,
+  aboutLines,
+  aboutName,
+  codeOf,
+  firstOf,
+  unsearched,
+  type View,
+} from './answer.js';
 import type { Colgrep } from './colgrep.js';
 import { Places, type Definition } from './places.js';
 import { SimilarPlaces } from './similar.js';
@@ -28,6 +36,7 @@ export interface Question {
   paths?: string[] | undefined;
   lines?: string[] | undefined;
   base?: string | undefined;
+  limit?: number | undefined;
 }
 
 /** How long the lists and the code of an answer may be, together for all names. */
@@ -38,8 +47,6 @@ const SIMILAR = { withName: 12, withoutName: 8 };
 /** So many more are only named, because the right one is not always among the first. */
 const MORE = 14;
 const WITH_LINKS = 4;
-/** So many milliseconds may the expressions of `lines` take together, for all files. */
-const PATIENCE = 3_000;
 /** How many steps apart two names may be. */
 const FARTHEST = 8;
 
@@ -92,6 +99,7 @@ export class Tracer {
       changed: withTests(sources, changed ?? new Set()),
       steps: asked.steps ?? (asked.follow ? 2 : 1),
       follow: asked.follow ?? 'callers',
+      limit: asked.limit ?? Infinity,
     };
 
     const { names = [], question, to } = asked;
@@ -164,9 +172,10 @@ export class Tracer {
     const ranked = code === 'none' ? [] : own.length > 0 ? own : definitions;
     const targets = ranked.slice(0, 2);
     const users = code === 'callers' ? this.callers(view, targets) : [];
+    const first = firstOf(users, view);
     const shown = [
       ...codeOf(view.places, targets, most, ranked.length),
-      ...codeOf(view.places, users, users.length > 0 ? Math.floor(LISTS / count) : 0),
+      ...codeOf(view.places, first, Math.floor(LISTS / count), users.length),
     ];
     return [text, ...shown].join('\n\n');
   }
@@ -201,7 +210,10 @@ export class Tracer {
       {
         ...(names.length > 0 ? { named } : {}),
         holds,
-        most: names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE,
+        most: Math.min(
+          view.limit,
+          names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE,
+        ),
         signal,
       },
     );
@@ -279,27 +291,31 @@ function filterOf(sources: readonly Source[], { paths, lines = [] }: Question): 
   const inPath = pathFilter(paths);
   const rules = lines.map((rule) => {
     const out = rule.startsWith('!');
-    try {
-      return { out, pattern: new RegExp(out ? rule.slice(1) : rule, 'u') };
-    } catch {
-      throw new Refusal(
-        `lines: "${rule}" is no regular expression. Write \\ before . ( [ and the like.`,
-      );
-    }
+    return { out, pattern: compiled(out ? rule.slice(1) : rule) };
   });
   if (rules.length === 0)
     return { allows: inPath, matching: () => [], holds: ({ file }) => inPath(file) };
-  const fits = fittingLines(
-    rules,
-    sources.filter(({ file }) => inPath(file) && !holdsSecrets(file)),
+  const texts = new Map(
+    sources
+      .filter(({ file }) => inPath(file) && !holdsSecrets(file))
+      .map(({ file, text }) => [file, text]),
   );
-  const fitting = (file: string, line: number) => fits.get(file)?.has(line) ?? false;
+  const kept = new Map<string, Fitting>();
+  const fits = (file: string): Fitting | undefined => {
+    const known = kept.get(file);
+    const text = texts.get(file);
+    if (known || text === undefined) return known;
+    const own = fittingLines(rules, text);
+    kept.set(file, own);
+    return own;
+  };
+  const fitting = (file: string, line: number) => fits(file)?.has(line) ?? false;
   return {
     // > The line 0 asks for the file alone.
     allows: (file, line) => inPath(file) && (line === 0 || fitting(file, line)),
-    matching: (file) => [...(fits.get(file)?.wanted ?? [])].filter((line) => fitting(file, line)),
+    matching: (file) => [...(fits(file)?.wanted ?? [])].filter((line) => fitting(file, line)),
     holds: ({ file, line, end }) => {
-      const own = fits.get(file);
+      const own = fits(file);
       const span = Array.from({ length: end - line + 1 }, (_, at) => line + at);
       return (
         own !== undefined &&
@@ -310,6 +326,18 @@ function filterOf(sources: readonly Source[], { paths, lines = [] }: Question): 
   };
 }
 
+/** RE2 needs no time limit, because it never goes back in a text. LTCook used it for that too. */
+function compiled(rule: string): RE2JS {
+  try {
+    return RE2JS.compile(rule);
+  } catch (error) {
+    if (!(error instanceof RE2JSSyntaxException)) throw error;
+    throw new Refusal(
+      `lines: "${rule}" is no RE2 expression. Write \\ before . ( [ and the like, and use no lookahead or back reference.`,
+    );
+  }
+}
+
 /** The lines of a file, counted from 1, that the rules want, and that one with `!` leaves out. */
 interface Fitting {
   /** Nothing when each rule only leaves out, so that every other line is wanted. */
@@ -318,43 +346,17 @@ interface Fitting {
   has: (line: number) => boolean;
 }
 
-const script = `texts.map((lines) =>
-  [false, true].map((out) => {
-    const own = rules.filter((rule) => rule.out === out);
-    return lines.flatMap((line, at) =>
-      own.some(({ pattern }) => pattern.test(line)) ? [at + 1] : [],
+function fittingLines(rules: readonly { out: boolean; pattern: RE2JS }[], text: string): Fitting {
+  const lines = text.split('\n');
+  const found = (which: boolean) => {
+    const own = rules.filter(({ out }) => out === which);
+    return new Set(
+      lines.flatMap((line, at) => (own.some(({ pattern }) => pattern.test(line)) ? [at + 1] : [])),
     );
-  }),
-)`;
-
-/**
- * Tests all files in one run, which ends in time. Some expressions would take hours for a short
- * text, and nothing else could answer meanwhile.
- */
-function fittingLines(
-  rules: readonly { out: boolean; pattern: RegExp }[],
-  sources: readonly Source[],
-): Map<string, Fitting> {
-  const texts = sources.map(({ text }) => text.split('\n').map((line) => line.slice(0, 2_000)));
-  const some = rules.some(({ out }) => !out);
-  try {
-    const sandbox = createContext({ rules, texts });
-    const found = runInContext(script, sandbox, { timeout: PATIENCE }) as [number[], number[]][];
-    return new Map(
-      found.map(([lines, left], at) => {
-        const [wanted, out] = [some ? new Set(lines) : undefined, new Set(left)];
-        const has = (line: number) => (wanted?.has(line) ?? true) && !out.has(line);
-        return [sources[at]!.file, { wanted, out, has }];
-      }),
-    );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
-    const own = rules.map(({ out, pattern }) => `${out ? '!' : ''}${pattern.source}`).join(' ');
-    throw new Refusal(
-      `lines: ${own} took longer than ${PATIENCE / 1000} seconds for ${sources.length} files. ` +
-        'Name a part with paths, or write it without nested repetition.',
-    );
-  }
+  };
+  const wanted = rules.some(({ out }) => !out) ? found(false) : undefined;
+  const out = found(true);
+  return { wanted, out, has: (line) => (wanted?.has(line) ?? true) && !out.has(line) };
 }
 
 function wayText(places: Places, from: string, to: string): string {

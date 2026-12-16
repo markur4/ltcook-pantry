@@ -639,8 +639,8 @@ place in the pantry are in the
 | Outline through the program `brief`, at most 12 files of 32 KB each, without lines | Every file of a folder, with lines. Parsers for JavaScript, TypeScript and Python. The other languages are read by their lines, which is less exact |
 | Locate: up to four names, three places per kind | Up to eight names, every place |
 | Modes `hybrid`, `semantic`, `exact`, `literal` and `regex` | `names`, `question`, or `lines` alone for a regular expression |
-| Four fields to include or exclude lines, two for plain text and two for regular expressions | `lines`, where `!` leaves out. All are JavaScript's regular expressions, so a dot is written as `\.`. They share 3 seconds per call, because they lack RE2's guarantee to finish fast |
-| A limit for the number of results | The answer has a fixed size. What does not fit loses its text first, and then shows only the number of lines for each file or folder |
+| Four fields to include or exclude lines, two for plain text and two for regular expressions | `lines`, where `!` leaves out. All are regular expressions of the same engine, RE2, so a dot is written as `\.` |
+| A limit for the number of results, 8 by default | `limit` for each list, and all places by default. An answer still has a fixed size. What does not fit loses its text first, and then shows only the number of lines for each file or folder |
 | A connection is an import, a re-export, a wrapper, a call or a shared text | A wrapper is shown as a call, and a shared text as the list of its places |
 | Folders such as `dist` and `node_modules`, and files that often hold secrets, are left out | What Git ignores is not read. Otherwise the lines of such a folder are counted, except for `build`, `target` and `coverage`, which are read. Files with secrets are searched for exact names only, and show line numbers without text |
 | Refuses an answer when a file changes during the call | Reads all files at once, and does not check again |
@@ -656,23 +656,28 @@ place in the pantry are in the
 
 - **In view from the start:** Claude Code loads the description of most tools only when it looks for
   them. `code_trace` asks with `anthropic/alwaysLoad` to be shown at once, because it replaces Grep, which
-  is always there. This costs about 2,500 characters in every session.
+  is always there. This costs about 2,700 characters in every session.
 - **Evidence:** On five questions about two public repositories, Claude Opus 5.5 chose the tools in 24
   of 25 runs. With a shell it needed 9.5 turns instead of 13.4 and read a third less, without a shell 9.5
   instead of 17.1 and about half. Every answer was complete, with and without them
   ([results](../evals/RESULTS.md#code_trace-and-code-in-file_inspect-2026-12-16)).
   Compared with TypeScript's own language service on 400 declarations of LTCook Classic, the
   answers held all 1,808 references: 1,641 as certain, 153 as uncertain, and 14 under another thing of the same name.
-- **Trade-off:** The two parsers add about 790 KB to the server.
+- **Trade-off:** The two parsers add about 790 KB to the server, and RE2 about 150 KB.
 - **Where it does not help:** When the name is unknown, the agent read as much as without the tool.
   For the exports of one folder, a single search in the shell is as good, and the agent chose `file_inspect` for it in only 4 of 7 runs. For a list of files to rename,
   Opus mostly chose Grep.
 - **Limits:** One model, five questions, and two or three runs each. No comparison with a
   compiler exists for Python or for the languages without a parser.
+- **Compared with `brief`:** In 12 Rust files, `file_inspect` named all 177 functions and types, and `brief`
+  173. In 24 shell scripts it was 15 and 14 of 15. `brief` returned 65 % of the Rust text and gives no
+  line numbers. In C++, the reader without a parser takes some lines for declarations that are none.
 - **Alternatives:** A language server is exact, but it needs a program per language and did not work with
   TypeScript 7. A database of the repository, as code search services keep it, would have to follow every
   edit. In LTCook Classic, reading the files at each call took 0.2 seconds for a rare name, 1.1 for `get`,
   and 4 seconds for eight steps.
+- **Agreed by the owner** on 2026-12-16: the differences in the table, after RE2 and the limit had
+  come back.
 
 ### Explore structured files with LTCook's file explorer
 

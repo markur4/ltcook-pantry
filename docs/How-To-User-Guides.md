@@ -465,6 +465,7 @@ in generated files or data: plugin/server/pantry.mjs 6 lines
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
 | Only a part of the repository | `paths: ["src/**"]`, or `["!tests/**"]` to leave tests out |
 | Every line that matches a regular expression, with the function around it | `lines: ["timeout\\s*=\\s*\\d+"]` alone |
+| Only the first places of each list, with the number of the others | `limit: 5` |
 | Only places whose line has or lacks a text | `names` and `lines: ["await", "!test"]` |
 | Files first that a branch changed | `base: "origin/main"` |
 
