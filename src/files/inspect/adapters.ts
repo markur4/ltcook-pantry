@@ -367,13 +367,13 @@ function parseYaml(text: string, budget: NodeBudget, notes: InspectNote[]): Insp
       });
 
     // > Unknown tags and the version have notes of their own.
-    const [warning] = document.warnings.filter(
+    const [warning, ...more] = document.warnings.filter(
       ({ code, message }) => code !== 'TAG_RESOLVE_FAILED' && !message.includes('YAML version'),
     );
     if (warning)
       notes.push({
         code: 'yaml-warning',
-        message: `The YAML parser warns about line ${lines(...warning.pos).startLine}: ${warning.message.slice(0, 200)}`,
+        message: `The YAML parser warns about line ${lines(...warning.pos).startLine}: ${warning.message.slice(0, 200)}${more.length ? ` It has ${more.length} more warnings.` : ''}`,
       });
 
     const anchors = new Map<string, YamlNode>();

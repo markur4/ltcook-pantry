@@ -110,7 +110,13 @@ const input = z.strictObject({
         .enum(['json', 'jsonl', 'yaml', 'toml', 'xml', 'csv', 'markdown'])
         .optional()
         .describe('For a file whose name does not tell its format.'),
-      document: z.int().min(0).optional().describe('YAML: which document, from 0.'),
+      document: z
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          'YAML: which of several documents, from 0. Or start each path with it: `[1].name`.',
+        ),
       delimiter: z.enum([',', ';', '\t', '|']).optional().describe('CSV, when not recognized.'),
       header: z.boolean().optional().describe('CSV: whether the first row names the columns.'),
       numericColumns: selectors
@@ -126,6 +132,14 @@ type WorkerReply = { result: InspectResult } | { diagnostic: { code: string; mes
 /** Something that the agent can correct. Its message is the answer. */
 class Refusal extends Error {}
 
+/** Rejects when the call is aborted, also while it waits for its turn in the queue. */
+function whenAborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+
 /** The parser lies next to the packaged server. Tests run the same file from the source tree. */
 function packagedWorker(): string | undefined {
   return ['./inspect-worker.mjs', '../../plugin/server/inspect-worker.mjs']
@@ -133,7 +147,7 @@ function packagedWorker(): string | undefined {
     .find((file) => existsSync(file));
 }
 
-function formatOf(file: string, override?: InspectFormat): InspectFormat {
+function formatOf(file: string, bytes: number, override?: InspectFormat): InspectFormat {
   if (override) return override;
   // > These lock files are TOML under another extension.
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file)) return 'toml';
@@ -157,7 +171,7 @@ function formatOf(file: string, override?: InspectFormat): InspectFormat {
       return 'markdown';
     default:
       throw new Refusal(
-        `The name of ${file} does not tell its format. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`,
+        `${file} has ${bytes.toLocaleString('en-US')} bytes, and its name does not tell its format. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`,
       );
   }
 }
@@ -216,21 +230,22 @@ async function sizeOf(file: string, where: string): Promise<number> {
 }
 
 async function readSnapshot(file: string, where: string, largest: number): Promise<Snapshot> {
-  const size = await sizeOf(file, where);
+  await sizeOf(file, where);
+  let bytes: Buffer;
+  const before = await stampOf(where).catch(() => undefined);
+  if (!before) throw new Refusal(`${file} cannot be read.`);
+  const { size } = before;
   if (size > largest)
     throw new Refusal(
       `${file} has ${size.toLocaleString('en-US')} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Search it with Grep, or read it with Read and offset and limit.`,
     );
-  let bytes: Buffer;
-  let before;
   try {
-    before = await stampOf(where);
     // > Without O_NONBLOCK, a pipe swapped in after the check would block the open for ever.
     const handle = await open(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
       if (!(await handle.stat()).isFile()) throw new Refusal(`${file} is not a file.`);
       // > One byte more than expected shows that the file grew, and nothing beyond it is read.
-      bytes = Buffer.allocUnsafe(before.size + 1);
+      bytes = Buffer.allocUnsafe(size + 1);
       let end = 0;
       for (;;) {
         const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
@@ -246,7 +261,7 @@ async function readSnapshot(file: string, where: string, largest: number): Promi
     throw new Refusal(`${file} cannot be read.`);
   }
   const after = await stampOf(where).catch(() => undefined);
-  if (after?.stamp !== before.stamp || bytes.length !== before.size)
+  if (after?.stamp !== before.stamp || bytes.length !== size)
     throw new Refusal(`${file} changed while it was read. Try again.`);
   // > Both checks work on the bytes, because the text of a large file would double the memory.
   if (!isUtf8(bytes)) throw new Refusal(`${file} is not UTF-8 text.`);
@@ -345,7 +360,8 @@ export function createFileInspectTool({
     const { file: _, maxOutputTokens, ...query } = request;
     const budgetCharacters = estimateCharacters(maxOutputTokens ?? 1_000);
     // > No text under this number of characters has more bytes.
-    const mayBeSmall = (await sizeOf(file, where)) < WHOLE * 4;
+    const bytes = await sizeOf(file, where);
+    const mayBeSmall = bytes < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
       const { bytes } = await readSnapshot(file, where, WHOLE * 4);
       const text = new TextDecoder().decode(bytes);
@@ -353,7 +369,7 @@ export function createFileInspectTool({
       if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
         return text;
     }
-    const format = formatOf(file, named);
+    const format = formatOf(file, bytes, named);
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     if (!worker) throw new Error('The packaged file parser is missing.');
@@ -377,13 +393,14 @@ export function createFileInspectTool({
       return { reply, scope, stamp: snapshot.stamp };
     };
     let turn: ReturnType<typeof parse>;
-    if ((await sizeOf(file, where)) > SMALL_INPUT_BYTES) {
+    if (bytes > SMALL_INPUT_BYTES) {
       // > Agents call tools in parallel, and several large files at once could fill the memory. A
       // > file is therefore read only once its turn has come.
       turn = large.then(parse);
       large = turn.catch(() => {});
     } else turn = parse();
-    const { reply, scope, stamp } = await turn;
+    // > An aborted call leaves the queue at once, and does not wait for the files before it.
+    const { reply, scope, stamp } = await Promise.race([turn, whenAborted(signal)]);
     signal.throwIfAborted();
     if ((await stampOf(where).catch(() => undefined))?.stamp !== stamp)
       throw new Refusal(`${file} changed while it was read. Try again.`);

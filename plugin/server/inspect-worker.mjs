@@ -11945,11 +11945,11 @@ function parseYaml(text, budget, notes) {
         code: "yaml-version",
         message: `The file declares YAML ${document.directives.yaml.version} and is read as YAML 1.2, where words such as yes and no are text.`
       });
-    const [warning] = document.warnings.filter(({ code, message }) => code !== "TAG_RESOLVE_FAILED" && !message.includes("YAML version"));
+    const [warning, ...more] = document.warnings.filter(({ code, message }) => code !== "TAG_RESOLVE_FAILED" && !message.includes("YAML version"));
     if (warning)
       notes.push({
         code: "yaml-warning",
-        message: `The YAML parser warns about line ${lines(...warning.pos).startLine}: ${warning.message.slice(0, 200)}`
+        message: `The YAML parser warns about line ${lines(...warning.pos).startLine}: ${warning.message.slice(0, 200)}${more.length ? ` It has ${more.length} more warnings.` : ""}`
       });
     const anchors = new Map;
     const aliases = new WeakMap;
@@ -14420,7 +14420,7 @@ function fieldShapes(records, path, depth, work) {
       continue;
     }
     const nested = first.kind === "array" || first.kind === "object";
-    const short = work.values && !nested && records.length === 1 && (first.kind !== "string" || first.value.length <= SHORT_TEXT);
+    const short = work.values && !nested && records.length === 1 && (first.kind === "null" || String(first.value).length <= SHORT_TEXT);
     fields.push({
       selector,
       kinds: [...kinds],
@@ -14920,7 +14920,7 @@ function inspectDocuments(documents, options, notes = []) {
     result.outputOmitted = true;
     const diagnostic = {
       code: pathFits ? "result-budget" : "path-limit",
-      message: !pathFits ? "A selected path exceeds the selector limits." : longText !== undefined ? "The text exceeds the response limit. Raise maxOutputTokens, or read its lines with Read." : mode === "select" ? "A selected node exceeds the response limit. Name the fields to return." : "A selected node exceeds the response limit. Without mode, its path gives an overview.",
+      message: !pathFits ? "A selected path exceeds the selector limits." : longText !== undefined ? "The text exceeds the response limit. Raise maxOutputTokens, or read its lines with Read." : mode === "select" ? "A selected node exceeds the response limit. Name the fields to return." : mode === "find" ? "A found node exceeds the response limit. Search for a narrower text." : "A selected node exceeds the response limit. Narrow the path, or give mode structure with it for an overview.",
       ...pathFits ? { path } : {},
       ...match.document !== undefined ? { document: match.document } : {},
       ...longText !== undefined ? { length: longText.length, span: node.span } : {}
@@ -19066,12 +19066,29 @@ var delimiter = input.indexOf(`
 `);
 var { options, csv } = JSON.parse(input.slice(0, delimiter));
 var text = input.slice(delimiter + 1).replace(/^\uFEFF/, "");
+var SIZE_SPACE = 60;
+function sizeOfText() {
+  let lines = text === "" || text.endsWith(`
+`) ? 0 : 1;
+  for (let at = text.indexOf(`
+`);at >= 0; at = text.indexOf(`
+`, at + 1))
+    lines++;
+  return { lines, characters: text.length };
+}
+var { mode = "auto", paths, lines, section, offset } = options;
+var overview = (mode === "auto" || mode === "structure") && !paths && !lines && section === undefined && !offset;
+if (overview) {
+  options.budgetBytes -= SIZE_SPACE;
+  if (options.budgetCharacters !== undefined)
+    options.budgetCharacters -= SIZE_SPACE;
+}
 try {
   if (options.format === "xml" && options.mode === "aggregate")
     throw new InspectQueryError("aggregate-format", "Aggregation is unavailable for XML.");
   const notes = [];
   const result = options.format === "xml" ? inspectXml(text, options) : options.format === "markdown" ? inspectMarkdown(text, options) : inspectDocuments(options.format === "csv" ? parseInspectCsv(text, csv) : parseInspectDocuments(text, options.format, notes), options, notes);
-  writeFileSync(1, JSON.stringify({ result }));
+  writeFileSync(1, JSON.stringify({ result: overview ? { ...result, ...sizeOfText() } : result }));
 } catch (error) {
   const diagnostic = error instanceof InspectParseError || error instanceof InspectQueryError || error instanceof InspectSelectorError ? { code: error.code, message: error.message } : { code: "inspect-failed", message: "Inspect could not process this file." };
   writeFileSync(1, JSON.stringify({ diagnostic }));

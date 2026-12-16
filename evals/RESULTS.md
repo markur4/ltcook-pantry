@@ -41,7 +41,7 @@ The table shows the slowest of three requests: an overview, one value and a filt
 | The root's development packages in the same file | 251 | 455 |
 | The runner of every CI job | 359 | 968 |
 | One version in a `uv.lock` of 68,356 characters | 44 | 312 |
-| The headings of a long reference | 842 | 2,512 |
+| The headings of a long reference | 842 | 2,544 |
 | One section of a long document | 6,695 in 2 calls | 6,455 |
 
 - **Why more:** An answer is JSON and names the complete path, the lines, and whether it is

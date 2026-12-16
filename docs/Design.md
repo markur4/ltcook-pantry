@@ -556,7 +556,12 @@ place in the pantry are in the
   - A path may be short, as in `packages["node_modules/yaml"].version` or
     `package[name=pydantic].version`. `section` reads a Markdown section by its heading.
   - A path that leads nowhere is answered with the place where it stopped and what is there.
-    A file that cannot be parsed is answered with the line. An overview shows short values.
+    A file that cannot be parsed is answered with the line. An overview shows short values
+    and the size of the file.
+    `select` and `aggregate` report such a path too, unless a filter accepted nothing, which is
+    an answer. In a YAML file of several documents, a path may start with the number of its
+    document, as in `[1].name`, instead of `options.document`. A text too long for one answer
+    names its lines and shows its beginning.
   - YAML is read as files use it. A version line, an unknown tag or a warning of the parser is
     noted in the answer. LTCook refused such files, and those with more than 128 aliases. Now
     what the aliases expand to is limited.
@@ -568,8 +573,10 @@ place in the pantry are in the
   - XML may have a DOCTYPE. Nothing that it names is loaded or expanded.
 - **What it loses:** LTCook opens only files of its project. `file_inspect` opens any file that
   the user can read, as Read does, because a data export often lies elsewhere. The owner
-  agreed to this loss. Two internal parts stayed in LTCook: the declared schema of the answer,
-  which no other pantry tool has, and the setting that names the Node program.
+  agreed to this loss. The declared schema of the answer is gone too: a small file comes back
+  as its own text, which no schema of an object describes. The Node program is no setting of the
+  user any more. The pantry's server runs on Node and uses the same one, and a program that calls
+  `createFileInspectTool` can name another.
 - **Protection:** Each file is parsed in a process of its own, which gets the text and no path,
   none of the user's variables, and a limit for its time and its memory. A file that a parser
   cannot handle therefore ends that process and not the server. A large file is read only
@@ -585,6 +592,9 @@ place in the pantry are in the
 - **Alternatives:** Plain text answers are shorter. The pantry's earlier version gave them, and
   they had no line numbers, no paging and no sign of completeness. `jq` and `yq` give short
   answers too, but they need an installation, and an agent has to know the structure first.
+- **Headings:** LTCook lists the headings of a Markdown file with their lines, and the pantry
+  keeps that. The pantry's earlier version named a Grep pattern for them, which returned fewer
+  characters, 842 against 2,544 in one file.
 - **History:** From version 0.11.0 to 0.18.0 the pantry had a smaller `file_inspect`, written
   from scratch for JSON, YAML, TOML and Markdown. Agents never called it in 145 cases, and in a
   test on four questions they answered as well and as cheaply without it

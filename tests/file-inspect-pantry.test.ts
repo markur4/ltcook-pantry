@@ -57,6 +57,10 @@ test('a small file comes back whole, and a large one as an overview', async () =
   });
 
   const overview = await inspect('package-lock.json', lockText);
+  expect(overview).toMatchObject({
+    lines: lockText.split('\n').length,
+    characters: lockText.length,
+  });
   expect(JSON.stringify(overview).length).toBeLessThan(3_000);
   expect(overview.entries[0].structure.fields).toMatchObject([
     { selector: "$['name']", value: 'kitchen' },
@@ -66,7 +70,9 @@ test('a small file comes back whole, and a large one as an overview', async () =
   // > A shape without values stays a shape without values.
   const shape = await inspect('package-lock.json', lockText, { mode: 'structure' });
   expect(JSON.stringify(shape)).not.toContain('"value"');
-  expect(await inspect('notes.txt', 'x'.repeat(4_001))).toContain('Give options.format');
+  expect(await inspect('notes.txt', 'x'.repeat(4_001))).toContain(
+    'notes.txt has 4,001 bytes, and its name does not tell its format. Give options.format',
+  );
 });
 
 test('a short path reads one value, by key, by quoted key and by a field of a list item', async () => {
@@ -243,6 +249,26 @@ test('several large files are read one after the other, and each gets its answer
   expect(answers).toMatchObject(names.map((value) => ({ entries: [{ value }] })));
 });
 
+test('a call that is given up leaves the queue at once', async () => {
+  const workspace = place();
+  const rows = JSON.stringify({ rows: Array(2_000_000).fill('salt') });
+  for (const name of ['a.json', 'b.json']) writeFileSync(path.join(workspace, name), rows);
+  const ask = (file: string, signal: AbortSignal) =>
+    tool.invoke({ file, paths: ['rows[0]'] }, { workspace, signal });
+  const order: string[] = [];
+  const first = ask('a.json', new AbortController().signal).then(() => order.push('first'));
+  const second = new AbortController();
+  const given = expect(ask('b.json', second.signal).finally(() => order.push('second'))).rejects;
+  setTimeout(() => second.abort(), 50);
+  await given.toThrow();
+  await first;
+  expect(order).toEqual(['second', 'first']);
+  // > The queue goes on for whoever asks next.
+  expect(await ask('b.json', new AbortController().signal)).toMatchObject({
+    entries: [{ value: 'salt' }],
+  });
+});
+
 test('a section of a Markdown file comes back exactly, with its subsections', async () => {
   const part = (title: string) => `## ${title}\n\n${'The cook tastes the soup. '.repeat(60)}\n\n`;
   const markdown = [
@@ -256,6 +282,10 @@ test('a section of a Markdown file comes back exactly, with its subsections', as
     part('Salt'),
   ].join('');
   const kitchen = (request?: object) => inspect('kitchen.md', markdown, request);
+  expect(await kitchen()).toMatchObject({
+    lines: markdown.split('\n').length - 1,
+    characters: markdown.length,
+  });
   expect((await kitchen()).entries.map((entry: { heading: string }) => entry.heading)).toEqual([
     'Kitchen',
     'Soup',

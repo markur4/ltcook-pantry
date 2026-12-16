@@ -104193,7 +104193,7 @@ var input2 = strictObject({
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
     format: _enum(["json", "jsonl", "yaml", "toml", "xml", "csv", "markdown"]).optional().describe("For a file whose name does not tell its format."),
-    document: int().min(0).optional().describe("YAML: which document, from 0."),
+    document: int().min(0).optional().describe("YAML: which of several documents, from 0. Or start each path with it: `[1].name`."),
     delimiter: _enum([",", ";", "\t", "|"]).optional().describe("CSV, when not recognized."),
     header: boolean2().optional().describe("CSV: whether the first row names the columns."),
     numericColumns: selectors.optional().describe("CSV: columns that a filter compares as numbers.")
@@ -104202,10 +104202,18 @@ var input2 = strictObject({
 
 class Refusal extends Error {
 }
+function whenAborted(signal) {
+  return new Promise((_, reject) => {
+    if (signal.aborted)
+      reject(signal.reason);
+    else
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
 function packagedWorker() {
   return ["./inspect-worker.mjs", "../../plugin/server/inspect-worker.mjs"].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
 }
-function formatOf(file, override) {
+function formatOf(file, bytes, override) {
   if (override)
     return override;
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
@@ -104229,7 +104237,7 @@ function formatOf(file, override) {
     case ".markdown":
       return "markdown";
     default:
-      throw new Refusal(`The name of ${file} does not tell its format. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`);
+      throw new Refusal(`${file} has ${bytes.toLocaleString("en-US")} bytes, and its name does not tell its format. Give options.format when it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown. Read another file with Read, or search it with Grep.`);
   }
 }
 function modeOf({ mode, match, section, lines }) {
@@ -104273,18 +104281,22 @@ async function sizeOf(file, where) {
   return found.size;
 }
 async function readSnapshot(file, where, largest) {
-  const size = await sizeOf(file, where);
+  await sizeOf(file, where);
+  let bytes;
+  const before = await stampOf(where).catch(() => {
+    return;
+  });
+  if (!before)
+    throw new Refusal(`${file} cannot be read.`);
+  const { size } = before;
   if (size > largest)
     throw new Refusal(`${file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Search it with Grep, or read it with Read and offset and limit.`);
-  let bytes;
-  let before;
   try {
-    before = await stampOf(where);
     const handle = await open2(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
       if (!(await handle.stat()).isFile())
         throw new Refusal(`${file} is not a file.`);
-      bytes = Buffer.allocUnsafe(before.size + 1);
+      bytes = Buffer.allocUnsafe(size + 1);
       let end = 0;
       for (;; ) {
         const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
@@ -104304,7 +104316,7 @@ async function readSnapshot(file, where, largest) {
   const after = await stampOf(where).catch(() => {
     return;
   });
-  if (after?.stamp !== before.stamp || bytes.length !== before.size)
+  if (after?.stamp !== before.stamp || bytes.length !== size)
     throw new Refusal(`${file} changed while it was read. Try again.`);
   if (!isUtf8(bytes))
     throw new Refusal(`${file} is not UTF-8 text.`);
@@ -104374,7 +104386,8 @@ function createFileInspectTool({
     const where = absolute ? hostPath(locate(file, home)) : hostPath(home, file);
     const { file: _, maxOutputTokens, ...query } = request;
     const budgetCharacters = estimateCharacters(maxOutputTokens ?? 1000);
-    const mayBeSmall = await sizeOf(file, where) < WHOLE * 4;
+    const bytes = await sizeOf(file, where);
+    const mayBeSmall = bytes < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
       const { bytes } = await readSnapshot(file, where, WHOLE * 4);
       const text = new TextDecoder().decode(bytes);
@@ -104383,7 +104396,7 @@ function createFileInspectTool({
       if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
         return text;
     }
-    const format = formatOf(file, named);
+    const format = formatOf(file, bytes, named);
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     if (!worker)
@@ -104408,12 +104421,12 @@ function createFileInspectTool({
       return { reply, scope, stamp: snapshot.stamp };
     };
     let turn;
-    if (await sizeOf(file, where) > SMALL_INPUT_BYTES) {
+    if (bytes > SMALL_INPUT_BYTES) {
       turn = large.then(parse);
       large = turn.catch(() => {});
     } else
       turn = parse();
-    const { reply, scope, stamp } = await turn;
+    const { reply, scope, stamp } = await Promise.race([turn, whenAborted(signal)]);
     signal.throwIfAborted();
     if ((await stampOf(where).catch(() => {
       return;

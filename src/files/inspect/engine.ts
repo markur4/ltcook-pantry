@@ -146,6 +146,9 @@ export interface InspectResult {
   diagnostics?: Diagnostic[];
   documentCount?: number;
   columns?: string[];
+  /** The size of the file, in an overview. */
+  lines?: number;
+  characters?: number;
 }
 
 type Match = { node: InspectNode; path: string; selector: string; document?: number };
@@ -394,7 +397,7 @@ function fieldShapes(
       work.values &&
       !nested &&
       records.length === 1 &&
-      (first.kind !== 'string' || first.value.length <= SHORT_TEXT);
+      (first.kind === 'null' || String(first.value).length <= SHORT_TEXT);
     fields.push({
       selector,
       kinds: [...kinds],
@@ -1032,7 +1035,9 @@ export function inspectDocuments(
           ? 'The text exceeds the response limit. Raise maxOutputTokens, or read its lines with Read.'
           : mode === 'select'
             ? 'A selected node exceeds the response limit. Name the fields to return.'
-            : 'A selected node exceeds the response limit. Without mode, its path gives an overview.',
+            : mode === 'find'
+              ? 'A found node exceeds the response limit. Search for a narrower text.'
+              : 'A selected node exceeds the response limit. Narrow the path, or give mode structure with it for an overview.',
       ...(pathFits ? { path } : {}),
       ...(match.document !== undefined ? { document: match.document } : {}),
       ...(longText !== undefined ? { length: longText.length, span: node.span } : {}),
