@@ -27,8 +27,11 @@ const MOST = 20_000;
 /** Pieces that no current file has are kept up to this many times the current ones. */
 const MOST_OLD = 4;
 
-/** The pieces that ColGREP found, the best first, or why it found none. */
-export type Similar = { pieces: Piece[] } | { problem: string };
+/**
+ * The pieces that ColGREP found, the best first, or why it found none. `partly` says that the
+ * newest pieces are not in the index yet.
+ */
+export type Similar = { pieces: Piece[]; partly?: boolean } | { problem: string };
 
 export interface Colgrep {
   /**
@@ -128,7 +131,7 @@ export function createColgrep(
         return { problem: 'ColGREP answered in a format the pantry cannot read' };
       // > A hit that no current piece has is left from another worktree or an earlier state.
       const known = parsed.data.flatMap(({ unit }) => files.get(baseName(unit.file)) ?? []);
-      return { pieces: [...new Set(known)] };
+      return { pieces: [...new Set(known)], partly: updated === pending };
     },
   };
 }

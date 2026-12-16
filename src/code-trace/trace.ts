@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 import { blockAt, oneLine } from '../code/code.js';
 import { CodeReader, isTest, pathFilter, readSources, type Source } from '../code/repository.js';
 import type { Place, Run } from '../place/run.js';
-import { aboutFile, aboutName, codeOf, type View } from './answer.js';
+import { aboutFile, aboutLines, aboutName, codeOf, type View } from './answer.js';
 import type { Colgrep } from './colgrep.js';
 import { Places, type Definition } from './places.js';
 import { SimilarPlaces } from './similar.js';
@@ -30,6 +30,8 @@ const SIMILAR = { withName: 12, withoutName: 8 };
 /** So many more are only named, because the right one is not always among the first. */
 const MORE = 14;
 const WITH_LINKS = 4;
+/** So many milliseconds may the expressions of `lines` take, for all files together. */
+const PATIENCE = 3_000;
 /** How many steps apart two names may be. */
 const FARTHEST = 8;
 
@@ -72,9 +74,10 @@ export class Tracer {
     if ('problem' in sources) return sources.problem;
     const missing = changed === undefined;
     const places = new Places(sources, this.reader, `${place.distro ?? ''}\0${root}`);
+    const { allows, matching, holds } = filterOf(places, asked);
     const view: View = {
       places,
-      allows: filterOf(places, asked),
+      allows,
       changed: withTests(sources, changed ?? new Set()),
       steps: asked.steps ?? (asked.follow ? 2 : 1),
       follow: asked.follow ?? 'callers',
@@ -88,14 +91,25 @@ export class Tracer {
       : [];
     for (const name of names) parts.push(this.aboutOne(name, asked, view, sources, names.length));
     if (to !== undefined) for (const name of names) parts.push(wayText(places, name, to));
+    if (names.length === 0 && question === undefined)
+      parts.push(aboutLines(asked.lines ?? [], places.matching(matching), view, LISTS));
     if (question !== undefined) {
       // > Every clone of a repository names the same remote, so they can share one index.
       const remote = await this.run(top, 'git', ['config', '--get', 'remote.origin.url'], options);
       const repository = remote.stdout.trim() || shared;
       parts.push(
-        await this.aboutQuestion(question, names, { top, repository, sources, view, signal }),
+        await this.aboutQuestion(question, names, {
+          top,
+          repository,
+          sources,
+          view,
+          holds,
+          signal,
+        }),
       );
     }
+    if (sources.some(({ file }) => file === '.gitmodules'))
+      parts.push('Submodules are not read. Name one with checkout.');
     return parts.join('\n\n');
   }
 
@@ -131,10 +145,11 @@ export class Tracer {
     const text = aboutName(found, spellings, view, Math.floor(LISTS / count));
     const most = Math.floor(CODE / count);
     const own = definitions.filter(({ file }) => !isTest(file));
-    const targets = code === 'none' ? [] : (own.length > 0 ? own : definitions).slice(0, 2);
+    const ranked = code === 'none' ? [] : own.length > 0 ? own : definitions;
+    const targets = ranked.slice(0, 2);
     const users = code === 'callers' ? this.callers(view, targets) : [];
     const shown = [
-      ...codeOf(view.places, targets, most),
+      ...codeOf(view.places, targets, most, ranked.length),
       ...codeOf(view.places, users, users.length > 0 ? Math.floor(LISTS / count) : 0),
     ];
     return [text, ...shown].join('\n\n');
@@ -156,10 +171,11 @@ export class Tracer {
       repository: string;
       sources: readonly Source[];
       view: View;
+      holds: Filter['holds'];
       signal: AbortSignal;
     },
   ): Promise<string> {
-    const { top, sources, view, signal } = repository;
+    const { top, sources, view, holds, signal } = repository;
     const patterns = names.map(patternOf);
     const named = (text: string) => patterns.some((pattern) => text.search(pattern) >= 0);
     const searched = sources.filter(({ file }) => view.allows(file, 0));
@@ -168,6 +184,7 @@ export class Tracer {
       [...names, question].join('. '),
       {
         ...(names.length > 0 ? { named } : {}),
+        holds,
         most: names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE,
         signal,
       },
@@ -233,8 +250,16 @@ function withTests(sources: readonly Source[], changed: ReadonlySet<string>): Se
   return new Set([...changed, ...tests.map(({ file }) => file)]);
 }
 
-/** Tests a place against `paths` and `lines`. The line 0 asks for the file alone. */
-function filterOf(places: Places, { paths, lines = [] }: Question): View['allows'] {
+interface Filter {
+  allows: View['allows'];
+  /** The lines of a file that both filters let through. */
+  matching: (file: string) => ReadonlySet<number>;
+  /** Whether a piece of a file has a wanted line, and none that is to be left out. */
+  holds: (piece: { file: string; line: number; end: number }) => boolean;
+}
+
+/** Tests places against `paths` and `lines`. */
+function filterOf(places: Places, { paths, lines = [] }: Question): Filter {
   const inPath = pathFilter(paths);
   const rules = lines.map((rule) => {
     const out = rule.startsWith('!');
@@ -246,31 +271,68 @@ function filterOf(places: Places, { paths, lines = [] }: Question): View['allows
       );
     }
   });
-  const wanted = rules.filter(({ out }) => !out);
-  const texts = new Map<string, string[]>();
-  return (file, line) => {
+  let left = PATIENCE;
+  const kept = new Map<string, Fitting>();
+  const fitting = (file: string) => {
+    const known = kept.get(file);
+    if (known) return known;
+    const start = performance.now();
+    const own = fittingLines(rules, places.textOf(file), left);
+    left -= performance.now() - start;
+    kept.set(file, own);
+    return own;
+  };
+  const allows = (file: string, line: number) => {
     if (!inPath(file)) return false;
+    // > The line 0 asks for the file alone.
     if (rules.length === 0 || line === 0) return true;
-    const own = texts.get(file) ?? places.textOf(file).split('\n');
-    texts.set(file, own);
-    const text = (own[line - 1] ?? '').slice(0, 2_000);
-    const fits = ({ pattern }: { pattern: RegExp }) => matches(pattern, text);
-    return (
-      !rules.some((rule) => rule.out && fits(rule)) && (wanted.length === 0 || wanted.some(fits))
-    );
+    const { wanted, out } = fitting(file);
+    return wanted.has(line) && !out.has(line);
+  };
+  return {
+    allows,
+    matching: (file) =>
+      new Set(inPath(file) ? [...fitting(file).wanted].filter((line) => allows(file, line)) : []),
+    holds: ({ file, line, end }) => {
+      if (rules.length === 0) return true;
+      const { wanted, out } = fitting(file);
+      const within = (each: number) => line <= each && each <= end;
+      return [...wanted].some(within) && ![...out].some(within);
+    },
   };
 }
 
+/** The lines that the rules want, and those that a rule with `!` leaves out, counted from 1. */
+interface Fitting {
+  wanted: Set<number>;
+  out: Set<number>;
+}
+
+const script = `[false, true].map((out) => {
+  const own = rules.filter((rule) => rule.out === out);
+  const all = !out && own.length === 0;
+  return texts.flatMap((text, at) =>
+    all || own.some(({ pattern }) => pattern.test(text)) ? [at + 1] : [],
+  );
+})`;
 const sandbox = createContext({});
+
 /** Some expressions would run for hours on a short text, and nothing else could answer meanwhile. */
-function matches(pattern: RegExp, text: string): boolean {
-  sandbox.pattern = pattern;
-  sandbox.text = text;
+function fittingLines(
+  rules: readonly { out: boolean; pattern: RegExp }[],
+  text: string,
+  milliseconds: number,
+): Fitting {
+  sandbox.rules = rules;
+  sandbox.texts = text.split('\n').map((line) => line.slice(0, 2_000));
   try {
-    return runInContext('pattern.test(text)', sandbox, { timeout: 1_000 }) as boolean;
+    const timeout = Math.max(1, Math.ceil(milliseconds));
+    const [wanted, out] = runInContext(script, sandbox, { timeout }) as [number[], number[]];
+    return { wanted: new Set(wanted), out: new Set(out) };
   } catch {
+    const own = rules.map(({ pattern }) => pattern.source).join(' ');
     throw new Refusal(
-      `lines: ${pattern.source} takes too long. Write it without nested repetition.`,
+      `lines: ${own} takes too long. Write it without nested repetition, or name a part with paths.`,
     );
   }
 }
@@ -280,10 +342,17 @@ function wayText(places: Places, from: string, to: string): string {
   const missing = [from, to].filter((_, at) => [start, end][at]!.length === 0);
   if (missing.length > 0)
     return `No way from ${from} to ${to}: nothing declares ${missing.join(' or ')}.`;
-  const forth = places.way(start!, end!, FARTHEST);
-  const way = forth ?? places.way(end!, start!, FARTHEST);
-  if (!way)
-    return `No calls lead from ${from} to ${to} or back within ${FARTHEST} steps. A call through a variable or a framework is not seen.`;
+  const found = places.way(start!, end!, FARTHEST);
+  const forth = Array.isArray(found) ? found : undefined;
+  const back = forth ?? places.way(end!, start!, FARTHEST);
+  const way = Array.isArray(back) ? back : undefined;
+  if (!way) {
+    const cut = found === 'cut' || back === 'cut';
+    return (
+      `No calls lead from ${from} to ${to} or back within ${FARTHEST} steps. A call through a variable or a framework is not seen.` +
+      (cut ? ' The search stopped after many functions, so a longer way may exist.' : '')
+    );
+  }
   return [
     forth
       ? `How ${from} reaches ${to}:`
@@ -303,14 +372,26 @@ function linksOf(places: Places, target: Definition): string[] {
   const calls = places.callsOf(target);
   const shown = (links: string[]) =>
     links.slice(0, 5).join(', ') + (links.length > 5 ? `, and ${links.length - 5} more` : '');
+  // > A link that the code does not confirm carries a `?`, as `tree` and `calls` show it.
+  const mark = (sure: boolean) => (sure ? '' : '?');
   return [
     ...(users.length > 0
       ? [
-          `  called by ${shown(users.map(({ file, block }) => `${block?.path ?? 'top level'} ${file}`))}`,
+          `  called by ${shown(
+            users.map(
+              ({ file, block, sure }) => `${block?.path ?? 'top level'}${mark(sure)} ${file}`,
+            ),
+          )}`,
         ]
       : []),
     ...(calls.length > 0
-      ? [`  calls ${shown(calls.map(({ file, block }) => `${block.path} ${file}:${block.start}`))}`]
+      ? [
+          `  calls ${shown(
+            calls.map(
+              ({ file, block, sure }) => `${block.path}${mark(sure)} ${file}:${block.start}`,
+            ),
+          )}`,
+        ]
       : []),
   ];
 }

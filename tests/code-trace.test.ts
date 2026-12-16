@@ -299,6 +299,62 @@ test('paths and lines leave out places, and say how many', async () => {
   expect(await ask1({ lines: ['('] })).toContain('is no regular expression');
 });
 
+test('lines alone list every match of an expression, with the function around it', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('src/oven.ts', 'export function heat() {\n  return turn_on(200);\n}\n');
+  write('src/cook.py', 'def cook():\n    turn_on(180)\n    turn_off()\n');
+  write('.env', 'turn_on=secret\n');
+  write('package-lock.json', 'turn_on\n');
+  expect(await ask({ lines: ['turn_\\w+\\(', '!off'] })).toBe(
+    'turn_\\w+\\( !off: 2 lines in 2 files.\n' +
+      '  src/cook.py: cook\n    2: turn_on(180)\n' +
+      '  src/oven.ts: heat\n    2: return turn_on(200);',
+  );
+  const all = await ask({ lines: ['^turn'] });
+  expect(all).not.toContain('secret');
+  expect(all).toContain('in generated files or data: package-lock.json 1 line');
+  expect(await ask({ lines: ['turn'], paths: ['src/*.py'] })).toContain('2 lines in 1 file.');
+  expect(await ask({ lines: ['nowhere'] })).toBe('nowhere: 0 lines in 0 files.');
+  expect(ask({ lines: ['!turn'] })).rejects.toThrow('lines to find');
+
+  write('src/many.ts', 'turn_on(1);\n'.repeat(2_000));
+  const many = await ask({ lines: ['turn_on'] });
+  expect(many.length).toBeLessThan(9_500);
+  expect(many).toContain('2,003 lines in 4 files');
+  expect(many).toContain('Shortened:');
+});
+
+test('a secret is never shown, and packages and submodules are named as such', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('src/oven.ts', 'export function token() {}\n');
+  write('.env', 'KEY=tokenabc123\nOTHER=token\n');
+  write('config/.env.local.ts', "export function token() {\n  return 'abc123';\n}\n");
+  write('dist/oven.js', 'token();\n');
+  write('.gitmodules', '[submodule "pan"]\n');
+  const answer = await ask({ names: ['token'] });
+  expect(answer).not.toContain('abc123');
+  expect(answer).toContain('token: hidden, because the file may hold secrets');
+  expect(answer).toContain('in generated files or data: dist/oven.js 1 line');
+  expect(answer).toContain('Submodules are not read.');
+});
+
+test('three declarations say that the code of the third is missing', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  for (const file of ['a', 'b', 'c']) write(`src/${file}.ts`, 'export function save() {}\n');
+  expect(await ask({ names: ['save'] })).toContain('The code of 1 more is not shown.');
+});
+
+test('lines filter what a question finds too', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('src/oven.ts', 'export function bake() {\n  heatTheOven(200);\n}\n');
+  write('src/pan.ts', 'export function fry() {\n  heatThePan(90);\n}\n');
+  const asked = (lines: string[]) => ask({ question: 'Where do we heat something?', lines });
+  expect(await asked(['Oven'])).toContain('src/oven.ts');
+  expect(await asked(['Oven'])).not.toContain('src/pan.ts');
+  expect(await asked(['!Oven'])).not.toContain('src/oven.ts');
+  expect(await asked(['!Oven'])).toContain('src/pan.ts');
+});
+
 test('files that changed since a revision come first, with their tests', async () => {
   const { write, git, ask } = traced({ colgrep: false });
   write('a-other.ts', "import { shared } from './z-logic.js';\nshared();\n");
@@ -388,7 +444,7 @@ test('a bundle is only counted, and a folder outside Git is refused with the way
   expect(await ask({ names: ['heat'], checkout: at('bin') })).toContain(
     'is no Git checkout. code_trace reads Git repositories. Use Grep here.',
   );
-  expect(ask({})).rejects.toThrow('Give names, a question, or both.');
+  expect(ask({})).rejects.toThrow('Give names, a question, or lines to find.');
   expect(ask({ question: 'x', to: 'y' })).rejects.toThrow('`to` needs names to start from.');
 });
 
@@ -515,7 +571,9 @@ test('an index that is not ready costs only its half of the answer, and a damage
 
   // > Another session that updates the index does not stop this one from reading it.
   writeFileSync(home('busy'), '');
-  expect(await ask({ question: 'ovenState' })).toContain('(found by meaning and by words)');
+  expect(await ask({ question: 'ovenState' })).toContain(
+    '(found by meaning and by words, while the index still lacks the newest changes)',
+  );
   writeFileSync(home('damaged'), '');
   expect(await ask({ question: 'ovenState' })).toContain('ColGREP is still indexing');
   rmSync(home('busy'));

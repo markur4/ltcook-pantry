@@ -30408,7 +30408,7 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
       if (!parsed.success)
         return { problem: "ColGREP answered in a format the pantry cannot read" };
       const known = parsed.data.flatMap(({ unit }) => files.get(baseName(unit.file)) ?? []);
-      return { pieces: [...new Set(known)] };
+      return { pieces: [...new Set(known)], partly: updated === pending };
     }
   };
 }
@@ -34929,6 +34929,7 @@ function classIn(annotation) {
 }
 
 // src/code/repository.ts
+var packages = ["node_modules", ".venv"].map((folder) => `:(exclude,glob)**/${folder}/**`);
 var MOST_NEW_FILES = 200;
 async function readSources(run, place, signal, { paths = [], loose = false } = {}) {
   const options = { signal, timeoutSeconds: 60, maxOutput: 400 * 1024 * 1024 };
@@ -34937,18 +34938,20 @@ async function readSources(run, place, signal, { paths = [], loose = false } = {
   const [tracked, listed] = await Promise.all([read([]), run(place, "git", others, options)]);
   let result = tracked;
   if (result.code > 1 && loose && /not a git repository/i.test(result.stderr))
-    result = await read(["--no-index", "--exclude-standard"]);
+    result = await read(["--no-index", "--exclude-standard"], [...paths, ...packages]);
   if (result.code === 127)
     return { problem: `Git was not found. ${result.searched}` };
-  if (result.code > 1)
+  if (result.code > 1 || result.timedOut)
     return { problem: `Git could not read the files of ${place.directory}.` };
   const sources = sourcesOf(result.stdout);
+  if (listed.timedOut)
+    return { problem: `Git could not list the new files of ${place.directory}.` };
   const added = listed.code === 0 ? listed.stdout.split("\x00").filter(Boolean) : [];
   if (added.length === 0)
     return sources;
   const exact = added.map((file) => `:(literal)${file}`);
   const untracked = await read(["--untracked"], added.length > MOST_NEW_FILES ? paths : exact);
-  if (untracked.code > 1)
+  if (untracked.code > 1 || untracked.timedOut)
     return { problem: `Git could not read the new files of ${place.directory}.` };
   const known = new Set(sources.map(({ file }) => file));
   return [...sources, ...sourcesOf(untracked.stdout).filter(({ file }) => !known.has(file))].sort((a, b) => a.file < b.file ? -1 : 1);
@@ -34968,7 +34971,8 @@ function sourcesOf(output) {
 }
 var holdsSecrets = (file) => /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|[^/]*\.(?:key|pem|p12|pfx))$/i.test(file);
 var LARGEST = 512 * 1024;
-var isGenerated = ({ file, text }) => /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) || text.length > LARGEST || text.length / text.split(`
+var foreign = /(?:^|\/)(?:node_modules|dist|vendor|coverage|__pycache__|\.venv|\.next|\.cache)\//;
+var isGenerated = ({ file, text }) => foreign.test(file) || /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) || text.length > LARGEST || text.length / text.split(`
 `).length >= 300;
 var isWritten = (source) => !holdsSecrets(source.file) && !isGenerated(source);
 var isTest = (file) => /(?:^|\/)(?:tests?|__tests__|specs?)\/|(?:^|\/)test_[^/]+$|(?:^|\/)conftest\.py$|[._-](?:test|spec)\.[^/]+$/.test(file);
@@ -35232,7 +35236,8 @@ function stepsOf(found, view, most) {
 }
 function aboutFile(file, { places, allows, changed }, most) {
   const all = places.imports();
-  const into = all.filter(({ from, to, line }) => to === file && allows(from, line));
+  const importers = all.filter(({ to }) => to === file);
+  const into = importers.filter(({ from, line }) => allows(from, line));
   const out = all.filter(({ from, to }) => from === file && allows(to, 0));
   const size = plural(linesIn(places.textOf(file)), "line");
   const head = `${file} is a file of ${size}. file_inspect shows what it declares.`;
@@ -35257,11 +35262,32 @@ function aboutFile(file, { places, allows, changed }, most) {
       head,
       ...listed("imported by", into.filter(({ from }) => !isTest(from)), "from", level),
       ...listed("imported by tests", into.filter(({ from }) => isTest(from)), "from", level),
-      ...into.length === 0 ? ["No import of it was found."] : [],
+      ...into.length === 0 ? [
+        importers.length === 0 ? "No import of it was found." : "The filter leaves out every import of it."
+      ] : [],
       ...listed("imports from this repository", out, "to", level)
     ];
     if (lengthOf(lines) <= most)
       break;
+  }
+  return lines.join(`
+`);
+}
+function aboutLines(rules, { places, generated }, view, most) {
+  const found = { name: "", definitions: [], places: [...places], elsewhere: [], generated };
+  const files = new Set(places.map(({ file }) => file));
+  const title = `${rules.join(" ")}: ${plural(places.length, "line")} in ${plural(files.size, "file")}.`;
+  const rest = generatedIn(found, view);
+  let lines = [...places.length > 0 ? withCalls(title, places, found, view) : [title], ...rest];
+  for (const [level, note] of [
+    [0, "Shortened: the lines show only their numbers."],
+    [2, notes[2].replace("callers", "functions")],
+    [3, notes[3]],
+    [4, notes[4]]
+  ]) {
+    if (lengthOf(lines) <= most)
+      break;
+    lines = [title, ...byFile(places, found, view, level), ...rest, note];
   }
   return lines.join(`
 `);
@@ -35289,7 +35315,6 @@ function listed(found, spellings, view, level, deep) {
   const unlinked = mayCall.filter(({ file, line }) => !linked.has(`${file}:${line}`));
   const few = level === 0 && called.length + mayCall.length <= WITH_CALL;
   const callers = (title, own) => few ? withCalls(title, own, found, view) : group(title, own);
-  const generated = [...found.generated].filter(([file]) => view.allows(file, 0));
   return [
     `${name}: ${plural(all.size, "line")} in ${plural(files.size, "file")}.` + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
     ...declared2(definitions),
@@ -35309,10 +35334,16 @@ function listed(found, spellings, view, level, deep) {
     ...elsewhere.length > 0 ? [
       `${plural(elsewhere.length, "place")} of something else with this name: ${brief(elsewhere, level)}`
     ] : [],
-    ...generated.length > 0 ? [
-      `in generated files or data: ${generated.slice(0, 10).map(([file, count]) => `${file} ${plural(count, "line")}`).join(", ")}${generated.length > 10 ? `, and ${generated.length - 10} more` : ""}`
-    ] : []
+    ...generatedIn(found, view)
   ];
+}
+function generatedIn({ generated }, view) {
+  const own = [...generated].filter(([file]) => view.allows(file, 0));
+  if (own.length === 0)
+    return [];
+  const shown = own.slice(0, 10).map(([file, count]) => `${file} ${plural(count, "line")}`);
+  const more = own.length > 10 ? `, and ${own.length - 10} more` : "";
+  return [`in generated files or data: ${shown.join(", ")}${more}`];
 }
 var isWord = (name) => /^\p{Lu}?\p{Ll}+$/u.test(name);
 var isOpen = ({ kind, of }, { definitions }) => (kind === "call" || kind === "use") && of === undefined && definitions.length > 0;
@@ -35520,18 +35551,18 @@ function groupBy(items, key) {
   }
   return groups;
 }
-function codeOf(places, targets, most) {
+function codeOf(places, targets, most, total = targets.length) {
   const shown = [];
   let left = most;
   for (const { file, block } of targets) {
     const code = places.code(file);
     if (!code || left < 300)
       break;
-    const text = blockText({ file, text: places.textOf(file), code }, block, left);
+    const text = holdsSecrets(file) ? `${file}:${spanOf(block)} ${block.path}: hidden, because the file may hold secrets` : blockText({ file, text: places.textOf(file), code }, block, left);
     shown.push(text);
     left -= text.length;
   }
-  const missing = targets.length - shown.length;
+  const missing = total - shown.length;
   return [
     ...shown,
     ...missing > 0 ? [`The code of ${missing} more is not shown. file_inspect reads each by its name.`] : []
@@ -35945,6 +35976,25 @@ class Places {
       return to && to !== file ? [{ from: file, to, name: each.name, line: each.line }] : [];
     }));
   }
+  matching(linesIn) {
+    const generated = new Map;
+    const places = [];
+    const written = new Set(this.written);
+    for (const source of this.sources) {
+      const { file } = source;
+      const lines = linesIn(file);
+      if (lines.size === 0)
+        continue;
+      if (!written.has(source)) {
+        generated.set(file, lines.size);
+        continue;
+      }
+      const code = this.code(file);
+      for (const line of lines)
+        places.push({ file, line, kind: "use", inside: code && insideOf(code, line) });
+    }
+    return { places, generated };
+  }
   definitionsOf(name) {
     const known = this.defined.get(name);
     if (known)
@@ -36216,9 +36266,10 @@ class Places {
       way: [{ file: at.file, block: at.block, lines: [], sure: true }]
     }));
     const seen = new Set;
+    let cut = false;
     for (const { at, way } of ways) {
       if (way.length > most)
-        return;
+        break;
       for (const user of this.usersOf(at)) {
         const { file, block } = user;
         if (!block)
@@ -36228,13 +36279,17 @@ class Places {
         if (reached)
           return next;
         const key = `${file}\x00${block.path}\x00${block.start}`;
-        if (seen.has(key) || seen.size > 400)
+        if (seen.has(key))
           continue;
+        if (seen.size > 400) {
+          cut = true;
+          continue;
+        }
         seen.add(key);
         ways.push({ at: { file, block }, way: next });
       }
     }
-    return;
+    return cut ? "cut" : undefined;
   }
 }
 var insideOf = (code, line) => blockAt(code, line, ({ kind }) => kind === "test") ?? blockAt(code, line, ({ kind }) => kind !== "field");
@@ -36417,13 +36472,14 @@ class SimilarPlaces {
     sources
   }, question, {
     named,
+    holds,
     most,
     signal
   }) {
     const { pieces, words } = this.read(sources);
     const asked = [place, repository, pieces, question, Math.min(pieces.length, ASKED)];
     const byMeaning = await this.colgrep.similar(...asked, signal);
-    const open = (piece) => !named?.(piece.text);
+    const open = (piece) => holds(piece) && !named?.(piece.text);
     const ranked = alternate("pieces" in byMeaning ? byMeaning.pieces.filter(open) : [], words.rank(question).filter(open));
     const withName = new Set(named ? sources.filter(({ text }) => named(text)).map(({ file }) => file) : []);
     const best = onePerFile(ranked);
@@ -36433,7 +36489,7 @@ class SimilarPlaces {
     const found = [...all.filter((each) => !late(each)), ...all.filter(late)].slice(0, most);
     return {
       best: found.map((piece) => ({ piece, lines: words.telling(piece, question, LINES) })),
-      how: "pieces" in byMeaning ? "by meaning and by words" : `by words only, because ${byMeaning.problem}`
+      how: "pieces" in byMeaning ? `by meaning and by words${byMeaning.partly ? ", while the index still lacks the newest changes" : ""}` : `by words only, because ${byMeaning.problem}`
     };
   }
   byWords(sources, text, most) {
@@ -36483,6 +36539,8 @@ function spellingsOf(sources, name) {
       if (form === name)
         continue;
       if (wordsIn(form).join(" ") !== words) {
+        if (holdsSecrets(file))
+          continue;
         found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
         continue;
       }
@@ -36504,6 +36562,7 @@ var CODE = 6000;
 var SIMILAR = { withName: 12, withoutName: 8 };
 var MORE = 14;
 var WITH_LINKS = 4;
+var PATIENCE2 = 3000;
 var FARTHEST = 8;
 
 class Refusal extends Error {
@@ -36545,9 +36604,10 @@ class Tracer {
       return sources.problem;
     const missing = changed === undefined;
     const places = new Places(sources, this.reader, `${place.distro ?? ""}\x00${root}`);
+    const { allows, matching, holds } = filterOf(places, asked);
     const view = {
       places,
-      allows: filterOf(places, asked),
+      allows,
       changed: withTests(sources, changed ?? new Set),
       steps: asked.steps ?? (asked.follow ? 2 : 1),
       follow: asked.follow ?? "callers"
@@ -36561,11 +36621,22 @@ class Tracer {
     if (to !== undefined)
       for (const name of names)
         parts.push(wayText(places, name, to));
+    if (names.length === 0 && question === undefined)
+      parts.push(aboutLines(asked.lines ?? [], places.matching(matching), view, LISTS));
     if (question !== undefined) {
       const remote = await this.run(top, "git", ["config", "--get", "remote.origin.url"], options);
       const repository = remote.stdout.trim() || shared;
-      parts.push(await this.aboutQuestion(question, names, { top, repository, sources, view, signal }));
+      parts.push(await this.aboutQuestion(question, names, {
+        top,
+        repository,
+        sources,
+        view,
+        holds,
+        signal
+      }));
     }
+    if (sources.some(({ file }) => file === ".gitmodules"))
+      parts.push("Submodules are not read. Name one with checkout.");
     return parts.join(`
 
 `);
@@ -36595,10 +36666,11 @@ ${aboutName(found, undefined, view, most)}`;
     const text = aboutName(found, spellings, view, Math.floor(LISTS / count));
     const most = Math.floor(CODE / count);
     const own = definitions.filter(({ file }) => !isTest(file));
-    const targets = code === "none" ? [] : (own.length > 0 ? own : definitions).slice(0, 2);
+    const ranked = code === "none" ? [] : own.length > 0 ? own : definitions;
+    const targets = ranked.slice(0, 2);
     const users = code === "callers" ? this.callers(view, targets) : [];
     const shown = [
-      ...codeOf(view.places, targets, most),
+      ...codeOf(view.places, targets, most, ranked.length),
       ...codeOf(view.places, users, users.length > 0 ? Math.floor(LISTS / count) : 0)
     ];
     return [text, ...shown].join(`
@@ -36609,12 +36681,13 @@ ${aboutName(found, undefined, view, most)}`;
     return targets.flatMap((target) => places.usersOf(target)).flatMap(({ file, block, lines }) => block && lines.some((line) => allows(file, line)) ? [{ file, block }] : []);
   }
   async aboutQuestion(question, names, repository) {
-    const { top, sources, view, signal } = repository;
+    const { top, sources, view, holds, signal } = repository;
     const patterns = names.map(patternOf);
     const named = (text) => patterns.some((pattern) => text.search(pattern) >= 0);
     const searched = sources.filter(({ file }) => view.allows(file, 0));
     const { best, how } = await this.similar.find({ place: top, repository: repository.repository, sources: searched }, [...names, question].join(". "), {
       ...names.length > 0 ? { named } : {},
+      holds,
       most: names.length > 0 ? SIMILAR.withName : SIMILAR.withoutName + MORE,
       signal
     });
@@ -36674,29 +36747,57 @@ function filterOf(places, { paths, lines = [] }) {
       throw new Refusal(`lines: "${rule}" is no regular expression. Write \\ before . ( [ and the like.`);
     }
   });
-  const wanted = rules.filter(({ out }) => !out);
-  const texts = new Map;
-  return (file, line) => {
+  let left = PATIENCE2;
+  const kept = new Map;
+  const fitting = (file) => {
+    const known = kept.get(file);
+    if (known)
+      return known;
+    const start = performance.now();
+    const own = fittingLines(rules, places.textOf(file), left);
+    left -= performance.now() - start;
+    kept.set(file, own);
+    return own;
+  };
+  const allows = (file, line) => {
     if (!inPath(file))
       return false;
     if (rules.length === 0 || line === 0)
       return true;
-    const own = texts.get(file) ?? places.textOf(file).split(`
-`);
-    texts.set(file, own);
-    const text = (own[line - 1] ?? "").slice(0, 2000);
-    const fits = ({ pattern }) => matches(pattern, text);
-    return !rules.some((rule) => rule.out && fits(rule)) && (wanted.length === 0 || wanted.some(fits));
+    const { wanted, out } = fitting(file);
+    return wanted.has(line) && !out.has(line);
+  };
+  return {
+    allows,
+    matching: (file) => new Set(inPath(file) ? [...fitting(file).wanted].filter((line) => allows(file, line)) : []),
+    holds: ({ file, line, end }) => {
+      if (rules.length === 0)
+        return true;
+      const { wanted, out } = fitting(file);
+      const within = (each) => line <= each && each <= end;
+      return [...wanted].some(within) && ![...out].some(within);
+    }
   };
 }
+var script2 = `[false, true].map((out) => {
+  const own = rules.filter((rule) => rule.out === out);
+  const all = !out && own.length === 0;
+  return texts.flatMap((text, at) =>
+    all || own.some(({ pattern }) => pattern.test(text)) ? [at + 1] : [],
+  );
+})`;
 var sandbox = createContext({});
-function matches(pattern, text) {
-  sandbox.pattern = pattern;
-  sandbox.text = text;
+function fittingLines(rules, text, milliseconds) {
+  sandbox.rules = rules;
+  sandbox.texts = text.split(`
+`).map((line) => line.slice(0, 2000));
   try {
-    return runInContext("pattern.test(text)", sandbox, { timeout: 1000 });
+    const timeout = Math.max(1, Math.ceil(milliseconds));
+    const [wanted, out] = runInContext(script2, sandbox, { timeout });
+    return { wanted: new Set(wanted), out: new Set(out) };
   } catch {
-    throw new Refusal(`lines: ${pattern.source} takes too long. Write it without nested repetition.`);
+    const own = rules.map(({ pattern }) => pattern.source).join(" ");
+    throw new Refusal(`lines: ${own} takes too long. Write it without nested repetition, or name a part with paths.`);
   }
 }
 function wayText(places, from, to) {
@@ -36704,10 +36805,14 @@ function wayText(places, from, to) {
   const missing = [from, to].filter((_, at) => [start, end][at].length === 0);
   if (missing.length > 0)
     return `No way from ${from} to ${to}: nothing declares ${missing.join(" or ")}.`;
-  const forth = places.way(start, end, FARTHEST);
-  const way = forth ?? places.way(end, start, FARTHEST);
-  if (!way)
-    return `No calls lead from ${from} to ${to} or back within ${FARTHEST} steps. A call through a variable or a framework is not seen.`;
+  const found = places.way(start, end, FARTHEST);
+  const forth = Array.isArray(found) ? found : undefined;
+  const back = forth ?? places.way(end, start, FARTHEST);
+  const way = Array.isArray(back) ? back : undefined;
+  if (!way) {
+    const cut = found === "cut" || back === "cut";
+    return `No calls lead from ${from} to ${to} or back within ${FARTHEST} steps. A call through a variable or a framework is not seen.` + (cut ? " The search stopped after many functions, so a longer way may exist." : "");
+  }
   return [
     forth ? `How ${from} reaches ${to}:` : `${from} does not reach ${to}, but ${to} reaches ${from}:`,
     ...way.map(({ file, block, lines, sure }, at) => {
@@ -36724,11 +36829,14 @@ function linksOf(places, target) {
   const users = places.usersOf(target);
   const calls = places.callsOf(target);
   const shown = (links) => links.slice(0, 5).join(", ") + (links.length > 5 ? `, and ${links.length - 5} more` : "");
+  const mark = (sure) => sure ? "" : "?";
   return [
     ...users.length > 0 ? [
-      `  called by ${shown(users.map(({ file, block }) => `${block?.path ?? "top level"} ${file}`))}`
+      `  called by ${shown(users.map(({ file, block, sure }) => `${block?.path ?? "top level"}${mark(sure)} ${file}`))}`
     ] : [],
-    ...calls.length > 0 ? [`  calls ${shown(calls.map(({ file, block }) => `${block.path} ${file}:${block.start}`))}`] : []
+    ...calls.length > 0 ? [
+      `  calls ${shown(calls.map(({ file, block, sure }) => `${block.path}${mark(sure)} ${file}:${block.start}`))}`
+    ] : []
   ];
 }
 
@@ -36742,19 +36850,17 @@ var input = strictObject({
   to: text.max(200).optional().describe("Show by which calls each name reaches this one."),
   code: _enum(["definition", "callers", "none"]).optional().describe("Whose code to show. `callers` adds theirs. Defaults to `definition`."),
   paths: array(text).min(1).max(12).optional().describe("List only places in these globs, such as `src/**`. `!tests/**` leaves out."),
-  lines: array(text.max(500)).min(1).max(12).optional().describe("List only places whose line matches a regular expression. `!` leaves out."),
+  lines: array(text.max(500)).min(1).max(12).optional().describe("List only places whose line matches a regular expression. `!` leaves out. Without names " + "and question, list every line that matches, with the function around it."),
   base: text.optional().describe("List files first that changed since this revision."),
   checkout: text.optional().describe("Absolute path of another checkout or worktree.")
-}).refine(({ names, question }) => names !== undefined || question !== undefined, {
-  message: "Give names, a question, or both."
-}).refine(({ names, to }) => to === undefined || names !== undefined, {
+}).refine(({ names, question, lines = [] }) => names !== undefined || question !== undefined || lines.some((line) => !line.startsWith("!")), { message: "Give names, a question, or lines to find." }).refine(({ names, to }) => to === undefined || names !== undefined, {
   message: "`to` needs names to start from."
 });
 function createCodeTraceTool(run, colgrep = createColgrep(run)) {
   const tracer = new Tracer(run, colgrep);
   return {
     name: "code_trace",
-    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, mentions in documents, other " + "spellings, and what it calls. Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it finds code whose name you do not " + "know. The list is complete, so no second search is needed. It reads Git repositories, " + "and follows imports in Python, JavaScript and TypeScript. For one exact line or a " + "regular expression, use Grep.",
+    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, mentions in documents, other " + "spellings, and what it calls. Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it finds code whose name you do not " + "know. The list is complete, so no second search is needed. It reads Git repositories, " + "and follows imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
@@ -38039,8 +38145,8 @@ function named(source, name, most) {
   const listed = (found) => [...new Set(found.map((block) => `${block.path} ${spanOf(block)}`))].join(", ");
   const close = source.code.blocks.filter((block) => block.name.toLowerCase().includes(own));
   const top = source.code.blocks.filter(({ path, name: each, kind }) => path === each && kind !== "test");
-  const hint = close.length > 0 ? `Close to it: ${listed(close.slice(0, 20))}.` : `It has ${listed(top.slice(0, 40))}.`;
-  return `${source.file} declares nothing named ${name}. ${top.length + close.length > 0 ? hint : ""} To find ${name} elsewhere, use code_trace.`.replace("  ", " ");
+  const hint = close.length > 0 ? ` Close to it: ${listed(close.slice(0, 20))}.` : top.length > 0 ? ` It has ${listed(top.slice(0, 40))}.` : "";
+  return `${source.file} declares nothing named ${name}.${hint} To find ${name} elsewhere, use code_trace.`;
 }
 
 class FolderReader {

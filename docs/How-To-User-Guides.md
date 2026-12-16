@@ -464,10 +464,13 @@ in generated files or data: plugin/server/pantry.mjs 6 lines
 | Code whose name you do not know | `question: "Where are old worktrees cleaned up?"` |
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
 | Only a part of the repository | `paths: ["src/**"]`, or `["!tests/**"]` to leave tests out |
+| Every line that matches a regular expression, with the function around it | `lines: ["timeout\\s*=\\s*\\d+"]` alone |
+| Only places whose line has or lacks a text | `names` and `lines: ["await", "!test"]` |
 | Files first that a branch changed | `base: "origin/main"` |
 
-- **A `?` behind a caller** means that the code does not say which function of that name is meant.
-- **For one exact line** or a regular expression, Grep is shorter.
+- **`may be called by`**, or a `?` behind a place, means that the code does not say which function of that
+  name is meant.
+- **For one exact line**, Grep is shorter.
 - **Search by meaning** needs `colgrep` on the `PATH`
   ([requirements](References.md#requirements)). Without it, a question is answered by its words, and
   the answer says so.

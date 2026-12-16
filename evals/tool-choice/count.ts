@@ -371,7 +371,7 @@ export function report(calls: Call[], long = 10_000): string {
     table(
       ['What', 'Calls'],
       [
-        ...['repo_env_overview', 'web_content', 'web_verify'].map((tool) => [
+        ...['code_trace', 'repo_env_overview', 'web_content', 'web_verify'].map((tool) => [
           `\`${tool}\``,
           calls.filter((call) => pantryTool(call.tool) === tool).length,
         ]),

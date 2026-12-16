@@ -54,13 +54,18 @@ const input = z
       .min(1)
       .max(12)
       .optional()
-      .describe('List only places whose line matches a regular expression. `!` leaves out.'),
+      .describe(
+        'List only places whose line matches a regular expression. `!` leaves out. Without names ' +
+          'and question, list every line that matches, with the function around it.',
+      ),
     base: text.optional().describe('List files first that changed since this revision.'),
     checkout: text.optional().describe('Absolute path of another checkout or worktree.'),
   })
-  .refine(({ names, question }) => names !== undefined || question !== undefined, {
-    message: 'Give names, a question, or both.',
-  })
+  .refine(
+    ({ names, question, lines = [] }) =>
+      names !== undefined || question !== undefined || lines.some((line) => !line.startsWith('!')),
+    { message: 'Give names, a question, or lines to find.' },
+  )
   .refine(({ names, to }) => to === undefined || names !== undefined, {
     message: '`to` needs names to start from.',
   });
@@ -76,8 +81,7 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
       'function, to find who uses something before you change or rename it, or, with `steps`, to ' +
       'follow a flow up to the commands and routes where it starts. With only a `question`, it finds code whose name you do not ' +
       'know. The list is complete, so no second search is needed. It reads Git repositories, ' +
-      'and follows imports in Python, JavaScript and TypeScript. For one exact line or a ' +
-      'regular expression, use Grep.',
+      'and follows imports in Python, JavaScript and TypeScript. For one exact line, use Grep.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
     alwaysVisible: true,

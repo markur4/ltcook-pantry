@@ -70,7 +70,8 @@ function stepsOf(found: Found, view: View, most: number): string[] {
 /** Which files import a file, and what it imports from others of the repository. */
 export function aboutFile(file: string, { places, allows, changed }: View, most: number): string {
   const all = places.imports();
-  const into = all.filter(({ from, to, line }) => to === file && allows(from, line));
+  const importers = all.filter(({ to }) => to === file);
+  const into = importers.filter(({ from, line }) => allows(from, line));
   const out = all.filter(({ from, to }) => from === file && allows(to, 0));
   const size = plural(linesIn(places.textOf(file)), 'line');
   const head = `${file} is a file of ${size}. file_inspect shows what it declares.`;
@@ -105,10 +106,40 @@ export function aboutFile(file: string, { places, allows, changed }: View, most:
         'from',
         level,
       ),
-      ...(into.length === 0 ? ['No import of it was found.'] : []),
+      ...(into.length === 0
+        ? [
+            importers.length === 0
+              ? 'No import of it was found.'
+              : 'The filter leaves out every import of it.',
+          ]
+        : []),
       ...listed('imports from this repository', out, 'to', level),
     ];
     if (lengthOf(lines) <= most) break;
+  }
+  return lines.join('\n');
+}
+
+/** Every line that fits the expressions, with its text as long as that fits. */
+export function aboutLines(
+  rules: readonly string[],
+  { places, generated }: Pick<Found, 'places' | 'generated'>,
+  view: View,
+  most: number,
+): string {
+  const found = { name: '', definitions: [], places: [...places], elsewhere: [], generated };
+  const files = new Set(places.map(({ file }) => file));
+  const title = `${rules.join(' ')}: ${plural(places.length, 'line')} in ${plural(files.size, 'file')}.`;
+  const rest = generatedIn(found, view);
+  let lines = [...(places.length > 0 ? withCalls(title, places, found, view) : [title]), ...rest];
+  for (const [level, note] of [
+    [0, 'Shortened: the lines show only their numbers.'],
+    [2, notes[2].replace('callers', 'functions')],
+    [3, notes[3]],
+    [4, notes[4]],
+  ] as const) {
+    if (lengthOf(lines) <= most) break;
+    lines = [title, ...byFile(places, found, view, level), ...rest, note];
   }
   return lines.join('\n');
 }
@@ -154,7 +185,6 @@ function listed(
   const few = level === 0 && called.length + mayCall.length <= WITH_CALL;
   const callers = (title: string, own: readonly Place[]) =>
     few ? withCalls(title, own, found, view) : group(title, own);
-  const generated = [...found.generated].filter(([file]) => view.allows(file, 0));
 
   return [
     `${name}: ${plural(all.size, 'line')} in ${plural(files.size, 'file')}.` +
@@ -188,15 +218,16 @@ function listed(
           `${plural(elsewhere.length, 'place')} of something else with this name: ${brief(elsewhere, level)}`,
         ]
       : []),
-    ...(generated.length > 0
-      ? [
-          `in generated files or data: ${generated
-            .slice(0, 10)
-            .map(([file, count]) => `${file} ${plural(count, 'line')}`)
-            .join(', ')}${generated.length > 10 ? `, and ${generated.length - 10} more` : ''}`,
-        ]
-      : []),
+    ...generatedIn(found, view),
   ];
+}
+
+function generatedIn({ generated }: Found, view: View): string[] {
+  const own = [...generated].filter(([file]) => view.allows(file, 0));
+  if (own.length === 0) return [];
+  const shown = own.slice(0, 10).map(([file, count]) => `${file} ${plural(count, 'line')}`);
+  const more = own.length > 10 ? `, and ${own.length - 10} more` : '';
+  return [`in generated files or data: ${shown.join(', ')}${more}`];
 }
 
 /** A word of everyday language, which documents use for other things too. */
@@ -482,22 +513,29 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
 
 // -- Code
 
-/** The code of declarations, or of the functions that call them. */
+/**
+ * The code of declarations, or of the functions that call them. `total` counts all that the
+ * answer names, so that those beyond `targets` are said to be left out too.
+ */
 export function codeOf(
   places: Places,
   targets: readonly { file: string; block: Block }[],
   most: number,
+  total = targets.length,
 ): string[] {
   const shown: string[] = [];
   let left = most;
   for (const { file, block } of targets) {
     const code = places.code(file);
     if (!code || left < 300) break;
-    const text = blockText({ file, text: places.textOf(file), code }, block, left);
+    // > Files that often hold secrets show their line numbers only, as `mentions` does.
+    const text = holdsSecrets(file)
+      ? `${file}:${spanOf(block)} ${block.path}: hidden, because the file may hold secrets`
+      : blockText({ file, text: places.textOf(file), code }, block, left);
     shown.push(text);
     left -= text.length;
   }
-  const missing = targets.length - shown.length;
+  const missing = total - shown.length;
   return [
     ...shown,
     ...(missing > 0

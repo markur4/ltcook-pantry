@@ -1,5 +1,5 @@
 /** Finds a name in its other spellings, and the longer names that contain it. */
-import type { Source } from '../code/repository.js';
+import { holdsSecrets, type Source } from '../code/repository.js';
 import { lineCounter } from '../code/code.js';
 import { wordsIn } from './keywords.js';
 
@@ -36,6 +36,8 @@ export function spellingsOf(sources: readonly Source[], name: string): Spellings
         .replace(/^-+|-+$/g, '');
       if (form === name) continue;
       if (wordsIn(form).join(' ') !== words) {
+        // > A longer word in such a file can be the secret itself.
+        if (holdsSecrets(file)) continue;
         found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
         continue;
       }

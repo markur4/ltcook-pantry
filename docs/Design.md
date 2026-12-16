@@ -638,9 +638,13 @@ place in the pantry are in the
 | --- | --- |
 | Outline through the program `brief`, at most 12 files of 32 KB each, without lines | Every file of a folder, with lines. Parsers for JavaScript, TypeScript and Python. The other languages are read by their lines, which is less exact |
 | Locate: up to four names, three places per kind | Up to eight names, every place |
-| Modes `hybrid`, `semantic`, `exact` and `literal` | `names` or `question` |
+| Modes `hybrid`, `semantic`, `exact`, `literal` and `regex` | `names`, `question`, or `lines` alone for a regular expression |
+| Four fields of text and regular expressions to include or exclude | `lines`, where `!` leaves out. JavaScript's regular expressions with a time limit, in place of RE2 |
+| A limit for the number of results | The answer has a fixed size, and gives up details before places |
+| A connection is an import, a re-export, a wrapper, a call or a shared text | A wrapper is shown as a call, and a shared text as the list of its places |
+| Folders such as `dist` and `node_modules`, and files that often hold secrets, are left out | They are counted, and secrets show no text. `build` and `target` are read when Git tracks them |
+| Refuses an answer when a file changes during the call | Reads all files at once, and does not check again |
 | Locate opens the code around a line | `file_inspect` with `around` |
-| Filter by text, paths and regular expressions | `paths` and `lines`, where `!` leaves out |
 | Trace shows the code of every place | The code of the definition, and that of the callers on request |
 | Up to three steps down, in JavaScript and TypeScript | Up to eight steps up or down, also in Python |
 | Structured data | Text. A program can no longer read the fields |

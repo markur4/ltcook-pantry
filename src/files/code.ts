@@ -64,12 +64,11 @@ function named(source: CodeFile, name: string, most: number): string {
   );
   const hint =
     close.length > 0
-      ? `Close to it: ${listed(close.slice(0, 20))}.`
-      : `It has ${listed(top.slice(0, 40))}.`;
-  return `${source.file} declares nothing named ${name}. ${top.length + close.length > 0 ? hint : ''} To find ${name} elsewhere, use code_trace.`.replace(
-    '  ',
-    ' ',
-  );
+      ? ` Close to it: ${listed(close.slice(0, 20))}.`
+      : top.length > 0
+        ? ` It has ${listed(top.slice(0, 40))}.`
+        : '';
+  return `${source.file} declares nothing named ${name}.${hint} To find ${name} elsewhere, use code_trace.`;
 }
 
 /** What the code files of a folder declare. */

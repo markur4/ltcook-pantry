@@ -406,7 +406,7 @@ lines by what they are:
 For JavaScript, TypeScript and Python it follows the imports, also through files that only pass
 a name on, and it uses the class of a variable where the code names it. So it can leave out
 a function of the same name elsewhere. Where the code does not say what `x.save()` means,
-the line gets a `?`. With `steps` it goes on to the callers of the callers.
+the place stands under `may be called by`, or it gets a `?`. With `steps` it goes on to the callers of the callers.
 
 The list has every place. Where it would get too long, entries give up details, and the answer
 counts what it shortened. An agent therefore does not need a second search to be sure.

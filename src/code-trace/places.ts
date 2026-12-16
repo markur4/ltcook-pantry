@@ -102,6 +102,26 @@ export class Places {
     );
   }
 
+  /** Every line that a search of its own found, with the function around it. */
+  matching(linesIn: (file: string) => ReadonlySet<number>): Pick<Found, 'places' | 'generated'> {
+    const generated = new Map<string, number>();
+    const places: Place[] = [];
+    const written = new Set(this.written);
+    for (const source of this.sources) {
+      const { file } = source;
+      const lines = linesIn(file);
+      if (lines.size === 0) continue;
+      if (!written.has(source)) {
+        generated.set(file, lines.size);
+        continue;
+      }
+      const code = this.code(file);
+      for (const line of lines)
+        places.push({ file, line, kind: 'use', inside: code && insideOf(code, line) });
+    }
+    return { places, generated };
+  }
+
   /** Everything that declares a name such as `save` or `Order.save`. */
   definitionsOf(name: string): Definition[] {
     const known = this.defined.get(name);
@@ -403,15 +423,23 @@ export class Places {
     return [...links.values()];
   }
 
-  /** The shortest way on which one declaration reaches another by calls. */
-  way(from: readonly Definition[], to: readonly Definition[], most: number): Link[] | undefined {
+  /**
+   * The shortest way on which one declaration reaches another by calls. `cut` says that the
+   * search stopped after too many declarations, so that a longer way may exist.
+   */
+  way(
+    from: readonly Definition[],
+    to: readonly Definition[],
+    most: number,
+  ): Link[] | 'cut' | undefined {
     const ways: { at: Definition; way: Link[] }[] = to.map((at) => ({
       at,
       way: [{ file: at.file, block: at.block, lines: [], sure: true }],
     }));
     const seen = new Set<string>();
+    let cut = false;
     for (const { at, way } of ways) {
-      if (way.length > most) return undefined;
+      if (way.length > most) break;
       for (const user of this.usersOf(at)) {
         const { file, block } = user;
         if (!block) continue;
@@ -422,12 +450,16 @@ export class Places {
         );
         if (reached) return next;
         const key = `${file}\0${block.path}\0${block.start}`;
-        if (seen.has(key) || seen.size > 400) continue;
+        if (seen.has(key)) continue;
+        if (seen.size > 400) {
+          cut = true;
+          continue;
+        }
         seen.add(key);
         ways.push({ at: { file, block }, way: next });
       }
     }
-    return undefined;
+    return cut ? 'cut' : undefined;
   }
 }
 

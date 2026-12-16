@@ -26,6 +26,7 @@ export class SimilarPlaces {
   /**
    * @param named Tells whether a text has the name that is already known. Such places are left
    * out, and files without the name come first, because the others are found anyway.
+   * @param holds Tells whether the filters of the question let a piece through.
    */
   async find(
     {
@@ -36,14 +37,20 @@ export class SimilarPlaces {
     question: string,
     {
       named,
+      holds,
       most,
       signal,
-    }: { named?: (text: string) => boolean; most: number; signal: AbortSignal },
+    }: {
+      named?: (text: string) => boolean;
+      holds: (piece: Piece) => boolean;
+      most: number;
+      signal: AbortSignal;
+    },
   ): Promise<Similar> {
     const { pieces, words } = this.read(sources);
     const asked = [place, repository, pieces, question, Math.min(pieces.length, ASKED)] as const;
     const byMeaning = await this.colgrep.similar(...asked, signal);
-    const open = (piece: Piece) => !named?.(piece.text);
+    const open = (piece: Piece) => holds(piece) && !named?.(piece.text);
     const ranked = alternate(
       'pieces' in byMeaning ? byMeaning.pieces.filter(open) : [],
       words.rank(question).filter(open),
@@ -61,7 +68,7 @@ export class SimilarPlaces {
       best: found.map((piece) => ({ piece, lines: words.telling(piece, question, LINES) })),
       how:
         'pieces' in byMeaning
-          ? 'by meaning and by words'
+          ? `by meaning and by words${byMeaning.partly ? ', while the index still lacks the newest changes' : ''}`
           : `by words only, because ${byMeaning.problem}`,
     };
   }

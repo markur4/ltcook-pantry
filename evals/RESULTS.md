@@ -53,9 +53,9 @@ tools returned.
 **Against a compiler.** TypeScript's language service named 1,808 references to 400 declarations of LTCook
 Classic. `code_trace` found 1,641 of them with certainty and marked 153 with `?`. It took 12 for another thing
 of the same name, and gave 2 to another function with that name. No line was missing from the answers.
-The other way round, 104 of 1,759 certain lines were not in the compiler's list. The 17 that were looked at are
-real uses, mostly imports of packages that were not built in this checkout, so the compiler could not follow
-them.
+The other way round, the tool called 1,759 lines certain. 14 of them also declare the name, and the count above leaves
+those out. 104 are not in the compiler's list. The 17 that were looked at are real uses, mostly imports of packages that were
+not built in this checkout, so the compiler could not follow them.
 
 **Files that never contain the name.** The ten renames of the [next section](#one-search-for-a-name-and-its-other-words-2026-12-15),
 asked again with `bun evals/code-trace/renames.ts`, gave the same result as `code_search`. With only the name, the list of

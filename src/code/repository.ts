@@ -13,6 +13,9 @@ export interface Problem {
   problem: string;
 }
 
+/** Installed packages, which outside of a repository no ignore rule leaves out. */
+const packages = ['node_modules', '.venv'].map((folder) => `:(exclude,glob)**/${folder}/**`);
+
 /** With more new files than this, one command reads them together with all others. */
 const MOST_NEW_FILES = 200;
 
@@ -40,15 +43,19 @@ export async function readSources(
   const [tracked, listed] = await Promise.all([read([]), run(place, 'git', others, options)]);
   let result = tracked;
   if (result.code > 1 && loose && /not a git repository/i.test(result.stderr))
-    result = await read(['--no-index', '--exclude-standard']);
+    result = await read(['--no-index', '--exclude-standard'], [...paths, ...packages]);
   if (result.code === 127) return { problem: `Git was not found. ${result.searched}` };
-  if (result.code > 1) return { problem: `Git could not read the files of ${place.directory}.` };
+  // > A command that ran out of time ends with code 1 on some hosts, so its output is not whole.
+  if (result.code > 1 || result.timedOut)
+    return { problem: `Git could not read the files of ${place.directory}.` };
   const sources = sourcesOf(result.stdout);
+  if (listed.timedOut)
+    return { problem: `Git could not list the new files of ${place.directory}.` };
   const added = listed.code === 0 ? listed.stdout.split('\0').filter(Boolean) : [];
   if (added.length === 0) return sources;
   const exact = added.map((file) => `:(literal)${file}`);
   const untracked = await read(['--untracked'], added.length > MOST_NEW_FILES ? paths : exact);
-  if (untracked.code > 1)
+  if (untracked.code > 1 || untracked.timedOut)
     return { problem: `Git could not read the new files of ${place.directory}.` };
   const known = new Set(sources.map(({ file }) => file));
   return [...sources, ...sourcesOf(untracked.stdout).filter(({ file }) => !known.has(file))].sort(
@@ -76,8 +83,12 @@ export const holdsSecrets = (file: string) =>
 /** Generated files and data would crowd out what people wrote. */
 const LARGEST = 512 * 1024;
 
-/** Whether a program probably wrote a file, such as a bundle, a lock file or data. */
+/** LTCook left out `build` and `target` too, but people also write code in such folders. */
+const foreign = /(?:^|\/)(?:node_modules|dist|vendor|coverage|__pycache__|\.venv|\.next|\.cache)\//;
+
+/** Whether a program or somebody else probably wrote a file, such as a bundle or a lock file. */
 export const isGenerated = ({ file, text }: Source): boolean =>
+  foreign.test(file) ||
   /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) ||
   text.length > LARGEST ||
   text.length / text.split('\n').length >= 300;
