@@ -1016,9 +1016,10 @@ place in the pantry are in the
 
 ### Check the plugin in a real Codex, without a model
 
-- **Context:** The tests give the server what Codex is expected to send. On Windows, Codex
-  named a project on drive `C:` through WSL, and `dev_routines_list` could read nothing there.
-  No test ran on Windows, and none started Codex.
+- **Context:** The tests give the server what Codex is expected to send. In Codex 0.178 on
+  Windows, an agent named a project on drive `C:` through WSL, and version 0.23.0 of the pantry
+  could read nothing there. Version 0.23.1 [reads such a
+  project](#run-git-where-the-repository-lives). No test ran on Windows, and none started Codex.
 - **Decision:** `just check-codex` installs the plugin in an empty Codex home and calls a tool
   through Codex's app server, which the desktop app uses too. From WSL it also runs with the
   Codex app on Windows. `bun test` leaves it out.
@@ -1026,15 +1027,15 @@ place in the pantry are in the
   nothing and gives the same answer each time. An update of Codex can break it, and that should
   not stop the tests of the pantry itself.
 - **Trade-offs:** The app server is experimental, so the check may need a repair. Somebody has
-  to start it, because the repository has no hosted CI. The check keeps Codex
-  off the internet, because a download in the background sometimes held its temporary folder.
+  to start it, because the repository has no hosted CI. The check sends Codex's HTTPS traffic to
+  a proxy that listens nowhere, because a background download once kept its temporary folder in use.
 - **Alternatives:**
   1. `codex exec` with a model. It would also show which tool an agent chooses, but it needs a
      login, uses the plan and has to run several times, because the answers differ.
   2. More tests with invented Codex messages. They cannot show what Codex really sends.
 - **Evidence:** With the reading of Windows drives taken out again, only the project on the
   Windows drive failed. Without the capability that asks Codex for its folder, every project
-  failed. The runs used Codex 0.171 on Linux and 0.178 on Windows.
+  failed. The runs used Codex 0.171.0 on Linux and 0.178.0-alpha.5 on Windows.
 
 ### Count tool choices in session logs
 

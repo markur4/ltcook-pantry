@@ -58,9 +58,18 @@ function connect(program: string, args: string[], env = process.env) {
         send({ id, method, params });
       }),
     stop: () => {
-      if (child.exitCode !== null) return;
-      if (windows) spawnSync('taskkill', ['/pid', `${child.pid}`, '/t', '/f']);
-      else process.kill(-child.pid!, 'SIGKILL');
+      // > On Windows, a process id that has exited may belong to another program by now.
+      if (windows) {
+        if (child.exitCode === null) spawnSync('taskkill', ['/pid', `${child.pid}`, '/t', '/f']);
+        return;
+      }
+      // > The group keeps its id while any of its programs runs, so this also reaches programs
+      // > that stayed in the group after the app exited.
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // > No program of the group runs any more.
+      }
     },
   };
 }
@@ -98,8 +107,9 @@ test('the plugin works in Codex', async (t) => {
   mkdirSync(env.CODEX_HOME);
   for (const part of ['.claude-plugin', 'plugin'])
     cpSync(path.join(checkout, part), path.join(base, 'pantry', part), { recursive: true });
+  // > A command that hangs would otherwise skip the cleanup above.
   const run = (...args: string[]) =>
-    execFileSync(codex, args, { env, encoding: 'utf8', stdio: 'pipe' }).trim();
+    execFileSync(codex, args, { env, encoding: 'utf8', stdio: 'pipe', timeout: 120_000 }).trim();
   t.diagnostic(`${run('--version')} on ${process.platform}`);
   run('plugin', 'marketplace', 'add', path.join(base, 'pantry'));
   run('plugin', 'add', 'pantry@ltcook-pantry');
@@ -114,7 +124,9 @@ test('the plugin works in Codex', async (t) => {
   await t.test('it offers every skill of the plugin', async () => {
     const { data } = await app.ask('skills/list', { cwds: [local] });
     const offered = data[0].skills.map(({ name }: { name: string }) => name);
-    for (const skill of readdirSync(path.join(checkout, 'plugin', 'skills')))
+    const skills = readdirSync(path.join(checkout, 'plugin', 'skills'));
+    assert(skills.length > 0, 'The plugin has no skills, so the comparison proves nothing.');
+    for (const skill of skills)
       assert(offered.includes(`pantry:${skill}`), `${skill} is not among ${offered.join(', ')}`);
   });
 
@@ -125,6 +137,7 @@ test('the plugin works in Codex', async (t) => {
     await server.ask('initialize', { ...client, protocolVersion, capabilities: {} });
     server.tell('notifications/initialized');
     const { tools } = await server.ask('tools/list');
+    assert(tools.length > 0, 'The server offers no tools, so the comparison proves nothing.');
     const { data } = await app.ask('mcpServerStatus/list');
     const pantry = data.find(({ name }: { name: string }) => name === 'pantry');
     assert.deepEqual(
