@@ -1,4 +1,5 @@
 /** Answers about code for `file_inspect`: what a file or folder declares, and parts of a file. */
+import path from 'node:path';
 import { readCode, type Block } from '../code/code.js';
 import {
   aroundLine,
@@ -14,8 +15,16 @@ import {
   treeOf,
   type CodeFile,
 } from '../code/outline.js';
-import { CodeReader, isWritten, pathFilter, readSources } from '../code/repository.js';
+import {
+  CodeReader,
+  holdsSecrets,
+  isWritten,
+  pathFilter,
+  readSources,
+  type Problem,
+} from '../code/repository.js';
 import type { Place, Run } from '../place/run.js';
+import { matchesIn, type Searched } from './search.js';
 
 export interface Part {
   names?: readonly string[] | undefined;
@@ -113,6 +122,10 @@ function named(source: CodeFile, name: string): ((room: number) => string)[] {
   ];
 }
 
+/** What a search or a question in a folder says about the files that it left out. */
+export const notSearched = (others: number) =>
+  `Not searched: ${plural(others, 'file')} that a program wrote or that may hold secrets.`;
+
 /** What the code files of a folder declare. */
 export class FolderReader {
   private readonly reader = new CodeReader();
@@ -139,6 +152,44 @@ export class FolderReader {
       return undefined;
     const gone = new Set(deleted!.stdout.split('\0'));
     return [...new Set(known!.stdout.split('\0'))].filter((file) => file && !gone.has(file));
+  }
+
+  /** The files that a person wrote, with how many others there are. */
+  async sources(
+    place: Place,
+    { folder, paths }: { folder: string; paths?: readonly string[] | undefined },
+    signal: AbortSignal,
+  ): Promise<{ written: Searched[]; others: number } | Problem> {
+    const sources = await readSources(this.run, place, signal, { loose: true });
+    if ('problem' in sources) return sources;
+    const key = `${place.distro ?? ''}\0${place.directory}`;
+    const allows = pathFilter(paths);
+    const wanted = sources.filter(({ file }) => allows(file));
+    const named = folder.replaceAll('\\', '/');
+    // > `join` makes one slash of the two that start the name of a Windows share.
+    const share = /^\/\/[^/]/.test(named) ? '/' : '';
+    // !! Git names the files from this folder on, so `credentials` in `.aws` is known only by the whole path.
+    const isOpen = (file: string) =>
+      !holdsSecrets(`${place.directory.replaceAll('\\', '/')}/${file}`);
+    const open = wanted.filter((source) => isWritten(source) && isOpen(source.file));
+    const written = open.map((source) => ({
+      file: share + path.posix.join(named, source.file),
+      text: source.text,
+      code: this.reader.read(key, source),
+    }));
+    return { written, others: wanted.length - written.length };
+  }
+
+  async search(
+    place: Place,
+    about: { folder: string; match: string; paths?: readonly string[] | undefined; most: number },
+    signal: AbortSignal,
+  ): Promise<string> {
+    const sources = await this.sources(place, about, signal);
+    if ('problem' in sources) return sources.problem;
+    const { written, others } = sources;
+    const answer = matchesIn(written, about.match, about.most - 100);
+    return others === 0 ? answer : `${answer}\n${notSearched(others)}`;
   }
 
   async read(

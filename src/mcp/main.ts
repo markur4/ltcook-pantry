@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import manifest from '../../package.json' with { type: 'json' };
 import { searchHint } from '../code-trace/hint.js';
+import { readHint } from '../files/hint.js';
 import { createCodeTraceTool } from '../code-trace/tool.js';
 import { createTurns } from '../deliver/checkout.js';
 import { createDeliverEngine } from '../deliver/engine.js';
@@ -166,13 +167,15 @@ async function printSearchHint(): Promise<void> {
   try {
     let input = '';
     for await (const text of process.stdin.setEncoding('utf8')) input += text;
-    const additionalContext = await searchHint(run, input, { signal: AbortSignal.timeout(3_500) });
+    const additionalContext =
+      (await searchHint(run, input, { signal: AbortSignal.timeout(3_500) })) ??
+      readHint(input, { workspace });
     if (additionalContext)
       console.log(
         JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }),
       );
   } catch {
-    // > The search is complete without the hint.
+    // > The command is complete without the hint.
   }
 }
 

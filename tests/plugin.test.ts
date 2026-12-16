@@ -115,6 +115,7 @@ test('the search hook adds one line for names that the repository declares', asy
     ['Bash', 'Bash(grep *)'],
     ['Bash', 'Bash(rg *)'],
     ['Bash', 'Bash(git grep *)'],
+    ['Bash', 'Bash(wc *)'],
   ]);
   const [{ command, args }] = groups[0]!.hooks as [{ command: string; args: string[] }];
   const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));

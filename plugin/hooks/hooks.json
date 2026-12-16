@@ -1,5 +1,5 @@
 {
-  "description": "Shows an overview of the repository and its state when a session starts, resumes, is cleared or is compacted, and points a search for several names to code_trace once.",
+  "description": "Shows an overview of the repository and its state when a session starts, resumes, is cleared or is compacted, and after a search points to code_trace or file_inspect once.",
   "hooks": {
     "SessionStart": [
       {
@@ -46,6 +46,13 @@
           {
             "type": "command",
             "if": "Bash(git grep *)",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "if": "Bash(wc *)",
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
             "timeout": 5
