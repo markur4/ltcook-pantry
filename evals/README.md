@@ -10,6 +10,7 @@ and several times in each arm. The recorded results are in [RESULTS.md](RESULTS.
 just eval                                  # every case, 5 runs per arm on Haiku 5.5
 just eval-case 'dev-routine-hidden-*'      # matching cases, 3 runs per arm
 just eval claude-fable-5-2 5 25            # another model, with its own ceiling in USD
+EVAL_WITHOUT_BASH=1 just eval-case 'code-trace-*'  # without a shell, where the sandbox refuses one
 ```
 
 The runs use your Claude plan. The dollar figures are list-price estimates, and the
@@ -32,6 +33,12 @@ refuses to start when an API key is set, because the key would be billed instead
 | `overview-docs-format` | Write a label. A document describes its format. | Does the list help when the agent already looks for something? |
 | `overview-script-folder` | Measure the start time. A script in `scripts/` does it, and no recipe starts it. | Does the list lead to a script in an ordinary folder? Not run yet. |
 | `web-research-*` | Ten questions whose answers stand in a public page, such as a default timeout or a license. A subagent researches each and writes `answer.md`. | Does the research subagent answer as many correctly as Claude Code's subagent with `WebFetch`, and with a source? |
+| `code-trace-{terra,bridge,control}` | List every file that a rename has to change, in three real repositories before their commits. | Does `code_trace` find files that never contain the old name, and what does it cost where a text search finds all? |
+| `code-trace-callers` | Who calls a function? | Does the agent need fewer steps and less text? |
+| `code-trace-entrances` | Through which commands, windows and scripts do users reach a function, in Python? | Do several steps lead to the places where a flow starts? |
+| `code-trace-breaks` | A function will throw. Who calls it, who catches the error, and who reaches it through others? | Is the code of the callers enough? |
+| `code-trace-unnamed` | When does a tool's output stay unshortened? The question names no function. | Does a search by meaning lead to the right files? |
+| `file-inspect-overview` | Name what the seven files of a folder export. | Is the outline of a folder enough? |
 
 The runs grant `WebSearch`, `WebFetch` and the pantry's web tools. The web cases need SearXNG, which
 the pantry's server starts when no address is set. Their answers were checked on their
@@ -128,5 +135,8 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
 - **No shell at all beside some Docker setups.** When `~/.docker` holds a symbolic link, the
   sandbox cannot protect Docker's login and refuses every case that allows Bash. Set
   `EVAL_WITHOUT_BASH=1` for the cases that need no shell, such as `overview-docs-*`.
+- **The `code-trace-*` cases and `file-inspect-overview` need the network.** Their setup
+  clones public repositories from GitHub, and ColGREP downloads its model once. All runs share
+  one index in `~/.cache/pantry-evals/search-cache`.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

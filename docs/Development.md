@@ -141,7 +141,27 @@ src/
 │   └── scripts.ts           Finds scripts in folders, and the commands of a Python project
 ├── files/
 │   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
+│   ├── code.ts              Its answers about source files and folders
 │   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
+├── code/
+│   ├── repository.ts        Finds lines with `git grep`, reads files and keeps them while unchanged
+│   ├── code.ts              What a source file declares, uses and imports, and its language
+│   ├── script.ts            Reads JavaScript and TypeScript with Babel's parser
+│   ├── python.ts            Reads Python with Lezer's parser
+│   ├── lines.ts             Reads other languages by their lines
+│   └── outline.ts           Writes the list of a file or folder, and single functions
+├── code-trace/
+│   ├── tool.ts              The `code_trace` tool
+│   ├── trace.ts             Answers one call from the parts below
+│   ├── places.ts            Sorts the places of a name, and finds callers
+│   ├── resolve.ts           Follows an import or a variable to what it means
+│   ├── packages.ts          Finds packages of the same repository, and the aliases of paths
+│   ├── spelling.ts          The other spellings of a name
+│   ├── answer.ts            Writes the answer within a number of characters
+│   ├── similar.ts           Joins both rankings for a question
+│   ├── keywords.ts          Ranks by shared words
+│   ├── colgrep.ts           Ranks by meaning, with ColGREP
+│   └── pieces.ts            Splits files into functions and sections for both rankings
 ├── web/
 │   ├── ltcook/              LTCook's web tools, copied: the program, its client and the search
 │   ├── public-code/         Search on grep.app and files from GitHub, copied too

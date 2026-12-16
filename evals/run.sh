@@ -35,7 +35,7 @@ cd "$TMPDIR"
 claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "$4" -j 2 \
   --scaffold --mocks off --trust-plugin --no-publish --threshold 0 \
   --allow-tools ${bash:+Bash} Write Edit WebSearch WebFetch mcp__plugin_pantry_pantry__repo_env_overview \
-  mcp__plugin_pantry_pantry__file_inspect \
+  mcp__plugin_pantry_pantry__code_trace mcp__plugin_pantry_pantry__file_inspect \
   mcp__plugin_pantry_pantry__web_search mcp__plugin_pantry_pantry__web_fetch \
   mcp__plugin_pantry_pantry__web_content mcp__plugin_pantry_pantry__web_verify \
   ${EVAL_KEEP:+--keep-temp} --output-dir "$root/$out" < /dev/null

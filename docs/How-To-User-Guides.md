@@ -18,6 +18,8 @@
 - [Find and read](#find-and-read)
   - [See the overview of a repository](#see-the-overview-of-a-repository)
   - [Explore a large structured file](#explore-a-large-structured-file)
+  - [Read code in parts](#read-code-in-parts)
+  - [Find who uses a function](#find-who-uses-a-function)
   - [Search and read the web](#search-and-read-the-web)
   - [Find public code](#find-public-code)
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
@@ -405,6 +407,77 @@ names. It calls `file_inspect`, which reads JSON, JSONL, YAML, TOML, XML, CSV an
 - **Size:** The [limits](References.md#limits) depend on the format. A file above them, or one
   that needs too much memory, gets an answer that says so.
 
+## Read code in parts
+
+Ask what a folder or a source file contains, or for one function. The agent calls `file_inspect`
+with the folder, which lists what each file declares and the lines. This is the answer for
+`{ "file": "src/worktree" }` in the pantry, shortened after the third name of a list:
+
+```text
+src/worktree: 2 files with code, 613 lines. All they declare, with lines. What is not exported, or private, is marked.
+hook.ts 133 lines
+  functions hookBranch 26-34, worktreeHook 40-56
+  types HookOutcome 14-18
+  not exported: onCreate 58-76, newestKnown 83-103, onRemove 105-122, …
+tools.ts 480 lines
+  functions createWorktreeTools 46-82, create 101-169, newestTarget 172-189, …
+```
+
+| You want | Inputs |
+| --- | --- |
+| The signatures in a file | `file` with a source file |
+| One function or method | `file` and `names: ["hookBranch"]`, or `["Order.save"]` |
+| The function around a line, for example from an error message | `file` and `around: 120` |
+| Exact lines | `file` and `lines: { "start": 10, "end": 40 }` |
+| Only some files of a folder | `paths: ["api/**", "!tests/**"]` |
+| Only declarations with a word | `match: "worktree"` |
+
+## Find who uses a function
+
+Ask who calls a function, what breaks when you change it, or where a flow starts. The agent
+calls `code_trace`. This is the answer for `{ "names": ["blockAt"] }` in the pantry, with the
+code of the definition and four of the callers left out:
+
+```text
+blockAt: 11 lines in 5 files.
+defined in
+  src/code/code.ts:127-138 | export function blockAt( { blocks }: Code, line: number, …
+called by
+  src/code-trace/places.ts: insideOf
+    436: blockAt(code, line, ({ kind }) => kind === 'test') ??
+    437: blockAt(code, line, ({ kind }) => kind !== 'field');
+imported in 4 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
+calls: size src/code/code.ts:140
+other spellings
+  block at: src/code-trace/pieces.ts:42
+in generated files or data: plugin/server/pantry.mjs 6 lines
+```
+
+| You want | Inputs |
+| --- | --- |
+| Several names at once | `names: ["blockAt", "treeOf"]` |
+| The commands and routes from which a function is reached | `names` and `steps: 8` |
+| What a function calls, and what that calls | `names`, `steps: 3` and `follow: "calls"` |
+| By which calls one function reaches another | `names: ["main"]` and `to: "save"` |
+| The code of the callers too | `names` and `code: "callers"` |
+| Which files import a file | `names: ["src/code/code.ts"]` |
+| Code whose name you do not know | `question: "Where are old worktrees cleaned up?"` |
+| Places that belong to a name under other words, before you rename it | `names` and `question` |
+| Only a part of the repository | `paths: ["src/**"]`, or `["!tests/**"]` to leave tests out |
+| Every line that matches a regular expression, with the function around it | `lines: ["timeout\\s*=\\s*\\d+"]` alone |
+| Only the first places of each list, with the number of the others | `limit: 5` |
+| Only places whose line has or lacks a text | `names` and `lines: ["await", "!test"]` |
+| Files first that a branch changed | `base: "origin/main"` |
+
+- **`may be called by`**, or a `?` behind a place, means that the code does not say which function of that
+  name is meant.
+- **For one exact line**, Grep is shorter.
+- **Search by meaning** needs `colgrep` on the `PATH`
+  ([requirements](References.md#requirements)). Without it, a question is answered by its words, and
+  the answer says so.
+- **Permission:** It only reads, so you can allow it with
+  `mcp__plugin_pantry_pantry__code_trace`.
+
 ## Search and read the web
 
 `web_search` asks [SearXNG](https://docs.searxng.org), a search engine you run yourself
@@ -517,9 +590,9 @@ needs sources, or when you ask for it.
 
 ## Add a language server for common names
 
-The pantry has no tool that finds symbols, because Claude Code's own search does this
-well for distinctive names. For a name like `get`, text search returns mostly wrong
-places. A language plugin gives Claude Code the real references. Anthropic's
+[`code_trace`](#find-who-uses-a-function) follows imports and the classes that the code names.
+For a name like `get`, many places still stay uncertain, above all in Python. A language
+plugin gives Claude Code the references that the compiler knows. Anthropic's
 [guide](https://code.claude.com/docs/en/plugins/code-intelligence) lists the plugin and
 the program that each language needs.
 

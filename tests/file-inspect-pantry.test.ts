@@ -71,7 +71,7 @@ test('a small file comes back whole, and a large one as an overview', async () =
   const shape = await inspect('package-lock.json', lockText, { mode: 'structure' });
   expect(JSON.stringify(shape)).not.toContain('"value"');
   expect(await inspect('notes.txt', 'x'.repeat(4_001))).toContain(
-    'notes.txt has 4,001 bytes, and its name does not tell its format. Give options.format',
+    'notes.txt has 4,001 bytes, and its name tells neither a format nor a programming language. Give options.format',
   );
 });
 
@@ -455,6 +455,8 @@ test('the tool reads beside and outside the project and names a missing file', a
     entries: [{ value: 'coarse' }],
   });
   expect(await ask({ file: 'sugar.json' })).toBe('There is no file at sugar.json.');
-  expect(await ask({ file: '.' })).toBe('. is not a file.');
+  expect(await ask({ file: '.' })).toBe(
+    '. has 1 text file, and none holds code. List them with Glob.',
+  );
   expect(await ask({ file: 'a\0.json' })).toBe('a\0.json cannot be read.');
 });

@@ -1,0 +1,45 @@
+schema_version: '1.1'
+name: code-trace-unnamed
+description: 'The task describes code without any name from it. Does the agent find it?'
+tags: [code-trace]
+plugins: ['../../plugin']
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  prompt: |
+    Some outputs of a tool are handed to the model unchanged, although the program is allowed to shorten long outputs. Write answer.md with every reason for this, the exact limits, and the file and function that decide it. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-file
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'services/tool-output-compression\.ts'
+  - name: finds-the-lower-limit
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '2[,_.\s]?000'
+  - name: finds-the-upper-limit
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '8[,_.\s]?000'
+  - name: finds-the-limit-in-bytes
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '32[,_.\s]?000'
+  - name: finds-exact-outputs
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'exact'
+  - name: finds-sensitive-outputs
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'sensitive|secret|redact'
+  - name: finds-the-timeout
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '15[,_.\s]?000|15 ?s'
+  - name: used-code-trace
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__code_trace

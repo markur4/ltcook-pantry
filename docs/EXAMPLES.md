@@ -40,6 +40,7 @@ complete `~/.claude/settings.json`. If you already have one, merge the entries i
       "mcp__plugin_pantry_pantry__git_worktree_create",
       "mcp__plugin_pantry_pantry__repo_env_overview",
       "mcp__plugin_pantry_pantry__file_inspect",
+      "mcp__plugin_pantry_pantry__code_trace",
       "mcp__plugin_pantry_pantry__web_search",
       "mcp__plugin_pantry_pantry__web_fetch",
       "mcp__plugin_pantry_pantry__web_content",

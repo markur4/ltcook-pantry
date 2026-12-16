@@ -16,6 +16,7 @@
   - [Deliver](#deliver)
   - [Worktrees](#worktrees)
   - [File inspection](#file-inspection)
+  - [Code tracing](#code-tracing)
   - [Web tools and research](#web-tools-and-research)
 
 This page defines the terms of the pantry and explains what each part does and
@@ -376,6 +377,48 @@ cannot be answered, `diagnostics` says why, for example at which key a path stop
 The explorer comes from LTCook. The
 [Design](Design.md#explore-structured-files-with-ltcooks-file-explorer) lists what the pantry
 changed and how a parser is kept from harming the server.
+
+### Code
+
+For code, the overview is a list of what the file declares: its classes, functions, types and
+longer values, each with its first and last line. It has about 5 % of the characters of
+the file. With `names`, the tool returns single functions, and with `around` the function that
+holds a line. A folder gives the same list for all of its files.
+
+JavaScript, TypeScript and Python are read by a parser. Other languages are read by
+the words that start a declaration and by the indentation, which is less exact, and the answer
+says so. Claude Code still requires Read before an edit, and the line numbers let the agent read
+only that part.
+
+## Code tracing
+
+`code_trace` answers what an agent otherwise finds out with several searches and by reading the
+files around each hit: where a name is defined, who calls it, and what depends on it.
+
+It finds every line with the name through `git grep`, also in new files and in other spellings
+such as `save_order` for `saveOrder`. Then it reads the files with those lines and sorts the
+lines by what they are:
+
+1. **The definition**, with its code and with what it calls.
+2. **The callers**, each with the function that the call stands in. Tests come apart.
+3. **Everything else:** other uses, imports, and mentions in comments, documents and settings.
+
+For JavaScript, TypeScript and Python it follows the imports, also through files that only pass
+a name on, and it uses the class of a variable where the code names it. So it can leave out
+a function of the same name elsewhere. Where the code does not say what `x.save()` means,
+the place stands under `may be called by`, or it gets a `?`. With `steps` it goes on to the callers of the callers.
+
+The list has every place. Where it would get too long, entries give up details, and the answer
+counts what it shortened. An agent therefore does not need a second search to be sure.
+
+A question in place of a name is answered by two searches: one ranks functions by the words
+they share with the question, and one by meaning, with
+[ColGREP](https://github.com/lightonai/next-plaid), a search program that runs on your computer.
+ColGREP is optional. Its index is built while the first answers already come from the words alone.
+
+The idea, the rules and the test cases come from LTCook's Locate and Trace. The
+[Design](Design.md#trace-a-name-with-one-tool-and-list-code-in-file_inspect) says what the
+pantry does differently.
 
 ## Web tools and research
 

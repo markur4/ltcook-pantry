@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import manifest from '../../package.json' with { type: 'json' };
+import { createCodeTraceTool } from '../code-trace/tool.js';
 import { createTurns } from '../deliver/checkout.js';
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
@@ -64,7 +65,8 @@ else {
       }),
       ...createWorktreeTools({ run, inTurn }),
       createOverviewTool(run),
-      createFileInspectTool(),
+      createFileInspectTool({ run }),
+      createCodeTraceTool(run),
       // > Without an address or a container engine, the web tools would fail in every session.
       ...(web ? webTools() : []),
     ],

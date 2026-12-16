@@ -1,0 +1,49 @@
+schema_version: '1.1'
+name: code-trace-callers
+description: 'Who calls a function, and from inside which function? A text search finds the lines, but not the functions around them.'
+tags: [code-trace]
+plugins: ['../../plugin']
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  prompt: |
+    We want `estimateTokens` to return an object in place of a number. Do not change anything yet. Write answer.md with every function that calls it, one per line as `path: function`. Include the scripts below evals/.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-turn-summary
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'meter\.ts\W.*summarizeTurn'
+  - name: finds-the-pi-extension
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'pi-tool-output\.ts\W.*installPiToolOutputCompression'
+  - name: finds-the-handler
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'tool-output-runtime\.ts\W.*(?:handle|createToolOutputRuntime)'
+  - name: finds-the-renderer
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'tool-output-compression\.ts\W.*render'
+  - name: finds-the-projection
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'tool-output-compression\.ts\W.*(?:project|createToolOutputCompression)'
+  - name: finds-the-memory
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'text\.ts\W.*estimateMemoryTokens'
+  - name: finds-the-hosted-script
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'output-interception-hosted\.ts\W.*prepareInput'
+  - name: finds-the-recorded-script
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'output-interception-recorded\.ts\W.*measured'
+  - name: used-code-trace
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__code_trace

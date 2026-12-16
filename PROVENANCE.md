@@ -44,6 +44,16 @@ leads nowhere come from the pantry's earlier `file_inspect`, which was new code 
 versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect.ts`, and
 `tests/file-inspect-pantry.test.ts` continues its tests. JSONL is new.
 
+`src/code/` and `src/code-trace/` are new code for LTCook's Trace, Locate and outline, and for
+the pantry's `code_search`, which was never released. From LTCook's `runtime/src/repository/`
+come the choice of Babel's parser for JavaScript and TypeScript, the rules that lead from an
+import to its file, the rules for tests and changed files, the messages by which a damaged
+ColGREP index is recognized, and the list of files that often hold secrets. The cases of its
+tests `repository-trace`, `repository-locate` and `repository-outline` continue in
+`tests/code-trace.test.ts` and `tests/file-inspect-code.test.ts`. LTCook gave ColGREP whole
+files and kept snapshots of them in generations. The pantry gives it functions and sections,
+whose file names change with their content, so it needs no snapshots.
+
 `src/web/ltcook/` is LTCook's code from commit `60ea4171`: `runtime/src/tools/web.ts`,
 `web-mcp.mjs` and `searxng.mjs`, with its test `tests/runtime/unit/web-tools.test.ts` as
 `tests/web-ltcook.test.ts`. Commit `fc14883` holds the unchanged copy, so

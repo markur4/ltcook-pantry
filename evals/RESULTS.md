@@ -2,6 +2,69 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `code_trace`, and code in `file_inspect`, 2026-12-16
+
+**Claude Opus 5.5 chose the tools in 24 of 25 runs and needed fewer turns and less text for answers
+that were equally good.** The gain comes from questions about callers. When the name was unknown,
+and for the exports of one folder, the tools brought nothing.
+
+Five questions about two public repositories, LTCook Classic and AppRC, each at a fixed commit. A script
+graded the answers against a list that had been checked by hand. "Read" counts the characters that the agent's
+tools returned.
+
+| Question | Arm | Turns, no shell | Turns, shell | Read, shell |
+| --- | --- | --- | --- | --- |
+| `code-trace-callers`: who calls a function | With | 4.0 | 4.0 | 4,081 |
+| | Without | 15.0 | 11.0 | 26,829 |
+| `code-trace-entrances`: where a flow starts | With | 13.0 | 10.7 | 18,637 |
+| | Without | 25.0 | 19.3 | 54,351 |
+| `code-trace-breaks`: what breaks after a change | With | 11.0 | 8.0 | 23,483 |
+| | Without | 22.5 | 18.7 | 46,534 |
+| `code-trace-unnamed`: code without a known name | With | 12.5 | 15.0 | 67,141 |
+| | Without | 13.5 | 12.7 | 57,665 |
+| `file-inspect-overview`: the exports of a folder | With | 7.0 | 9.7 | 18,278 |
+| | Without | 9.5 | 5.3 | 12,318 |
+| **All** | With | **9.5** | **9.5** | **26,324** |
+| | Without | **17.1** | **13.4** | **39,539** |
+
+| | No shell, 2 runs per arm and question | Shell, 3 runs per arm and question |
+| --- | --- | --- |
+| Runs that chose the tool | 10 of 10 | 14 of 15 |
+| Complete answers with and without it | all, all | all, all |
+| Estimated cost per run with and without it | $0.32, $0.44 | $0.37, $0.43 |
+| Seconds per run with and without it | not compared | 37, 48 |
+
+- **The rule was set before the runs:** chosen in 8 of 10 runs, and equally good answers with less text or
+  fewer turns. The average meets it. Two of the five questions do not.
+- **The list of a folder was changed afterwards.** The agent had searched for the exports again, because the
+  answer did not say that it was complete. Now it does. Three more runs with a shell took 5.7 turns and
+  read 6,590 characters, so about as many turns as without the tool and half of the text. In one of the three, the agent did
+  not use the tool.
+- **Renames:** In the three older cases below, one run per arm without a shell, the scores with and
+  without the tools were the same: 1.00 for `terra` and `control`, and 0.67 for `bridge`. The agent used
+  `code_trace` in one of the three and Grep in the others.
+- **The final version** answered each question once more with a shell: five complete answers, 7.8 turns and 22,791
+  characters on average, and a tool chosen in 4 of 5. The runs in the tables came before the last corrections. Over all 33
+  runs with the tools, the agent chose one in 30.
+- **The list of a folder is the weak part.** With a shell, the agent chose `file_inspect` for it in 4 of 7 runs.
+  Claude Code shows only the name of this tool until the agent looks it up.
+- **Limits:** One model, five questions written by the author of the tool, and few runs. The questions
+  name what they ask for, and real work is less clear.
+- **How:** `evals/run.sh` runs the cases without a shell. The sandbox refused one on this computer, so
+  the runs with a shell used `claude -p` with isolated settings.
+
+**Against a compiler.** TypeScript's language service named 1,808 references to 400 declarations of LTCook
+Classic. `code_trace` found 1,641 of them with certainty and marked 153 with `?`. It took 12 for another thing
+of the same name, and gave 2 to another function with that name. No line was missing from the answers.
+The other way round, the tool called 1,759 lines certain. 14 of them also declare the name, and the count above leaves
+those out. 104 are not in the compiler's list. The 17 that were looked at are real uses, mostly imports of packages that were
+not built in this checkout, so the compiler could not follow them.
+
+**Files that never contain the name.** The ten renames of the [next section](#one-search-for-a-name-and-its-other-words-2026-12-15),
+asked again with `bun evals/code-trace/renames.ts`, gave the same result as `code_search`. With only the name, the list of
+possible places named 45 % of these files, and with a sentence on the meaning 50 %, in 8 of 9 renames each. ColGREP
+again added nothing on average.
+
 ## Repository overview, 2026-12-16
 
 **With the overview, Haiku 5.5 followed a rule that stands only in a document in 35 of 35
@@ -87,6 +150,59 @@ The table shows the slowest of three requests: an overview, one value and a filt
 - **Both sides knew what to ask for**, as before. Read and Grep got the exact patterns. An agent
   that does not know the structure needs several searches to find them.
 - **How:** `bun evals/file-inspect/compare.ts`, with LTCook Classic at `classic-final`.
+
+## One search for a name and its other words, 2026-12-15
+
+**`code_search` did not pass.** It finds files that a text search cannot find, but agents
+wrote equally good plans without it, at about the same cost. The tool returns two lists:
+every line with a name in any spelling, and the best place in each file that may belong to
+the name without using it. The second list joins keyword ranking with
+[ColGREP](https://github.com/lightonai/next-plaid), a local semantic search.
+
+**With an agent.** Three renames that really happened, in the state before their commit. The
+agent writes down every file that has to change, and five of the files are graded. `bridge`
+and `terra` have files that never contain the old name. In `control`, a search for one word
+of the name finds everything.
+
+| Case | Model | Runs per arm | Score with, without | ct per run with, without | Runs that used the tool |
+| --- | --- | --- | --- | --- | --- |
+| `bridge` | Haiku 5.5 | 5 | 0.63, 0.53 | 1.22, 1.20 | 0 of 5 |
+| `terra` | Haiku 5.5 | 5 | 1.00, 1.00 | 1.09, 0.96 | 5 of 5 |
+| `control` | Haiku 5.5 | 5 | 1.00, 0.93 | 0.54, 0.54 | 3 of 5 |
+| `bridge` | Opus 5.5 | 3 | 0.67, 0.72 | 39.4, 31.6 | 3 of 3 |
+| `terra` | Opus 5.5 | 3 | 1.00, 1.00 | 24.4, 24.3 | 3 of 3 |
+| `control` | Opus 5.5 | 3 | 1.00, 1.00 | 15.7, 17.2 | 3 of 3 |
+
+- **By the [rule](README.md#judge-a-component) it goes.** No score is 0.15 higher, and the
+  runs with the pantry are not 10 % cheaper. The 0.10 for Haiku in `bridge` cannot come from
+  the tool, because no run there used it.
+- **The agent saw the files and left them out.** In `bridge`, every plan of Opus missed the
+  same 14 of the 23 files that the commit changed. The second list had shown 5 to 8 of
+  these 14. The commit had renamed more than the task asks for, so leaving them out can be
+  right.
+- **Two rounds came before this one.** Their tasks ended with "also where the code calls it
+  something else". That gave both arms the hint that the second list is meant to give, so
+  the final wording leaves it out. The result was the same: no score differed by more than
+  0.06. The first round also had an older order of the second list.
+- **Limits:** Three renames, and no shell, because the sandbox
+  [refused it](README.md#known-limits) on this computer. The agents had Read, Grep and Glob.
+  The index of ColGREP was complete before each run.
+
+**Without an agent.** Ten real renames, asked with `renames.ts`, now in `evals/code-trace/`. In
+nine of them, the commit changed files that never contain the old name. The table shows how
+many of those the second list names, out of the twelve it has room for.
+
+| Question | Keyword ranking | With ColGREP too | The same, before the order changed |
+| --- | --- | --- | --- |
+| Only the name | 46 %, in 7 of 9 renames | 45 %, in 8 of 9 | 21 %, in 3 of 9 |
+| The name and one sentence on its meaning | 50 %, in 8 of 9 renames | 48 %, in 8 of 9 | 24 %, in 6 of 9 |
+
+- **The order matters most.** Showing one place per file, and files without the name first,
+  doubled what the list finds.
+- **ColGREP adds little on average.** It finds other files than keyword ranking does: for
+  `terra`, only ColGREP found one. But it takes places from keyword ranking in other cases.
+- **Limits:** The order was chosen on these ten renames, so new ones may do worse. The
+  sentences on the meaning were written for this test.
 
 ## Two unused tools, 2026-12-15
 

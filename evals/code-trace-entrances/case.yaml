@@ -1,0 +1,41 @@
+schema_version: '1.1'
+name: code-trace-entrances
+description: 'Python. From which commands and windows does a user reach a function that is four calls away?'
+tags: [code-trace]
+plugins: ['../../plugin']
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  prompt: |
+    We want `set_dotenv_document_value` to refuse some values. Do not change anything yet. Write answer.md: from where in the command line, the terminal editor and the graphical window can a user reach this function? Name for each of these ways the file and the function or method where it starts.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-set-command
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '_runtime_commands\.py'
+  - name: finds-the-setup
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'setup_command\.py'
+  - name: finds-the-setup-function
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '_prompt_required_fields'
+  - name: finds-the-terminal-editor
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '_save_env_key'
+  - name: finds-the-window
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'apprc_gui/view\.py'
+  - name: finds-the-secret-migration
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '_migrate_secrets|secrets[_ ]migrate|migrate'
+  - name: used-code-trace
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__code_trace
