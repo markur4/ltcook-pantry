@@ -17,6 +17,14 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.38.1] - 2026-12-17
+
+### 🐛 Fixed
+
+- The hint about `code_trace` after a search no longer names only everyday words such as `open` and `next`. At least one of the
+  names that the repository declares must be compound, such as `saveOrder`. Before, any compound word in the search was
+  enough.
+
 ## [0.38.0] - 2026-12-17
 
 ### ✨ Added

@@ -45,7 +45,8 @@ export async function searchHint(
   const declared = words.filter((word) =>
     places.definitionsOf(word).some(({ file, block }) => !isTest(file) && block.kind !== 'field'),
   );
-  if (declared.length < 2 || !setMark(mark)) return undefined;
+  // > `open` and `next` are declared somewhere too, but a search for them mostly means the words.
+  if (declared.length < 2 || !declared.some(isCompound) || !setMark(mark)) return undefined;
   const names = declared.slice(0, MOST_NAMES);
   return (
     `${names.join(', ')} are declared in this repository. To understand how they work together, one ` +
