@@ -79,12 +79,22 @@ export class Resolver {
     if (name === '*') return from ? { file: from } : this.outside(file, module);
     const found = from && this.exported(from, name, depth + 1);
     if (found) return found;
-    // > `from app import store` can also mean the file `app/store.py`.
-    const submodule =
-      isPython(file) &&
-      this.module(file, module.endsWith('.') ? module + name : `${module}.${name}`);
+    const submodule = this.moduleInside(file, module, name);
     if (submodule) return { file: submodule };
     return from ? undefined : this.outside(file, module);
+  }
+
+  /** `from app import store` can also mean the file `app/store.py`. */
+  private moduleInside(file: string, module: string, name: string): string | undefined {
+    if (!isPython(file)) return undefined;
+    return this.module(file, module.endsWith('.') ? module + name : `${module}.${name}`);
+  }
+
+  /** The file that an import statement names, before anything that it passes on is followed. */
+  fileOf(file: string, { name, module }: Code['imports'][number]): string | undefined {
+    const from = this.module(file, module);
+    if (name === '*' || (from && this.exported(from, name))) return from;
+    return this.moduleInside(file, module, name) ?? from;
   }
 
   /** A path or a package of this repository whose file was not found stays an open question. */

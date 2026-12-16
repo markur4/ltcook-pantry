@@ -14,7 +14,8 @@ const input = z
       .max(8)
       .optional()
       .describe(
-        'Functions, classes, methods such as `Order.save`, settings, routes or exact texts. ' +
+        'Functions, classes, methods such as `Order.save`, settings, routes, exact texts, or the ' +
+          'path of a file to see what imports it. ' +
           'Several in one call are cheaper than one by one.',
       ),
     question: text

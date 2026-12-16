@@ -154,7 +154,7 @@ test('a folder comes back as the classes and functions of its files', async () =
 
   const tree = await ask('src');
   expect(tree).toBe(
-    'src: 3 files with code, 143 lines. Each name has its lines.\n' +
+    'src: 3 files with code, 143 lines. All they declare, with lines.\n' +
       'nested/lamp.py 3 lines\n  class Lamp (Base) 1-3: glow 2\n' +
       'oven.test.ts 1 line\n  1 test\n' +
       'oven.ts 139 lines\n  class Stove (Base, Hot) 2-74: warm 5, hot 71\n  functions cook 139\n  types Hot 76-78',
@@ -218,7 +218,7 @@ test('a large folder gives up details in steps, and says which', async () => {
   }
   write('src/part.test.ts', "test('x', () => {});\n");
   const tokens = (maxOutputTokens: number) => ask('src', { maxOutputTokens });
-  expect(await tokens(4_000)).toContain('Each name has its lines.');
+  expect(await tokens(4_000)).toContain('All they declare, with lines.');
   expect(await tokens(1_200)).toContain('Methods are left out.');
   expect(await tokens(1_200)).toContain('1 file with tests left out.');
   expect(await tokens(600)).toContain('Only names are shown.');

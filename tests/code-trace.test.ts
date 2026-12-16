@@ -215,6 +215,27 @@ test('Python calls are followed through modules, classes, bases and variables', 
   );
 });
 
+test('a path shows which files import it, and what it imports', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('src/kitchen/__init__.py', '');
+  write('src/kitchen/oven.py', 'from .gas import light\n\n\ndef heat(): ...\n');
+  write('src/kitchen/gas.py', 'def light(): ...\n');
+  write('src/menu.py', 'from kitchen import oven\nfrom kitchen.oven import heat\n');
+  write('tests/test_oven.py', 'import kitchen.oven\n');
+  write('docs/oven.md', 'See `src/kitchen/oven.py`.\n');
+  const answer = await ask({ names: ['src/kitchen/oven.py'] });
+  expect(answer).toBe(
+    'src/kitchen/oven.py is a file of 4 lines. file_inspect shows what it declares.\n' +
+      'imported by\n  src/menu.py:1-2 oven, heat\n' +
+      'imported by tests\n  tests/test_oven.py:1 the module\n' +
+      'imports from this repository\n  src/kitchen/gas.py light\n\n' +
+      'src/kitchen/oven.py: 1 line in 1 file.\n' +
+      'mentioned in text\n  docs/oven.md:1: See `src/kitchen/oven.py`.',
+  );
+  expect(await ask({ names: ['oven.py'] })).toStartWith('src/kitchen/oven.py is a file');
+  expect(await ask({ names: ['menu.py'], paths: ['lib'] })).toContain('No import of it was found.');
+});
+
 test('steps reach the place where a flow starts, also through a method of the same name', async () => {
   const { write, ask } = traced({ colgrep: false });
   write('store.py', 'def save(order): ...\n\n\ndef check(order): ...\n');

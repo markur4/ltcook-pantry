@@ -232,13 +232,16 @@ function checkInputs(
   };
 }
 
-/** What is made for data says nothing about code, so the answer names what to use. */
+/**
+ * What is made for data says nothing about code, so the answer names what to use. `limit` and
+ * `depth` only ask for less, so they are no reason to refuse.
+ */
 function checkCodeInputs(
-  { mode, paths, fields, section, depth, limit, cursor, options }: Input,
+  { mode, paths, fields, section, cursor, options }: Input,
   isFolder: boolean,
 ) {
   const data = isFolder ? {} : { paths };
-  const wrong = Object.entries({ ...data, fields, section, depth, limit, cursor, options })
+  const wrong = Object.entries({ ...data, fields, section, cursor, options })
     .filter(([, value]) => value !== undefined)
     .map(([name]) => name);
   if (mode && ['select', 'profile', 'aggregate'].includes(mode)) wrong.push(`mode ${mode}`);

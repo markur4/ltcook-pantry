@@ -83,6 +83,25 @@ export class Places {
     return this.byFile.get(file)?.text ?? '';
   }
 
+  /** The file with this path, or the only one whose path ends like it. */
+  fileNamed(name: string): string | undefined {
+    const own = name.replace(/^\.\//, '');
+    if (this.byFile.has(own)) return own;
+    if (!/\.\w+$/.test(own)) return undefined;
+    const [only, ...more] = this.sources.filter(({ file }) => file.endsWith(`/${own}`));
+    return more.length === 0 ? only?.file : undefined;
+  }
+
+  /** The imports between files: what each file takes from which other one, with the lines. */
+  imports(): { from: string; to: string; name: string; line: number }[] {
+    return this.written.flatMap(({ file }) =>
+      (this.code(file)?.imports ?? []).flatMap((each) => {
+        const to = this.resolver.fileOf(file, each);
+        return to && to !== file ? [{ from: file, to, name: each.name, line: each.line }] : [];
+      }),
+    );
+  }
+
   /** Everything that declares a name such as `save` or `Order.save`. */
   definitionsOf(name: string): Definition[] {
     const known = this.defined.get(name);

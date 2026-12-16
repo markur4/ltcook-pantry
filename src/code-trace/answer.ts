@@ -1,6 +1,6 @@
 /** Writes what is known about a name as text. A long answer gives up details, and never places. */
 import { oneLine, type Block } from '../code/code.js';
-import { blockText, lengthOf, plural, spanOf } from '../code/outline.js';
+import { blockText, lengthOf, linesIn, plural, spanOf } from '../code/outline.js';
 import { holdsSecrets, isTest } from '../code/repository.js';
 import type { Definition, Found, Link, Place, Places } from './places.js';
 import type { Spellings } from './spelling.js';
@@ -65,6 +65,52 @@ function stepsOf(found: Found, view: View, most: number): string[] {
         ? lines
         : [...lines, `  More than ${plural(steps, 'step')} would be too long here.`];
   }
+}
+
+/** Which files import a file, and what it imports from others of the repository. */
+export function aboutFile(file: string, { places, allows, changed }: View, most: number): string {
+  const all = places.imports();
+  const into = all.filter(({ from, to, line }) => to === file && allows(from, line));
+  const out = all.filter(({ from, to }) => from === file && allows(to, 0));
+  const size = plural(linesIn(places.textOf(file)), 'line');
+  const head = `${file} is a file of ${size}. file_inspect shows what it declares.`;
+  const listed = (title: string, own: typeof all, side: 'from' | 'to', level: 0 | 1 | 2) => {
+    const files = [...groupBy(own, (each) => each[side])].sort(
+      ([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)),
+    );
+    if (files.length === 0) return [];
+    if (level === 2) return [title, ...folders(files)];
+    return [
+      title,
+      ...files.map(([other, each]) => {
+        const names = [...new Set(each.map(({ name }) => (name === '*' ? 'the module' : name)))];
+        const where = side === 'from' ? `:${spans(each)}` : '';
+        return `  ${other}${where}${level === 0 ? ` ${names.join(', ')}` : ''}`;
+      }),
+    ];
+  };
+  let lines: string[] = [];
+  for (const level of [0, 1, 2] as const) {
+    lines = [
+      head,
+      ...listed(
+        'imported by',
+        into.filter(({ from }) => !isTest(from)),
+        'from',
+        level,
+      ),
+      ...listed(
+        'imported by tests',
+        into.filter(({ from }) => isTest(from)),
+        'from',
+        level,
+      ),
+      ...(into.length === 0 ? ['No import of it was found.'] : []),
+      ...listed('imports from this repository', out, 'to', level),
+    ];
+    if (lengthOf(lines) <= most) break;
+  }
+  return lines.join('\n');
 }
 
 function listed(

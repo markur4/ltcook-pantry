@@ -35085,9 +35085,10 @@ function treeOf(folder, files, most) {
   const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
   const left = folded ? ` ${plural(tests.length, "file")} with tests left out.` : "";
   const smaller = "Name a smaller folder to see";
+  const whole = files.some(({ code }) => code.blocks.some(({ inner }) => inner)) ? "All they declare, with lines. What is not exported, or private, is marked." : "All they declare, with lines.";
   const views = [
-    [files, "Each name has its lines.", (file) => fileTree(file, true)],
-    [written, `Each name has its lines.${left}`, (file) => fileTree(file, true)],
+    [files, whole, (file) => fileTree(file, true)],
+    [written, `${whole}${left}`, (file) => fileTree(file, true)],
     [written, `Methods are left out. ${smaller} them.${left}`, (file) => fileTree(file, false)],
     [written, `Only names are shown. ${smaller} more.${left}`, (file) => namesOf(file, Infinity)],
     ...[8, 5, 3].map((most) => [
@@ -35228,6 +35229,42 @@ function stepsOf(found, view, most) {
     if (lengthOf(lines) <= most || steps === 1)
       return steps === view.steps ? lines : [...lines, `  More than ${plural(steps, "step")} would be too long here.`];
   }
+}
+function aboutFile(file, { places, allows, changed }, most) {
+  const all = places.imports();
+  const into = all.filter(({ from, to, line }) => to === file && allows(from, line));
+  const out = all.filter(({ from, to }) => from === file && allows(to, 0));
+  const size = plural(linesIn(places.textOf(file)), "line");
+  const head = `${file} is a file of ${size}. file_inspect shows what it declares.`;
+  const listed = (title, own, side, level) => {
+    const files = [...groupBy(own, (each) => each[side])].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)));
+    if (files.length === 0)
+      return [];
+    if (level === 2)
+      return [title, ...folders(files)];
+    return [
+      title,
+      ...files.map(([other, each]) => {
+        const names = [...new Set(each.map(({ name }) => name === "*" ? "the module" : name))];
+        const where = side === "from" ? `:${spans(each)}` : "";
+        return `  ${other}${where}${level === 0 ? ` ${names.join(", ")}` : ""}`;
+      })
+    ];
+  };
+  let lines = [];
+  for (const level of [0, 1, 2]) {
+    lines = [
+      head,
+      ...listed("imported by", into.filter(({ from }) => !isTest(from)), "from", level),
+      ...listed("imported by tests", into.filter(({ from }) => isTest(from)), "from", level),
+      ...into.length === 0 ? ["No import of it was found."] : [],
+      ...listed("imports from this repository", out, "to", level)
+    ];
+    if (lengthOf(lines) <= most)
+      break;
+  }
+  return lines.join(`
+`);
 }
 function listed(found, spellings, view, level, deep) {
   const { name, definitions } = found;
@@ -35655,10 +35692,21 @@ class Resolver {
     const found = from && this.exported(from, name, depth + 1);
     if (found)
       return found;
-    const submodule = isPython(file) && this.module(file, module.endsWith(".") ? module + name : `${module}.${name}`);
+    const submodule = this.moduleInside(file, module, name);
     if (submodule)
       return { file: submodule };
     return from ? undefined : this.outside(file, module);
+  }
+  moduleInside(file, module, name) {
+    if (!isPython(file))
+      return;
+    return this.module(file, module.endsWith(".") ? module + name : `${module}.${name}`);
+  }
+  fileOf(file, { name, module }) {
+    const from = this.module(file, module);
+    if (name === "*" || from && this.exported(from, name))
+      return from;
+    return this.moduleInside(file, module, name) ?? from;
   }
   outside(file, module) {
     const own = isPython(file) ? module.startsWith(".") : /^(?:\.|[@~]\/|#)/.test(module) || this.packages.find(file, module).length > 0;
@@ -35881,6 +35929,21 @@ class Places {
   }
   textOf(file) {
     return this.byFile.get(file)?.text ?? "";
+  }
+  fileNamed(name) {
+    const own = name.replace(/^\.\//, "");
+    if (this.byFile.has(own))
+      return own;
+    if (!/\.\w+$/.test(own))
+      return;
+    const [only, ...more] = this.sources.filter(({ file }) => file.endsWith(`/${own}`));
+    return more.length === 0 ? only?.file : undefined;
+  }
+  imports() {
+    return this.written.flatMap(({ file }) => (this.code(file)?.imports ?? []).flatMap((each) => {
+      const to = this.resolver.fileOf(file, each);
+      return to && to !== file ? [{ from: file, to, name: each.name, line: each.line }] : [];
+    }));
   }
   definitionsOf(name) {
     const known = this.defined.get(name);
@@ -36512,6 +36575,14 @@ class Tracer {
     const { definitions } = found;
     const spellings = definitions.length > 0 && name.includes(".") ? undefined : spellingsOf(sources, name);
     const nothing = definitions.length + found.places.length + found.elsewhere.length === 0;
+    const file = definitions.length === 0 ? view.places.fileNamed(name) : undefined;
+    if (file !== undefined) {
+      const most = Math.floor(LISTS / count / 2);
+      const about = aboutFile(file, view, most);
+      return nothing ? about : `${about}
+
+${aboutName(found, undefined, view, most)}`;
+    }
     if (nothing && spellings.same.size + spellings.longer.size === 0) {
       const close = this.similar.byWords(sources, name, 3).map(({ file, line, end, name }) => `  ${file}:${line}-${end}${name ? ` ${name}` : ""}`);
       return [
@@ -36664,7 +36735,7 @@ function linksOf(places, target) {
 // src/code-trace/tool.ts
 var text = string2().trim().min(1);
 var input = strictObject({
-  names: array(text.max(200)).min(1).max(8).optional().describe("Functions, classes, methods such as `Order.save`, settings, routes or exact texts. " + "Several in one call are cheaper than one by one."),
+  names: array(text.max(200)).min(1).max(8).optional().describe("Functions, classes, methods such as `Order.save`, settings, routes, exact texts, or the " + "path of a file to see what imports it. " + "Several in one call are cheaper than one by one."),
   question: text.max(1000).optional().describe("What the code does, when you do not know its name. With names, it also finds places " + "that belong to them under other words."),
   steps: int().min(1).max(8).optional().describe("Follow callers of callers this far. 8 mostly reaches the commands, routes and events " + "where a flow starts. Defaults to 1."),
   follow: _enum(["callers", "calls"]).optional().describe("Where `steps` go. `calls` shows what it calls, and what that calls."),
@@ -38160,9 +38231,9 @@ function checkInputs({ names, around, fields, match, section, lines, options = {
       throw new Refusal2("Find needs a literal match, and match applies only to find.");
   };
 }
-function checkCodeInputs({ mode, paths, fields, section, depth, limit, cursor, options }, isFolder) {
+function checkCodeInputs({ mode, paths, fields, section, cursor, options }, isFolder) {
   const data = isFolder ? {} : { paths };
-  const wrong = Object.entries({ ...data, fields, section, depth, limit, cursor, options }).filter(([, value]) => value !== undefined).map(([name]) => name);
+  const wrong = Object.entries({ ...data, fields, section, cursor, options }).filter(([, value]) => value !== undefined).map(([name]) => name);
   if (mode && ["select", "profile", "aggregate"].includes(mode))
     wrong.push(`mode ${mode}`);
   if (wrong.length > 0)

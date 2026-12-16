@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 import { blockAt, oneLine } from '../code/code.js';
 import { CodeReader, isTest, pathFilter, readSources, type Source } from '../code/repository.js';
 import type { Place, Run } from '../place/run.js';
-import { aboutName, codeOf, type View } from './answer.js';
+import { aboutFile, aboutName, codeOf, type View } from './answer.js';
 import type { Colgrep } from './colgrep.js';
 import { Places, type Definition } from './places.js';
 import { SimilarPlaces } from './similar.js';
@@ -112,6 +112,12 @@ export class Tracer {
     const spellings =
       definitions.length > 0 && name.includes('.') ? undefined : spellingsOf(sources, name);
     const nothing = definitions.length + found.places.length + found.elsewhere.length === 0;
+    const file = definitions.length === 0 ? view.places.fileNamed(name) : undefined;
+    if (file !== undefined) {
+      const most = Math.floor(LISTS / count / 2);
+      const about = aboutFile(file, view, most);
+      return nothing ? about : `${about}\n\n${aboutName(found, undefined, view, most)}`;
+    }
     if (nothing && spellings!.same.size + spellings!.longer.size === 0) {
       const close = this.similar
         .byWords(sources, name, 3)

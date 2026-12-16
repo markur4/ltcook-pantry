@@ -91,9 +91,13 @@ export function treeOf(folder: string, files: readonly CodeFile[], most: number)
   const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
   const left = folded ? ` ${plural(tests.length, 'file')} with tests left out.` : '';
   const smaller = 'Name a smaller folder to see';
+  // > Agents searched again for exports when the answer did not say that it has them all.
+  const whole = files.some(({ code }) => code.blocks.some(({ inner }) => inner))
+    ? 'All they declare, with lines. What is not exported, or private, is marked.'
+    : 'All they declare, with lines.';
   const views: [shown: readonly CodeFile[], note: string, view: (file: CodeFile) => string[]][] = [
-    [files, 'Each name has its lines.', (file) => fileTree(file, true)],
-    [written, `Each name has its lines.${left}`, (file) => fileTree(file, true)],
+    [files, whole, (file) => fileTree(file, true)],
+    [written, `${whole}${left}`, (file) => fileTree(file, true)],
     [written, `Methods are left out. ${smaller} them.${left}`, (file) => fileTree(file, false)],
     [written, `Only names are shown. ${smaller} more.${left}`, (file) => namesOf(file, Infinity)],
     ...[8, 5, 3].map((most): (typeof views)[number] => [
