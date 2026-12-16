@@ -59,6 +59,7 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [Dev routine](Explanations.md#dev-routines) | `just` recipe, package script, command of a Python project, or script in a folder such as `agents/dev/` or `scripts/` | A command that a repository keeps for a recurring job. |
 | [Repository state](Explanations.md#repository-state) | `src/repository/` | Where the branch, the worktrees, the pull requests and the busy agents of a repository stand, when a session starts and later on request. |
 | [Session-start hook](Explanations.md#the-server) | `plugin/hooks/hooks.json` | Puts the repository overview and the repository state into the context of a Claude Code session. |
+| [Hint after a search](Explanations.md#code-tracing) | `src/code-trace/hint.ts` | Points an agent in Claude Code to `code_trace` once, after a search for several declared names. |
 | [Deliver](Explanations.md#deliver) | The six `git_deliver_*` tools in `src/deliver/` | Commit, push, pull request, comment and merge by fixed rules. |
 | [Seam, engine and host](Explanations.md#engine-host-and-seam) | `src/deliver/seam.ts`, `src/deliver/engine.ts` | The contract of Deliver, the part that delivers, and the part that says who may. |
 | [Worktree tools](Explanations.md#worktrees) | `git_worktree_create` and `git_worktree_remove` in `src/worktree/` | Create and remove a branch's own folder without losing work. |

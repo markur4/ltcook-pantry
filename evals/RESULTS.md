@@ -2,6 +2,66 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Whole code for names that an agent knows, 2026-12-16
+
+**With a draft of `code: "whole"`, Haiku 5.5 used `code_trace` more often, though not certainly (p = 0.12), and made
+the second call as intended. It read more text. Fewer steps are likely but not certain, and the cost stayed the same.**
+The owner keeps it as a first step.
+
+The four questions ask how a feature works over several files, and name two to six functions. They come from real
+sessions in two repositories and were drawn at random. The facts that a good answer has to name were written before
+the first run. "Draft" returned the whole code of the names, a list of functions around them, and whole code again for
+the names chosen from it.
+
+| Haiku 5.5, free choice of tools | Version 0.31.0, 12 runs | Draft, 20 runs | Chance alone |
+| --- | --- | --- | --- |
+| Used `code_trace` | 7 | 17 | p = 0.12 |
+| Steps | 10.6 | 8.9 | p = 0.11 |
+| Characters read | 43,000 | 63,200 | p = 0.005 |
+| Cost of a run | 1.8 ct | 1.9 ct | p = 0.14 |
+| Expected facts in the answer | 83 % | 78 % | p = 0.15 |
+
+- **The second call works.** 15 of the 17 agents that used the draft asked for the functions they had chosen. Of the
+  code that these calls returned, 93 % belonged to functions that the answers then named.
+- **Told to call the tool first**, eight runs each, the draft needed 7.8 steps and 1.6 ct, and version 0.31.0
+  needed 6.5 steps and 1.3 ct.
+- **Quality is open.** The count of facts favours version 0.31.0 a little. One reader ranked the 16 answers of
+  the told runs without knowing the version, and put the draft at 1.9 and version 0.31.0 at 3.1 of 4. Some answers
+  name their calls, so this reading was not fully blind.
+- **Many never saw the list.** It came only with a first call. The draft was called in 30 runs: 17 with a free choice, the
+  8 that were told, and the 5 with the hint below. In 14 of them, the agent asked for whole code at once.
+- **An earlier draft** answered with a map of the named parts and excerpts of their code. It was tested with
+  other questions, and only 1 of 17 agents followed its advice to ask again
+  ([issue 90](https://github.com/markur4/ltcook-pantry/issues/90)).
+- **The hint after a search:** Five more runs, on two of the questions, had the old descriptions and the hook. All five
+  called the tool right after the hint. Without it, 1 of 6 used the tool. They needed 11.0 steps against 10.2, so
+  the hint alone saved nothing.
+- **The final version differs from the draft.** It shows the list with every question, says what to ask for when
+  a name does not exist, and leaves ordinary calls unchanged. Asked again with all 63 recorded calls, it showed 95 % of
+  the lines of code of the first calls and 98 % of the later ones, and its answers were 8 and 15 % longer. No agent has
+  used it yet.
+- **Not measured:** other models, long sessions, in which each step costs more, and auto mode.
+- **How:** `claude -p` with a shell and isolated settings, 53 runs and one trial run for $0.95 at list prices. The questions come from
+  private work and are not published.
+
+### Speed of whole code and of the hint
+
+Measured once or twice each on 2026-12-16, with the final version on one computer: Linux in WSL, and Windows where
+it says so. No model was called.
+
+| What | Seconds |
+| --- | --- |
+| The 63 recorded calls with `code: "whole"`, in repositories of up to 680 files: mean, and slowest | 0.4 and 1.6 |
+| Five central classes and functions of LTCook Classic, 680 files, with a question | 2.6 |
+| The hook, for a search without two names to look up, or after the hint | 0.1 |
+| The hook, for a search with two names, also in LTCook Classic | 0.4 to 0.7 |
+| The hook on Windows for a checkout in WSL: with two names, and after the hint | 1.1 and 0.2 |
+| The hook outside of Git, where it stays silent, with a session record of 200 MB | 0.4 |
+
+An earlier version of the hook also read folders outside of Git. A search in a large folder for temporary files then took 3.3
+seconds, so the final version leaves such folders out. The hook was started by hand with the input that Claude Code sends:
+`node plugin/server/pantry.mjs search-hint`.
+
 ## Every place of a name, 2026-12-16
 
 **`code_trace` now names 98 % of the files that a past rename had to change and that contain the old name,

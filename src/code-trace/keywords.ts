@@ -50,6 +50,11 @@ export class KeywordIndex {
 
   /** The pieces that share words with the question, the best first. */
   rank(question: string): Piece[] {
+    return this.scored(question).map(({ piece }) => piece);
+  }
+
+  /** The same, with how well each of them fits. */
+  scored(question: string): { piece: Piece; score: number }[] {
     const wanted = [...new Set(terms(question))].map((word) => [word, this.rarity(word)] as const);
     return this.counted
       .map(({ piece, length, times }) => {
@@ -61,8 +66,7 @@ export class KeywordIndex {
         return { piece, score };
       })
       .filter(({ score }) => score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map(({ piece }) => piece);
+      .sort((a, b) => b.score - a.score);
   }
 
   /**

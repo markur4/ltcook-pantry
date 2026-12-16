@@ -4,6 +4,10 @@ import { locate, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 import { createColgrep, type Colgrep } from './colgrep.js';
 import { Tracer } from './trace.js';
+import { MOST_CHOSEN } from './whole.js';
+
+/** With more names, the lists for each of them would be too short. */
+const MOST_NAMES = 8;
 
 const text = z.string().trim().min(1);
 const input = z
@@ -11,19 +15,25 @@ const input = z
     names: z
       .array(text.max(200))
       .min(1)
-      .max(8)
+      .max(
+        MOST_CHOSEN,
+        `At most ${MOST_CHOSEN} names with \`code: "whole"\`, and ${MOST_NAMES} without it.`,
+      )
       .optional()
       .describe(
         'Functions, classes, methods such as `Order.save`, settings, terms, routes, exact texts, or the ' +
           'path of a file to see what imports it. ' +
-          'Several in one call are cheaper than one by one.',
+          `Several in one call are cheaper than one by one: up to ${MOST_NAMES}, and up to ` +
+          `${MOST_CHOSEN} with \`code: "whole"\`.`,
       ),
     question: text
       .max(1_000)
       .optional()
       .describe(
         'What the code does, when you do not know its name. Returns a short choice of names to ' +
-          'call again with. With names, it also finds places that belong to them under other words.',
+          'call again with. With names, it also finds places that belong to them under other words. With ' +
+          'names and `code: "whole"`, it says what you want to understand, and the answer also lists ' +
+          'the functions around them that fit.',
       ),
     steps: z
       .int()
@@ -40,9 +50,12 @@ const input = z
       .describe('Where `steps` go. `calls` shows what it calls, and what that calls.'),
     to: text.max(200).optional().describe('Show by which calls each name reaches this one.'),
     code: z
-      .enum(['definition', 'callers', 'none'])
+      .enum(['definition', 'callers', 'none', 'whole'])
       .optional()
-      .describe('Whose code to show. `callers` adds theirs. Defaults to `definition`.'),
+      .describe(
+        'Whose code to show. `callers` adds theirs. `whole` returns the uncut code of all names, with ' +
+          'who calls them and what they call, in place of the lists of places. Defaults to `definition`.',
+      ),
     paths: z
       .array(text)
       .min(1)
@@ -75,6 +88,12 @@ const input = z
       names !== undefined || question !== undefined || lines.some((line) => !line.startsWith('!')),
     { message: 'Give names, a question, or lines to find.' },
   )
+  .refine(({ names, code }) => code !== 'whole' || names !== undefined, {
+    message: '`code: "whole"` needs names. Ask with the question alone first to find some.',
+  })
+  .refine(({ names = [], code }) => code === 'whole' || names.length <= MOST_NAMES, {
+    message: `More than ${MOST_NAMES} names need \`code: "whole"\`.`,
+  })
   .refine(({ names, to }) => to === undefined || names !== undefined, {
     message: '`to` needs names to start from.',
   });
@@ -89,7 +108,11 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
       'place, also of other spellings and longer names, as a symbol, prose, a path or a link. ' +
       'Use it in place of Grep and Read to understand a ' +
       'function, to find who uses something before you change or rename it, or, with `steps`, to ' +
-      'follow a flow up to the commands and routes where it starts. With only a `question`, it ' +
+      'follow a flow up to the commands and routes where it starts. To understand how something works ' +
+      'across several functions, before you explain, plan or change it, give your `question`, all ' +
+      '`names` that you know of it and `code: "whole"`: the answer holds their uncut code and lists ' +
+      'the functions around them. Then choose all that you still need and ask for them together in ' +
+      'the same way, in place of reading them one by one. With only a `question`, it ' +
       'names functions, documents and tests that may fit, and you call it again with one of the ' +
       'names. For a name, the list is complete unless the answer says ' +
       'otherwise, so no second search is needed. It reads the repository or folder, and follows ' +

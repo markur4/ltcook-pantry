@@ -32,7 +32,8 @@ export interface Similar {
   how: string;
 }
 
-const isTrial = (file: string) =>
+/** Tests, examples, evals and benchmarks. */
+export const isTrial = (file: string) =>
   isTest(file) || /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file);
 
 interface Where {
@@ -41,7 +42,8 @@ interface Where {
   sources: readonly Source[];
 }
 
-interface Ranked {
+/** The pieces of all files, and the index that ranks them by words. */
+export interface Ranked {
   pieces: Piece[];
   words: KeywordIndex;
 }
@@ -130,6 +132,11 @@ export class SimilarPlaces {
   /** The places that share most words with a text, without any program. */
   byWords(sources: readonly Source[], text: string, most: number): Piece[] {
     return onePerFile(this.read(sources, 'blocks').words.rank(text)).slice(0, most);
+  }
+
+  /** Every function and section, to be ranked by words alone. */
+  functions(sources: readonly Source[], codeOf: (file: string) => Code | undefined): Ranked {
+    return this.read(sources, 'functions', codeOf);
   }
 
   private read(

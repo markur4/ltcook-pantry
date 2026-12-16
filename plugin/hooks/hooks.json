@@ -1,5 +1,5 @@
 {
-  "description": "Shows an overview of the repository and its state when a session starts, resumes, is cleared or is compacted.",
+  "description": "Shows an overview of the repository and its state when a session starts, resumes, is cleared or is compacted, and points a search for several names to code_trace once.",
   "hooks": {
     "SessionStart": [
       {
@@ -10,6 +10,45 @@
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "session-start"],
             "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(grep *)",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "if": "Bash(rg *)",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "if": "Bash(git grep *)",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "timeout": 5
           }
         ]
       }
