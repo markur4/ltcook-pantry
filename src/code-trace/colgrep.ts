@@ -21,7 +21,12 @@ import type { Piece } from './pieces.js';
 
 /** A question waits this long for new pieces. Indexing goes on afterwards, and words rank until then. */
 const PATIENCE = 3;
-/** ColGREP indexes about 50 pieces a second in one session, so more would take too long. */
+/**
+ * So many workers index on the processor. Each one has the model in memory, and ColGREP's own choice
+ * of one for each core took up to 7.8 GB.
+ */
+const WORKERS = 4;
+/** More pieces would take too long to index. */
 const MOST = 20_000;
 
 /** Pieces that no current file has are kept up to this many times the current ones. */
@@ -57,6 +62,8 @@ export function createColgrep(
 ): Colgrep {
   /** The last update of each index, so that updates of one index follow each other. */
   const updates = new Map<string, Promise<RunResult | Omit<RunResult, 'timedOut'>>>();
+  /** Whether ColGREP should try an NVIDIA card, for each distribution and for this system. */
+  const cards = new Map<string | undefined, boolean>();
 
   async function cacheOf(place: Place, signal: AbortSignal): Promise<string> {
     if (cache) return cache;
@@ -90,7 +97,7 @@ export function createColgrep(
       const at = (directory: string): Place => ({ ...place, directory });
       // > ColGREP then keeps its settings and indexes here and leaves the user's own alone.
       const env = { XDG_DATA_HOME: base, COLGREP_DATA_DIR: '' };
-      await settle(at(join(base, 'colgrep')));
+      await settle(at(join(base, 'colgrep')), workersOf(place));
       const files = await share(at(folder), pieces);
 
       const colgrep = (args: string[], options: Omit<RunOptions, 'env'>) =>
@@ -101,7 +108,16 @@ export function createColgrep(
           await before;
           // > The signal of one question must not stop an index that the next one needs.
           const limits = { signal: AbortSignal.timeout(3_600_000), timeoutSeconds: 3_600 };
-          return colgrep(['init', '--yes', '--', folder], limits);
+          const index = (...options: string[]) =>
+            colgrep(['init', ...options, '--yes', '--', folder], limits);
+          if (!cards.has(place.distro)) cards.set(place.distro, await hasCard(run, place));
+          if (cards.get(place.distro)) {
+            const done = await index('--force-gpu');
+            // > A failure that has nothing to do with the card is handled below, as on the processor.
+            if (done.code === 0 || busy.test(done.stderr) || damaged.test(done.stderr)) return done;
+            cards.set(place.distro, false);
+          }
+          return index();
         })().catch(() => ({ code: 1, stdout: '', stderr: 'It could not be started.' }));
         updates.set(folder, update);
         return within(patience, update, signal);
@@ -143,6 +159,18 @@ const busy = /waiting for index lock/i;
 const damaged =
   /index appears corrupted|index load failed|failed to load index|no index found|no data to merge|database disk image is malformed|file is not a database/i;
 
+/** Whether the system has an NVIDIA card. ColGREP then also chooses larger batches by itself. */
+async function hasCard(run: Run, place: Place): Promise<boolean> {
+  const limits = { signal: AbortSignal.timeout(10_000), timeoutSeconds: 10 };
+  return run(place, 'nvidia-smi', ['-L'], limits).then(
+    ({ code, stdout }) => code === 0 && stdout.includes('GPU'),
+    () => false,
+  );
+}
+
+/** On a Mac, ColGREP uses Apple's acceleration, for which it advises a single worker. */
+const workersOf = ({ distro }: Place) => (!distro && process.platform === 'darwin' ? 1 : WORKERS);
+
 /** What the work returns, or `pending` when it takes longer than someone wants to wait. */
 async function within<T>(
   seconds: number,
@@ -164,10 +192,16 @@ async function within<T>(
   }
 }
 
-/** One session needs about 1.2 GB while it indexes. ColGREP's own default took up to 7.8 GB. */
-async function settle(place: Place): Promise<void> {
+/**
+ * Says how many workers index. The number is the same on a card, because all repositories share this
+ * file, and without one ColGREP could start a worker for each core.
+ */
+async function settle(place: Place, workers: number): Promise<void> {
   await mkdir(hostPath(place), { recursive: true, mode: 0o700 }); // < It holds copies of private code.
-  await writeFile(hostPath(place, 'config.json'), '{ "parallel_sessions": 1 }\n');
+  await writeFile(
+    hostPath(place, 'config.json'),
+    JSON.stringify({ parallel_sessions: workers }) + '\n',
+  );
 }
 
 /** Writes the pieces that are not there yet, and returns all current ones by their file. */

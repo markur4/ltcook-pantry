@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.36.0",
+  version: "0.37.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -35874,11 +35874,13 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path4 from "node:path";
 var PATIENCE = 3;
+var WORKERS = 4;
 var MOST = 20000;
 var MOST_OLD = 4;
 var hits = array(object({ unit: object({ file: string2() }) }));
 function createColgrep(run, { patience = PATIENCE, cache } = {}) {
   const updates = new Map;
+  const cards = new Map;
   async function cacheOf(place, signal) {
     if (cache)
       return cache;
@@ -35904,7 +35906,7 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
       const folder = join(base, "pieces", `${title || "repository"}-${hash2(repository)}`);
       const at = (directory) => ({ ...place, directory });
       const env = { XDG_DATA_HOME: base, COLGREP_DATA_DIR: "" };
-      await settle2(at(join(base, "colgrep")));
+      await settle2(at(join(base, "colgrep")), workersOf(place));
       const files = await share(at(folder), pieces);
       const colgrep = (args, options) => run(at(folder), "colgrep", args, { ...options, env });
       const refresh = () => {
@@ -35912,7 +35914,16 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
         const update = (async () => {
           await before;
           const limits = { signal: AbortSignal.timeout(3600000), timeoutSeconds: 3600 };
-          return colgrep(["init", "--yes", "--", folder], limits);
+          const index = (...options) => colgrep(["init", ...options, "--yes", "--", folder], limits);
+          if (!cards.has(place.distro))
+            cards.set(place.distro, await hasCard(run, place));
+          if (cards.get(place.distro)) {
+            const done = await index("--force-gpu");
+            if (done.code === 0 || busy.test(done.stderr) || damaged.test(done.stderr))
+              return done;
+            cards.set(place.distro, false);
+          }
+          return index();
         })().catch(() => ({ code: 1, stdout: "", stderr: "It could not be started." }));
         updates.set(folder, update);
         return within2(patience, update, signal);
@@ -35947,6 +35958,11 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
 var pending = Symbol("still indexing");
 var busy = /waiting for index lock/i;
 var damaged = /index appears corrupted|index load failed|failed to load index|no index found|no data to merge|database disk image is malformed|file is not a database/i;
+async function hasCard(run, place) {
+  const limits = { signal: AbortSignal.timeout(1e4), timeoutSeconds: 10 };
+  return run(place, "nvidia-smi", ["-L"], limits).then(({ code, stdout }) => code === 0 && stdout.includes("GPU"), () => false);
+}
+var workersOf = ({ distro }) => !distro && process.platform === "darwin" ? 1 : WORKERS;
 async function within2(seconds, work, signal) {
   let timer;
   let stop;
@@ -35962,9 +35978,9 @@ async function within2(seconds, work, signal) {
     signal.removeEventListener("abort", stop);
   }
 }
-async function settle2(place) {
+async function settle2(place, workers) {
   await mkdir(hostPath(place), { recursive: true, mode: 448 });
-  await writeFile(hostPath(place, "config.json"), `{ "parallel_sessions": 1 }
+  await writeFile(hostPath(place, "config.json"), JSON.stringify({ parallel_sessions: workers }) + `
 `);
 }
 async function share(place, pieces) {

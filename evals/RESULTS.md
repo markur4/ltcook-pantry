@@ -2,6 +2,37 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Workers and batches for the index, 2026-12-16
+
+**Four workers index more than twice as fast as one. Larger batches are slower on the processor.**
+
+ColGREP 1.8.5 with its default model indexed the same 296 pieces of code from three repositories, once for each row and
+twice for the first one. The computer has an Intel i7-14700, and ColGREP ran in WSL. Another index was not
+being built at that time.
+
+| Workers | Pieces in a batch | Seconds | Memory |
+| --- | --- | --- | --- |
+| 1 | 1 | 13.0 and 12.9 | 1.1 GB |
+| 1 | 4 | 28.4 | 1.5 GB |
+| 1 | 16 | 55.2 | 3.3 GB |
+| 1 | 64 | 99.7 | 9.8 GB |
+| 2 | 1 | 8.0 | 1.3 GB |
+| 4 | 1 | 5.5 | 1.6 GB |
+| 8 | 1 | 4.5 | 2.2 GB |
+| 16 | 1 | 5.0 | 3.1 GB |
+
+Three whole repositories with one worker and batches of one piece, as the pantry did it before:
+
+| Pieces | Seconds | Memory |
+| --- | --- | --- |
+| 4,665 | 238 | 2.1 GB |
+| 10,039 | 367 | 1.7 GB |
+| 4,108 | 248 | 2.1 GB |
+
+- **Limits:** One run each. The 296 pieces are a small sample, and larger batches were measured with one worker only. Four
+  workers were not measured on a whole repository, and no graphics card was. While the three repositories were indexed,
+  another session was indexing for a part of the time.
+
 ## `file_inspect` as the first look at a long file, 2026-12-16
 
 **Opus 5.5 opened a long file with `file_inspect` once its description was always in view.** A new instruction
