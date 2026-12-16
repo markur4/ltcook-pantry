@@ -17,8 +17,7 @@ everything reusable follows a standard that other harnesses read too.
 3. [Architecture](#architecture)
 4. [The Deliver seam](#the-deliver-seam)
 5. [Design decisions](#design-decisions)
-6. [What comes next](#what-comes-next)
-7. [Open questions](#open-questions)
+6. [Open questions](#open-questions)
 
 ## Intent
 
@@ -1042,7 +1041,7 @@ place in the pantry are in the
   nothing and gives the same answer each time. An update of Codex can break it, and that should
   not stop the tests of the pantry itself.
 - **Trade-offs:** The app server is experimental, so the check may need a repair. Somebody has
-  to start it, because the repository has no hosted CI. The check sends Codex's HTTPS traffic to
+  to start it, because hosted CI installs no Codex. The check sends Codex's HTTPS traffic to
   a proxy that listens nowhere, because a background download once kept its temporary folder in use.
 - **Alternatives:**
   1. `codex exec` with a model. It would also show which tool an agent chooses, but it needs a
@@ -1245,6 +1244,26 @@ place in the pantry are in the
 - **Trade-off:** Links from outside to `docs/Components.md` and to sections of the old
   README no longer work.
 
+### Adopt buildben's conventions for checks, changelog and backlog
+
+- **Context:** A merge to `main` publishes the plugin, and only the agent that merged had run
+  the checks. The changelog kept everything up to version 0.29.0 in one section, so nobody could
+  see what an update brings. The order of work stood in a roadmap issue and in this page, and
+  both were out of date.
+- **Decision:** GitHub runs the checks for each pull request and each merge, as advice. Each
+  version has its own section in the changelog. [BACKLOG.md](../BACKLOG.md) orders the work, and a
+  change that closes an issue also removes its entry. A form asks for the three parts that the
+  issues already had.
+- **Advice, not a gate:** A failure of GitHub or of an action should not stop a merge whose local
+  checks passed. `RELEASE_REQUIRE_CI` in the [justfile](../justfile) records this.
+- **Left out of the scaffold:** The parts for Python, AppRC, installers, PyPI and React, because the
+  pantry has none of them. The worktree recipes, because
+  [two tools](#create-and-remove-worktrees-with-two-tools) do that job. The workflow that labels
+  each issue of the owner as `accepted`, because agents open issues under the same account.
+- **Trade-off:** A new order of work now needs a commit, where the roadmap issue needed only an
+  edit. Versions before 0.29.0 stay in one section, and without Git tags no link compares two
+  versions.
+
 ### Keep every lasting decision in the Design
 
 - **Context:** The Plan template collected answers under Settled Questions, and no rule
@@ -1295,27 +1314,6 @@ place in the pantry are in the
 - **Alternatives:** An example in every Task makes the Plan long, and it goes stale
   during the work.
 - **Trade-off:** Planning takes longer, because names and patterns are settled earlier.
-
-## What comes next
-
-The [roadmap](https://github.com/markur4/ltcook-pantry/issues/24) orders the open
-work. The next steps are:
-
-1. 🍎 Run the checks once on macOS
-   ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
-2. 🧭 Count in real sessions whether agents now choose `git_deliver_status`, `file_inspect` and
-   `code_trace` ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)). In a
-   [test](#show-any-pull-request-in-the-status) they chose the first.
-
-Deferred is a hook that shortens long shell output
-([issue 48](https://github.com/markur4/ltcook-pantry/issues/48)). A test showed that the
-model gets the short text and can read the full one
-([issue 17](https://github.com/markur4/ltcook-pantry/issues/17)), but long output in real
-sessions was [mostly reading, not logs](#shorten-long-shell-output-with-a-hook). If it is
-built after all, a Design first has to decide whether it is on by default. A warning
-before an agent writes a new script is not planned
-([issue 7](https://github.com/markur4/ltcook-pantry/issues/7)), because the dev routine
-list already prevents nearly every case that was measured.
 
 ## Open questions
 

@@ -1,6 +1,35 @@
 # Changelog
 
+Notable changes to LTCook Pantry, with the newest version first. The
+[changelog rules](CONTRIBUTING.md#changelog-and-version) say what belongs here.
+
 ## [Unreleased]
+
+### ✨ Added
+
+- GitHub runs the checks for every pull request and every merge to `main`, on Linux and macOS.
+  The result is advice, and the local checks stay required.
+- A form for new issues asks for the problem, the expected outcome and the evidence.
+- `just build`, `just test` and `just format`.
+
+### 🛠️ Changed
+
+- Each version has its own section in this changelog, starting after 0.29.0.
+- [BACKLOG.md](BACKLOG.md) orders the planned work in place of the roadmap issue.
+- `just` without a recipe lists the recipes. It ran every check.
+
+### 🗑️ Deprecated
+
+### 🔥 Removed
+
+### 🐛 Fixed
+
+### 🔒 Security
+
+## [0.29.0] - 2026-12-16
+
+This section holds every change up to 0.29.0, because the earlier versions had no sections of
+their own.
 
 ### ✨ Added
 
@@ -186,8 +215,6 @@
 - The plan skill asks for a table of every feature that a port, a rewrite or a replacement
   keeps, changes or loses, and the user approves each loss. In the pantry itself, a lost
   comparison no longer removes a component. The owner decides.
-
-### 🗑️ Deprecated
 
 ### 🔥 Removed
 

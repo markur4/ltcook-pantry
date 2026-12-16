@@ -49,7 +49,8 @@ bun test
 ```
 
 `bun run build` writes the [built files](#built-files). `bun run check` checks the
-formatting and the types. `just check` runs the last two commands together. Markdown is
+formatting and the types. `just check` runs the last two commands together, and `just` lists the
+other recipes, such as `just test` for single test files. Markdown is
 not formatted automatically.
 
 The tests also read the documentation: links and anchors, the outline of the pages in
@@ -204,6 +205,7 @@ src/
     ├── main.ts              Starts the server, or answers a hook
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
+.github/                     The checks that GitHub runs, and the form for new issues
 build.ts                     Writes the built files of plugin/
 patches/                     Changes to packages, which `bun install` applies
 tests/                       Tests of the source, the packaged server and the documentation, and
@@ -212,6 +214,7 @@ evals/                       Cases that compare Claude Code with and without the
                              count of the tools that agents choose
 docs/                        Documentation for people and for agents in this repository
 .claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
+BACKLOG.md                   Orders the planned work
 package.json                 Its `pi` entry points Pi at plugin/skills
 ```
 
@@ -314,8 +317,10 @@ issues of this repository link to sections of the [Design](Design.md).
 | Documentation | `bun test`, and the changed examples |
 | A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. Later, `just tool-choice --since <date>` [counts](../evals/README.md#count-what-agents-choose) whether agents choose the tool. |
 
-The repository has no hosted CI, so run the checks locally before a merge. The tests run
-on Linux. On Windows, only the [check in Codex](#check-the-plugin-in-codex) runs by itself. Try
+Run the checks locally before a merge. GitHub
+[runs them again](../.github/workflows/ci.yml) for each pull request and each merge to `main`, on
+Linux and macOS. That result is advice, as `RELEASE_REQUIRE_CI` in the [justfile](../justfile)
+says. It does not cover the packaging or the plugin in Codex. On Windows, only the [check in Codex](#check-the-plugin-in-codex) runs by itself. Try
 other behavior there by hand, such as a Deliver tool on a repository in WSL. A run on macOS is
 not recorded yet ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
 
@@ -327,6 +332,8 @@ A merge to `main` publishes the plugin: every marketplace command reads `main`.
    `plugin/.claude-plugin/plugin.json`, whenever something under `plugin/` changes. Claude
    Code keeps an installed copy while the version is the same.
 2. Run `bun run build`, because the server contains the version.
-3. Describe the change under `[Unreleased]` in the [changelog](../CHANGELOG.md).
+3. Give the version its own section in the [changelog](../CHANGELOG.md), below `[Unreleased]` and
+   with the date of the merge. Move the entries from `[Unreleased]` into it, and leave the six
+   empty categories there.
 4. After the merge, [update](How-To-User-Guides.md#update-it) one installation and check
    its version.

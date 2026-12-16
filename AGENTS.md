@@ -43,5 +43,5 @@ the [documentation rules](docs/README.md#documentation-rules), including the
 
 ## Verification
 
-Run the [checks](docs/Development.md#run-checks) before you call a change done. The
-repository has no hosted CI.
+Run the [checks](docs/Development.md#run-checks) before you call a change done. GitHub runs them
+again for each pull request. That result is advice, so report it separately.
