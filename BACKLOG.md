@@ -76,8 +76,9 @@ keeps deferred work at the end. Follow the
 ## P3 / E2 [Feature] - _Show that a question saves agents work_
 
 - **Problem:** Told to ask `code_trace` a question first, Haiku 5.5 needed a third fewer turns than without the
-  pantry, with no measurable difference to the answer before 0.31.0. Untold, it asked version 0.31.0 only a question in
-  1 of 22 runs, so the gain does not arrive.
+  pantry, with no measurable difference to the answer before 0.31.0. Since version 0.35.0, the server
+  instructions begin with this advice, and 8 of 8 agents followed it. Whether this saves work is not shown yet:
+  the test had eight questions, one model and only tasks that look for code.
 - **Expected outcome:** Agents that ask `code_trace` a question need fewer turns or less text for
   equally good answers, measured with questions that only ask where something is.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/84
