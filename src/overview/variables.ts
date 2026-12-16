@@ -4,6 +4,7 @@
  * !! Only names leave this module. A value can be a password, also one that spans several lines.
  */
 import { access, readdir, readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { hostPath, type Place } from '../place/run.js';
 
 interface VariableFile {
@@ -130,7 +131,9 @@ export function stepsIn(text: string): Step[] {
     /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
   return codeLines(text).flatMap((line) => {
     const [, command, rest = ''] = step.exec(line) ?? [];
-    return command ? [{ command, given: /^["']?([^\s"']*)/.exec(rest)![1]! }] : [];
+    // > Only a whole argument counts, and not the part of one before a space or a quote.
+    const [, , given = ''] = /^(["']?)([^\s"']+)\1(?=[\s;]|$)/.exec(rest) ?? [];
+    return command ? [{ command, given }] : [];
   });
 }
 
@@ -140,17 +143,20 @@ const environments =
 
 /** The steps as text. An argument is shown only when it is known, or a path that is there. */
 async function shownSteps(root: Place, file: string, steps: readonly Step[]): Promise<string[]> {
-  const folder = file.slice(0, file.lastIndexOf('/') + 1);
+  // > As seen from the root. What lies outside the checkout is not looked for.
+  const exists = async (given: string) => {
+    const target = path.posix.join(path.posix.dirname(file), given);
+    if (given.startsWith('/') || target.startsWith('..')) return false;
+    return access(hostPath(root, target)).then(
+      () => true,
+      () => false,
+    );
+  };
   const shown = await Promise.all(
     steps.map(async ({ command, given }) => {
       const known = /^(?:layout|use)$/.test(command)
         ? environments.test(given)
-        : !/^(?:layout|use)_/.test(command) &&
-          /^[\w./@+-]+$/.test(given) &&
-          (await access(hostPath(root, `${folder}${given}`)).then(
-            () => true,
-            () => false,
-          ));
+        : !/^(?:layout|use)_/.test(command) && /^[\w./@+-]+$/.test(given) && (await exists(given));
       return known ? `${command} ${given}` : command;
     }),
   );

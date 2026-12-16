@@ -83,6 +83,8 @@ test('names the variables of a repository and never a value', async () => {
         'use hunter7',
         'use node 22',
         'source_env hunter8',
+        'dotenv "bin/my hunter9"',
+        'source_env ../bin/sh',
       ].join('\n'),
       '.env': "OVEN_PASSWORD='hunter3'\n# OLD_PASSWORD=hunter4\nOVEN_HEAT=200\n",
       '.env.example': 'OVEN_PASSWORD=\nOVEN_HEAT=\nOVEN_DOOR=hunter5\n',
@@ -96,7 +98,7 @@ test('names the variables of a repository and never a value', async () => {
     [
       'Environment variables by file. Values are left out, because they can be secret. Do not print these files.',
       '.envrc: KITCHEN_ROOT, SOUP_TOKEN, UV_PROJECT_ENVIRONMENT',
-      '    runs PATH_add bin; source; layout_uv; dotenv_if_exists ./.env; use_vault; use; use node; source_env',
+      '    runs PATH_add bin; source; layout_uv; dotenv_if_exists ./.env; use_vault; use; use node; source_env; dotenv',
       '.env: OVEN_PASSWORD, OVEN_HEAT',
       '.env.example also names OVEN_DOOR. No file above sets it.',
       expect.stringContaining('direnv exec . <command>'),

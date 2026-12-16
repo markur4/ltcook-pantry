@@ -108177,6 +108177,7 @@ async function linuxName(root) {
 
 // src/overview/variables.ts
 import { access as access2, readdir as readdir5, readFile as readFile6, stat as stat4 } from "node:fs/promises";
+import path7 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
@@ -108259,14 +108260,20 @@ function stepsIn(text) {
   const step = /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
   return codeLines(text).flatMap((line) => {
     const [, command, rest = ""] = step.exec(line) ?? [];
-    return command ? [{ command, given: /^["']?([^\s"']*)/.exec(rest)[1] }] : [];
+    const [, , given = ""] = /^(["']?)([^\s"']+)\1(?=[\s;]|$)/.exec(rest) ?? [];
+    return command ? [{ command, given }] : [];
   });
 }
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
-  const folder = file.slice(0, file.lastIndexOf("/") + 1);
+  const exists = async (given) => {
+    const target = path7.posix.join(path7.posix.dirname(file), given);
+    if (given.startsWith("/") || target.startsWith(".."))
+      return false;
+    return access2(hostPath(root, target)).then(() => true, () => false);
+  };
   const shown = await Promise.all(steps.map(async ({ command, given }) => {
-    const known = /^(?:layout|use)$/.test(command) ? environments.test(given) : !/^(?:layout|use)_/.test(command) && /^[\w./@+-]+$/.test(given) && await access2(hostPath(root, `${folder}${given}`)).then(() => true, () => false);
+    const known = /^(?:layout|use)$/.test(command) ? environments.test(given) : !/^(?:layout|use)_/.test(command) && /^[\w./@+-]+$/.test(given) && await exists(given);
     return known ? `${command} ${given}` : command;
   }));
   return [...new Set(shown)];
@@ -108419,7 +108426,7 @@ import { stat as stat5 } from "node:fs/promises";
 // src/worktree/tools.ts
 import { lstat, readdir as readdir6, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import path7 from "node:path";
+import path8 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
   base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
@@ -108540,7 +108547,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path7.join(homedir(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path8.join(homedir(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -108664,7 +108671,7 @@ async function isEmpty(file) {
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir6(file))
-      if (!await isEmpty(path7.join(file, name)))
+      if (!await isEmpty(path8.join(file, name)))
         return false;
     return true;
   } catch {
@@ -108717,7 +108724,7 @@ async function requireMerged(checkout, named) {
   return stop("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
 }
 function rules(place) {
-  return place.distro ? path7.posix : path7;
+  return place.distro ? path8.posix : path8;
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
@@ -108741,7 +108748,7 @@ function some(files) {
 // src/repository/agents.ts
 import { readdir as readdir7, readFile as readFile7 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path8 from "node:path";
+import path9 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -108751,8 +108758,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path8.join(homedir2(), ".claude");
-  const folders = [{ directory: path8.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path9.join(homedir2(), ".claude");
+  const folders = [{ directory: path9.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -108764,7 +108771,7 @@ async function sessionFolders(run, place, signal) {
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
     for (const user of await readdir7(users).catch(() => []))
-      folders.push({ directory: path8.join(users, user, ".claude", "sessions"), local: false });
+      folders.push({ directory: path9.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -108780,7 +108787,7 @@ async function busyIn({ directory, local }) {
   const files = (await readdir7(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile7(path8.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile7(path9.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -109075,7 +109082,7 @@ function failed(message) {
 // src/web/searxng.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
 import { existsSync as existsSync3 } from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
@@ -109087,9 +109094,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync3(path9.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path9.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync3(path9.join(folder, name))));
+    return existsSync3(path10.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path10.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync3(path10.join(folder, name))));
 }
 var startLimit = 20 * 60000;
 function createSearxng({
