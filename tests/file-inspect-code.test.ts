@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readCode } from '../src/code/code.js';
 import { outlineOf } from '../src/code/outline.js';
+import { readHint } from '../src/files/hint.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -13,6 +14,7 @@ function inspected() {
   const tool = createFileInspectTool({ run: place.run, node: Bun.which('node')! });
   return {
     ...place,
+    tool,
     ask: (file: string, more: object = {}) =>
       tool.invoke(
         { file, ...more },
@@ -64,10 +66,12 @@ test('an outline shows classes, functions and their lines in place of the code',
     '76-78 export interface Hot',
     '139 export const cook = (dish: string) =>',
   ]);
-  const found = await ask('src/oven.ts', { match: 'HOT' });
+  const found = await ask('src/oven.ts', { match: 'HOT', mode: 'structure' });
   expect(found).toContain('2-74 export class Stove');
   expect(found).not.toContain('cook');
-  expect(await ask('src/oven.ts', { match: 'soup' })).toContain('Nothing it declares contains');
+  expect(await ask('src/oven.ts', { match: 'soup', mode: 'structure' })).toContain(
+    'Nothing it declares contains',
+  );
 });
 
 test('a first look gives a short file whole, and a long one as its length and its functions', async () => {
@@ -116,10 +120,10 @@ test('short functions leave their space to the long ones that are read with them
 test('text whose name tells no language is read by its lines, and takes no parts of code', async () => {
   const { write, ask } = inspected();
   write('notes', 'salt\n'.repeat(9_000));
-  const parts = [{ names: ['salt'] }, { around: 40 }, { match: 'pepper' }, { mode: 'structure' }];
+  const parts = [{ names: ['salt'] }, { around: 40 }, { mode: 'structure' }];
   for (const part of parts) {
     expect(await ask('notes', part)).toBe(
-      'notes has no known format or language, so names, around, match and structure do not apply. Read it with `lines`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.',
+      'notes has no known format or language, so names, around and structure do not apply. Read it with `lines`, or search it with `match`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.',
     );
   }
   expect(await ask('notes', { lines: { start: 40, end: 41 } })).toBe(
@@ -231,10 +235,12 @@ test('a folder comes back as the classes and functions of its files', async () =
       'oven.ts 139 lines\n  class Stove (Base, Hot) 2-74: warm 5, hot 71\n  functions cook 139\n  types Hot 76-78',
   );
   expect(await ask('src', { paths: ['**/*.py'] })).toStartWith('src: 1 file with code, 3 lines.');
-  expect(await ask('src', { paths: ['!nested'], match: 'lamp' })).toBe(
+  expect(await ask('src', { paths: ['!nested'], match: 'lamp', mode: 'structure' })).toBe(
     'Nothing that src declares contains "lamp".',
   );
-  expect(await ask('src', { match: 'lamp' })).toContain('nested/lamp.py:1-3 class Lamp(Base)');
+  expect(await ask('src', { match: 'lamp', mode: 'structure' })).toContain(
+    'nested/lamp.py:1-3 class Lamp(Base)',
+  );
   expect(await ask('src', { names: ['cook'] })).toContain('src is a folder. Name a file');
 
   // > A folder outside of any repository works too.
@@ -323,7 +329,9 @@ ${filler.join('\n')}
   const long = await ask('src/long.ts', { maxOutputTokens: 400 });
   expect(long).toContain('const step = () =>');
   expect(long).toContain('\nShort constants and re-exports are left out.\nRead all the functions');
-  expect(await ask('src/menu.ts', { match: 'portion' })).toContain('4 export const portions');
+  expect(await ask('src/menu.ts', { match: 'portion', mode: 'structure' })).toContain(
+    '4 export const portions',
+  );
   write('src/index.ts', `export * from './menu.js';\n${filler.join('\n').repeat(2)}\n`);
   expect(await ask('src/index.ts', { mode: 'structure' })).toEndWith(
     '\nre-exports * from ./menu.js',
@@ -352,6 +360,180 @@ test('a folder names every other file that Git knows, and says when there is non
   expect(await ask('src', { paths: ['*.ts'] })).toStartWith('src: 1 file with code, 1 line. Their');
   for (let dish = 0; dish < 40; dish++) write(`src/dishes/dish-${dish}.md`, '# Dish\n');
   expect(await ask('src')).toMatch(/44 other files: empty\.py, .{200,300} and \d+ more\. Their/);
+});
+
+test('several files come back in one call, each with its own part', async () => {
+  const { write, tool, repo, ask } = inspected();
+  const signal = new AbortController().signal;
+  const all = (input: object) => tool.invoke(input, { workspace: repo, signal }) as Promise<string>;
+  write('src/oven.ts', oven);
+  write('docs/menu.md', `# Menu\n\n## Soup\n\nHot.\n\n## Salad\n\n${'Green. '.repeat(900)}\n`);
+  write('package.json', '{"name":"kitchen","files":["a"]}\n');
+  write('odd:save.ts', 'export const odd = 1;\n');
+  const file = [
+    ...['src/oven.ts:cook', 'package.json', 'package.json:name', 'docs/menu.md#Soup'],
+    ...['src/gone.ts:save', 'src/oven.ts:1-2,67', 'src/oven.ts?return to|dish'],
+    ...['odd:save.ts', 'docs/menu.md:3-5', `${repo}/src/oven.ts:cook,Hot`],
+  ];
+  const answer = await all({ file });
+  const parts = answer.split(/^=== /m).slice(1);
+  const heads = [
+    ...['src/oven.ts', 'package.json', 'package.json', 'docs/menu.md', 'src/gone.ts:save'],
+    ...['src/oven.ts', 'src/oven.ts', 'src/oven.ts', 'odd:save.ts', 'docs/menu.md'],
+    `${repo}/src/oven.ts`,
+  ];
+  expect(parts.map((part) => part.split('\n')[0]!)).toEqual(heads);
+  const expected = [
+    ...['139 | export const cook', '"files"', '"value":"kitchen"', 'Hot.', 'There is no file at'],
+    ...['src/oven.ts:1-2\n1 | /** A stove. */', '67 |       return to + time;'],
+    ...['67 >       return to + time;', 'export const odd', '## Soup', '139 | export const cook'],
+  ];
+  expected.forEach((text, at) => expect(parts[at]).toContain(text));
+  expect(parts[3]).not.toContain('Green.');
+  expect(await all({ files: file })).toBe(answer);
+  expect(await all({ file: JSON.stringify(file) })).toBe(answer);
+  expect(await ask('src/oven.ts:cook')).toBe(await ask('src/oven.ts', { names: ['cook'] }));
+  // > An input for all of them holds for each that names no part of its own.
+  const shared = await all({ file: ['src/oven.ts', 'docs/menu.md#Soup'], match: 'minutes' });
+  expect(shared).toContain('5 >   async warm');
+  expect(shared).toContain('"value":"## Soup');
+  // > All of them share one size, and what a short answer leaves over goes to the next.
+  for (let at = 0; at < 12; at++)
+    write(`src/long${at}.ts`, `export function long${at}() {\n${'  stir();\n'.repeat(3_000)}}\n`);
+  const long = Array.from({ length: 12 }, (_, at) => `src/long${at}.ts:long${at}`);
+  expect((await all({ file: long })).length).toBeLessThan(42_000);
+  expect((await all({ file: long, maxOutputTokens: 4_000 })).length).toBeLessThan(15_000);
+  expect(await all({ file: long, cursor: '1.x' })).toContain('belongs to one file');
+});
+
+test('a search shows every line that matches, and the function around it while there is room', async () => {
+  const { write, ask } = inspected();
+  write('src/oven.ts', oven);
+  const found = await ask('src/oven.ts', { match: 'return (to|this)|cook' });
+  expect(found).toBe(
+    [
+      'src/oven.ts: 139 lines. 3 lines match, marked with >.',
+      ...['66-68 Stove.warm.step', '66 |     const step = () => {', '67 >       return to + time;'],
+      ...[
+        '68 |     };',
+        '71-73 Stove.hot',
+        '71 |   get hot() {',
+        '72 >     return this.heat > 90;',
+      ],
+      ...['73 |   }', '139 cook', '139 > export const cook = (dish: string) => dish;'],
+    ].join('\n'),
+  );
+  // > `\\|` is how grep writes an alternative, and a small letter also finds a capital one.
+  expect(await ask('src/oven.ts', { match: 'return to\\|return this\\|cook' })).toBe(found);
+  expect(await ask('src/oven.ts', { match: 'stove' })).toContain('2 > export class Stove');
+  expect(await ask('src/oven.ts', { match: '(?-i)STOVE' })).toBe(
+    'src/oven.ts: 139 lines. No line matches "(?-i)STOVE".',
+  );
+  // > A part with one of three words comes back as its line only.
+  const several = await ask('src/oven.ts', { match: 'step|RETURN to|=>|heat > 90' });
+  expect(several).toContain('66-68 Stove.warm.step\n66 >');
+  expect(several).toContain('71-73 Stove.hot\n72 >');
+  expect(await ask('src/oven.ts', { match: 'step(' })).toContain('searched as plain text');
+  // > Without room for the functions all lines stay, and without room for them all numbers.
+  const all = await ask('src/oven.ts', { match: 'count to' });
+  expect(all.match(/^\d+ > /gm)).toHaveLength(120);
+  const numbers = await ask('src/oven.ts', { match: 'count to', maxOutputTokens: 400 });
+  expect(numbers).toContain('Too many to show their text.');
+  expect(numbers).toContain('src/oven.ts: 6, 7, 8,');
+  expect(await ask('src/oven.ts', { match: 'x', names: ['cook'] })).toContain('Leave out names');
+});
+
+test('a search reads documents, other text, data and folders too', async () => {
+  const { write, ask } = inspected();
+  write('docs/menu.md', '# Menu\n\n## Soup\n\nIt is hot.\nServe it.\n\n## Salad\n\nGreen.\n');
+  expect(await ask('docs/menu.md', { match: 'hot' })).toBe(
+    'docs/menu.md: 10 lines. 1 line matches, marked with >.\n3-6 Soup\n' +
+      '3 | ## Soup\n4 | \n5 > It is hot.\n6 | Serve it.',
+  );
+  write('justfile', 'heat:\n    pan on\n    stir\n\nserve:\n    plate\n');
+  expect(await ask('justfile?stir')).toBe(
+    'justfile: 6 lines. 1 line matches, marked with >.\n1 | heat:\n2 |     pan on\n3 >     stir',
+  );
+  write('menu.toml', '[soup]\nname = "Leek"\nprice = 4\n');
+  expect(await ask('menu.toml', { match: 'leek' })).toMatchObject({ totalMatches: 1 });
+  expect(await ask('menu.toml', { match: '^name|^price' })).toContain('3 > price = 4');
+  write('.env', 'PAN_KEY=pan-hot-secret\n');
+  write('src/oven.ts', oven);
+  const all = await ask('.', { match: 'pan|hot', maxOutputTokens: 2_000 });
+  expect(all).toContain('docs/menu.md:3-6 Soup');
+  expect(all).toContain('src/oven.ts:71-73 Stove.hot');
+  expect(all).toContain('Not searched: 1 file that a program wrote or that may hold secrets.');
+  expect(all).not.toContain('secret\n');
+  expect(await ask('.', { match: 'pan', paths: ['src/**'] })).toContain('No line matches');
+});
+
+test('a question returns the parts of the named files that fit it', async () => {
+  const { write, ask, tool, repo } = inspected();
+  write('src/oven.ts', oven);
+  write('src/waiter.ts', 'export function bill(guest: string) {\n  return `${guest} pays`;\n}\n');
+  write('docs/menu.md', '# Menu\n\n## Soup\n\nIt is hot.\n\n## Paying\n\nA guest pays the bill.\n');
+  const signal = new AbortController().signal;
+  const answer = await tool.invoke(
+    { file: ['src', 'docs/menu.md'], question: 'How does a guest pay the bill?' },
+    { workspace: repo, signal },
+  );
+  expect(answer).toContain('src/waiter.ts:1-3 bill\n1 | export function bill');
+  expect(answer).toContain('docs/menu.md:7-9 Paying');
+  expect(answer).not.toContain('stir slowly');
+  // > One question can hold a topic for each file, and the weaker one still gives its best part.
+  const both = await tool.invoke(
+    { file: ['src/oven.ts', 'src/waiter.ts'], question: 'guest pays the bill, get hot' },
+    { workspace: repo, signal },
+  );
+  expect(both).toContain('src/waiter.ts:1-3 bill\n1 |');
+  expect(both).toContain('71 |   get hot()');
+  // > A class does not repeat the functions that the answer already holds.
+  const stove = await ask('src/oven.ts', { question: 'Is the stove hot?' });
+  expect(stove.match(/^71 \|/gm)).toHaveLength(1);
+  expect(await ask('docs/menu.md', { question: 'xylophone' })).toContain('no function or section');
+  // > A file that names its own part gives that part, and one that is missing does not stop the others.
+  const mixed = await tool.invoke(
+    { file: ['src/oven.ts?return to', 'docs/menu.md', 'gone.md'], question: 'Who pays the bill?' },
+    { workspace: repo, signal },
+  );
+  expect(mixed).toContain('=== src/oven.ts\n');
+  expect(mixed).toContain('67 >       return to + time;');
+  expect(mixed).toContain('docs/menu.md:7-9 Paying');
+  expect(mixed).toContain('There is no file at gone.md.');
+  const unused = await ask('docs/menu.md#Soup', { question: 'hot' });
+  expect(unused).toContain('"value":"## Soup');
+  expect(unused).toContain('so the question was not used');
+  expect(await ask('src', { question: 'hot', mode: 'select' })).toContain('Leave out mode');
+});
+
+test('a command over several files gets one line with the call that does the same', () => {
+  const { write, repo } = inspected();
+  for (const name of ['justfile', 'src/a.py', 'docs/b.md']) write(name, 'salt\n');
+  write('record.jsonl', '{"tools":[{"name":"mcp__pantry__file_inspect"}]}\n');
+  const after = (command: string, session_id: string) =>
+    readHint(
+      JSON.stringify({
+        ...{ cwd: repo, session_id, transcript_path: `${repo}/record.jsonl` },
+        ...{ tool_name: 'Bash', tool_input: { command } },
+      }),
+      { marks: repo },
+    );
+  const command = `cd src && grep -nE "salt\\|pepper" a.py; cd .. && sed -n '1,5p' justfile | head -20; cat docs/b.md 2>/dev/null`;
+  expect(after(command, 'one')).toContain(
+    '{"file":["src/a.py?salt|pepper","justfile:1-5","docs/b.md"]}',
+  );
+  expect(after(command, 'one')).toBeUndefined();
+  expect(after('ls && grep -n salt justfile', 'four')).toContain('{"file":["justfile?salt"]}');
+  expect(after('wc -l docs/b.md src/a.py', 'five')).toContain(
+    '{"file":["docs/b.md","src/a.py"],"question":',
+  );
+  for (const other of [
+    ...['grep -rn salt src', 'cat justfile > docs/b.md', 'git add justfile src/a.py'],
+    ...['echo "cat justfile src/a.py"', 'cat gone.md justfile'],
+  ])
+    expect(after(other, 'two')).toBeUndefined();
+  write('record.jsonl', '{"type":"tool_use","id":"t1","name":"mcp__pantry__file_inspect"}\n');
+  expect(after(command, 'three')).toBeUndefined();
 });
 
 test('a folder says when a language has no parser', async () => {

@@ -8,9 +8,10 @@ import { totalmem } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
-import { languageOf } from '../code/code.js';
+import { languageOf, readCode } from '../code/code.js';
 import { createRun, hostPath, locate, type Place, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
+import { matchesIn, partsFor, type Searched } from './search.js';
 import { aboutCode, FolderReader, openText } from './code.js';
 import type { InspectFormat } from './inspect/adapters.js';
 import type { InspectCsvOptions } from './inspect/csv.js';
@@ -53,6 +54,8 @@ const LARGEST: Record<InspectFormat, number> = {
   markdown: 20 * MEGABYTE,
 };
 const LARGEST_CODE = 20 * MEGABYTE;
+/** A question ranks every part of a file, which takes longer than reading it. */
+const LARGEST_QUESTIONED = 2 * MEGABYTE;
 
 /** Data answers with a few values. Code is read to be understood, so it gets more room. */
 const TOKENS = 1_000;
@@ -61,20 +64,31 @@ const CODE_TOKENS = 4_000;
 const PART_TOKENS = 8_000;
 const MOST_NAMES = 30;
 
+/** Several files share this. With the most files, each still gets more than `TOKENS`. */
+const SEVERAL_TOKENS = 13_000;
+const MOST_FILES = 12;
+/** A search mostly wants a few places, and one of several files gets less. */
+const MATCH_TOKENS = { one: 3_000, several: 2_000 };
+
 const selectors = z
   .array(z.string().min(1).max(MAX_INSPECT_SELECTOR_LENGTH))
   .min(1)
   .max(MAX_INSPECT_SELECTORS);
 const line = z.int().min(1);
+const path_ = z.string().min(1).max(4_096);
+const names = z.array(z.string().trim().min(1).max(200)).min(1).max(MOST_NAMES);
+const text = z.string().min(1).max(1_024);
+const lines = z.strictObject({ start: line, end: line });
+
 const input = z.strictObject({
   file: z
-    .string()
-    .min(1)
-    .describe('Path of a file or folder, relative to the project directory or absolute.'),
-  names: z
-    .array(z.string().trim().min(1).max(200))
-    .min(1)
-    .max(MOST_NAMES)
+    .union([path_, z.array(path_).min(1).max(MOST_FILES)])
+    .describe(
+      `Path of a file or folder, or up to ${MOST_FILES} in a list. Each may name its part: ` +
+        '`["src/order.ts:save,load", "src/cli.py:40-80", "docs/guide.md#Setup", "package.json:version", ' +
+        '"justfile?retry|sleep"]`. After `?` stands a pattern as for `match`.',
+    ),
+  names: names
     .optional()
     .describe(
       'Code: all functions, classes or methods to read, in one call, such as `save` or `Order.save`.',
@@ -97,28 +111,28 @@ const input = z.strictObject({
         '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`. ' +
         'Folder: globs such as `api/**`, and `!tests/**` leaves out.',
     ),
-  match: z
-    .string()
-    .min(1)
-    .max(1_024)
+  match: text
     .optional()
     .describe(
-      'Text to find in keys, paths and values, without regard to case. Code and folders: list ' +
-        'only declarations with this text.',
+      'Search. Code, documents, other text and folders: a regular expression. Every line that matches comes back, with ' +
+        'the whole function or section around it while there is room. With mode `structure`, only ' +
+        'declarations. Data: a text in keys, paths and values.',
+    ),
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2_000)
+    .optional()
+    .describe(
+      'Code and documents: what you want to know about the named files or folders. Returns the functions ' +
+        'and sections that share the most words with it.',
     ),
   fields: selectors
     .optional()
     .describe('The fields of each row for select and profile, such as `name` or `owner.id`.'),
-  section: z
-    .string()
-    .min(1)
-    .max(1_024)
-    .optional()
-    .describe('Markdown: the heading of the section to read.'),
-  lines: z
-    .strictObject({ start: line, end: line })
-    .optional()
-    .describe('Markdown and code: the lines to read.'),
+  section: text.optional().describe('Markdown: the heading of the section to read.'),
+  lines: lines.optional().describe('Markdown and code: the lines to read.'),
   depth: z.int().min(0).max(6).optional().describe('Levels of an overview. Defaults to 3.'),
   limit: z.int().min(1).max(100).optional().describe('Most entries per answer. Defaults to 20.'),
   maxOutputTokens: z
@@ -157,17 +171,54 @@ const input = z.strictObject({
     .optional(),
 });
 
-type Input = z.infer<typeof input>;
+type Input = Omit<z.infer<typeof input>, 'file' | 'question'> & { file: string };
+/** One entry of `file`, with the part that it names. */
+type Entry = Partial<Input> & { file: string };
 
 /**
  * Agents that have not read the inputs yet call the file as Claude Code's own tools do. Taking
  * that name costs nothing, and a refusal costs them a whole turn.
  */
 function withFile(raw: unknown): unknown {
-  if (typeof raw !== 'object' || raw === null || 'file' in raw) return raw;
-  const { file_path, path: named, ...rest } = raw as Record<string, unknown>;
-  return { ...rest, file: file_path ?? named };
+  if (typeof raw !== 'object' || raw === null) return raw;
+  if ('file' in raw) {
+    // > Some models write a list as a text.
+    const isList = typeof raw.file === 'string' && /^\[\s*"/.test(raw.file);
+    return isList ? { ...raw, file: listIn(raw.file as string) } : raw;
+  }
+  const { file_path, path: named, files, ...rest } = raw as Record<string, unknown>;
+  return { ...rest, file: file_path ?? files ?? named };
 }
+
+function listIn(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** A part of a data file, such as `version` in `package.json:version`, is one of its paths. */
+function partsOf(file: string, part: string): Entry[] {
+  const format = languageOf(file) ? undefined : formatOf(file);
+  if (format && format !== 'markdown') return [{ file, paths: [part] }];
+  const each = part
+    .split(',')
+    .map((one) => one.trim())
+    .filter(Boolean);
+  const ranges = each.flatMap((one): Entry[] => {
+    const range = /^(\d+)(?:-(\d+))?$/.exec(one);
+    if (!range) return [];
+    const start = Math.max(1, Number(range[1]));
+    if (range[2] === undefined && languageOf(file)) return [{ file, around: start }];
+    return [{ file, lines: { start, end: Math.max(start, Number(range[2] ?? start)) } }];
+  });
+  const names = each.filter((one) => !/^\d+(?:-\d+)?$/.test(one));
+  // > A heading can hold a comma, so it stays whole.
+  if (format === 'markdown') return names.length > 0 ? [{ file, section: part }] : ranges;
+  return [...(names.length > 0 ? [{ file, names }] : []), ...ranges];
+}
+
 type WorkerReply = { result: InspectResult } | { diagnostic: { code: string; message: string } };
 
 /** Something that the agent can correct. Its message is the answer. */
@@ -262,6 +313,37 @@ function checkCodeInputs(
           ? 'A folder takes match and paths.'
           : 'Code takes names, around, lines and match.'),
     );
+}
+
+function placeOf(file: string, workspace: string): Place {
+  const home = locate(workspace);
+  if (/^(?:[a-z]:)?[\\/]/i.test(file)) return locate(file, home);
+  const join = home.distro ? path.posix.join : path.join;
+  return { ...home, directory: join(home.directory, file) };
+}
+
+/** Reads `src/order.ts:save` and the like. A name that exists as it stands wins over its parts. */
+async function entriesOf(named: string, workspace: string): Promise<Entry[]> {
+  const exists = (file: string) =>
+    stat(hostPath(placeOf(file, workspace))).then(
+      () => true,
+      () => false,
+    );
+  if (await exists(named)) return [{ file: named }];
+  for (const { index, 0: mark } of named.matchAll(/[:#?]/g)) {
+    const [file, part] = [named.slice(0, index), named.slice(index + 1).trim()];
+    if (!file || !part || !(await exists(file))) continue;
+    if (mark === '?') return [{ file, match: part }];
+    return mark === '#' ? [{ file, section: part.replace(/^#*\s*/, '') }] : partsOf(file, part);
+  }
+  return [{ file: named }];
+}
+
+/** A file that names its own part does not take the one that is meant for all of them. */
+function withShared({ file, ...own }: Entry, shared: Omit<Input, 'file'>): Input {
+  if (Object.keys(own).length === 0) return { ...shared, file };
+  const { names: _n, around: _a, lines: _l, section: _s, match: _m, paths: _p, ...rest } = shared;
+  return { ...rest, ...own, file };
 }
 
 interface Snapshot {
@@ -429,28 +511,39 @@ export function createFileInspectTool({
     request: Input,
     workspace: string,
     signal: AbortSignal,
+    share = Infinity,
   ): Promise<object | string> {
     const { file, options: { format: named, delimiter, header, numericColumns, document } = {} } =
       request;
-    const home = locate(workspace);
-    const absolute = /^(?:[a-z]:)?[\\/]/i.test(file);
-    const join = home.distro ? path.posix.join : path.join;
-    const place: Place = absolute
-      ? locate(file, home)
-      : { ...home, directory: join(home.directory, file) };
+    const place = placeOf(file, workspace);
     const where = hostPath(place);
     const { file: _, maxOutputTokens, ...query } = request;
     const { names, around, match, lines } = query;
-    const most = estimateCharacters(maxOutputTokens ?? (names ? PART_TOKENS : CODE_TOKENS));
+    const most = estimateCharacters(
+      Math.min(
+        maxOutputTokens ??
+          (names ? PART_TOKENS : match === undefined ? CODE_TOKENS : MATCH_TOKENS.one),
+        share,
+      ),
+    );
+    const search = async () => {
+      const snapshot = await readSnapshot(file, where, LARGEST_CODE);
+      const text = new TextDecoder().decode(snapshot.bytes);
+      return matchesIn([{ file, text, code: readCode(file, text) }], match!, most);
+    };
     if (await isFolder(where)) {
       if (names || around !== undefined || lines)
         throw new Refusal(
           `${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`,
         );
       checkCodeInputs(request, true);
-      return folders.read(place, { folder: file, match, paths: query.paths, most }, signal);
+      const isSearch = match !== undefined && request.mode !== 'structure';
+      const about = { folder: file, match, paths: query.paths, most };
+      return isSearch
+        ? folders.search(place, { ...about, match }, signal)
+        : folders.read(place, about, signal);
     }
-    const budgetCharacters = estimateCharacters(maxOutputTokens ?? TOKENS);
+    const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
     // > No text under this number of characters has more bytes.
     const bytes = await sizeOf(file, where);
     // > A script without an extension names its language in its first line.
@@ -462,17 +555,22 @@ export function createFileInspectTool({
       const { bytes } = await readSnapshot(file, where, WHOLE * 4);
       const text = new TextDecoder().decode(bytes);
       if (text.length === 0) return `${file} is empty.`;
-      if (text.length < WHOLE && (maxOutputTokens === undefined || text.length <= budgetCharacters))
-        return text;
+      const mayBeWhole = maxOutputTokens === undefined && share >= TOKENS;
+      if (text.length < WHOLE && (mayBeWhole || text.length <= budgetCharacters)) return text;
     }
     if (isCode || !format) {
       // > Text with no known language is read by its lines, so parts of code would be ignored.
-      const shape = request.mode === 'structure' || request.mode === 'find';
-      if (!isCode && (names || around !== undefined || match !== undefined || shape))
+      const isShape = request.mode === 'structure';
+      if (!isCode && (names || around !== undefined || isShape))
         throw new Refusal(
-          `${file} has no known format or language, so names, around, match and structure do not apply. Read it with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`,
+          `${file} has no known format or language, so names, around and structure do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`,
         );
       checkCodeInputs(request, false);
+      if (match !== undefined && !isShape) {
+        if (names || around !== undefined || lines)
+          throw new Refusal('match searches the whole file. Leave out names, around and lines.');
+        return await search();
+      }
       const snapshot = await readSnapshot(file, where, LARGEST_CODE);
       const text = new TextDecoder().decode(snapshot.bytes);
       if (text.length === 0) return `${file} is empty.`;
@@ -490,6 +588,24 @@ export function createFileInspectTool({
       return isWhole
         ? `${shown}\nRead on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`
         : shown;
+    }
+    if (format === 'markdown' && match !== undefined) {
+      const others = {
+        names,
+        around,
+        lines,
+        ...query,
+        match: undefined,
+        limit: undefined,
+        depth: undefined,
+      };
+      const { mode: _mode, options: _options, ...rest } = others;
+      const wrong = Object.entries(rest).filter(([, value]) => value !== undefined);
+      if (wrong.length > 0)
+        throw new Refusal(
+          `match searches the whole file. Leave out ${wrong.map(([name]) => name).join(', ')}.`,
+        );
+      return await search();
     }
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
@@ -532,6 +648,9 @@ export function createFileInspectTool({
         diagnostics: [reply.diagnostic],
       };
     const { nextOffset, ...result } = reply.result;
+    // > A value is found by its plain text. An expression such as `name|version` is searched by lines.
+    const isExpression = match !== undefined && /[|\\*+?^$[\]()]/.test(match);
+    if (isExpression && result.totalMatches === 0 && bytes < LARGEST_CODE) return await search();
     const output = {
       ...result,
       ...(nextOffset === undefined ? {} : { cursor: pageToken(secret, scope, nextOffset) }),
@@ -541,20 +660,127 @@ export function createFileInspectTool({
     return output;
   }
 
+  /** A file that cannot be read says so in its place, and the others are still answered. */
+  async function exploreAll(
+    entries: readonly Entry[],
+    { maxOutputTokens = SEVERAL_TOKENS, ...shared }: Omit<Input, 'file'>,
+    workspace: string,
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (shared.cursor !== undefined)
+      throw new Refusal('A cursor belongs to one file. Name only that one, and repeat its inputs.');
+    const read = async (entry: Entry, share?: number) => {
+      const answer = await explore(withShared(entry, shared), workspace, signal, share).catch(
+        (error: unknown) => {
+          if (error instanceof Refusal) return error.message;
+          throw error;
+        },
+      );
+      const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
+      return `=== ${entry.file}\n${text.trimEnd()}`;
+    };
+    const answers: string[] = [];
+    for (const entry of entries) {
+      const isSearch = withShared(entry, shared).match !== undefined;
+      answers.push(await read(entry, isSearch ? MATCH_TOKENS.several : undefined));
+    }
+    // > What a short answer leaves over goes to the longer ones. Only those are read again.
+    let left = estimateCharacters(maxOutputTokens);
+    const byLength = answers
+      .map((_, at) => at)
+      .sort((a, b) => answers[a]!.length - answers[b]!.length);
+    for (const [done, at] of byLength.entries()) {
+      const room = Math.floor(left / (entries.length - done));
+      if (answers[at]!.length > room)
+        answers[at] = await read(
+          entries[at]!,
+          Math.max(256, Math.floor(room / estimateCharacters(1))),
+        );
+      left -= answers[at]!.length;
+    }
+    return answers.join('\n\n');
+  }
+
+  /**
+   * The functions and sections that fit a question. A file that names its own part gives that part,
+   * and the question goes to the others.
+   */
+  async function answer(
+    entries: readonly Entry[],
+    question: string,
+    request: Omit<Input, 'file'>,
+    workspace: string,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const { mode, fields, cursor, options, names, around, lines, section, match } = request;
+    const wrong = Object.entries({
+      mode: mode === 'auto' ? undefined : mode,
+      fields,
+      cursor,
+      options,
+    })
+      .filter(([, value]) => value !== undefined)
+      .map(([name]) => name);
+    if (wrong.length > 0)
+      throw new Refusal(`A question goes to code and documents. Leave out ${wrong.join(', ')}.`);
+    const isShared = [names, around, lines, section, match].some((part) => part !== undefined);
+    const own = entries.filter((entry) => isShared || Object.keys(entry).length > 1);
+    const open = entries.filter((entry) => !own.includes(entry));
+    const tokens = request.maxOutputTokens ?? (entries.length > 1 ? PART_TOKENS : CODE_TOKENS);
+    const maxOutputTokens = Math.ceil(own.length > 0 && open.length > 0 ? tokens / 2 : tokens);
+    const answers: string[] = [];
+    if (own.length > 0)
+      answers.push(await exploreAll(own, { ...request, maxOutputTokens }, workspace, signal));
+    const sources: Searched[] = [];
+    for (const { file } of open)
+      try {
+        sources.push(...(await sourcesOf(file, request.paths, workspace, signal)));
+      } catch (error) {
+        if (!(error instanceof Refusal)) throw error;
+        answers.push(error.message);
+      }
+    if (sources.length > 0)
+      answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
+    else if (open.length === 0)
+      answers.push('Every file names its own part, so the question was not used.');
+    return answers.join('\n\n');
+  }
+
+  async function sourcesOf(
+    file: string,
+    paths: readonly string[] | undefined,
+    workspace: string,
+    signal: AbortSignal,
+  ): Promise<Searched[]> {
+    const place = placeOf(file, workspace);
+    const where = hostPath(place);
+    if (await isFolder(where)) {
+      const found = await folders.sources(place, { folder: file, paths }, signal);
+      if ('problem' in found) throw new Refusal(found.problem);
+      return found.written;
+    }
+    const { bytes } = await readSnapshot(file, where, LARGEST_QUESTIONED);
+    const text = new TextDecoder().decode(bytes);
+    return [{ file, text, code: readCode(file, text) }];
+  }
+
   return {
     name: 'file_inspect',
     description:
-      'Opens a file or folder whose size you do not know. Use it as the first look, in place of ' +
-      '`wc -l`, `cat`, `head` or Read. Code or other text under ' +
+      'Opens and searches files and folders. Use it as the first look at a file whose size you do not ' +
+      'know, in place of `wc -l`, `cat`, `head` or Read, and in place of `grep` in files that you can ' +
+      'name. One call takes several files, each with its own part. Code or other text under ' +
       `${OPENED.toLocaleString('en-US')} characters comes back whole, with line numbers. Longer code ` +
       'comes back as its length and its classes and functions with their lines: read the ones you ' +
       'need in one more call with `names`, or the one around a line with `around`. Longer text ' +
-      'comes back from its first line, and `lines` reads on. Mode `structure` lists the functions ' +
+      'comes back from its first line, and `lines` reads on. `match` returns every line that fits a ' +
+      'pattern, with the whole function or section around it, so no second call has to read it. ' +
+      '`question` returns the functions and sections that fit it. Mode `structure` lists the functions ' +
       'of a short code file too. A folder of code comes back as everything that each file declares ' +
       'or re-exports. ' +
       'JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an ' +
       'overview: its fields, counts and the paths to use next, or the headings of Markdown. Then ' +
-      'read exact values with `paths`, search with `match`, filter rows with mode `select`, and ' +
+      'read exact values with `paths`, filter rows with mode `select`, and ' +
       'summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. ' +
       `Data and Markdown under ${WHOLE.toLocaleString('en-US')} characters come back whole too. ` +
       'It never writes. To edit a file, Read it first, as editing requires.',
@@ -564,11 +790,17 @@ export function createFileInspectTool({
     alwaysVisible: true,
 
     async invoke(raw, { workspace, signal }) {
-      const request = input.parse(withFile(raw));
+      const { file, question, ...request } = input.parse(withFile(raw));
       if (active >= MAX_WORKERS) return 'file_inspect is busy with other files. Try again.';
       active++;
       try {
-        return await explore(request, workspace, signal);
+        const named = typeof file === 'string' ? [file] : file;
+        const entries = (await Promise.all(named.map((each) => entriesOf(each, workspace)))).flat();
+        if (question !== undefined)
+          return await answer(entries, question, request, workspace, signal);
+        return entries.length === 1
+          ? await explore(withShared(entries[0]!, request), workspace, signal)
+          : await exploreAll(entries, request, workspace, signal);
       } catch (error) {
         if (error instanceof Refusal) return error.message;
         throw error;
