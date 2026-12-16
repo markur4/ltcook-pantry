@@ -12,11 +12,10 @@ keeps deferred work at the end. Follow the
 
 1. [Planned Passes](#planned-passes)
    1. [P1 / E2 - Count which tools agents choose](#issue-65)
-   2. [P2 / E1 - Run the checks on macOS](#issue-60)
-   3. [P2 / E1 - Find code by a question](#issue-84)
-   4. [P2 / E1 - Find every place of a rename](#issue-85)
-   5. [P3 / E2 - Make agents trust the list of a folder](#issue-86)
-   6. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   2. [P2 / E1 - Find code by a question](#issue-84)
+   3. [P2 / E1 - Find every place of a rename](#issue-85)
+   4. [P3 / E2 - Make agents trust the list of a folder](#issue-86)
+   5. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -30,22 +29,12 @@ keeps deferred work at the end. Follow the
 
 ## P1 / E2 [Feature] - _Count in real sessions which tools agents choose_
 
-- **Problem:** Agents had `git_deliver_status` and `file_inspect` and did not use them, although
-  each tool costs context in every session. Both tools have changed since, and `code_trace` is
+- **Problem:** Agents rarely or never used `git_deliver_status` and `file_inspect`, although each
+  tool costs context in every session. Both tools have changed since, and `code_trace` is
   new, but nobody has counted real sessions again.
 - **Expected outcome:** `just tool-choice` shows, after about a week of work, whether agents
   choose each tool in most of the cases it is made for. The count removes no tool.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/65
-
-<a id="issue-60"></a>
-
-## P2 / E1 [Tooling] - _Run the checks on macOS_
-
-- **Problem:** The documentation says that commands get the user's `PATH` on macOS, but no
-  run of the tests on macOS is recorded.
-- **Expected outcome:** The checks have run on macOS, and the result is recorded. The other part
-  of the issue, a test of the Deliver engine as a library, is done.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/60
 
 <a id="issue-84"></a>
 
@@ -103,4 +92,5 @@ keeps deferred work at the end. Follow the
   line that an agent needs to decide. A Design first settles whether it is on by default.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/48
 - **Revisit when:** Session logs show that checks, tests and builds cause a large part of the long
-  shell output. It was 4 % of the characters in six days of logs.
+  shell output. In six days of logs from one computer, they made up 4 % of the characters of the
+  169 shell outputs longer than 4,000 characters. The split is approximate.

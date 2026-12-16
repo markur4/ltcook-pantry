@@ -4,6 +4,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -34,7 +35,8 @@ export function kitchen({
   seconds = Infinity,
   worktrees = 'worktrees',
 }: { remote?: boolean; gh?: boolean; ssh?: string; seconds?: number; worktrees?: string } = {}) {
-  const base = mkdtempSync(path.join(tmpdir(), 'pantry-'));
+  // > Git and `just` resolve links, and macOS reaches its temporary folder through one.
+  const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'pantry-')));
   places.push(base);
   const at = (...parts: string[]) => path.join(base, ...parts);
   const bin = at('bin');

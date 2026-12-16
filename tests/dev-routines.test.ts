@@ -1,5 +1,13 @@
 import { afterEach, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { listDevRoutines, readDevRoutines } from '../src/dev-routines/list.js';
@@ -33,7 +41,8 @@ function repository(
   files: Record<string, string>,
   just: 'installed' | 'missing' | { prints: string } | { fails: string } = 'installed',
 ) {
-  const base = mkdtempSync(path.join(tmpdir(), 'pantry-'));
+  // > Git and `just` resolve links, and macOS reaches its temporary folder through one.
+  const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'pantry-')));
   places.push(base);
   const write = (file: string, text: string) => {
     mkdirSync(path.dirname(path.join(base, file)), { recursive: true });

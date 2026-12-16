@@ -320,9 +320,10 @@ issues of this repository link to sections of the [Design](Design.md).
 Run the checks locally before a merge. GitHub
 [runs them again](../.github/workflows/ci.yml) for each pull request and each merge to `main`, on
 Linux and macOS. That result is advice, as `RELEASE_REQUIRE_CI` in the [justfile](../justfile)
-says. It does not cover the packaging or the plugin in Codex. On Windows, only the [check in Codex](#check-the-plugin-in-codex) runs by itself. Try
-other behavior there by hand, such as a Deliver tool on a repository in WSL. A run on macOS is
-not recorded yet ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
+says. It does not cover the packaging or the plugin in Codex. On Windows, only the
+[check in Codex](#check-the-plugin-in-codex) runs by itself. Try other behavior there by hand,
+such as a Deliver tool on a repository in WSL. The tests first passed on macOS on
+2026-12-16, on GitHub. A session with the plugin on macOS is not recorded.
 
 ## Publish a version
 
@@ -334,6 +335,6 @@ A merge to `main` publishes the plugin: every marketplace command reads `main`.
 2. Run `bun run build`, because the server contains the version.
 3. Give the version its own section in the [changelog](../CHANGELOG.md), below `[Unreleased]` and
    with the date of the merge. Move the entries from `[Unreleased]` into it, and leave the six
-   empty categories there.
+   empty categories in `[Unreleased]`.
 4. After the merge, [update](How-To-User-Guides.md#update-it) one installation and check
    its version.
