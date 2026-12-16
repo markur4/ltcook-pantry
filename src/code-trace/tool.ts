@@ -65,8 +65,8 @@ const input = z
       .max(200)
       .optional()
       .describe(
-        'Show at most this many places per list, and count the rest. Defaults to all. The short ' +
-          'choice for a question only gets shorter.',
+        'Show at most this many places per list, and count the rest. Defaults to all. A question ' +
+          'alone gets a short choice, and what that leaves out is not counted.',
       ),
     checkout: text.optional().describe('Absolute path of another checkout or worktree.'),
   })

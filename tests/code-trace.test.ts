@@ -842,7 +842,7 @@ test('a file is split into named pieces that hold every line exactly once', asyn
   }
 });
 
-test('a parsed file is split into what it declares, and only imports and blank lines are left out', async () => {
+test('a parsed file is split into what it declares, and only imports, blank lines and brackets are left out', async () => {
   const pieces = (file: string, text: string) =>
     piecesOfCode(file, text.split('\n'), readCode(file, text)!);
   const inner = (name: string) =>

@@ -43834,7 +43834,7 @@ var input = strictObject({
   paths: array(text).min(1).max(12).optional().describe("List only places in these globs, such as `src/**`. `!tests/**` leaves out."),
   lines: array(text.max(500)).min(1).max(12).optional().describe("List only places whose line matches a regular expression (RE2). `!` leaves out. Without names " + "and question, list every line that matches, with the function around it."),
   base: text.optional().describe("List files first that changed since this revision."),
-  limit: int().min(1).max(200).optional().describe("Show at most this many places per list, and count the rest. Defaults to all. The short " + "choice for a question only gets shorter."),
+  limit: int().min(1).max(200).optional().describe("Show at most this many places per list, and count the rest. Defaults to all. A question " + "alone gets a short choice, and what that leaves out is not counted."),
   checkout: text.optional().describe("Absolute path of another checkout or worktree.")
 }).refine(({ names, question, lines = [] }) => names !== undefined || question !== undefined || lines.some((line) => !line.startsWith("!")), { message: "Give names, a question, or lines to find." }).refine(({ names, to }) => to === undefined || names !== undefined, {
   message: "`to` needs names to start from."
