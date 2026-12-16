@@ -3,6 +3,7 @@ import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path';
 import { readCode } from '../src/code/code.js';
 import { createColgrep } from '../src/code-trace/colgrep.js';
+import { searchHint } from '../src/code-trace/hint.js';
 import { KeywordIndex } from '../src/code-trace/keywords.js';
 import { piecesOf, piecesOfCode } from '../src/code-trace/pieces.js';
 import { createCodeTraceTool } from '../src/code-trace/tool.js';
@@ -240,7 +241,7 @@ test('a path shows which files import it, and what it imports', async () => {
       'imported by tests\n  tests/test_oven.py:1 the module\n' +
       'imports from this repository\n  src/kitchen/gas.py light\n\n' +
       'src/kitchen/oven.py: 1 line in 1 file.\n' +
-      'mentioned in text\n  docs/oven.md:1: See `src/kitchen/oven.py`.',
+      'paths, 1 line\n  docs/oven.md:1: See `src/kitchen/oven.py`.',
   );
   expect(await ask({ names: ['oven.py'] })).toStartWith('src/kitchen/oven.py is a file');
   expect(await ask({ names: ['menu.py'], paths: ['lib'] })).toContain('No import of it was found.');
@@ -286,9 +287,9 @@ test('a setting is found in every language, with the function around each place'
   );
 
   const answer = await ask({ names: ['WORKER_DEADLINE_MS', 'startDispatch'] });
-  expect(answer).toStartWith('WORKER_DEADLINE_MS: 2 lines in 2 files.\n');
+  expect(answer).toStartWith('WORKER_DEADLINE_MS: 2 lines in 2 files. Also 1 line in 1 file with ');
   expect(answer).toContain('  launch.py: top level 1\n  source.ts: startDispatch 2\n');
-  expect(answer).toContain('longer names: OTHER_WORKER_DEADLINE_MS 1');
+  expect(answer).toContain('symbols, 1 line\n  a-prefix.ts:1: export const ignored = ');
   expect(answer).toContain('tests\n  tests/dispatch.test.ts: "uses a default deadline" 3\n');
 });
 
@@ -428,7 +429,8 @@ test('a limit shortens each list and counts the rest, with changed files first',
     'called by, 2 of 5\n  src/cook4.ts (changed): cook4\n    3: heat(); // more\n  src/cook1.ts: cook1\n    3: heat();\n',
   );
   expect(some).toContain('tests, 2 of 5\n  src/cook4.test.ts (changed)');
-  expect(some).toContain('mentioned in text, 2 of 5\n');
+  expect(some).toContain('imported in 10 files: src/cook4.test.ts, src/cook4.ts, and 8 more\n');
+  expect(some).toContain('symbols, 2 of 5\n');
   expect(some).toStartWith('heat: 26 lines in 16 files.');
   expect(await ask({ ...asked, steps: 2 })).toContain(
     'up to 2 steps\n  cook4 src/cook4.ts:3 (nothing here calls it)\n  cook1 src/cook1.ts:3 (nothing here calls it)\n  and 3 more\n',
@@ -515,18 +517,130 @@ test('every spelling of a name is listed, also across a line break and in new fi
 
   const answer = await ask({ names: ['ovenState'] });
   expect(answer).toContain(
-    'other spellings\n  oven state: docs/oven.md:1\n  oven-state: src/oven-state.css:1\n' +
-      '  OvenState: src/oven.ts:1,2\nlonger names: OVEN_STATE_MAX 1\n' +
+    'symbols, 3 lines\n  src/oven-state.css:1: .oven-state { color: red }\n  src/oven.ts\n' +
+      '    1: export type OvenState = 1;\n    3: const OVEN_STATE_MAX = 2;\n' +
+      'prose, 1 line\n  docs/oven.md:1: The kitchen shows the oven\n' +
       'files named like it: src/oven-state.css',
   );
   expect(answer).not.toContain('built.js');
-  write('.env', 'OVEN_STATE=s3cret\novenState=s3cret\n');
+  write('.env', 'OVEN_STATE=s3cret\novenState=s3cret\nHEAT=s3cret\n# oven\nstate=s3cret\n');
   const guarded = await ask({ names: ['ovenState'], question: 's3cret' });
-  expect(guarded).toContain('.env:2: hidden, because the file may hold secrets');
-  expect(guarded).toContain('OVEN_STATE: .env:1');
+  expect(guarded).toContain(
+    '.env:1-2, 4: hidden, because the file may hold secrets. OVEN_STATE is in line 1. oven state is in line 4\n',
+  );
   expect(guarded.replaceAll('"s3cret"', '')).not.toContain('=s3cret');
+  const word = await ask({ names: ['heat'] });
+  expect(word).toEndWith('\nother spellings\n  HEAT: 1 line in 1 file');
+  expect(word).not.toMatch(/\.env:|secrets/);
+  // > The count stands there with and without such a file, and follows the filter.
+  write('src/heat.txt', 'HEAT\n');
+  const count = 'other spellings\n  HEAT: 1 line in 1 file';
+  expect(await ask({ names: ['heat'], paths: ['src'] })).toContain(count);
+  write('.env', 'OVEN_STATE=s3cret\novenState=s3cret\n');
+  expect(await ask({ names: ['heat'], paths: ['src'] })).toContain(count);
+  expect(await ask({ names: ['heat'] })).toContain(count);
+  expect(await ask({ names: ['oven state'] })).toContain('.env:1-2: hidden, because');
   expect(await ask({ names: ['freezer'] })).toStartWith(
     'freezer: no file contains it in any spelling.',
+  );
+});
+
+test('each place of a name is sorted by what it is there', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write(
+    'docs/guide.md',
+    [
+      'The oven states are on/off.',
+      'Call `readOvenState` first. It stands in `src/oven-state.ts`.',
+      'See [the lamp](#the-oven-state-lamp).',
+      '```',
+      'watch(ovenState)',
+      '```',
+      'More: https://example.org/oven-state',
+      'See https://example.org/oven-state or ask for the oven state.',
+      'A stove/oven state is prose.',
+      'A part of ./oven-state.',
+      'An --oven-state flag, and the covenstate.',
+    ].join('\n'),
+  );
+  write('src/oven-state.ts', '// It says which oven\n// state is shown.\nexport const lamp = 1;\n');
+  write(
+    'src/lamp.ts',
+    "import { lamp } from './oven-state.js';\nthrow new Error(`The oven state is ${lamp}`);\n" +
+      "send('oven-state');\n",
+  );
+  write('settings.yaml', 'oven_state: 1\nabout: Shows the oven-state here\n');
+  write('pylock.toml', 'oven-state = 1\n');
+  write('dist/lamp.js', `\nvar ovenState;${' '.repeat(900)}\n`);
+
+  const answer = await ask({ names: ['oven state'], code: 'none' });
+  expect(answer).toStartWith('oven state: 3 lines in 2 files. Also 12 lines in ');
+  // > An address is listed when the filter leaves nothing else.
+  const address = await ask({ names: ['oven state'], code: 'none', lines: ['^More'] });
+  expect(address).toContain('web addresses, 1 line\n  docs/guide.md:7: More: https://');
+  expect(answer.slice(answer.indexOf('symbols'))).toBe(
+    [
+      'symbols, 5 lines',
+      '  docs/guide.md',
+      '    2: Call `readOvenState` first. It stands in `src/oven-state.ts`.',
+      '    5: watch(ovenState)',
+      '    11: An --oven-state flag, and the covenstate.',
+      '  settings.yaml:1: oven_state: 1',
+      "  src/lamp.ts:3: send('oven-state');",
+      'prose, 5 lines',
+      '  docs/guide.md',
+      '    1: The oven states are on/off.',
+      '    8: See https://example.org/oven-state or ask for the oven state.',
+      '    9: A stove/oven state is prose.',
+      '  settings.yaml:2: about: Shows the oven-state here',
+      '  src/oven-state.ts:1: // It says which oven',
+      'paths, 2 lines',
+      '  docs/guide.md:10: A part of ./oven-state.',
+      "  src/lamp.ts:1: import { lamp } from './oven-state.js';",
+      'links to headings, 1 line',
+      '  docs/guide.md:3: See [the lamp](#the-oven-state-lamp).',
+      'web addresses, only counted: 1 line in 1 file',
+      'other spellings in generated files',
+      '  ovenState: dist/lamp.js:2',
+      'longer names that have it inside of another word: covenstate 1',
+      'files named like it: src/oven-state.ts',
+      'in generated files or data: dist/lamp.js 1 line, pylock.toml 1 line',
+    ].join('\n'),
+  );
+});
+
+test('places by kind give up their text, then their lines, and never those of a caller', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('src/oven.ts', 'export function heat() {}\n');
+  write('src/cook.ts', "import { heat } from './oven.js';\nheat(); // now\n");
+  const about = (more = {}) => ask({ names: ['heat'], code: 'none', ...more });
+  const fill = (from: number, to: number) => {
+    for (let at = from; at < to; at++)
+      write(`docs/${at}.md`, 'A long sentence says when to heat a pan.\n\nThen `heat_more`.\n');
+  };
+
+  fill(0, 60);
+  const numbers = await about();
+  expect(numbers).toContain('\n    2: heat(); // now\n');
+  expect(numbers).toContain('symbols, 60 lines\n  docs/0.md: 3\n');
+  expect(numbers).toContain('prose, 60 lines\n  docs/0.md: 1\n');
+  expect(numbers).toContain('longer names: heat_more 60');
+  fill(60, 300);
+  const counts = await about();
+  expect(counts).toContain('\n    2: heat(); // now\n');
+  expect(counts).toContain('longer names: heat_more 300\n  Too many to show every line.');
+  expect(await about({ paths: ['docs/7.md'] })).toContain('prose, 1 line\n  docs/7.md:1: A long');
+
+  // > Without the text of a line, a list says which spelling it has.
+  for (let at = 0; at < 60; at++)
+    write(
+      `notes/${at}.md`,
+      `${at ? 'The warm pan is here for you, and it stays warm until the soup is done.' : '`warm_pan` is a warm\npan.'}\n`,
+    );
+  const forms = await ask({ names: ['warmPan'], code: 'none' });
+  expect(forms).toContain('symbols, 1 line\n  notes/0.md: 1\n');
+  expect(forms).toContain(
+    'other spellings\n  warm_pan: notes/0.md:1\n  warm pan: notes/0.md:1, notes/1.md:1, ',
   );
 });
 
@@ -911,4 +1025,215 @@ test('rare words and names count more than common ones', () => {
   const lines = ['/**', ' * Kitchen.', ' */', 'kitchen();', 'const thermostat = 1;', 'kitchen();'];
   const [stove] = piecesOf('e.ts', lines);
   expect(new KeywordIndex([...pieces, stove!]).telling(stove!, 'oven', 2)).toEqual([1, 4]);
+});
+
+// == Whole code
+
+/** A kitchen in which an order goes from the counter to the stove. */
+function serving() {
+  const place = traced({ colgrep: false });
+  place.write(
+    'src/counter.ts',
+    "import { cookOrder } from './stove.js';\n\nexport function takeOrder(dish: string) {\n" +
+      '  return cookOrder(dish);\n}\n',
+  );
+  place.write(
+    'src/stove.ts',
+    "import { heatPan } from './pan.js';\n\nexport function cookOrder(dish: string) {\n" +
+      '  // Every dish needs a hot pan first.\n  return `${heatPan()} ${dish}`;\n}\n\n' +
+      'export function cleanStove() {\n  const order = 1;\n  const dish = 2;\n  return order + dish;\n}\n',
+  );
+  place.write(
+    'src/pan.ts',
+    'export const PAN_HEAT = 200;\n\nexport function heatPan() {\n  const heat = PAN_HEAT;\n' +
+      '  const ready = heat > 100;\n  return ready ? heat : 0;\n}\n',
+  );
+  return place;
+}
+
+test('whole code shows every chosen part uncut, with its callers and calls', async () => {
+  const { ask } = serving();
+  const answer = await ask({ names: ['takeOrder', 'heatPan'], code: 'whole' });
+  expect(answer).toContain(
+    'src/counter.ts:3-5 takeOrder\n3 | export function takeOrder(dish: string) {\n' +
+      '4 |   return cookOrder(dish);\n5 | }\n  calls cookOrder src/stove.ts:3',
+  );
+  expect(answer).toContain('6 |   return ready ? heat : 0;\n7 | }\n  called or used by cookOrder');
+  expect(answer).toEndWith('All code above is whole, so no Read is needed for it.');
+  // > Without a question nothing says what else could fit.
+  expect(answer).not.toContain('Functions around them');
+});
+
+test('with a question, whole code also lists functions around it and the calls between', async () => {
+  const { ask } = serving();
+  const question = 'How does an order get its dish cooked?';
+  const answer = await ask({ names: ['takeOrder', 'heatPan'], question, code: 'whole' });
+  expect(answer).toContain('Calls that join them:\n  takeOrder > cookOrder > heatPan');
+  const around = part(answer, 'Functions around them').join('\n');
+  expect(around).toContain('src/stove.ts\n  3-6 cookOrder\n  8-12 cleanStove');
+  // > What is shown already, and a constant, would only take room.
+  expect(around).not.toMatch(/\d takeOrder|\d heatPan|PAN_HEAT/);
+  expect(answer).toContain('give them in one call with the same question and code: "whole"');
+});
+
+test('a question with names still searches for other words when whole code is not asked for', async () => {
+  const { ask } = serving();
+  const answer = await ask({ names: ['heatPan'], question: 'warm the stove' });
+  expect(answer).toContain('heatPan: ');
+  expect(answer).toContain('Places that may belong to it without its name');
+  expect(answer).not.toContain('Functions around them');
+});
+
+test('a long function shows the passages that fit, and a long class its best methods', async () => {
+  const { write, ask } = serving();
+  const filler = (from: number, count: number) =>
+    Array.from({ length: count }, (_, at) => `  const spoon${from + at} = '${'x'.repeat(40)}';\n`);
+  write(
+    'src/banquet.ts',
+    `export function serveBanquet() {\n${filler(0, 200).join('')}  const soufflé = 'rises slowly';\n` +
+      `${filler(200, 200).join('')}  return soufflé;\n}\n`,
+  );
+  const method = (name: string, body: string) =>
+    `  ${name}() {\n${body}${filler(0, 100).join('')}  }\n`;
+  write(
+    'src/cellar.ts',
+    `export class Cellar {\n${method('countBottles', '')}${method('chillWine', '    // Chill the wine slowly.\n')}` +
+      `${method('sweepFloor', '')}${method('closeDoor', '')}}\n`,
+  );
+  const long = await ask({ names: ['serveBanquet'], question: 'soufflé rises', code: 'whole' });
+  expect(long).toContain("202 |   const soufflé = 'rises slowly';");
+  expect(long).toMatch(/ {2}… \d+-\d+ not shown/);
+  expect(long).toContain('1 part above is too long and shown in passages.');
+  expect(long.length).toBeLessThan(9_000);
+  const cellar = await ask({ names: ['Cellar'], question: 'chill the wine', code: 'whole' });
+  expect(cellar).toContain('// Chill the wine slowly.');
+  expect(cellar).not.toContain('  countBottles() {');
+  expect(cellar).toMatch(/Its other methods: countBottles:\d+-\d+, sweepFloor:\d+-\d+, closeDoor/);
+});
+
+test('many long parts share the room, and the short ones stay whole', async () => {
+  const { write, ask } = serving();
+  const names = Array.from({ length: 12 }, (_, at) => `bakeCake${at}`);
+  const body = Array.from({ length: 90 }, () => `  mix('${'flour '.repeat(8)}');\n`).join('');
+  for (const name of names) write(`src/${name}.ts`, `export function ${name}() {\n${body}}\n`);
+  const answer = await ask({ names: [...names, 'heatPan'], code: 'whole' });
+  expect(answer).toContain('src/pan.ts:3-7 heatPan\n3 |');
+  expect(answer).toContain('12 parts above are too long');
+  expect(answer.length).toBeLessThan(36_000);
+});
+
+test('whole code of a setting, a file and a field shows what holds them', async () => {
+  const { write, ask } = serving();
+  write('src/setup.ts', "export function setup() {\n  return process.env.STOVE_LIMIT ?? '3';\n}\n");
+  write('src/menu.ts', 'export interface Menu {\n  soups: string[];\n  dessert: string;\n}\n');
+  const answer = await ask({
+    names: ['STOVE_LIMIT', 'src/counter.ts', 'Menu.soups'],
+    code: 'whole',
+  });
+  expect(answer).toContain('src/setup.ts:1-3 setup, which contains STOVE_LIMIT\n1 |');
+  expect(answer).toContain('src/counter.ts:1-5 (the whole file)\n1 | import { cookOrder }');
+  expect(answer).toContain('src/menu.ts:1-4 Menu\n1 |');
+});
+
+test('a chosen name that does not exist says what to ask for instead', async () => {
+  const { write, ask } = serving();
+  write('src/oven.ts', 'export class Oven {\n  open() {\n    return 1;\n  }\n}\n');
+  for (const at of [1, 2, 3, 4])
+    write(`src/pot${at}.ts`, 'export function stir() {\n  return 1;\n}\n');
+  const answer = await ask({ names: ['Oven.close', 'nowhere', 'stir'], code: 'whole' });
+  expect(answer).toContain('Oven.close: Oven src/oven.ts:1 has no such part. It has open.');
+  expect(answer).toContain('nowhere: nothing declares it, and no function contains it.');
+  expect(answer).toContain(
+    'stir is in 2 other places too: stir src/pot3.ts:1, stir src/pot4.ts:1. Choose one with paths.',
+  );
+  const chosen = await ask({ names: ['stir'], paths: ['src/pot4.ts'], code: 'whole' });
+  expect(chosen).toContain('src/pot4.ts:1-3 stir');
+  expect(chosen).not.toContain('pot1');
+});
+
+test('a chosen method is shown when its class is too long, and only once when the class fits', async () => {
+  const { write, ask } = serving();
+  const line = `    this.count('${'x'.repeat(300)}');\n`;
+  write(
+    'src/cellar.ts',
+    `export class Cellar {\n  fill() {\n${line.repeat(60)}  }\n  chill() {\n    return 'cold';\n  }\n}\n`,
+  );
+  const cut = await ask({ names: ['Cellar', 'Cellar.chill', 'Cellar.fill'], code: 'whole' });
+  expect(cut).toContain(
+    "src/cellar.ts:64-66 Cellar.chill\n64 |   chill() {\n65 |     return 'cold';",
+  );
+  expect(cut).toContain('1 | export class Cellar {\n2 |   fill() {');
+  write('src/shelf.ts', 'export class Shelf {\n  wipe() {\n    return 1;\n  }\n}\n');
+  const fits = await ask({ names: ['Shelf.wipe', 'Shelf'], code: 'whole' });
+  expect(fits.match(/wipe\(\) \{/g)).toHaveLength(1);
+});
+
+test('a file that is no code says why it is not shown', async () => {
+  const { write, ask } = serving();
+  write('docs/menu.md', '# Menu\n\nSoup.\n');
+  const answer = await ask({ names: ['docs/menu.md'], code: 'whole' });
+  expect(answer).toStartWith('docs/menu.md: its text is not shown');
+});
+
+test('whole code never shows a file that may hold secrets', async () => {
+  const { write, ask } = serving();
+  write('.env', 'STOVE_KEY=hidden-value\n');
+  for (const name of ['STOVE_KEY', '.env'])
+    expect(await ask({ names: [name], question: 'STOVE_KEY', code: 'whole' })).not.toContain(
+      'hidden-value',
+    );
+});
+
+test('whole code says which inputs it does not use, and bounds the names of other answers', async () => {
+  const { ask } = serving();
+  const answer = await ask({ names: ['heatPan'], code: 'whole', steps: 3, lines: ['heat'] });
+  expect(answer).toContain(
+    'steps and lines had no effect, because code: "whole" does not use them.',
+  );
+  const names = Array.from({ length: 9 }, (_, at) => `name${at}`);
+  await expect(ask({ names })).rejects.toThrow('More than 8 names need');
+  const many = [...names, ...names, ...names];
+  await expect(ask({ names: many })).rejects.toThrow('At most 20 names');
+  await expect(ask({ question: 'heat', code: 'whole' })).rejects.toThrow('needs names');
+});
+
+// == The hint after a search
+
+/** What Claude Code sends after a search in this kitchen. */
+function searched() {
+  const place = serving();
+  place.write('../record.jsonl', '{"tools":[{"name":"mcp__pantry__code_trace"}]}\n');
+  const record = path.join(place.repo, '../record.jsonl');
+  const after = (tool_name: string, tool_input: object, session_id = 'one') =>
+    searchHint(
+      place.run,
+      JSON.stringify({
+        ...{ hook_event_name: 'PostToolUse', cwd: place.repo, session_id, transcript_path: record },
+        ...{ tool_name, tool_input },
+      }),
+      { signal: new AbortController().signal, marks: path.dirname(record) },
+    );
+  return { ...place, record, after };
+}
+
+test('a search for several names that are declared gets one hint in a session', async () => {
+  const { after } = searched();
+  const pattern = 'function (takeOrder|cookOrder)\\b';
+  const hint = await after('Grep', { pattern });
+  expect(hint).toStartWith('takeOrder, cookOrder are declared in this repository.');
+  expect(hint).toContain('names: ["takeOrder","cookOrder"], code: "whole"');
+  expect(await after('Grep', { pattern })).toBeUndefined();
+  const command = `cd src && grep -rnE "takeOrder|heatPan" .`;
+  expect(await after('Bash', { command }, 'two')).toStartWith('takeOrder, heatPan are declared');
+});
+
+test('other searches get no hint, and neither does who has called code_trace', async () => {
+  const { after, record } = searched();
+  for (const pattern of ['takeOrder', 'takeOrder|noSuchName', 'import|function', 'order|dish'])
+    expect(await after('Grep', { pattern })).toBeUndefined();
+  const printed = { command: `git commit -m "join takeOrder and cookOrder"` };
+  expect(await after('Bash', printed)).toBeUndefined();
+  const call = '{"content":[{"type":"tool_use","id":"t1","name":"mcp__pantry__code_trace"}]}\n';
+  writeFileSync(record, call);
+  expect(await after('Grep', { pattern: 'takeOrder|cookOrder' })).toBeUndefined();
 });

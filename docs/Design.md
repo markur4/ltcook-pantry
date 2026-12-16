@@ -721,9 +721,88 @@ place in the pantry are in the
 - **What the answer no longer shows:** the lines of each place, the callers and calls of the best four, and
   the names of further files. The second call shows the code, the callers and the calls of the function that
   the agent chose.
-- **Limits:** No agent has been tested with the new answer, so nothing shows yet that it saves turns. A
+- **With agents, no gain over the answer before:** Haiku 5.5, told to start with a question, needed about as many
+  turns with both answers and a third fewer than without the pantry. Untold, it asked version 0.31.0 only a question in
+  1 of 22 runs
+  ([results](../evals/RESULTS.md#code_trace-with-only-a-question-with-agents-2026-12-16)).
+- **Limits:** Only one model was tested, with one run for each question. A
   commit message is not a question that somebody asked, and a function that a commit changed is not
   the only right one.
+
+### Return whole code for parts that an agent chose
+
+- **Context:** In 50 recorded questions, agents mostly asked how something works from end to end, and already
+  knew some names. `code_trace` described each name on its own, and showed at most 6,000 characters of code
+  for all of them. The agents then read the files
+  ([issue 90](https://github.com/markur4/ltcook-pantry/issues/90)).
+- **Decision:** With `code: "whole"`, the answer is the uncut code of up to 20 names and their callers and
+  calls. With a question, it also lists the functions around them. The agent chooses from the list and asks
+  once more in the same form.
+- **The owner decided to keep it** on 2026-12-16, although it saved nothing certain in the test
+  ([results](../evals/RESULTS.md#whole-code-for-names-that-an-agent-knows-2026-12-16)). It counts as a first
+  step: agents chose the tool more often and used the second call.
+- **Why not a map:** A first draft answered with a map of the parts and excerpts. Only 1 of 17 agents
+  followed its advice to ask again, and they read the same files afterwards. Agents want code that they can
+  read in one go.
+- **An addition, and no change:** Every call without `code: "whole"` gives the same answer as before. In
+  particular, `names` with a `question` still searches for places under other words.
+- **The list is in every answer to a question.** In the test it came only with the first call, and 14 of 30 agents
+  never saw it, because they asked for whole code at once.
+- **Ranked by words alone**, without ColGREP, so that the answer needs no index and no model.
+- **A hint after a search:** After Grep, or after `grep`, `rg` or `git grep` in a shell, a hook of Claude Code
+  looks whether the pattern has two or more names that the repository declares, one of them compound, such as
+  `saveOrder`. In a shell command, only quoted text counts. If it finds them, it adds one line that shows
+  the call. In the test, all 5 agents that saw the line called the tool next. It comes once in a session,
+  and never after a call of `code_trace`, because an agent that passed it by once would only lose room with a
+  second one.
+- **Limits:** The search waits for the hook: 0.1 seconds without two names to look up. With them it took 0.4 to
+  0.7 seconds in WSL, and 1.1 from Windows for a checkout in WSL
+  ([measured](../evals/RESULTS.md#speed-of-whole-code-and-of-the-hint)). The hook gives up after
+  4 seconds and then says nothing. It does not look outside of Git repositories. Codex and Pi do not get the hint.
+
+### List every place of a name, sorted by what it is there
+
+- **Context:** An answer named every caller, but it only counted longer names, the other forms of an everyday
+  word, and the files of more than six imports. For the term "dev workflow", which stands in 13 files, it named none. In 155 past
+  renames it left out 344 of the 975 files that had to change, all for one of these three reasons.
+- **Decision:** The answer lists these places too. It sorts them into symbols, prose, paths and links to
+  headings, and shows all four groups.
+- **Length decides, not the kind of name.** One idea was to list everything only for a term that the code does not
+  declare. That sorts badly: `bridge` was declared by a field in one test, and `registry` by two fields. So
+  every name gets the list while it fits. Its part is four ninths of the lists, and it gives up details before the
+  callers do.
+- **The kind never hides a place.** In 265 past renames, the kind hardly told what to change. Of the 202
+  that had several symbols and several places in prose, 167 changed both, 25 only symbols, and 8 only prose.
+- **What changed in an answer:**
+
+| Before | Now |
+| --- | --- |
+| Definition, callers, uses, tests, strings and calls | The same |
+| Mentions in comments and documents. Those of an everyday word were only counted | Every one, in its group |
+| Each other spelling with its files and lines. Those of an everyday word were only counted | Each line in its group, with its text. Where the text does not fit, also the list by spelling as before |
+| Longer names, counted | Each line in its group, and counted too where the text does not fit |
+| Files that import the name, above six only their number | All of them, or as many as `limit` says |
+| Web addresses, with their lines | Only counted, unless nothing else has the name |
+| Other spellings in lock files, with their lines | Only counted while the text of the other lines fits. Those in other generated files are listed as before |
+| `pylock.toml`, read like a file that a person wrote | Only counted, like other lock files |
+| Longer words that merely contain the name, as `resorted` contains `sort`, counted | The same |
+
+  Where the groups do not fit even with line numbers alone, the answer lists or counts these places as
+  before. If some have another spelling or a longer name, it says that there are too many to show. The first line of an
+  answer counts these.
+- **Files that may hold secrets:** an answer says no more about them than before: the spelling and the line number,
+  and nothing else of the line. For an everyday word it only counts them together with the other files.
+- **Only counted:** web addresses, because a rename changed 7 of 133, and lock files, because it changed none of 2,362. Links
+  to headings are listed, because a third of them changed.
+- **Evidence:** In the same 155 renames, the answer now names 956 of the 975 files. For 300 ordinary functions and
+  classes, the parts on definition, callers, uses and tests are the same as before, and no file is missing that stood
+  there ([results](../evals/RESULTS.md#every-place-of-a-name-2026-12-16)).
+- **Trade-off:** For an ordinary function or class, the median answer grows from 826 to 990 characters, and the
+  mean from 1,223 to 1,598.
+- **Limits:** A frequent name in many files is still only counted, and then the agent has to ask for
+  one folder. A capital letter inside a word is no sure sign of a symbol, so a name such as
+  `JavaScript` counts as prose unless it has backticks. No agent has used the new answer, so it is open whether renames get better.
+- **Agreed by the owner** on 2026-12-16, who proposed the groups.
 
 ### List everything that a folder declares
 
@@ -1315,7 +1394,7 @@ place in the pantry are in the
   alone" was dropped as the meaning of E3, because it fitted none of five small issues: even a tiny
   fix is useful by itself.
 - **Limits:** One small model and 29 issues show unclear sentences, not how well agents follow the rules
-  in daily work. Four sentences were corrected after the last test. No tool checks a title.
+  in daily work. Four sentences were corrected after the last test, and one was added. No tool checks a title.
 - **Trade-offs:** The skill grew from 2,000 to about 5,300 characters. "Small" and "clear" remain a
   judgment.
 

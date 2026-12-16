@@ -126,7 +126,7 @@ plugin/                      What a harness installs
 ├── plugin.json              Agent Plugins 1.0 manifest
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
-├── hooks/hooks.json         Claude Code hook that prints the overview and the state
+├── hooks/hooks.json         Claude Code hooks: the overview and the state, and the hint after a search
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
@@ -184,9 +184,12 @@ src/
 │   ├── places.ts            Sorts the places of a name, and finds callers
 │   ├── resolve.ts           Follows an import or a variable to what it means
 │   ├── packages.ts          Finds packages of the same repository, and the aliases of paths
-│   ├── spelling.ts          The other spellings of a name
+│   ├── spelling.ts          The other spellings of a name, and the longer names with it
+│   ├── kinds.ts             Tells a symbol from prose, a path and a link
 │   ├── answer.ts            Writes the answer within a number of characters
 │   ├── choice.ts            Writes the short choice for a question without a name
+│   ├── whole.ts             Writes the whole code of chosen names, and what is around them
+│   ├── hint.ts              Writes the hint after a search
 │   ├── similar.ts           Joins both rankings for a question
 │   ├── keywords.ts          Ranks by shared words
 │   ├── colgrep.ts           Ranks by meaning, with ColGREP

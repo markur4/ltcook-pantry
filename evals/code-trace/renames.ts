@@ -1,8 +1,8 @@
 /**
  * Asks code_trace about ten renames that really happened, in the state before each rename.
- * A text search finds every file with the old name. What it misses are the files that the
- * commit changed although they never contain the name. This counts how many of those the
- * list of similar places names.
+ * Of the files that the commit changed, it counts how many the answer names: first of those with
+ * the old name in any spelling, when only the name is asked for. The others never contain the name,
+ * so a text search misses them. Of those it counts how many the list of similar places names.
  *
  * Usage: bun evals/code-trace/renames.ts <folder with checkouts of the three repositories>
  */
@@ -82,17 +82,31 @@ const generated =
 
 /** For each way to ask: in how many renames it named a hidden file, and the share of them all. */
 const totals = new Map<string, number[]>();
+const written = { files: 0, named: 0, length: 0 };
 for (const { repository, commit, name, meaning } of renames) {
   const directory = path.join(scratch, repository);
   if (!existsSync(directory))
     git(scratch, 'clone', '--quiet', '--no-checkout', path.join(checkouts, repository), directory);
   git(directory, 'checkout', '--quiet', '--force', '--detach', `${commit}~1`);
   const before = ['diff', '--no-renames', '--diff-filter=MD', '--name-only', `${commit}~1`, commit];
-  const hidden = git(directory, ...before)
+  const changed = git(directory, ...before)
     .split('\n')
-    .filter((file) => !generated.test(file))
-    .filter((file) => !readFileSync(path.join(directory, file), 'utf8').match(patternOf(name)));
-  const cells: string[] = [];
+    .filter((file) => !generated.test(file));
+  const has = (file: string) =>
+    patternOf(name).test(readFileSync(path.join(directory, file), 'utf8'));
+  const hidden = changed.filter((file) => !has(file));
+  const open = changed.filter(has);
+  const places = String(
+    await createCodeTraceTool(run, without).invoke(
+      { names: [name], code: 'none' },
+      { workspace: directory, signal: AbortSignal.timeout(60_000) },
+    ),
+  );
+  const listed = open.filter((file) => places.includes(file)).length;
+  written.files += open.length;
+  written.named += listed;
+  written.length += places.length;
+  const cells = [`files with the name: ${listed} of ${open.length}, ${places.length} characters`];
   for (const [question, asked] of [
     ['name', { names: [name], question: name, code: 'none' }],
     ['name and meaning', { names: [name], question: meaning, code: 'none' }],
@@ -114,6 +128,10 @@ for (const { repository, commit, name, meaning } of renames) {
     }
   console.log(`${repository} ${name}, ${hidden.length} hidden files\n  ${cells.join(' | ')}`);
 }
+console.log(
+  `files with the name: ${written.named} of ${written.files}, ` +
+    `${Math.round(written.length / renames.length)} characters on average`,
+);
 for (const [key, shares] of totals) {
   const mean = shares.reduce((sum, share) => sum + share, 0) / shares.length;
   const hit = shares.filter((share) => share > 0).length;

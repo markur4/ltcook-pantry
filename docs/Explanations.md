@@ -79,7 +79,7 @@ The rules of a repository come first. Where it uses effort labels, they mean:
 | Label | The issue | How it is done |
 | --- | --- | --- |
 | `effort/E1` | Needs several Passes, for example because a first result must be merged, installed or measured before the rest can start | A Plan of its own |
-| `effort/E2` | Fits in one Pass, but is too large or too open to join another one. An issue that asks only for an answer or a decision is E2, also when no file changes | A Pass |
+| `effort/E2` | Fits in one Pass, but is too large or too open to join another one. An issue that asks only for an answer or a decision is E2, also when no file changes | A Pass. When no file changes, the answer in the issue takes the place of the Pass |
 | `effort/E3` | Is small, and its solution is clear. At most routine choices are left | A Task in a related Pass |
 
 Effort is an estimate. It does not say how urgent the issue is.
@@ -149,6 +149,8 @@ finds the skills through the `pi` entry of `package.json`.
 - **MCP server:** A harness starts it without arguments. It speaks MCP over standard
   input and output, offers the pantry's tools, and tells the model in a few lines when
   to use each tool family. Inside WSL, the first line says so.
+- **After a search:** With `search-hint` it answers Claude Code's hook after a search, with one line about
+  `code_trace` or with nothing.
 - **Session start:** With `session-start` it prints the
   [repository overview](#repository-overview) and the [repository state](#repository-state),
   and ends.
@@ -451,13 +453,28 @@ only that part.
 `code_trace` answers what an agent otherwise finds out with several searches and by reading the
 files around each hit: where a name is defined, who calls it, and what depends on it.
 
-It finds every line with the name through `git grep`, also in new files and in other spellings
-such as `save_order` for `saveOrder`. Then it reads the files with those lines and sorts the
-lines by what they are:
+It finds every line with the name through `git grep`, also in new files, in other spellings
+such as `save_order` for `saveOrder`, and in longer names such as `saveOrderDraft`. A method that
+is asked for with its class, such as `Order.save`, is found only as it is written, because
+the parts of such a name are common words. Then it reads the files with those lines and sorts
+the lines by what they are:
 
 1. **The definition**, with its code and with what it calls.
 2. **The callers**, each with the function that the call stands in. Tests come apart.
-3. **Everything else:** other uses, imports, and mentions in comments, documents and settings.
+3. **Other uses and the files that import it.**
+4. **Every other place, by what the name is there:**
+
+| Group | What counts |
+| --- | --- |
+| Symbols | A name in code, a single word in backticks or in a code block, or one that nobody writes in a sentence, such as `save_order` |
+| Prose | A word in a sentence, in a document, a comment or a text of the code, and every name that is written with spaces |
+| Paths | A part of the path of a file or folder |
+| Links to headings | The part of a Markdown link behind `#` |
+
+The group only decides where a place stands in the list. A rename mostly changes prose and symbols
+together, so nothing is left out because of its group. Two kinds of places are only counted:
+web addresses, unless nothing else has the name, and longer words that merely contain it, as
+`resorted` contains `sort`.
 
 For JavaScript, TypeScript and Python it follows the imports, also through files that only pass
 a name on, and it uses the class of a variable where the code names it. So it can leave out
@@ -465,7 +482,8 @@ a function of the same name elsewhere. Where the code does not say what `x.save(
 the place stands under `may be called by`, or it gets a `?`. With `steps` it goes on to the callers of the callers.
 
 The list has every place. Where it would get too long, entries give up details, and the answer
-counts what it shortened. An agent therefore does not need a second search to be sure.
+counts what it shortened. The places by group do so first. They lose their text and keep the numbers of
+their lines. If that is still too long, longer names are only counted, and other spellings are listed or counted. An agent therefore does not need a second search to be sure.
 
 An agent that does not know the name asks a question instead, and needs two calls. The first returns a
 short choice: functions that may fit, each with its place and a few words on what it does, and
@@ -473,7 +491,20 @@ then sections of documents and tests. The second asks for one of these names and
 above. The choice is short because a first guess is often wrong, so its code would fill the context
 for nothing ([decision](Design.md#answer-a-question-with-a-short-choice-of-functions)).
 
-Two searches make the choice. One ranks functions by the words they share with the question, and
+An agent that wants to understand how several parts work together asks with `code: "whole"`, its question
+and all names that it knows. In place of the lists of places, the answer holds:
+
+1. **The uncut code** of each named part, with the functions that call it and that it calls. Code that does not
+   fit the room for all parts is shown in passages, chosen by the words of the question and the names.
+2. **The calls that join the parts**, where one reaches another over several steps.
+3. **A list of functions around them** that fit the question, with their lines. Functions that the parts call,
+   or that call them, come first.
+
+From the list, the agent chooses what it still needs and asks for all of it in a second call of the same
+form ([decision](Design.md#return-whole-code-for-parts-that-an-agent-chose)). In Claude Code, a hook points
+to this call once in a session, after a search for two or more names that the repository declares.
+
+Two searches make the choice for a question alone. One ranks functions by the words they share with the question, and
 one by meaning, with [ColGREP](https://github.com/lightonai/next-plaid), a search program that runs
 on your computer. ColGREP is optional. Its index is built while the first answers already come from
 the words alone.

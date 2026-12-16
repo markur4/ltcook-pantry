@@ -2,6 +2,95 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Whole code for names that an agent knows, 2026-12-16
+
+**With a draft of `code: "whole"`, Haiku 5.5 used `code_trace` more often, though not certainly (p = 0.12), and made
+the second call as intended. It read more text. Fewer steps are likely but not certain, and the cost stayed the same.**
+The owner keeps it as a first step.
+
+The four questions ask how a feature works over several files, and name two to six functions. They come from real
+sessions in two repositories and were drawn at random. The facts that a good answer has to name were written before
+the first run. "Draft" returned the whole code of the names, a list of functions around them, and whole code again for
+the names chosen from it.
+
+| Haiku 5.5, free choice of tools | Version 0.31.0, 12 runs | Draft, 20 runs | Chance alone |
+| --- | --- | --- | --- |
+| Used `code_trace` | 7 | 17 | p = 0.12 |
+| Steps | 10.6 | 8.9 | p = 0.11 |
+| Characters read | 43,000 | 63,200 | p = 0.005 |
+| Cost of a run | 1.8 ct | 1.9 ct | p = 0.14 |
+| Expected facts in the answer | 83 % | 78 % | p = 0.15 |
+
+- **The second call works.** 15 of the 17 agents that used the draft asked for the functions they had chosen. Of the
+  code that these calls returned, 93 % belonged to functions that the answers then named.
+- **Told to call the tool first**, eight runs each, the draft needed 7.8 steps and 1.6 ct, and version 0.31.0
+  needed 6.5 steps and 1.3 ct.
+- **Quality is open.** The count of facts favours version 0.31.0 a little. One reader ranked the 16 answers of
+  the told runs without knowing the version, and put the draft at 1.9 and version 0.31.0 at 3.1 of 4. Some answers
+  name their calls, so this reading was not fully blind.
+- **Many never saw the list.** It came only with a first call. The draft was called in 30 runs: 17 with a free choice, the
+  8 that were told, and the 5 with the hint below. In 14 of them, the agent asked for whole code at once.
+- **An earlier draft** answered with a map of the named parts and excerpts of their code. It was tested with
+  other questions, and only 1 of 17 agents followed its advice to ask again
+  ([issue 90](https://github.com/markur4/ltcook-pantry/issues/90)).
+- **The hint after a search:** Five more runs, on two of the questions, had the old descriptions and the hook. All five
+  called the tool right after the hint. Without it, 1 of 6 used the tool. They needed 11.0 steps against 10.2, so
+  the hint alone saved nothing.
+- **The final version differs from the draft.** It shows the list with every question, says what to ask for when
+  a name does not exist, and leaves ordinary calls unchanged. Asked again with all 63 recorded calls, it showed 95 % of
+  the lines of code of the first calls and 98 % of the later ones, and its answers were 8 and 15 % longer. No agent has
+  used it yet.
+- **Not measured:** other models, long sessions, in which each step costs more, and auto mode.
+- **How:** `claude -p` with a shell and isolated settings, 53 runs and one trial run for $0.95 at list prices. The questions come from
+  private work and are not published.
+
+### Speed of whole code and of the hint
+
+Measured once or twice each on 2026-12-16, with the final version on one computer: Linux in WSL, and Windows where
+it says so. No model was called.
+
+| What | Seconds |
+| --- | --- |
+| The 63 recorded calls with `code: "whole"`, in repositories of up to 680 files: mean, and slowest | 0.4 and 1.6 |
+| Five central classes and functions of LTCook Classic, 680 files, with a question | 2.6 |
+| The hook, for a search without two names to look up, or after the hint | 0.1 |
+| The hook, for a search with two names, also in LTCook Classic | 0.4 to 0.7 |
+| The hook on Windows for a checkout in WSL: with two names, and after the hint | 1.1 and 0.2 |
+| The hook outside of Git, where it stays silent, with a session record of 200 MB | 0.4 |
+
+An earlier version of the hook also read folders outside of Git. A search in a large folder for temporary files then took 3.3
+seconds, so the final version leaves such folders out. The hook was started by hand with the input that Claude Code sends:
+`node plugin/server/pantry.mjs search-hint`.
+
+## Every place of a name, 2026-12-16
+
+**`code_trace` now names 98 % of the files that a past rename had to change and that contain the old name,
+before 65 %. No agent has used the new answer, so this does not show that renames get better.**
+
+Each rename was asked about in the commit before it, with the old name alone. A file counts when the
+answer names it.
+
+| | Version 0.30.0 | Now |
+| --- | --- | --- |
+| The ten renames of `renames.ts` | 67 of 107 | 102 of 107 |
+| 155 renames of a name that stood in at most 40 files | 631 of 975 | 956 of 975 |
+| The same without that limit, 289 renames | 1,361 of 2,025 | 1,812 of 2,025 |
+| Characters of the answer, median of the 155 | 1,070 | 2,619 |
+| Characters for 300 ordinary functions and classes, median | 826 | 990 |
+| The same, mean | 1,223 | 1,598 |
+| The same, nine of ten are shorter than | 2,281 | 3,884 |
+
+- **Nothing got lost in the ordinary answers.** The lists of definition, callers, uses and tests are the same in
+  all 300, and each file that an answer named before is still in it.
+- **Where the renames come from:** a script looked in the Git history of 12 repositories of the owner for commits that
+  replaced one name by another in several files. It finds swapped words, so declared names are rare among them.
+- **What is missing:** the list did not fit for 7 of the 155 names, and for 92 of the 289. For 5 of the 289, the answer
+  no longer says which spelling stands in which line. It still names the files.
+- **The kinds are rules, not a measurement.** They were checked by eye on a sample, and no share of wrong
+  ones is known.
+- **How:** `bun evals/code-trace/renames.ts` for the first row. The other rows come partly from private repositories, so
+  their script is not part of this one. Both without a model.
+
 ## `file_inspect` in auto mode, 2026-12-16
 
 **In auto mode, agents list a folder with `file_inspect` too, but they read named files without it.** All 8
@@ -38,10 +127,44 @@ instructions named it in place of several `cat`, `sed -n` or `grep`.
 - **Cost:** 18 runs for $0.79 at list prices.
 - **Limits:** Few runs, one task for a folder, and two for several files. Opus 5.5 did not try the draft.
 
+## `code_trace` with only a question, with agents, 2026-12-16
+
+**Told to start with a question to `code_trace`, agents needed about a third fewer turns and at most half the
+text than without the pantry. The short choice of 0.31.0 was not measurably better at this than the answer of
+0.30.0, and untold, Haiku 5.5 hardly ever asked.**
+
+22 questions about LTCook Classic and AppRC that only ask where something is, one run of Haiku 5.5 for each question and
+arm. 12 describe a function without its name, drawn at random from those not used for choosing the ranking.
+10 are messages of past commits, and the agent had to say where the change belongs. A script checked whether
+the answer names a right function. "Told" means that the prompt said to start by asking `code_trace` a question.
+
+| Arm | Right function | Turns | Characters read | Cost per run | Asked only a question |
+| --- | --- | --- | --- | --- | --- |
+| Without the pantry | 21 of 22 | 9.3 | 37,704 | 1.09 ct | – |
+| 0.30.0 | 17 of 22 | 9.4 | 28,385 | 1.06 ct | 2 of 22 |
+| 0.31.0 | 17 of 22 | 10.6 | 30,946 | 1.17 ct | 1 of 22 |
+| 0.30.0, told | 18 of 22 | 6.5 | 13,835 | 0.77 ct | 22 of 22 |
+| 0.31.0, told | 19 of 22 | 6.1 | 17,357 | 0.79 ct | 22 of 22 |
+
+- **The rule was set before the runs:** 0.31.0 saves work if it is right about as often and needs at least 10 % fewer
+  turns or less text than both other arms. It does not meet the rule, because it did not beat 0.30.0.
+- **Told, 0.31.0 against no pantry:** 35 % fewer turns (95 % range 23 to 45) and 54 % less text (46 to 62).
+- **Told, 0.31.0 against 0.30.0:** 6 % fewer turns (from 27 % fewer to 20 % more) and 25 % more text (from 4 % less to
+  67 % more). So no difference is shown. The second call is the likely reason for the text: 19 of 22 agents
+  made one with a name, against 6 of 22 with 0.30.0.
+- **Right answers:** The arms with the pantry were right less often than the one without. With one run for
+  each question this may be chance, but it is not shown that the answers are equally good. For the 12
+  descriptions, 0.31.0 told and no pantry were right in all 12, and 0.30.0 told in 10.
+- **The two arms that were told** were added after a trial with one question, in which no agent used the tool.
+- **Limits:** One model and one run for each question and arm. A commit can have more right places than those it
+  changed. The search index was complete before each run.
+- **Cost:** 110 runs for $1.07 at list prices.
+- **How:** `claude -p` with a shell and isolated settings, as for the runs with a shell below.
+
 ## `code_trace` with only a question, 2026-12-16
 
-**The short choice of 0.31.0 names a right place more often than the answer before, and is shorter. No
-agent has used it yet, so nothing shows that it saves turns or text.** These tests call no model.
+**The short choice of 0.31.0 names a right place more often than the answer before, and for the described functions it is shorter.
+With agents, it was not better than that answer ([results](#code_trace-with-only-a-question-with-agents-2026-12-16)).** These tests call no model.
 
 **Past commits.** The question is the message of a commit, and a place is right when that commit changed it.
 Both versions saw the repository as it was before the commit and ranked by words only. "Known" are LTCook

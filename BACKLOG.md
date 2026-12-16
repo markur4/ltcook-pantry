@@ -41,19 +41,21 @@ keeps deferred work at the end. Follow the
 
 ## P2 / E2 [Feature] - _Explain how the parts that an agent names work together_
 
-- **Problem:** Agents mostly ask how a feature works from end to end and already know some of its
-  parts. `code_trace` accepts `names` with a `question`, but it describes each name on its own and
-  does not show how they connect.
-- **Expected outcome:** One call shows how the named parts connect, with the code that matters for the
-  question, and says which parts it could not connect. Agents need fewer turns or less text for it.
+- **Problem:** Since version 0.34.0, `code_trace` with `code: "whole"` returns the code of several known
+  parts and lists the functions around them. In a test of a draft, agents used it more often and read
+  more text than before. Their steps fell from 10.6 to 8.9, which is not certain.
+- **Expected outcome:** Agents need fewer steps or less text to explain how named parts work together, shown by
+  a test against version 0.33.0. The first things to look at are the files that they still open after the
+  second call, and long sessions.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/90
 
 <a id="issue-85"></a>
 
 ## P2 / E2 [Feature] - _Find every place of a rename, also under another word_
 
-- **Problem:** `code_trace` misses files that call the renamed thing by another word. Agents
-  rarely use it for a rename, and their plans are equally good without it.
+- **Problem:** `code_trace` lists every place with the name since version 0.33.0, but it misses files
+  that call the renamed thing by another word. After a rename, nothing shows what is left of the old
+  name. Agents rarely used the tool for a rename, and no agent has tried the new answer.
 - **Expected outcome:** The tool leads agents to those files, they choose it for most renames, and
   their plans become more complete or cheaper.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/85
@@ -73,9 +75,9 @@ keeps deferred work at the end. Follow the
 
 ## P3 / E2 [Feature] - _Show that a question saves agents work_
 
-- **Problem:** `code_trace` with only a `question` returns a short choice of names since version
-  0.31.0. It names a right function more often than before, but no agent has been tested with it. The one
-  existing eval case also asks the agent to explain three long files, so it can hardly show a gain.
+- **Problem:** Told to ask `code_trace` a question first, Haiku 5.5 needed a third fewer turns than without the
+  pantry, with no measurable difference to the answer before 0.31.0. Untold, it asked version 0.31.0 only a question in
+  1 of 22 runs, so the gain does not arrive.
 - **Expected outcome:** Agents that ask `code_trace` a question need fewer turns or less text for
   equally good answers, measured with questions that only ask where something is.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/84

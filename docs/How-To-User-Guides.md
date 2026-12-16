@@ -444,10 +444,10 @@ tools.ts 524 lines
 
 Ask who calls a function, what breaks when you change it, or where a flow starts. The agent
 calls `code_trace`. This is the answer for `{ "names": ["blockAt"] }` in the pantry, with the
-code of the definition and four of the callers left out:
+code of the definition, four of the callers and the lines of this guide left out:
 
 ```text
-blockAt: 11 lines in 5 files.
+blockAt: 11 lines in 5 files. Also 1 line in 1 file with another spelling or a longer name.
 defined in
   src/code/code.ts:127-138 | export function blockAt( { blocks }: Code, line: number, …
 called by
@@ -455,10 +455,26 @@ called by
     436: blockAt(code, line, ({ kind }) => kind === 'test') ??
     437: blockAt(code, line, ({ kind }) => kind !== 'field');
 imported in 4 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
+prose, 1 line
+  src/code-trace/pieces.ts:42: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
 calls: size src/code/code.ts:140
-other spellings
-  block at: src/code-trace/pieces.ts:42
 in generated files or data: plugin/server/pantry.mjs 6 lines
+```
+
+A term works like a name of the code. Before you rename one, ask for it: the answer sorts its places into
+symbols, prose, paths and links to headings. This is a part of the answer for `{ "names": ["work term"] }`:
+
+```text
+work term: 4 lines in 3 files. Also 29 lines in 14 files with another spelling or a longer name.
+prose, 29 lines
+  CONTRIBUTING.md:69: - **Define a work term once**, under
+  docs/Development.md
+    15: - [Change a work term](#change-a-work-term)
+    265: ## Change a work term
+  …
+links to headings, 4 lines
+  README.md:145: [instead of copying them](docs/How-To-User-Guides.md#use-the-work-terms-in-your-own-instructions).
+  …
 ```
 
 | You want | Inputs |
@@ -468,9 +484,11 @@ in generated files or data: plugin/server/pantry.mjs 6 lines
 | What a function calls, and what that calls | `names`, `steps: 3` and `follow: "calls"` |
 | By which calls one function reaches another | `names: ["main"]` and `to: "save"` |
 | The code of the callers too | `names` and `code: "callers"` |
+| How several functions work together | `question`, `names` with all that you know, and [`code: "whole"`](#understand-how-several-functions-work-together) |
 | Which files import a file | `names: ["src/code/code.ts"]` |
 | Code whose name you do not know | `question: "Where are old worktrees cleaned up?"`, then `names` with [one from the answer](#find-code-whose-name-you-do-not-know) |
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
+| Where a frequent name stands, when the answer says "Too many to show every line" | `names` and `paths` with one folder |
 | Only a part of the repository | `paths: ["src/**"]`, or `["!tests/**"]` to leave tests out |
 | Every line that matches a regular expression, with the function around it | `lines: ["timeout\\s*=\\s*\\d+"]` alone |
 | Only the first places of each list, with the number of the others | `limit: 5` |
@@ -485,6 +503,47 @@ in generated files or data: plugin/server/pantry.mjs 6 lines
   the answer says so.
 - **Permission:** It only reads, so you can allow it with
   `mcp__plugin_pantry_pantry__code_trace`.
+
+### Understand how several functions work together
+
+Ask how something works, and name the functions that you know. The agent calls `code_trace` with your question,
+these names and `code: "whole"`. This is the answer for `takeOrder` and `heatPan` with the question "How does an
+order get its dish cooked?", in a small kitchen:
+
+```text
+src/counter.ts:3-5 takeOrder
+3 | export function takeOrder(dish: string) {
+4 |   return cookOrder(dish);
+5 | }
+  calls cookOrder src/stove.ts:3
+
+src/pan.ts:3-7 heatPan
+3 | export function heatPan() {
+4 |   const heat = PAN_HEAT;
+5 |   const ready = heat > 100;
+6 |   return ready ? heat : 0;
+7 | }
+  called or used by cookOrder src/stove.ts:3
+
+Calls that join them:
+  takeOrder > cookOrder > heatPan
+
+Functions around them that fit the question, the best file first:
+src/stove.ts
+  3-6 cookOrder
+  8-12 cleanStove
+
+All code above is whole, so no Read is needed for it.
+
+If you need more code, choose all names for it from the list, the callers and the calls, and give them in one call with the same question and code: "whole", up to 20 names.
+```
+
+- **The second call** has the same form, with all names that are still needed, up to 20. One call can return all of
+  them, in place of one Read for each.
+- **Without a question**, the answer is only the code, the callers and the calls.
+- **Names can also be** settings that a function only contains, or the path of a file.
+- **In Claude Code**, in a Git repository, an agent that searches for several of your functions gets a hint about this call, once in a
+  session.
 
 ### Find code whose name you do not know
 

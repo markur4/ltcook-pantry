@@ -104,6 +104,48 @@ test('the session-start hook prints the overview and the repository state', asyn
   // > It starts the hook six times, which can take longer than 5 s on a busy computer.
 }, 20_000);
 
+test('the search hook adds one line for names that the repository declares', async () => {
+  const groups = (await json('hooks/hooks.json')).hooks.PostToolUse as {
+    matcher: string;
+    hooks: { command: string; args: string[]; if?: string }[];
+  }[];
+  // > One handler can hold only one rule, and other commands must not start the program.
+  expect(groups.flatMap((each) => each.hooks.map((hook) => [each.matcher, hook.if]))).toEqual([
+    ['Grep', undefined],
+    ['Bash', 'Bash(grep *)'],
+    ['Bash', 'Bash(rg *)'],
+    ['Bash', 'Bash(git grep *)'],
+  ]);
+  const [{ command, args }] = groups[0]!.hooks as [{ command: string; args: string[] }];
+  const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
+  try {
+    writeFileSync(
+      path.join(place, 'order.ts'),
+      'export function takeOrder() {}\nexport function cookOrder() {}\n',
+    );
+    spawnSync('git', ['init', '--quiet'], { cwd: place });
+    const search = (input: string) =>
+      spawnSync(
+        command,
+        args.map((arg) => arg.replace('${CLAUDE_PLUGIN_ROOT}', plugin)),
+        // > The hook remembers the session in the folder for temporary files.
+        { input, encoding: 'utf8', env: { ...process.env, TMPDIR: place, TEMP: place } },
+      );
+    const event = { cwd: place, session_id: 'one', tool_name: 'Grep' };
+    const input = JSON.stringify({ ...event, tool_input: { pattern: 'takeOrder|cookOrder' } });
+    expect(JSON.parse(search(input).stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PostToolUse',
+        additionalContext: expect.stringContaining('names: ["takeOrder","cookOrder"]'),
+      },
+    });
+    for (const quiet of [input, 'no JSON'])
+      expect(search(quiet)).toMatchObject({ status: 0, stdout: '', stderr: '' });
+  } finally {
+    rmSync(place, { recursive: true, force: true });
+  }
+}, 20_000);
+
 test('no tracked file names the home folder of a real person', async () => {
   const root = path.join(import.meta.dir, '..');
   const listed = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' });

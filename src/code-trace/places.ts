@@ -8,6 +8,7 @@ import {
   type CodeReader,
   type Source,
 } from '../code/repository.js';
+import { Kinds } from './kinds.js';
 import { Packages } from './packages.js';
 import { Resolver, sameTarget, type Target } from './resolve.js';
 
@@ -58,6 +59,7 @@ const MOST_NAMES = 8;
 
 export class Places {
   readonly resolver: Resolver;
+  readonly kinds: Kinds;
   private readonly byFile: ReadonlyMap<string, Source>;
   private readonly found = new Map<string, Found>();
   private readonly defined = new Map<string, Definition[]>();
@@ -73,6 +75,7 @@ export class Places {
   ) {
     this.byFile = new Map(sources.map((source) => [source.file, source]));
     this.written = sources.filter((source) => !isGenerated(source));
+    this.kinds = new Kinds(this.written, (file) => this.code(file));
     this.resolver = new Resolver(
       this.written.map(({ file }) => file),
       (file) => this.code(file),

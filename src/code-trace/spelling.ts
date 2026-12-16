@@ -1,5 +1,5 @@
 /** Finds a name in its other spellings, and the longer names that contain it. */
-import { holdsSecrets, type Source } from '../code/repository.js';
+import { holdsSecrets, isGenerated, type Source } from '../code/repository.js';
 import { lineCounter } from '../code/code.js';
 import { wordsIn } from './keywords.js';
 
@@ -8,6 +8,12 @@ export interface Spellings {
   same: Map<string, Map<string, number[]>>;
   /** Longer names, such as `saveOrderDraft`, with how often they occur. */
   longer: Map<string, number>;
+  /** Those that contain it only inside of another word, as `resorted` contains `sort`. */
+  inside: Map<string, number>;
+  /** The lines of all others by file, in what a person wrote. */
+  lines: Map<string, Set<number>>;
+  /** Files that a program wrote, with how many lines have the name, also as it was asked for. */
+  generated: Map<string, number>;
   /** Files whose own name contains it. */
   files: string[];
 }
@@ -23,30 +29,60 @@ export function patternOf(name: string): RegExp {
 export function spellingsOf(sources: readonly Source[], name: string): Spellings {
   const pattern = patternOf(name);
   const words = wordsIn(name).join(' ');
-  const found: Spellings = { same: new Map(), longer: new Map(), files: [] };
-  for (const { file, text } of sources) {
+  const found: Spellings = {
+    ...{ same: new Map(), longer: new Map(), inside: new Map() },
+    ...{ lines: new Map(), generated: new Map(), files: [] },
+  };
+  const whole = new Map<string, boolean>();
+  for (const source of sources) {
+    const { file, text } = source;
     if (file.match(pattern)) found.files.push(file);
+    const own = new Set<number>();
+    let generated: boolean | undefined;
     let lineAt: ((position: number) => number) | undefined;
     for (const { index, 0: match } of text.matchAll(pattern)) {
       const end = index + match.length;
       const before = /[\p{L}\p{N}_$-]*$/u.exec(text.slice(Math.max(0, index - 60), index))?.[0];
       const after = /^[\p{L}\p{N}_$-]*/u.exec(text.slice(end, end + 60))?.[0];
-      const form = `${before ?? ''}${match}${after ?? ''}`
+      const written = `${before ?? ''}${match}${after ?? ''}`
         .replace(/\s+[*#>|;/-]*\s*/g, ' ')
         .replace(/^-+|-+$/g, '');
-      if (form === name) continue;
-      if (wordsIn(form).join(' ') !== words) {
-        // > A longer word in such a file can be the secret itself.
-        if (!holdsSecrets(file)) found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
-        continue;
-      }
+      // > A search for the name itself does not see it across a line break. In a file that may
+      // > hold secrets it stays unseen, because the second line can start with one.
+      const across = written === name && match.includes('\n');
+      if (across && holdsSecrets(file)) continue;
+      const form = across ? `${name} (across two lines)` : written;
+      generated ??= isGenerated(source);
       lineAt ??= lineCounter(text);
       const line = lineAt(index);
+      if (form === name) {
+        if (generated) own.add(line);
+        continue;
+      }
+      if (wordsIn(written).join(' ') !== words) {
+        // > A longer word in such a file can be the secret itself.
+        if (holdsSecrets(file)) continue;
+        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
+        if (!whole.has(form)) whole.set(form, holdsWords(form, words));
+        if (whole.get(form)) own.add(line);
+        else found.inside.set(form, (found.inside.get(form) ?? 0) + 1);
+        continue;
+      }
+      own.add(line);
       const files = found.same.get(form) ?? new Map<string, number[]>();
       const lines = files.get(file) ?? [];
       if (lines.at(-1) !== line) files.set(file, [...lines, line]);
       found.same.set(form, files);
     }
+    if (own.size === 0) continue;
+    if (generated) found.generated.set(file, own.size);
+    else found.lines.set(file, own);
   }
   return found;
+}
+
+/** Whether a longer name has the words of a name as words of its own, the last one also in the plural. */
+function holdsWords(form: string, words: string): boolean {
+  const own = ` ${wordsIn(form).join(' ')} `;
+  return ['', 's', 'es'].some((ending) => own.includes(` ${words}${ending} `));
 }

@@ -89,10 +89,16 @@ const LARGEST = 512 * 1024;
 /** LTCook left out `build`, `target` and `coverage` too, but people also write code in those. */
 const foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\.cache)\//;
 
+/** Whether a file records the exact versions of the dependencies. */
+export const isLockFile = (file: string) =>
+  /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|pylock(?:\.[\w-]+)?\.toml|go\.sum)$/.test(
+    file,
+  );
+
 /** Whether a program or somebody else probably wrote a file, such as a bundle or a lock file. */
 export const isGenerated = ({ file, text }: Source): boolean =>
   foreign.test(file) ||
-  /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm-lock\.yaml|go\.sum)$/.test(file) ||
+  isLockFile(file) ||
   text.length > LARGEST ||
   text.length / text.split('\n').length >= 300;
 
