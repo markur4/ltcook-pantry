@@ -522,12 +522,15 @@ test('every spelling of a name is listed, also across a line break and in new fi
       'files named like it: src/oven-state.css',
   );
   expect(answer).not.toContain('built.js');
-  write('.env', 'OVEN_STATE=s3cret\novenState=s3cret\n');
+  write('.env', 'OVEN_STATE=s3cret\novenState=s3cret\nHEAT=s3cret\n# oven\nstate=s3cret\n');
   const guarded = await ask({ names: ['ovenState'], question: 's3cret' });
   expect(guarded).toContain(
-    '.env:1-2: hidden, because the file may hold secrets. OVEN_STATE is in line 1\n',
+    '.env:1-2, 4: hidden, because the file may hold secrets. OVEN_STATE is in line 1. oven state is in line 4\n',
   );
   expect(guarded.replaceAll('"s3cret"', '')).not.toContain('=s3cret');
+  const word = await ask({ names: ['heat'] });
+  expect(word).toContain('.env:3: hidden, because the file may hold secrets. HEAT is in line 3');
+  expect(await ask({ names: ['oven state'] })).toContain('.env:1-2, 4: hidden, because');
   expect(await ask({ names: ['freezer'] })).toStartWith(
     'freezer: no file contains it in any spelling.',
   );

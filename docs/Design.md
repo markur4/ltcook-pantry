@@ -746,12 +746,13 @@ place in the pantry are in the
 | Mentions in comments and documents. Those of an everyday word were only counted | Every one, in its group |
 | Each other spelling with its files and lines. Those of an everyday word were only counted | Each line in its group, with its text. Where the text does not fit, also the list by spelling as before |
 | Longer names, counted | Each line in its group, and counted too where the text does not fit |
-| Files that import the name, above six only their number | All of them |
+| Files that import the name, above six only their number | All of them, or as many as `limit` says |
 | Web addresses, with their lines | Only counted, unless nothing else has the name |
 | Lock files called `pylock.toml`, with their lines | Only counted, like other generated files |
 | Longer words that merely contain the name, as `resorted` contains `sort`, counted | The same |
 
-  Where a group does not fit even with line numbers alone, all its places are shown as before.
+  Where the groups do not fit even with line numbers alone, the answer lists or counts these places as
+  before, and says that there are too many to show. Its first line counts those with another spelling or a longer name.
 
 - **Only counted:** web addresses, because a rename changed 7 of 133, and lock files, because it changed none of 2,362. Links
   to headings are listed, because a third of them changed.
