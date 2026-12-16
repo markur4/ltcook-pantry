@@ -524,7 +524,9 @@ test('every spelling of a name is listed, also across a line break and in new fi
   expect(answer).not.toContain('built.js');
   write('.env', 'OVEN_STATE=s3cret\novenState=s3cret\n');
   const guarded = await ask({ names: ['ovenState'], question: 's3cret' });
-  expect(guarded).toContain('.env:1-2: hidden, because the file may hold secrets');
+  expect(guarded).toContain(
+    '.env:1-2: hidden, because the file may hold secrets. OVEN_STATE is in line 1\n',
+  );
   expect(guarded.replaceAll('"s3cret"', '')).not.toContain('=s3cret');
   expect(await ask({ names: ['freezer'] })).toStartWith(
     'freezer: no file contains it in any spelling.',
@@ -560,6 +562,9 @@ test('each place of a name is sorted by what it is there', async () => {
 
   const answer = await ask({ names: ['oven state'], code: 'none' });
   expect(answer).toStartWith('oven state: 3 lines in 2 files. Also 12 lines in ');
+  // > An address is listed when the filter leaves nothing else.
+  const address = await ask({ names: ['oven state'], code: 'none', lines: ['^More'] });
+  expect(address).toContain('web addresses, 1 line\n  docs/guide.md:7: More: https://');
   expect(answer.slice(answer.indexOf('symbols'))).toBe(
     [
       'symbols, 5 lines',
@@ -608,8 +613,20 @@ test('places by kind give up their text, then their lines, and never those of a 
   fill(60, 300);
   const counts = await about();
   expect(counts).toContain('\n    2: heat(); // now\n');
-  expect(counts).toContain('longer names: heat_more 300\n  Too many to show.');
+  expect(counts).toContain('longer names: heat_more 300\n  Too many to show every line.');
   expect(await about({ paths: ['docs/7.md'] })).toContain('prose, 1 line\n  docs/7.md:1: A long');
+
+  // > Without the text of a line, a list says which spelling it has.
+  for (let at = 0; at < 60; at++)
+    write(
+      `notes/${at}.md`,
+      `${at ? 'The warm pan is here for you, and it stays warm until the soup is done.' : '`warm_pan` is a warm\npan.'}\n`,
+    );
+  const forms = await ask({ names: ['warmPan'], code: 'none' });
+  expect(forms).toContain('symbols, 1 line\n  notes/0.md: 1\n');
+  expect(forms).toContain(
+    'other spellings\n  warm_pan: notes/0.md:1\n  warm pan: notes/0.md:1, notes/1.md:1, ',
+  );
 });
 
 test('a long list gives up details, never places, and always says so', async () => {

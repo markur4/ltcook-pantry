@@ -738,13 +738,28 @@ place in the pantry are in the
   callers do.
 - **The kind never hides a place.** In 265 past renames, the kind hardly told what to change. Of the 202
   that had several symbols and several places in prose, 167 changed both, 25 only symbols, and 8 only prose.
+- **What changed in an answer:**
+
+| Before | Now |
+| --- | --- |
+| Definition, callers, uses, tests, strings and calls | The same |
+| Mentions in comments and documents. Those of an everyday word were only counted | Every one, in its group |
+| Each other spelling with its files and lines. Those of an everyday word were only counted | Each line in its group, with its text. Where the text does not fit, also the list by spelling as before |
+| Longer names, counted | Each line in its group, and counted too where the text does not fit |
+| Files that import the name, above six only their number | All of them |
+| Web addresses, with their lines | Only counted, unless nothing else has the name |
+| Lock files called `pylock.toml`, with their lines | Only counted, like other generated files |
+| Longer words that merely contain the name, as `resorted` contains `sort`, counted | The same |
+
+  Where a group does not fit even with line numbers alone, all its places are shown as before.
+
 - **Only counted:** web addresses, because a rename changed 7 of 133, and lock files, because it changed none of 2,362. Links
   to headings are listed, because a third of them changed.
 - **Evidence:** In the same 155 renames, the answer now names 956 of the 975 files. For 300 ordinary functions and
   classes, the parts on definition, callers, uses and tests are the same as before, and no file is missing that stood
   there ([results](../evals/RESULTS.md#every-place-of-a-name-2026-12-16)).
 - **Trade-off:** For an ordinary function or class, the median answer grows from 826 to 990 characters, and the
-  mean from 1,223 to 1,580.
+  mean from 1,223 to 1,591.
 - **Limits:** A frequent name in many files is still only counted, and then the agent has to ask for
   one folder. A capital letter inside a word is no sure sign of a symbol, so a name such as
   `JavaScript` counts as prose unless it has backticks. No agent has used the new answer, so it is open whether renames get better.

@@ -86,7 +86,7 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
     description:
       'Shows everything about a name in one call: where it is defined, with the code, every ' +
       'caller with its function, tests, other uses, imports, what it calls, and every other ' +
-      'place, also of other spellings and longer names, as symbol, prose, path or link. ' +
+      'place, also of other spellings and longer names, as a symbol, prose, a path or a link. ' +
       'Use it in place of Grep and Read to understand a ' +
       'function, to find who uses something before you change or rename it, or, with `steps`, to ' +
       'follow a flow up to the commands and routes where it starts. With only a `question`, it ' +

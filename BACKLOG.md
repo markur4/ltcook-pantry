@@ -52,8 +52,9 @@ keeps deferred work at the end. Follow the
 
 ## P2 / E1 [Feature] - _Find every place of a rename, also under another word_
 
-- **Problem:** `code_trace` misses files that call the renamed thing by another word. Agents
-  rarely use it for a rename, and their plans are equally good without it.
+- **Problem:** `code_trace` lists every place with the name since version 0.32.0, but it misses files
+  that call the renamed thing by another word. After a rename, nothing shows what is left of the old
+  name. Agents rarely used the tool for a rename, and no agent has tried the new answer.
 - **Expected outcome:** The tool leads agents to those files, they choose it for most renames, and
   their plans become more complete or cheaper.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/85

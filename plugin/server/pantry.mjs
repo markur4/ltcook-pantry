@@ -42093,7 +42093,7 @@ function spellingsOf(sources, name) {
           own.add(line);
         continue;
       }
-      if (wordsIn(form).join(" ") !== words) {
+      if (wordsIn(written).join(" ") !== words) {
         if (holdsSecrets(file))
           continue;
         found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
@@ -42283,7 +42283,7 @@ function listed(found, spellings, others, byKind, view, level, deep) {
     ...byKind ?? mentions(found, places.filter(isMention), view, level),
     ...deep.length > 0 && !upwards ? deep : calls(found, view),
     ...spellings && !byKind ? spelled(spellings, view, isWord(name) ? 2 : level) : [],
-    ...others.places.length > 0 && !byKind ? ["  Too many to show. Name a part with paths to see where they stand."] : [],
+    ...others.places.length > 0 && !byKind ? ["  Too many to show every line. Name a part with paths to see where they stand."] : [],
     ...spellings ? namedLike(spellings, view) : [],
     ...elsewhere.length > 0 ? [
       `${plural(elsewhere.length, "place")} of something else with this name: ${brief(elsewhere, level)}`
@@ -42428,19 +42428,20 @@ var kinds = [
 ];
 function byKind(found, spellings, others, view, most) {
   const { name, definitions } = found;
-  const mentioned = found.places.filter((place) => isMention(place) && view.allows(place.file, place.line));
+  const own = found.places.filter(({ file, line }) => view.allows(file, line));
+  const mentioned = own.filter(isMention);
   const places = [...mentioned, ...others.places].sort((a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line);
   if (places.length > MOST_BY_KIND)
     return {};
-  const own = definitions[0]?.block.name ?? name;
-  const pattern = patternOf(spellings ? name : own);
-  const declared = definitions.length > 0 && !isWord(own) ? own : undefined;
+  const called = definitions[0]?.block.name ?? name;
+  const pattern = patternOf(spellings ? name : called);
+  const declared = definitions.length > 0 && !isWord(called) ? called : undefined;
   const byKinds = groupBy(places, ({ file, line }) => holdsSecrets(file) ? "symbol" : view.places.kinds.of(file, line, pattern, declared));
   const written = (withText) => kinds.flatMap(([kind, title]) => {
     const all = byKinds.get(kind) ?? [];
     if (all.length === 0)
       return [];
-    if (kind === "address" && all.length < places.length + found.places.length - mentioned.length)
+    if (kind === "address" && all.length < others.places.length + own.length)
       return [
         `${title}, only counted: ${plural(all.length, "line")} in ${plural(new Set(all.map(({ file }) => file)).size, "file")}`
       ];
@@ -42448,27 +42449,25 @@ function byKind(found, spellings, others, view, most) {
     const files = sorted(groupBy(firstOf(all, view), ({ file }) => file), view);
     return [
       size,
-      ...files.flatMap(([file, own]) => placesIn(file, own, withText ? pattern : undefined, view))
+      ...files.flatMap(([file, lines]) => holdsSecrets(file) ? [`  ${titled(file, view)}:${hiddenIn(file, lines, spellings)}`] : placesIn(file, lines, withText ? pattern : undefined, view))
     ];
   });
   const full = [
     ...written(true),
     ...spellings ? counted("longer names that have it inside of another word", spellings.inside, view) : []
   ];
-  const short = [
-    ...written(false),
-    ...spellings ? counted("other spellings", sizes(spellings.same), view) : [],
-    ...spellings ? counted("longer names", spellings.longer, view) : []
-  ];
-  return {
-    ...lengthOf(full) <= most ? { full } : {},
-    ...lengthOf(short) <= most ? { short } : {}
-  };
+  const short = (isWord(name) ? [2] : [0, 2]).map((level) => [...written(false), ...spellings ? spelled(spellings, view, level) : []]).find((lines) => lengthOf(lines) <= most);
+  return { ...lengthOf(full) <= most ? { full } : {}, ...short ? { short } : {} };
+}
+function hiddenIn(file, places, spellings) {
+  const forms = [...spellings?.same ?? []].flatMap(([form, files]) => {
+    const own = places.filter(({ line }) => files.get(file)?.includes(line));
+    return own.length > 0 ? [`. ${form} is in line ${spans(own)}`] : [];
+  });
+  return `${spans(places)}: hidden, because the file may hold secrets${forms.join("")}`;
 }
 function placesIn(file, places, pattern, view) {
   const title = `  ${titled(file, view)}`;
-  if (holdsSecrets(file))
-    return [`${title}:${spans(places)}: hidden, because the file may hold secrets`];
   if (!pattern)
     return [`${title}: ${spans(places)}`];
   const text = view.places.textOf(file).split(`
@@ -42480,10 +42479,6 @@ function around(line, pattern) {
   const at = line.search(pattern);
   return oneLine(at > 90 ? `…${line.slice(at - 40)}` : line, 120);
 }
-var sizes = (forms) => new Map([...forms].map(([form, files]) => [
-  form,
-  [...files.values()].reduce((sum, lines) => sum + lines.length, 0)
-]));
 function counted(title, forms, { limit }) {
   if (forms.size === 0)
     return [];
@@ -42876,8 +42871,8 @@ ${lines[line] ?? ""}`;
     const end = index + match.length;
     const before = text.slice(0, index);
     const after = text.slice(end);
-    const head = /[\p{L}\p{N}_$]*$/u.exec(before)[0];
-    const dashes = /-*$/.exec(before.slice(0, index - head.length))[0];
+    const head = /(?<![\p{L}\p{N}_$])[\p{L}\p{N}_$]*$/u.exec(before)[0];
+    const dashes = /(?<!-)-*$/.exec(before.slice(0, index - head.length))[0];
     const form = `${head}${match}${/^[\p{L}\p{N}_$]*/u.exec(after)[0]}`;
     const severalWords = /\s/.test(match);
     const code = this.codeOf(file);
@@ -42885,7 +42880,7 @@ ${lines[line] ?? ""}`;
     const comment = code?.comments.some(([from, to]) => from <= at && at < to) ?? false;
     if (code && !comment && !severalWords && [at - head.length, at].some((each) => code.uses.has(each)))
       return "symbol";
-    const left = /[^\s"'`<>()[\]{},;|*]*$/.exec(before)[0];
+    const left = /(?<![^\s"'`<>()[\]{},;|*])[^\s"'`<>()[\]{},;|*]*$/.exec(before)[0];
     const word = `${left}${match}${/^[^\s"'`<>()[\]{},;|*]*/.exec(after)[0]}`;
     if (/:\/\/|^www\./.test(word))
       return "address";
@@ -42927,7 +42922,8 @@ ${lines[line] ?? ""}`;
     for (const [at, line] of lines.entries()) {
       starts.push(start);
       start += line.length + 1;
-      const own = /^[\s>*-]*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+      const opener = /^[\s>*-]*(`{3,}|~{3,})(.*)$/.exec(line);
+      const own = opener && !(opener[1].startsWith("`") && opener[2].includes("`")) ? opener[1] : "";
       if (fence && own.startsWith(fence))
         fence = "";
       else if (fence)
@@ -44087,7 +44083,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
   const tracer = new Tracer(run, colgrep);
   return {
     name: "code_trace",
-    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, what it calls, and every other " + "place, also of other spellings and longer names, as symbol, prose, path or link. " + "Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it " + "names functions, documents and tests that may fit, and you call it again with one of the " + "names. For a name, the list is complete unless the answer says " + "otherwise, so no second search is needed. It reads the repository or folder, and follows " + "imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
+    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, what it calls, and every other " + "place, also of other spellings and longer names, as a symbol, prose, a path or a link. " + "Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it " + "names functions, documents and tests that may fit, and you call it again with one of the " + "names. For a name, the list is complete unless the answer says " + "otherwise, so no second search is needed. It reads the repository or folder, and follows " + "imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,

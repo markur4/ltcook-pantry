@@ -67,8 +67,9 @@ export class Kinds {
     const end = index + match.length;
     const before = text.slice(0, index);
     const after = text.slice(end);
-    const head = /[\p{L}\p{N}_$]*$/u.exec(before)![0];
-    const dashes = /-*$/.exec(before.slice(0, index - head.length))![0];
+    // > A lookbehind starts each run once, so these tails stay linear on a long line.
+    const head = /(?<![\p{L}\p{N}_$])[\p{L}\p{N}_$]*$/u.exec(before)![0];
+    const dashes = /(?<!-)-*$/.exec(before.slice(0, index - head.length))![0];
     const form = `${head}${match}${/^[\p{L}\p{N}_$]*/u.exec(after)![0]}`;
     const severalWords = /\s/.test(match);
     const code = this.codeOf(file);
@@ -83,7 +84,7 @@ export class Kinds {
       return 'symbol';
 
     // > What stands around it up to a space, a quote or a bracket, such as `../src/order.ts`.
-    const left = /[^\s"'`<>()[\]{},;|*]*$/.exec(before)![0];
+    const left = /(?<![^\s"'`<>()[\]{},;|*])[^\s"'`<>()[\]{},;|*]*$/.exec(before)![0];
     const word = `${left}${match}${/^[^\s"'`<>()[\]{},;|*]*/.exec(after)![0]}`;
     if (/:\/\/|^www\./.test(word)) return 'address';
     const document = isDocument(file);
@@ -120,7 +121,10 @@ export class Kinds {
     for (const [at, line] of lines.entries()) {
       starts.push(start);
       start += line.length + 1;
-      const own = /^[\s>*-]*(`{3,}|~{3,})/.exec(line)?.[1] ?? '';
+      // > A backtick fence has no backtick in its info string, so "```x```" is a code span.
+      const opener = /^[\s>*-]*(`{3,}|~{3,})(.*)$/.exec(line);
+      const own =
+        opener && !(opener[1]!.startsWith('`') && opener[2]!.includes('`')) ? opener[1]! : '';
       if (fence && own.startsWith(fence)) fence = '';
       else if (fence) fenced.add(at);
       else fence = own;

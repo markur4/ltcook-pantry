@@ -400,8 +400,10 @@ only that part.
 files around each hit: where a name is defined, who calls it, and what depends on it.
 
 It finds every line with the name through `git grep`, also in new files, in other spellings
-such as `save_order` for `saveOrder`, and in longer names such as `saveOrderDraft`. Then it reads the files with those lines and sorts the
-lines by what they are:
+such as `save_order` for `saveOrder`, and in longer names such as `saveOrderDraft`. A method that
+is asked for with its class, such as `Order.save`, is found only as it is written, because
+the parts of such a name are common words. Then it reads the files with those lines and sorts
+the lines by what they are:
 
 1. **The definition**, with its code and with what it calls.
 2. **The callers**, each with the function that the call stands in. Tests come apart.
@@ -410,14 +412,15 @@ lines by what they are:
 
 | Group | What counts |
 | --- | --- |
-| Symbols | A name in code, in backticks or in a code block, or one that nobody writes in a sentence, such as `save_order` |
-| Prose | A word in a sentence, in a document, a comment or a text of the code |
+| Symbols | A name in code, a single word in backticks or in a code block, or one that nobody writes in a sentence, such as `save_order` |
+| Prose | A word in a sentence, in a document, a comment or a text of the code, and every name that is written with spaces |
 | Paths | A part of the path of a file or folder |
 | Links to headings | The part of a Markdown link behind `#` |
 
 The group only decides where a place stands in the list. A rename mostly changes prose and symbols
-together, so nothing is left out because of its group. Web addresses, and longer words that merely contain the name, as
-`resorted` contains `sort`, are only counted.
+together, so nothing is left out because of its group. Two kinds of places are only counted:
+web addresses, unless nothing else has the name, and longer words that merely contain it, as
+`resorted` contains `sort`.
 
 For JavaScript, TypeScript and Python it follows the imports, also through files that only pass
 a name on, and it uses the class of a variable where the code names it. So it can leave out
@@ -425,8 +428,8 @@ a function of the same name elsewhere. Where the code does not say what `x.save(
 the place stands under `may be called by`, or it gets a `?`. With `steps` it goes on to the callers of the callers.
 
 The list has every place. Where it would get too long, entries give up details, and the answer
-counts what it shortened. The places by group do so first: they lose their text, then their line
-numbers. An agent therefore does not need a second search to be sure.
+counts what it shortened. The places by group do so first. They lose their text, and then only
+the other spellings are listed and the longer names counted. An agent therefore does not need a second search to be sure.
 
 An agent that does not know the name asks a question instead, and needs two calls. The first returns a
 short choice: functions that may fit, each with its place and a few words on what it does, and

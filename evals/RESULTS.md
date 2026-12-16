@@ -14,17 +14,18 @@ answer names it.
 | --- | --- | --- |
 | The ten renames of `renames.ts` | 67 of 107 | 102 of 107 |
 | 155 renames of a name that stood in at most 40 files | 631 of 975 | 956 of 975 |
-| The same without that limit, 289 renames | 1,361 of 2,025 | 1,816 of 2,025 |
-| Characters of the answer, median of the 155 | 1,070 | 2,577 |
+| The same without that limit, 289 renames | 1,361 of 2,025 | 1,812 of 2,025 |
+| Characters of the answer, median of the 155 | 1,070 | 2,619 |
 | Characters for 300 ordinary functions and classes, median | 826 | 990 |
-| The same, mean | 1,223 | 1,580 |
-| The same, nine of ten are shorter than | 2,281 | 3,813 |
+| The same, mean | 1,223 | 1,591 |
+| The same, nine of ten are shorter than | 2,281 | 3,824 |
 
 - **Nothing got lost in the ordinary answers.** The lists of definition, callers, uses and tests are the same in
   all 300, and each file that an answer named before is still in it.
 - **Where the renames come from:** a script looked in the Git history of 12 repositories of the owner for commits that
   replaced one name by another in several files. It finds swapped words, so declared names are rare among them.
-- **What is missing:** the answer gave only counts for 7 of the 155 names, and for 91 of the 289.
+- **What is missing:** the list did not fit for 7 of the 155 names, and for 92 of the 289. For 5 of the 289, the answer
+  no longer says which spelling stands in which line. It still names the files.
 - **The kinds are rules, not a measurement.** They were checked by eye on a sample, and no share of wrong
   ones is known.
 - **How:** `bun evals/code-trace/renames.ts` for the first row. The other rows come partly from private repositories, so

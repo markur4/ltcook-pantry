@@ -198,7 +198,7 @@ function listed(
   found: Found,
   spellings: Spellings | undefined,
   others: Others,
-  /** The places by kind. Without them the answer only counts the other spellings and longer names. */
+  /** The places by kind. Without them the answer shows the other spellings apart and counts longer names. */
   byKind: readonly string[] | undefined,
   view: View,
   level: Level,
@@ -270,7 +270,7 @@ function listed(
     ...(deep.length > 0 && !upwards ? deep : calls(found, view)),
     ...(spellings && !byKind ? spelled(spellings, view, isWord(name) ? 2 : level) : []),
     ...(others.places.length > 0 && !byKind
-      ? ['  Too many to show. Name a part with paths to see where they stand.']
+      ? ['  Too many to show every line. Name a part with paths to see where they stand.']
       : []),
     ...(spellings ? namedLike(spellings, view) : []),
     ...(elsewhere.length > 0
@@ -485,16 +485,15 @@ function byKind(
   most: number,
 ): { full?: string[]; short?: string[] } {
   const { name, definitions } = found;
-  const mentioned = found.places.filter(
-    (place) => isMention(place) && view.allows(place.file, place.line),
-  );
+  const own = found.places.filter(({ file, line }) => view.allows(file, line));
+  const mentioned = own.filter(isMention);
   const places = [...mentioned, ...others.places].sort(
     (a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line,
   );
   if (places.length > MOST_BY_KIND) return {};
-  const own = definitions[0]?.block.name ?? name;
-  const pattern = patternOf(spellings ? name : own);
-  const declared = definitions.length > 0 && !isWord(own) ? own : undefined;
+  const called = definitions[0]?.block.name ?? name;
+  const pattern = patternOf(spellings ? name : called);
+  const declared = definitions.length > 0 && !isWord(called) ? called : undefined;
   // > The kind of a line in a file with secrets would say something about it.
   const byKinds = groupBy(places, ({ file, line }) =>
     holdsSecrets(file) ? 'symbol' : view.places.kinds.of(file, line, pattern, declared),
@@ -504,7 +503,7 @@ function byKind(
       const all = byKinds.get(kind) ?? [];
       if (all.length === 0) return [];
       // > Nearly no rename changes an address. It is listed when nothing else has the name.
-      if (kind === 'address' && all.length < places.length + found.places.length - mentioned.length)
+      if (kind === 'address' && all.length < others.places.length + own.length)
         return [
           `${title}, only counted: ${plural(all.length, 'line')} in ${plural(new Set(all.map(({ file }) => file)).size, 'file')}`,
         ];
@@ -518,8 +517,10 @@ function byKind(
       );
       return [
         size,
-        ...files.flatMap(([file, own]) =>
-          placesIn(file, own, withText ? pattern : undefined, view),
+        ...files.flatMap(([file, lines]) =>
+          holdsSecrets(file)
+            ? [`  ${titled(file, view)}:${hiddenIn(file, lines, spellings)}`]
+            : placesIn(file, lines, withText ? pattern : undefined, view),
         ),
       ];
     });
@@ -529,15 +530,24 @@ function byKind(
       ? counted('longer names that have it inside of another word', spellings.inside, view)
       : []),
   ];
-  const short = [
-    ...written(false),
-    ...(spellings ? counted('other spellings', sizes(spellings.same), view) : []),
-    ...(spellings ? counted('longer names', spellings.longer, view) : []),
-  ];
-  return {
-    ...(lengthOf(full) <= most ? { full } : {}),
-    ...(lengthOf(short) <= most ? { short } : {}),
-  };
+  // > Without the text, only this list tells which spelling stands where.
+  const short = (isWord(name) ? ([2] as const) : ([0, 2] as const))
+    .map((level) => [...written(false), ...(spellings ? spelled(spellings, view, level) : [])])
+    .find((lines) => lengthOf(lines) <= most);
+  return { ...(lengthOf(full) <= most ? { full } : {}), ...(short ? { short } : {}) };
+}
+
+/** The lines of a file with secrets, and which of them have another spelling than the one asked for. */
+function hiddenIn(
+  file: string,
+  places: readonly { line: number }[],
+  spellings: Spellings | undefined,
+): string {
+  const forms = [...(spellings?.same ?? [])].flatMap(([form, files]) => {
+    const own = places.filter(({ line }) => files.get(file)?.includes(line));
+    return own.length > 0 ? [`. ${form} is in line ${spans(own)}`] : [];
+  });
+  return `${spans(places)}: hidden, because the file may hold secrets${forms.join('')}`;
 }
 
 /** The places in one file, with their text when the pattern says where it has the name. */
@@ -548,8 +558,6 @@ function placesIn(
   view: View,
 ): string[] {
   const title = `  ${titled(file, view)}`;
-  if (holdsSecrets(file))
-    return [`${title}:${spans(places)}: hidden, because the file may hold secrets`];
   if (!pattern) return [`${title}: ${spans(places)}`];
   const text = view.places.textOf(file).split('\n');
   const lines = places
@@ -565,15 +573,6 @@ function around(line: string, pattern: RegExp): string {
   const at = line.search(pattern);
   return oneLine(at > 90 ? `…${line.slice(at - 40)}` : line, 120);
 }
-
-/** How many lines have each form. */
-const sizes = (forms: Spellings['same']) =>
-  new Map(
-    [...forms].map(([form, files]) => [
-      form,
-      [...files.values()].reduce((sum, lines) => sum + lines.length, 0),
-    ]),
-  );
 
 /** `longer names: saveOrderDraft 5, resaveOrder 1, and 3 more` */
 function counted(title: string, forms: ReadonlyMap<string, number>, { limit }: View): string[] {

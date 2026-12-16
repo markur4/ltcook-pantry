@@ -57,7 +57,7 @@ export function spellingsOf(sources: readonly Source[], name: string): Spellings
         if (generated) own.add(line);
         continue;
       }
-      if (wordsIn(form).join(' ') !== words) {
+      if (wordsIn(written).join(' ') !== words) {
         // > A longer word in such a file can be the secret itself.
         if (holdsSecrets(file)) continue;
         found.longer.set(form, (found.longer.get(form) ?? 0) + 1);

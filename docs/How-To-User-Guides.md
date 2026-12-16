@@ -487,7 +487,7 @@ links to headings, 4 lines
 | Which files import a file | `names: ["src/code/code.ts"]` |
 | Code whose name you do not know | `question: "Where are old worktrees cleaned up?"`, then `names` with [one from the answer](#find-code-whose-name-you-do-not-know) |
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
-| Where a frequent name stands, when the answer says "Too many to show" | `names` and `paths` with one folder |
+| Where a frequent name stands, when the answer says "Too many to show every line" | `names` and `paths` with one folder |
 | Only a part of the repository | `paths: ["src/**"]`, or `["!tests/**"]` to leave tests out |
 | Every line that matches a regular expression, with the function around it | `lines: ["timeout\\s*=\\s*\\d+"]` alone |
 | Only the first places of each list, with the number of the others | `limit: 5` |
