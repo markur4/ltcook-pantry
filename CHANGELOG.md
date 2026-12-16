@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.35.0] - 2026-12-16
+
+### 🛠️ Changed
+
+- The server instructions begin with the advice to ask `code_trace` a question before any other search, when the name of
+  the code is unknown. Before, it stood at the end of a long paragraph, and
+  that sentence is removed. In a small test with Haiku 5.5, 8 of 8 agents
+  asked first, before 1 of 8.
+
 ## [0.34.1] - 2026-12-16
 
 ### 🐛 Fixed
