@@ -25,8 +25,10 @@ test('the manifests and the newest section of the changelog name the version of 
   const { version } = await Bun.file(path.join(root, 'package.json')).json();
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   const newest = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/m.exec(changelog)?.[1];
+  const manifests = await Promise.all([json('plugin.json'), json('.claude-plugin/plugin.json')]);
+  const versions = manifests.map((manifest) => manifest.version);
   // > Without a raised version in the manifests, Claude Code keeps the installed copy.
-  expect([(await json('plugin.json')).version, newest]).toEqual([version, version]);
+  expect([...versions, newest]).toEqual([version, version, version]);
 });
 
 test('every icon that a manifest names ships inside the plugin as a square PNG', async () => {

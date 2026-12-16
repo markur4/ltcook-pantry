@@ -35,6 +35,7 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      # > Some tests read a real justfile, and skip where `just` is missing.
       - name: Install just
         uses: extractions/setup-just@v4
         with:

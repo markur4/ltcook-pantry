@@ -1256,8 +1256,8 @@ place in the pantry are in the
   issues already had.
 - **Advice, not a gate:** A failure of GitHub or of an action should not stop a merge whose local
   checks passed. `RELEASE_REQUIRE_CI` in the [justfile](../justfile) records this.
-- **Left out of the scaffold:** The parts for Python, AppRC, installers, PyPI and React, because the
-  pantry has none of them. The worktree recipes, because
+- **Left out of the scaffold:** The parts for Python and its configuration library AppRC, for
+  installers, PyPI and React, because the pantry has none of them. The worktree recipes, because
   [two tools](#create-and-remove-worktrees-with-two-tools) do that job. The workflow that labels
   each issue of the owner as `accepted`, because agents open issues under the same account.
 - **Trade-off:** A new order of work now needs a commit, where the roadmap issue needed only an

@@ -27,7 +27,8 @@ detailed procedures.
 
 Read the [Design](docs/Design.md) first. It explains what belongs here and what was
 decided against. Check the [existing issues](https://github.com/markur4/ltcook-pantry/issues)
-and the [backlog](BACKLOG.md) before starting overlapping work. Coding agents must also follow [AGENTS.md](AGENTS.md).
+and the [backlog](BACKLOG.md) before starting overlapping work. Coding agents must also follow
+[AGENTS.md](AGENTS.md).
 
 ---
 
@@ -130,9 +131,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 - **Give each version its own section**, headed `## [X.Y.Z] - YYYY-MM-DD`. A test compares the
   newest one with `package.json`. A change that raises no version goes under `[Unreleased]`, and
   the next version takes it over.
-- **Describe what users or contributors notice.** Leave out refactors and changes to tests alone.
+- **Describe what users or contributors notice.** Leave out refactors and test-only changes.
 - **Use the six categories with their emojis.** `[Unreleased]` keeps all of them, and a version
-  only those with an entry. 🐛 Fixed is for defects of a published version.
+  keeps only those with an entry. 🐛 Fixed is for defects of a published version.
 - **Begin a breaking entry with `**Breaking:** 💥`.** Say who is affected and what they have to do.
 
 The headings have no links that compare versions, because the repository has no Git tags.
