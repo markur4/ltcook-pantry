@@ -49,7 +49,7 @@ test('a call is followed through an alias, an import and a re-export to the code
 
   const answer = await ask({ names: ['implementation'] });
   expect(answer).toContain('defined in\n  target.ts:1-3 | export function implementation()\n');
-  expect(answer).toContain('called by\n  entry.ts: start 2 as aliased\n');
+  expect(answer).toContain('called by\n  entry.ts: start\n    2 as aliased: export const start');
   expect(answer).toContain('target.ts:1-3 implementation\n1 | export function implementation() {');
   expect(await ask({ names: ['start'], to: 'implementation', code: 'none' })).toEndWith(
     'How start reaches implementation:\n  start entry.ts:2 calls implementation in line 2\n' +
@@ -74,12 +74,12 @@ test('a shadowed name is no caller, and an ambiguous one keeps its question mark
   const answer = await ask({ names: ['execute'], code: 'none' });
   expect(answer).toContain(
     '  (1) caller.ts:4-6 | function execute()\n  (2) target.ts:1-3 | export function execute()\n' +
-      'called by\n  caller.ts: caller 2\n',
+      'called by\n  caller.ts: caller\n    2: return',
   );
   expect(answer).not.toContain('shadowed 3');
   expect(answer).toContain('of something else with this name: shadowed.ts:2-3');
   expect(await ask({ names: ['Plate.serve'], code: 'none' })).toContain(
-    'may be called by\n  dish.ts: cook 1',
+    'may be called by\n  dish.ts: cook\n    1: export const cook',
   );
 });
 
@@ -99,9 +99,9 @@ test('imports of a package of the same repository and of an alias are followed',
     '{\n  // Where the oven is.\n  "compilerOptions": { "paths": { "$oven/*": ["../packages/oven/*"], } },\n}\n',
   );
   const answer = await ask({ names: ['heat'], code: 'none' });
-  expect(answer).toContain(
-    'called by\n  app/cook.ts: cook 2\n  app/eat.ts: eat 2\n  app/serve.ts: serve 2\nimported in 4 files',
-  );
+  for (const name of ['cook', 'eat', 'serve'])
+    expect(answer).toContain(`  app/${name}.ts: ${name}\n    2: export`);
+  expect(answer).toContain('imported in 4 files');
   expect(answer).toContain('of something else with this name: app/far.ts:1-2');
 });
 
@@ -138,11 +138,13 @@ export const build = () => new GasOven('old');
   );
   write('list.ts', 'export const all = (heats: Set<string>) => heats.add("a");\n');
   const heat = await ask({ names: ['GasOven.heat'], steps: 2, code: 'none' });
-  expect(heat).toContain('up to 2 steps\n  bake? cook.ts:4\n  serve? cook.ts:8\n2 places');
+  expect(heat).toContain(
+    'up to 2 steps\n  bake? cook.ts:4 (nothing here calls it)\n  serve? cook.ts:8 (nothing',
+  );
   const made = await ask({ names: ['GasOven.constructor'], code: 'none' });
-  expect(made).toContain('called by\n  cook.ts: build 12');
+  expect(made).toContain('called by\n  cook.ts: build\n    12 as GasOven: ');
   const ring = await ask({ names: ['kitchen.ring'], code: 'none' });
-  expect(ring).toContain('cook.ts: serve 10');
+  expect(ring).toContain('cook.ts: serve\n    10: ring();');
   expect(ring).not.toContain('?');
 });
 
@@ -155,7 +157,9 @@ test('a tracked file counts although an ignore rule names it, and a new file too
   write('left.ts', "import { stir } from './soup.js';\nstir();\n");
   write('new [1].ts', "import { stir } from './soup.js';\nexport const add = () => stir();\n");
   const answer = await ask({ names: ['stir'], code: 'none' });
-  expect(answer).toContain('called by\n  kept.ts: keep 2\n  new [1].ts: add 2\nimported in 2');
+  expect(answer).toContain(
+    'kept.ts: keep\n    2: export const keep = () => stir();\n  new [1].ts: add\n',
+  );
   expect(answer).not.toContain('left.ts');
 });
 
@@ -201,15 +205,38 @@ test('Python calls are followed through modules, classes, bases and variables', 
   );
 
   const heat = await ask({ names: ['Base.heat'] });
-  expect(heat).toContain(
-    'src/kitchen/oven.py: Oven.bake 10\n  src/kitchen/menu.py: lunch 11'.split('\n')[0]!,
-  );
-  expect(heat).toContain('src/kitchen/menu.py: lunch 11');
+  expect(heat).toContain('src/kitchen/oven.py: Oven.bake\n    10: self.heat(200)');
+  expect(heat).toContain('src/kitchen/menu.py: lunch\n    11: own.heat(100)');
   expect(heat).toContain('calls: Base.check src/kitchen/oven.py:5');
   const tree = await ask({ names: ['Oven.bake'], steps: 2, code: 'none' });
   expect(tree).toContain('called or used by, up to 2 steps\n  serve src/kitchen/menu.py:6');
   expect(await ask({ names: ['lunch'], code: 'none' })).toContain(
     'tests\n  tests/test_menu.py: test_lunch 5\nimported in 1 file: tests/test_menu.py',
+  );
+});
+
+test('steps reach the place where a flow starts, also through a method of the same name', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('store.py', 'def save(order): ...\n\n\ndef check(order): ...\n');
+  write(
+    'manager.py',
+    'import store\n\n\nclass Manager:\n    def save(self, order):\n        store.check(order)\n        store.save(order)\n',
+  );
+  write(
+    'cli.py',
+    'def command(manager):\n    manager.save(1)\n\n\ndef other(manager):\n    command(manager)\n',
+  );
+  write('run.sh', 'save now\n');
+  const up = await ask({ names: ['store.save'], steps: 8, code: 'none' });
+  expect(up).toContain(
+    'called or used by, up to 8 steps\n  Manager.save manager.py:7\n    command? cli.py:2\n' +
+      '      other cli.py:6 (nothing here calls it)\n',
+  );
+  expect(up).not.toContain('run.sh: ');
+  const down = await ask({ names: ['other'], follow: 'calls', steps: 3, code: 'none' });
+  expect(down).toContain(
+    'calls, up to 3 steps\n  command cli.py:1\n    Manager.save? manager.py:5\n' +
+      '      check store.py:4\n      save store.py:1',
   );
 });
 
@@ -245,7 +272,9 @@ test('paths and lines leave out places, and say how many', async () => {
   expect(own).toContain('The filter leaves out 2 other lines.');
   expect(own).not.toContain('lib/cook.ts');
   expect(await ask1({ paths: ['!lib'] })).not.toContain('lib/cook.ts');
-  expect(await ask1({ lines: ['!old', '^heat'] })).toEndWith('src/cook.ts: top level 2');
+  expect(await ask1({ lines: ['!old', '^heat'] })).toEndWith(
+    'src/cook.ts: top level\n    2: heat();',
+  );
   expect(await ask1({ lines: ['('] })).toContain('is no regular expression');
 });
 
@@ -268,7 +297,8 @@ test('files that changed since a revision come first, with their tests', async (
   const answer = await ask({ names: ['shared'], base, code: 'none' });
   const files = (title: string, count: number) =>
     part(answer, title)
-      .slice(1, count + 1)
+      .filter((line) => /^  \S/.test(line))
+      .slice(0, count)
       .map((line) => line.trim().replace(/:.*/, ''));
   expect(files('called by', 4)).toEqual([
     ...['p-working.ts (changed)', 'q-untracked.ts (changed)', 'y-caller.ts (changed)'],
@@ -277,7 +307,7 @@ test('files that changed since a revision come first, with their tests', async (
   expect(files('tests', 2)).toEqual(['y-caller.test.ts (changed)', 'a-other.test.ts']);
   const without = await ask({ names: ['shared'], base: 'missing-ref', code: 'none' });
   expect(without).toStartWith('"missing-ref" is no revision that this branch shares a commit with');
-  expect(without).toContain('called by\n  a-other.ts: top level 2\n');
+  expect(without).toContain('called by\n  a-other.ts: top level\n    2: shared();\n');
 });
 
 test('every spelling of a name is listed, also across a line break and in new files', async () => {
@@ -412,6 +442,30 @@ test('ColGREP adds places without a common word, and indexes each piece once for
   const [folder] = readdirSync(stored());
   expect(readdirSync(path.join(stored(), folder!))).toHaveLength(4);
   expect(existsSync(home('config.json'))).toBe(true);
+});
+
+test('checkouts that share little keep their pieces, and only many old ones are cleared', async () => {
+  const { write, git, ask, at, log, stored } = traced();
+  const about = (more: object = {}) => ask({ question: 'ovenState', ...more });
+  const other = { checkout: at('other') };
+  write('a.ts', 'export const a = 1;\n');
+  git('add', '.');
+  git('commit', '--quiet', '-m', 'a');
+  git('worktree', 'add', '--quiet', at('other'), '-b', 'other');
+  for (const name of ['b', 'c', 'd', 'e'])
+    writeFileSync(at(`other/${name}.ts`), `export const ${name} = 1;\n`);
+  await about(other);
+  const own = log().length;
+  await about();
+  await about(other);
+  expect(log().slice(own)).toEqual(['init sessions=1 added=0', 'init sessions=1 added=0']);
+
+  for (let name = 0; name < 12; name++) write(`new-${name}.ts`, `export const n${name} = 1;\n`);
+  await about();
+  for (let name = 0; name < 12; name++) rmSync(at(`menu/new-${name}.ts`));
+  await about();
+  const [folder] = readdirSync(stored());
+  expect(readdirSync(path.join(stored(), folder!)).length).toBeLessThan(4);
 });
 
 test('an index that is not ready costs only its half of the answer, and a damaged one is rebuilt', async () => {

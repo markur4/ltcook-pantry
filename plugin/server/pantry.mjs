@@ -117821,6 +117821,7 @@ import { homedir } from "node:os";
 import path2 from "node:path";
 var PATIENCE = 3;
 var MOST = 20000;
+var MOST_OLD = 4;
 var hits = array(object({ unit: object({ file: string2() }) }));
 function createColgrep(run, { patience = PATIENCE, cache } = {}) {
   const updates = new Map;
@@ -117922,7 +117923,7 @@ async function share(place, pieces) {
   const old = [...there].filter((file) => !files.has(file));
   const work = [
     ...missing.map(([file, [piece]]) => () => writeFile(hostPath(place, file), piece.text)),
-    ...(old.length > files.size ? old : []).map((file) => () => rm(hostPath(place, file), { force: true }))
+    ...(old.length > MOST_OLD * files.size ? old : []).map((file) => () => rm(hostPath(place, file), { force: true }))
   ];
   await Promise.all(Array.from({ length: 32 }, async () => {
     for (let next = work.pop();next; next = work.pop())
@@ -122655,6 +122656,7 @@ function aroundLine(file, line, most) {
 // src/code-trace/answer.ts
 var WITH_SIGNATURE = 8;
 var WITH_TEXT = 8;
+var WITH_CALL = 12;
 var MANY_TESTS = 15;
 var CALLS = 15;
 var LONGER = 10;
@@ -122667,8 +122669,9 @@ var notes = {
 };
 function aboutName(found, spellings, view, most) {
   let text = "";
+  const deep = view.steps > 1 && found.definitions.length > 0 ? stepsOf(found, view, most / 2) : [];
   for (const level of [0, 1, 2, 3, 4]) {
-    const lines = listed(found, spellings, view, level);
+    const lines = listed(found, spellings, view, level, deep);
     text = [...lines, ...notes[level] ? [notes[level]] : []].join(`
 `);
     if (lengthOf(lines) <= most)
@@ -122676,7 +122679,14 @@ function aboutName(found, spellings, view, most) {
   }
   return text;
 }
-function listed(found, spellings, view, level) {
+function stepsOf(found, view, most) {
+  for (let steps = view.steps;; steps--) {
+    const lines = tree(found, { ...view, steps });
+    if (lengthOf(lines) <= most || steps === 1)
+      return steps === view.steps ? lines : [...lines, `  More than ${plural(steps, "step")} would be too long here.`];
+  }
+}
+function listed(found, spellings, view, level, deep) {
   const { name, definitions } = found;
   const allowed = ({ file, line }) => view.allows(file, line);
   const places = found.places.filter(allowed);
@@ -122692,15 +122702,21 @@ function listed(found, spellings, view, level) {
   const of = (kind, open) => code.filter((place) => place.kind === kind && isOpen(place, found) === open);
   const imports = places.filter(({ kind }) => kind === "import");
   const group = (title, own, at = level) => own.length > 0 ? [title, ...byFile(own, found, view, at)] : [];
-  const deep = view.steps > 1 && definitions.length > 0;
+  const called = of("call", false);
+  const mayCall = of("call", true);
+  const upwards = deep.length > 0 && view.follow === "callers";
+  const linked = new Set((upwards ? definitions : []).flatMap((each) => view.places.usersOf(each).flatMap(({ file, lines }) => lines.map((line) => `${file}:${line}`))));
+  const unlinked = mayCall.filter(({ file, line }) => !linked.has(`${file}:${line}`));
+  const few = level === 0 && called.length + mayCall.length <= WITH_CALL;
+  const callers = (title, own) => few ? withCalls(title, own, found, view) : group(title, own);
   const generated = [...found.generated].filter(([file]) => view.allows(file, 0));
   return [
     `${name}: ${plural(all.size, "line")} in ${plural(files.size, "file")}.` + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
     ...declared2(definitions),
-    ...deep ? tree(found, view, "users") : [
-      ...group("called by", of("call", false)),
+    ...upwards ? [...deep, ...callers("may be called by", unlinked)] : [
+      ...callers("called by", called),
       ...group("used by", of("use", false)),
-      ...group("may be called by", of("call", true)),
+      ...callers("may be called by", mayCall),
       ...mayUse(of("use", true), view, level)
     ],
     ...group("tests", tests, level === 0 && tests.length > MANY_TESTS ? 1 : level),
@@ -122708,7 +122724,7 @@ function listed(found, spellings, view, level) {
     ...imports.length > 0 ? [importedIn(imports, view, level)] : [],
     ...group("in strings", places.filter(({ file, kind }) => kind === "string" && !isTest(file))),
     ...mentions(found, places.filter(({ file, kind }) => kind === "text" || kind === "string" && isTest(file)), view, level),
-    ...deep ? tree(found, view, "calls") : calls(found, view),
+    ...deep.length > 0 && !upwards ? deep : calls(found, view),
     ...spellings ? spelled(spellings, view, isWord(name) ? 2 : level) : [],
     ...elsewhere.length > 0 ? [
       `${plural(elsewhere.length, "place")} of something else with this name: ${brief(elsewhere, level)}`
@@ -122754,6 +122770,20 @@ function byFile(places, found, view, level) {
       return `${title}: ${[...inside.keys()].join(", ")}`;
     return `${title}: ${[...inside].map(([name, at]) => `${name} ${at.map((place) => marked(place, found)).join(", ")}`).join("; ")}`;
   });
+}
+function withCalls(title, places, found, view) {
+  if (places.length === 0)
+    return [];
+  const files = sorted(groupBy(places, ({ file }) => file), view);
+  const lines = files.flatMap(([file, own]) => {
+    const text = view.places.textOf(file).split(`
+`);
+    return [...groupBy(own, ({ inside }) => nameOf2(inside))].flatMap(([name, at]) => [
+      `  ${titled(file, view)}: ${name}`,
+      ...at.map((place) => `    ${marked(place, found)}: ${holdsSecrets(file) ? "hidden" : oneLine(text[place.line - 1] ?? "", 120)}`)
+    ]);
+  });
+  return [title, ...lines];
 }
 function marked(place, found) {
   const { file, line, of, as } = place;
@@ -122816,26 +122846,33 @@ function calls({ definitions }, view) {
   return [`calls${which}: ${links.slice(0, CALLS).map(calledText).join(", ")}${more}`];
 }
 var calledText = ({ file, block, sure }) => `${block?.path}${sure ? "" : "?"} ${file}:${block?.start}`;
-function tree({ definitions }, { places, steps, allows }, way) {
+function tree({ definitions }, { places, steps, allows, follow }) {
+  const up = follow === "callers";
   const seen = new Set;
-  const follow = ({ file, block }, step) => {
-    const links = way === "users" ? places.usersOf({ file, block }) : places.callsOf({ file, block });
-    return links.flatMap((link) => {
-      const at = link.block?.start ?? link.lines[0];
-      const key = `${link.file}:${link.block?.path}:${at}`;
-      if (way === "users" && !link.lines.some((line) => allows(link.file, line)))
-        return [];
-      const text = way === "users" ? `${nameOf2(link.block)}${link.sure ? "" : "?"} ${link.file}:${link.lines.join(",")}` : calledText(link);
-      const again = seen.has(key);
-      seen.add(key);
-      const line = `${"  ".repeat(step)}${text}${again ? " (see above)" : ""}`;
-      const on = !again && link.block && step < steps;
-      return [line, ...on ? follow({ file: link.file, block: link.block }, step + 1) : []];
-    });
+  const next = ({ file, block }) => {
+    if (!up)
+      return places.callsOf({ file, block });
+    return places.usersOf({ file, block }).filter((link) => link.lines.some((line) => allows(link.file, line)));
   };
-  const title = way === "users" ? `called or used by, up to ${steps} steps` : `calls, up to ${steps} steps`;
-  const lines = definitions.filter(({ file }) => !isTest(file)).flatMap((each) => follow(each, 1));
-  return lines.length > 0 ? [title, ...lines] : [];
+  const walk = (links, step) => links.flatMap((link) => {
+    const key = `${link.file}:${link.block?.path}:${link.block?.start ?? link.lines[0]}`;
+    const again = seen.has(key);
+    if (again && !up)
+      return [];
+    seen.add(key);
+    const own = { file: link.file, block: link.block };
+    const further = !again && link.block && step < steps ? next(own) : undefined;
+    const end = up && further?.length === 0 ? " (nothing here calls it)" : "";
+    const text = up ? `${nameOf2(link.block)}${link.sure ? "" : "?"} ${link.file}:${link.lines.join(",")}` : calledText(link);
+    return [
+      `${"  ".repeat(step)}${text}${again ? " (see above)" : end}`,
+      ...walk(further ?? [], step + 1)
+    ];
+  });
+  const lines = definitions.filter(({ file }) => !isTest(file)).flatMap((each) => walk(next(each), 1));
+  if (lines.length === 0)
+    return [];
+  return [`${up ? "called or used by" : "calls"}, up to ${plural(steps, "step")}`, ...lines];
 }
 function spelled({ same, longer, files }, view, level) {
   const forms = [...same].map(([form, places]) => [
@@ -123418,7 +123455,8 @@ class Places {
       const plain = use.of === undefined && usedAs !== "import";
       const members = definitions.every(({ block }) => block.path.includes("."));
       const taken = code.locals.some((each) => each.taken && each.name === use.name && around(each, line));
-      return { ...place, kind: plain && members && !taken ? "elsewhere" : usedAs };
+      const dotted = use.of !== undefined || taken;
+      return { ...place, dotted, kind: plain && members && !taken ? "elsewhere" : usedAs };
     }
     const of = definitions.findIndex((each) => typeof meaning === "object" && sameTarget(each, meaning));
     if (of >= 0)
@@ -123431,8 +123469,10 @@ class Places {
     const parent = code && this.resolver.parentOf(code, block);
     return parent !== undefined && (parent.kind === "type" || parent.bases.some((each) => /(?:^|\.)(?:Protocol|ABC)$/.test(each)));
   }
-  keeper(name) {
-    const [only, ...more] = this.definitionsOf(name).filter((each) => each.block.kind !== "field" && !isTest(each.file) && !this.isPromise(each));
+  keeper(name, dotted) {
+    const all = this.definitionsOf(name).filter((each) => each.block.kind !== "field" && !isTest(each.file) && !this.isPromise(each));
+    const own = all.filter(({ block }) => block.path.includes(".") === dotted);
+    const [only, ...more] = own.length > 0 ? own : all;
     return more.length === 0 ? only : undefined;
   }
   madeBy(found, { file, block }, of) {
@@ -123513,16 +123553,19 @@ class Places {
     const found = this.find(target.block.name);
     const own = found.definitions.findIndex((each) => sameTarget(each, target));
     const [single, ...more] = found.definitions;
-    const only = more.length === 0 ? single : this.keeper(target.block.name);
+    const only = (dotted) => more.length === 0 ? single : this.keeper(target.block.name, dotted);
     const links = new Map;
-    for (const { file, line, kind, inside, of, sets } of found.places) {
+    for (const { file, line, kind, inside, of, sets, dotted = false } of found.places) {
       if (kind !== "call" && kind !== "use" || isTest(file))
         continue;
       if (sets && target.block.kind !== "field")
         continue;
+      if (language(file) !== language(target.file))
+        continue;
       const sure = of === own;
       const open = of === undefined || this.isPromise(found.definitions[of]);
-      if (!sure && !(open && only && sameTarget(only, target)))
+      const meant = !sure && open ? only(dotted) : undefined;
+      if (!sure && !(meant && sameTarget(meant, target)))
         continue;
       if (inside && sameTarget({ file, block: inside }, target))
         continue;
@@ -123541,7 +123584,7 @@ class Places {
       let target = typeof meaning === "object" ? meaning : undefined;
       let sure = target !== undefined;
       if (target ? this.isPromise(target) : meaning === "unknown" && !builtIn.has(use.name)) {
-        const keeper = this.keeper(use.name);
+        const keeper = this.keeper(use.name, use.of !== undefined);
         if (keeper)
           [target, sure] = [keeper, false];
       }
@@ -123596,6 +123639,7 @@ var builtIn = new Set([
   ]),
   ...("append extend insert remove pop clear index count sort reverse copy get items update setdefault " + "popitem format strip lstrip rstrip lower upper title startswith endswith find encode decode " + "splitlines isdigit union difference intersection discard read write close readline readlines seek " + "flush log error warn info debug print parse stringify next send on once emit").split(" ")
 ]);
+var language = (file) => languageOf(file) ?? "other";
 var around = ({ start, end }, line) => start <= line && line <= end;
 var weight = ({ kind, of }) => ["text", "string", "import", "use", "call"].indexOf(kind) * 2 + (of === undefined ? 0 : 1);
 var word = "[\\p{L}\\p{N}_$]";
@@ -123896,7 +123940,8 @@ class Tracer {
       places,
       allows: filterOf(places, asked),
       changed: withTests(sources, changed ?? new Set),
-      steps: asked.steps ?? 1
+      steps: asked.steps ?? (asked.follow ? 2 : 1),
+      follow: asked.follow ?? "callers"
     };
     const { names = [], question, to } = asked;
     const parts = missing ? [
@@ -124070,7 +124115,8 @@ var text = string2().trim().min(1);
 var input = strictObject({
   names: array(text.max(200)).min(1).max(8).optional().describe("Functions, classes, methods such as `Order.save`, settings, routes or exact texts. " + "Several in one call are cheaper than one by one."),
   question: text.max(1000).optional().describe("What the code does, when you do not know its name. With names, it also finds places " + "that belong to them under other words."),
-  steps: int().min(1).max(3).optional().describe("Follow callers of callers, and calls of calls. Defaults to 1."),
+  steps: int().min(1).max(8).optional().describe("Follow callers of callers this far. 8 mostly reaches the commands, routes and events " + "where a flow starts. Defaults to 1."),
+  follow: _enum(["callers", "calls"]).optional().describe("Where `steps` go. `calls` shows what it calls, and what that calls."),
   to: text.max(200).optional().describe("Show by which calls each name reaches this one."),
   code: _enum(["definition", "callers", "none"]).optional().describe("Whose code to show. `callers` adds theirs. Defaults to `definition`."),
   paths: array(text).min(1).max(12).optional().describe("List only places in these globs, such as `src/**`. `!tests/**` leaves out."),
@@ -124086,7 +124132,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
   const tracer = new Tracer(run, colgrep);
   return {
     name: "code_trace",
-    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, mentions in documents, other " + "spellings, and what it calls. Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or to follow a " + "flow through the code. With only a `question`, it finds code whose name you do not " + "know. The list is complete, so no second search is needed. It reads Git repositories, " + "and follows imports in Python, JavaScript and TypeScript. For one exact line or a " + "regular expression, use Grep.",
+    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, mentions in documents, other " + "spellings, and what it calls. Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. With only a `question`, it finds code whose name you do not " + "know. The list is complete, so no second search is needed. It reads Git repositories, " + "and follows imports in Python, JavaScript and TypeScript. For one exact line or a " + "regular expression, use Grep.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,

@@ -27,9 +27,16 @@ const input = z
     steps: z
       .int()
       .min(1)
-      .max(3)
+      .max(8)
       .optional()
-      .describe('Follow callers of callers, and calls of calls. Defaults to 1.'),
+      .describe(
+        'Follow callers of callers this far. 8 mostly reaches the commands, routes and events ' +
+          'where a flow starts. Defaults to 1.',
+      ),
+    follow: z
+      .enum(['callers', 'calls'])
+      .optional()
+      .describe('Where `steps` go. `calls` shows what it calls, and what that calls.'),
     to: text.max(200).optional().describe('Show by which calls each name reaches this one.'),
     code: z
       .enum(['definition', 'callers', 'none'])
@@ -65,8 +72,8 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
       'Shows everything about a name in one call: where it is defined, with the code, every ' +
       'caller with its function, tests, other uses, imports, mentions in documents, other ' +
       'spellings, and what it calls. Use it in place of Grep and Read to understand a ' +
-      'function, to find who uses something before you change or rename it, or to follow a ' +
-      'flow through the code. With only a `question`, it finds code whose name you do not ' +
+      'function, to find who uses something before you change or rename it, or, with `steps`, to ' +
+      'follow a flow up to the commands and routes where it starts. With only a `question`, it finds code whose name you do not ' +
       'know. The list is complete, so no second search is needed. It reads Git repositories, ' +
       'and follows imports in Python, JavaScript and TypeScript. For one exact line or a ' +
       'regular expression, use Grep.',

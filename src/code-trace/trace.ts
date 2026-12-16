@@ -14,6 +14,7 @@ export interface Question {
   names?: string[] | undefined;
   question?: string | undefined;
   steps?: number | undefined;
+  follow?: 'callers' | 'calls' | undefined;
   to?: string | undefined;
   code?: 'definition' | 'callers' | 'none' | undefined;
   paths?: string[] | undefined;
@@ -73,7 +74,8 @@ export class Tracer {
       places,
       allows: filterOf(places, asked),
       changed: withTests(sources, changed ?? new Set()),
-      steps: asked.steps ?? 1,
+      steps: asked.steps ?? (asked.follow ? 2 : 1),
+      follow: asked.follow ?? 'callers',
     };
 
     const { names = [], question, to } = asked;

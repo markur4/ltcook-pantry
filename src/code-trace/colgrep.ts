@@ -24,6 +24,9 @@ const PATIENCE = 3;
 /** ColGREP indexes about 50 pieces a second in one session, so more would take too long. */
 const MOST = 20_000;
 
+/** Pieces that no current file has are kept up to this many times the current ones. */
+const MOST_OLD = 4;
+
 /** The pieces that ColGREP found, the best first, or why it found none. */
 export type Similar = { pieces: Piece[] } | { problem: string };
 
@@ -171,8 +174,8 @@ async function share(place: Place, pieces: readonly Piece[]): Promise<Map<string
     files.set(file, [...(files.get(file) ?? []), piece]);
   }
   const missing = [...files].filter(([file]) => !there.has(file));
-  // > Other worktrees share this folder, so what is missing here may be in use there. Only a
-  // > folder that is mostly old is cleared.
+  // > Other worktrees share this folder, so what is missing here may be in use there. Two
+  // > branches that differ a lot would clear each other's pieces if the limit were lower.
   const old = [...there].filter((file) => !files.has(file));
   const work = [
     ...missing.map(
@@ -180,7 +183,7 @@ async function share(place: Place, pieces: readonly Piece[]): Promise<Map<string
         () =>
           writeFile(hostPath(place, file), piece!.text),
     ),
-    ...(old.length > files.size ? old : []).map(
+    ...(old.length > MOST_OLD * files.size ? old : []).map(
       (file) => () => rm(hostPath(place, file), { force: true }),
     ),
   ];

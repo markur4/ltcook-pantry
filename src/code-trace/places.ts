@@ -1,6 +1,6 @@
 /** Finds every place of a name, and tells which of them belong to which declaration. */
 import { posix } from 'node:path';
-import { blockAt, lineCounter, type Block, type Code } from '../code/code.js';
+import { blockAt, languageOf, lineCounter, type Block, type Code } from '../code/code.js';
 import { isGenerated, isTest, type CodeReader, type Source } from '../code/repository.js';
 import { Packages } from './packages.js';
 import { Resolver, sameTarget, type Target } from './resolve.js';
@@ -23,6 +23,8 @@ export interface Place {
   as?: string | undefined;
   /** Whether it sets a part of a new object, as in `{ save: 1 }`. */
   sets?: boolean;
+  /** Whether it stands behind a dot, as in `x.save`. */
+  dotted?: boolean;
 }
 
 export interface Found {
@@ -211,7 +213,8 @@ export class Places {
       const taken = code.locals.some(
         (each) => each.taken && each.name === use.name && around(each, line),
       );
-      return { ...place, kind: plain && members && !taken ? 'elsewhere' : usedAs };
+      const dotted = use.of !== undefined || taken;
+      return { ...place, dotted, kind: plain && members && !taken ? 'elsewhere' : usedAs };
     }
     const of = definitions.findIndex(
       (each) => typeof meaning === 'object' && sameTarget(each, meaning),
@@ -233,11 +236,14 @@ export class Places {
     );
   }
 
-  /** The one declaration that can fulfil a promise of this name. Nothing when there are several. */
-  private keeper(name: string): Definition | undefined {
-    const [only, ...more] = this.definitionsOf(name).filter(
+  /** The one function that an open place can mean. Nothing when there are several. */
+  private keeper(name: string, dotted: boolean): Definition | undefined {
+    const all = this.definitionsOf(name).filter(
       (each) => each.block.kind !== 'field' && !isTest(each.file) && !this.isPromise(each),
     );
+    // > `x.save` means a method before it means a function that some object got.
+    const own = all.filter(({ block }) => block.path.includes('.') === dotted);
+    const [only, ...more] = own.length > 0 ? own : all;
     return more.length === 0 ? only : undefined;
   }
 
@@ -329,15 +335,19 @@ export class Places {
     const found = this.find(target.block.name);
     const own = found.definitions.findIndex((each) => sameTarget(each, target));
     const [single, ...more] = found.definitions;
-    const only = more.length === 0 ? single : this.keeper(target.block.name);
+    const only = (dotted: boolean) =>
+      more.length === 0 ? single : this.keeper(target.block.name, dotted);
     const links = new Map<string, Link>();
-    for (const { file, line, kind, inside, of, sets } of found.places) {
+    for (const { file, line, kind, inside, of, sets, dotted = false } of found.places) {
       if ((kind !== 'call' && kind !== 'use') || isTest(file)) continue;
       if (sets && target.block.kind !== 'field') continue;
+      // > `set` in a shell script is no call of a method in Python.
+      if (language(file) !== language(target.file)) continue;
       const sure = of === own;
       // > An open place may mean this one only when nothing else can be meant.
       const open = of === undefined || this.isPromise(found.definitions[of]!);
-      if (!sure && !(open && only && sameTarget(only, target))) continue;
+      const meant = !sure && open ? only(dotted) : undefined;
+      if (!sure && !(meant && sameTarget(meant, target))) continue;
       if (inside && sameTarget({ file, block: inside }, target)) continue; // < It calls itself.
       const key = `${file}\0${inside?.path ?? ''}\0${inside?.start ?? ''}`;
       const link = links.get(key) ?? { file, block: inside, lines: [], sure: false };
@@ -355,7 +365,7 @@ export class Places {
       let target = typeof meaning === 'object' ? meaning : undefined;
       let sure = target !== undefined;
       if (target ? this.isPromise(target) : meaning === 'unknown' && !builtIn.has(use.name)) {
-        const keeper = this.keeper(use.name);
+        const keeper = this.keeper(use.name, use.of !== undefined);
         if (keeper) [target, sure] = [keeper, false];
       }
       if (!target?.block || sameTarget(target, { file, block })) continue;
@@ -420,6 +430,7 @@ const builtIn = new Set([
   ).split(' '),
 ]);
 
+const language = (file: string) => languageOf(file) ?? 'other';
 const around = ({ start, end }: Pick<Block, 'start' | 'end'>, line: number) =>
   start <= line && line <= end;
 

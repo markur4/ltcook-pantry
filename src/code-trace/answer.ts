@@ -9,6 +9,8 @@ import type { Spellings } from './spelling.js';
 const WITH_SIGNATURE = 8;
 /** So many mentions in text are shown with their line. */
 const WITH_TEXT = 8;
+/** So few callers are shown with the line of each call. */
+const WITH_CALL = 12;
 /** More tests than this show only their lines. */
 const MANY_TESTS = 15;
 /** So many calls are listed. The code of the declaration shows them all. */
@@ -23,6 +25,8 @@ export interface View {
   /** Files that come first, because they changed. */
   changed: ReadonlySet<string>;
   steps: number;
+  /** Where the steps go: to the callers of callers, or to the calls of calls. */
+  follow: 'callers' | 'calls';
 }
 
 /** From everything to the numbers only. */
@@ -43,12 +47,24 @@ export function aboutName(
   most: number,
 ): string {
   let text = '';
+  const deep = view.steps > 1 && found.definitions.length > 0 ? stepsOf(found, view, most / 2) : [];
   for (const level of [0, 1, 2, 3, 4] as const) {
-    const lines = listed(found, spellings, view, level);
+    const lines = listed(found, spellings, view, level, deep);
     text = [...lines, ...(notes[level] ? [notes[level]] : [])].join('\n');
     if (lengthOf(lines) <= most) break;
   }
   return text;
+}
+
+/** As many steps as fit. The last answer of all is too long and has one step. */
+function stepsOf(found: Found, view: View, most: number): string[] {
+  for (let steps = view.steps; ; steps--) {
+    const lines = tree(found, { ...view, steps });
+    if (lengthOf(lines) <= most || steps === 1)
+      return steps === view.steps
+        ? lines
+        : [...lines, `  More than ${plural(steps, 'step')} would be too long here.`];
+  }
 }
 
 function listed(
@@ -56,6 +72,8 @@ function listed(
   spellings: Spellings | undefined,
   view: View,
   level: Level,
+  /** The callers of callers, or the calls of calls. */
+  deep: readonly string[],
 ): string[] {
   const { name, definitions } = found;
   const allowed = ({ file, line }: Place) => view.allows(file, line);
@@ -76,19 +94,32 @@ function listed(
   const imports = places.filter(({ kind }) => kind === 'import');
   const group = (title: string, own: readonly Place[], at: Level = level) =>
     own.length > 0 ? [title, ...byFile(own, found, view, at)] : [];
-  const deep = view.steps > 1 && definitions.length > 0;
+  const called = of('call', false);
+  const mayCall = of('call', true);
+  const upwards = deep.length > 0 && view.follow === 'callers';
+  const linked = new Set(
+    (upwards ? definitions : []).flatMap((each) =>
+      view.places
+        .usersOf(each)
+        .flatMap(({ file, lines }) => lines.map((line) => `${file}:${line}`)),
+    ),
+  );
+  const unlinked = mayCall.filter(({ file, line }) => !linked.has(`${file}:${line}`));
+  const few = level === 0 && called.length + mayCall.length <= WITH_CALL;
+  const callers = (title: string, own: readonly Place[]) =>
+    few ? withCalls(title, own, found, view) : group(title, own);
   const generated = [...found.generated].filter(([file]) => view.allows(file, 0));
 
   return [
     `${name}: ${plural(all.size, 'line')} in ${plural(files.size, 'file')}.` +
       (left > 0 ? ` The filter leaves out ${plural(left, 'other line')}.` : ''),
     ...declared(definitions),
-    ...(deep
-      ? tree(found, view, 'users')
+    ...(upwards
+      ? [...deep, ...callers('may be called by', unlinked)]
       : [
-          ...group('called by', of('call', false)),
+          ...callers('called by', called),
           ...group('used by', of('use', false)),
-          ...group('may be called by', of('call', true)),
+          ...callers('may be called by', mayCall),
           ...mayUse(of('use', true), view, level),
         ]),
     ...group('tests', tests, level === 0 && tests.length > MANY_TESTS ? 1 : level),
@@ -104,7 +135,7 @@ function listed(
       view,
       level,
     ),
-    ...(deep ? tree(found, view, 'calls') : calls(found, view)),
+    ...(deep.length > 0 && !upwards ? deep : calls(found, view)),
     ...(spellings ? spelled(spellings, view, isWord(name) ? 2 : level) : []),
     ...(elsewhere.length > 0
       ? [
@@ -171,6 +202,26 @@ function byFile(places: readonly Place[], found: Found, view: View, level: Level
       .map(([name, at]) => `${name} ${at.map((place) => marked(place, found)).join(', ')}`)
       .join('; ')}`;
   });
+}
+
+/** The callers with the line of each call, which says what they pass and what they do with it. */
+function withCalls(title: string, places: readonly Place[], found: Found, view: View): string[] {
+  if (places.length === 0) return [];
+  const files = sorted(
+    groupBy(places, ({ file }) => file),
+    view,
+  );
+  const lines = files.flatMap(([file, own]) => {
+    const text = view.places.textOf(file).split('\n');
+    return [...groupBy(own, ({ inside }) => nameOf(inside))].flatMap(([name, at]) => [
+      `  ${titled(file, view)}: ${name}`,
+      ...at.map(
+        (place) =>
+          `    ${marked(place, found)}: ${holdsSecrets(file) ? 'hidden' : oneLine(text[place.line - 1] ?? '', 120)}`,
+      ),
+    ]);
+  });
+  return [title, ...lines];
 }
 
 /** `40` for a sure place, `40?` for an open one, and `40 (2)` where several things have the name. */
@@ -267,34 +318,38 @@ const calledText = ({ file, block, sure }: Link) =>
   `${block?.path}${sure ? '' : '?'} ${file}:${block?.start}`;
 
 /** Callers of callers, or calls of calls. What stands in the tree already is not followed again. */
-function tree(
-  { definitions }: Found,
-  { places, steps, allows }: View,
-  way: 'users' | 'calls',
-): string[] {
+function tree({ definitions }: Found, { places, steps, allows, follow }: View): string[] {
+  const up = follow === 'callers';
   const seen = new Set<string>();
-  const follow = ({ file, block }: Definition, step: number): string[] => {
-    const links: Link[] =
-      way === 'users' ? places.usersOf({ file, block }) : places.callsOf({ file, block });
-    return links.flatMap((link) => {
-      const at = link.block?.start ?? link.lines[0]!;
-      const key = `${link.file}:${link.block?.path}:${at}`;
-      if (way === 'users' && !link.lines.some((line) => allows(link.file, line))) return [];
-      const text =
-        way === 'users'
-          ? `${nameOf(link.block)}${link.sure ? '' : '?'} ${link.file}:${link.lines.join(',')}`
-          : calledText(link);
-      const again = seen.has(key);
-      seen.add(key);
-      const line = `${'  '.repeat(step)}${text}${again ? ' (see above)' : ''}`;
-      const on = !again && link.block && step < steps;
-      return [line, ...(on ? follow({ file: link.file, block: link.block! }, step + 1) : [])];
-    });
+  const next = ({ file, block }: Definition): Link[] => {
+    if (!up) return places.callsOf({ file, block });
+    return places
+      .usersOf({ file, block })
+      .filter((link) => link.lines.some((line) => allows(link.file, line)));
   };
-  const title =
-    way === 'users' ? `called or used by, up to ${steps} steps` : `calls, up to ${steps} steps`;
-  const lines = definitions.filter(({ file }) => !isTest(file)).flatMap((each) => follow(each, 1));
-  return lines.length > 0 ? [title, ...lines] : [];
+  const walk = (links: readonly Link[], step: number): string[] =>
+    links.flatMap((link) => {
+      const key = `${link.file}:${link.block?.path}:${link.block?.start ?? link.lines[0]}`;
+      const again = seen.has(key);
+      // > What several functions call is named once. A caller is named on each way.
+      if (again && !up) return [];
+      seen.add(key);
+      const own = { file: link.file, block: link.block! };
+      const further = !again && link.block && step < steps ? next(own) : undefined;
+      const end = up && further?.length === 0 ? ' (nothing here calls it)' : '';
+      const text = up
+        ? `${nameOf(link.block)}${link.sure ? '' : '?'} ${link.file}:${link.lines.join(',')}`
+        : calledText(link);
+      return [
+        `${'  '.repeat(step)}${text}${again ? ' (see above)' : end}`,
+        ...walk(further ?? [], step + 1),
+      ];
+    });
+  const lines = definitions
+    .filter(({ file }) => !isTest(file))
+    .flatMap((each) => walk(next(each), 1));
+  if (lines.length === 0) return [];
+  return [`${up ? 'called or used by' : 'calls'}, up to ${plural(steps, 'step')}`, ...lines];
 }
 
 function spelled({ same, longer, files }: Spellings, view: View, level: Level): string[] {
