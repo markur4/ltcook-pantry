@@ -127,6 +127,31 @@ instructions named it in place of several `cat`, `sed -n` or `grep`.
 - **Cost:** 18 runs for $0.79 at list prices.
 - **Limits:** Few runs, one task for a folder, and two for several files. Opus 5.5 did not try the draft.
 
+## A line that tells agents to ask first, 2026-12-16
+
+**With the advice as the first line of the server instructions, all 8 agents asked `code_trace` a question before any
+other search. Without it, 1 of 8 did.**
+
+Version 0.34.0 already said to ask a question when the name is unknown, but at the end of a long paragraph. The test
+added a line of its own at the top and changed nothing else. The eight questions are a part of the 22 in
+[the next section](#code_trace-with-only-a-question-with-agents-2026-12-16): for each of the two repositories, the first
+three descriptions and the first commit message. Haiku 5.5 answered each question once with each version.
+
+| Arm | Asked before any other search | Right function | Turns | Characters read | Cost per run |
+| --- | --- | --- | --- | --- | --- |
+| 0.34.0 | 1 of 8 | 7 of 8 | 10.2 | 27,733 | 1.11 ct |
+| 0.34.0 with the line | 8 of 8 | 8 of 8 | 6.6 | 18,095 | 0.83 ct |
+
+- **The rule was set before the runs:** the line works if at least 4 of 8 agents ask first, and no fewer are right than
+  without it. It meets the rule.
+- **Turns, text and cost were not judged,** because eight questions are too few. For the two commit messages, the turns
+  hardly differed (12 against 13).
+- **Limits:** One model, one run for each question and arm, and only tasks that look for code. Whether the line
+  causes needless calls in other tasks is not tested, nor what agents do while the search index is still being built.
+- **What was released differs slightly:** Version 0.35.0 also drops the sentence at the end of the paragraph, because the
+  new line says the same.
+- **Cost:** 16 runs for $0.16 at list prices.
+
 ## `code_trace` with only a question, with agents, 2026-12-16
 
 **Told to start with a question to `code_trace`, agents needed about a third fewer turns and at most half the

@@ -725,7 +725,10 @@ place in the pantry are in the
   turns with both answers and a third fewer than without the pantry. Untold, it asked version 0.31.0 only a question in
   1 of 22 runs
   ([results](../evals/RESULTS.md#code_trace-with-only-a-question-with-agents-2026-12-16)).
-- **Limits:** Only one model was tested, with one run for each question. A
+- **The server instructions begin with the advice to ask first:** At the end of a long paragraph, 1 of 8 agents followed
+  it. As a line of its own at the top, 8 of 8 did
+  ([results](../evals/RESULTS.md#a-line-that-tells-agents-to-ask-first-2026-12-16)).
+- **Limits:** Only one model was tested, with one run for each question, and only with tasks that look for code. A
   commit message is not a question that somebody asked, and a function that a commit changed is not
   the only right one.
 
