@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.35.0",
+  version: "0.36.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -42880,7 +42880,17 @@ function cutLines(head, lines, start, most) {
   if (end < 0)
     return [head, ...lines].join(`
 `);
-  const kept = Math.max(1, end);
+  if (end === 0) {
+    const room = Math.max(200, most - head.length - 80);
+    const after = lines.length > 1 ? `, and lines ${start + 1}-${start + lines.length - 1}` : "";
+    return [
+      head,
+      `${lines[0].slice(0, room)} [cut]`,
+      `The rest of line ${start}${after} is not shown.`
+    ].join(`
+`);
+  }
+  const kept = end;
   return [
     head,
     ...lines.slice(0, kept),
@@ -45818,7 +45828,7 @@ function openText(file, text, most, lines) {
   if (lines) {
     if (lines.start > last)
       return `${file} has ${plural(last, "line")}, and none is ${lines.start}.`;
-    return between({ file, text, code: { blocks: [] } }, lines, most);
+    return between({ file, text }, lines, most);
   }
   const head = `${file}: ${plural(last, "line")}, ${text.length.toLocaleString("en-US")} characters.`;
   return cutLines(head, numbered(text, 1, last), 1, most);
@@ -45969,7 +45979,7 @@ var input2 = strictObject({
   lines: strictObject({ start: line, end: line }).optional().describe("Markdown and code: the lines to read."),
   depth: int().min(0).max(6).optional().describe("Levels of an overview. Defaults to 3."),
   limit: int().min(1).max(100).optional().describe("Most entries per answer. Defaults to 20."),
-  maxOutputTokens: int().min(256).max(1e4).optional().describe("Size of the answer. Defaults to 1000, to 4000 for code and folders, and to 8000 for `names`."),
+  maxOutputTokens: int().min(256).max(1e4).optional().describe("Size of the answer. Defaults to 1000, to 4000 for code and folders, and to 8000 for `names`. Data stops at about 16 KB."),
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
     format: _enum(["json", "jsonl", "yaml", "toml", "xml", "csv", "markdown"]).optional().describe("For a file whose name does not tell its format."),
@@ -46220,6 +46230,9 @@ function createFileInspectTool({
         return text;
     }
     if (isCode || !format) {
+      const shape = request.mode === "structure" || request.mode === "find";
+      if (!isCode && (names || around !== undefined || match !== undefined || shape))
+        throw new Refusal2(`${file} has no known format or language, so names, around, match and structure do not apply. Read it with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`);
       checkCodeInputs(request, false);
       const snapshot = await readSnapshot(file, where, LARGEST_CODE);
       const text = new TextDecoder().decode(snapshot.bytes);
@@ -46288,7 +46301,7 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
   }
   return {
     name: "file_inspect",
-    description: "Opens a file or folder whose size you do not know. Use it as the first look, in place of " + "`wc -l`, `cat`, `head` or Read. A file of code or text under about 300 lines comes back " + "whole, with line numbers. A longer file of code comes back as its length and all its " + "classes and functions with their lines: read those you need in one more call with " + "`names`, or the one around a line with `around`. Mode `structure` lists the functions of a short file too. A folder of code comes back as " + "everything that each file declares or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, search with `match`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Under ${WHOLE.toLocaleString("en-US")} characters, these come back whole too. ` + "It never writes. To edit a file, Read it first, as " + "editing requires.",
+    description: "Opens a file or folder whose size you do not know. Use it as the first look, in place of " + "`wc -l`, `cat`, `head` or Read. Code or other text under " + `${OPENED.toLocaleString("en-US")} characters comes back whole, with line numbers. Longer code ` + "comes back as its length and its classes and functions with their lines: read the ones you " + "need in one more call with `names`, or the one around a line with `around`. Longer text " + "comes back from its first line, and `lines` reads on. Mode `structure` lists the functions " + "of a short code file too. A folder of code comes back as everything that each file declares " + "or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, search with `match`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Data and Markdown under ${WHOLE.toLocaleString("en-US")} characters come back whole too. ` + "It never writes. To edit a file, Read it first, as editing requires.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
@@ -59585,7 +59598,7 @@ var instructions = [
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
   '- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and every other place, also in prose, paths and longer names. To understand how something works across several functions, give it your question, all names you know and `code: "whole"`: it returns their uncut code and lists the functions around them, and a second such call returns all that you chose from the list. When you do not know the name, ask it a question: it lists functions that may fit, and you call it again with one of their names.',
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
-  "- To open a file, start with file_inspect in place of `wc -l`, `cat`, `head` or Read, because you do not know its length yet. A file of code or text under about 300 lines comes back whole, with line numbers. A longer one comes back as its length and every function with its lines, and one more call with `names` reads all the functions you need. So a short file costs no extra call, and a long one does not fill your context.",
+  "- To open a file, start with file_inspect in place of `wc -l`, `cat`, `head` or Read, because you do not know its length yet. Code or other text under 12,000 characters comes back whole, with line numbers. Longer code comes back as its length and its functions with their lines, and one more call with `names` reads the functions you need. So a short file costs no extra call, and a long one does not fill your context.",
   "- To see what a folder of code declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole."
 ].join(`
 `);

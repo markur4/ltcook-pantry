@@ -75,14 +75,14 @@ export function openText(
   if (lines) {
     if (lines.start > last)
       return `${file} has ${plural(last, 'line')}, and none is ${lines.start}.`;
-    return between({ file, text, code: { blocks: [] } as never }, lines, most);
+    return between({ file, text }, lines, most);
   }
   const head = `${file}: ${plural(last, 'line')}, ${text.length.toLocaleString('en-US')} characters.`;
   return cutLines(head, numbered(text, 1, last), 1, most);
 }
 
 function between(
-  { file, text }: CodeFile,
+  { file, text }: Pick<CodeFile, 'file' | 'text'>,
   { start, end }: { start: number; end: number },
   most: number,
 ) {

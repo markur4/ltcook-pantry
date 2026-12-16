@@ -334,7 +334,17 @@ export function cutLines(
   let length = head.length + 80;
   const end = lines.findIndex((line) => (length += line.length + 1) > most);
   if (end < 0) return [head, ...lines].join('\n');
-  const kept = Math.max(1, end);
+  // > A first line longer than the room is cut too, so one minified line cannot fill the answer.
+  if (end === 0) {
+    const room = Math.max(200, most - head.length - 80);
+    const after = lines.length > 1 ? `, and lines ${start + 1}-${start + lines.length - 1}` : '';
+    return [
+      head,
+      `${lines[0]!.slice(0, room)} [cut]`,
+      `The rest of line ${start}${after} is not shown.`,
+    ].join('\n');
+  }
+  const kept = end;
   return [
     head,
     ...lines.slice(0, kept),

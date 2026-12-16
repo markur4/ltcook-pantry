@@ -22,8 +22,9 @@ import { estimateCharacters } from './inspect/token-estimation.js';
 /** A file shorter than this comes back whole, because an overview can be longer than the file. */
 const WHOLE = 4_000;
 /**
- * Code and plain text under this number of characters comes back whole, about 300 lines. In real
- * sessions agents read nearly every line of such files, so a list of functions would only cost one more call.
+ * Code and plain text under this number of characters comes back whole, about 300 lines of typical
+ * code. In real sessions agents read nearly every line of such files, so a list of functions would
+ * only cost one more call.
  */
 const OPENED = 12_000;
 const MAX_WORKERS = 4;
@@ -126,7 +127,7 @@ const input = z.strictObject({
     .max(10_000)
     .optional()
     .describe(
-      'Size of the answer. Defaults to 1000, to 4000 for code and folders, and to 8000 for `names`.',
+      'Size of the answer. Defaults to 1000, to 4000 for code and folders, and to 8000 for `names`. Data stops at about 16 KB.',
     ),
   cursor: z
     .string()
@@ -465,6 +466,12 @@ export function createFileInspectTool({
         return text;
     }
     if (isCode || !format) {
+      // > Text with no known language is read by its lines, so parts of code would be ignored.
+      const shape = request.mode === 'structure' || request.mode === 'find';
+      if (!isCode && (names || around !== undefined || match !== undefined || shape))
+        throw new Refusal(
+          `${file} has no known format or language, so names, around, match and structure do not apply. Read it with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`,
+        );
       checkCodeInputs(request, false);
       const snapshot = await readSnapshot(file, where, LARGEST_CODE);
       const text = new TextDecoder().decode(snapshot.bytes);
@@ -538,18 +545,19 @@ export function createFileInspectTool({
     name: 'file_inspect',
     description:
       'Opens a file or folder whose size you do not know. Use it as the first look, in place of ' +
-      '`wc -l`, `cat`, `head` or Read. A file of code or text under about 300 lines comes back ' +
-      'whole, with line numbers. A longer file of code comes back as its length and all its ' +
-      'classes and functions with their lines: read those you need in one more call with ' +
-      '`names`, or the one around a line with `around`. Mode `structure` lists the functions of a short file too. A folder of code comes back as ' +
-      'everything that each file declares or re-exports. ' +
+      '`wc -l`, `cat`, `head` or Read. Code or other text under ' +
+      `${OPENED.toLocaleString('en-US')} characters comes back whole, with line numbers. Longer code ` +
+      'comes back as its length and its classes and functions with their lines: read the ones you ' +
+      'need in one more call with `names`, or the one around a line with `around`. Longer text ' +
+      'comes back from its first line, and `lines` reads on. Mode `structure` lists the functions ' +
+      'of a short code file too. A folder of code comes back as everything that each file declares ' +
+      'or re-exports. ' +
       'JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an ' +
       'overview: its fields, counts and the paths to use next, or the headings of Markdown. Then ' +
       'read exact values with `paths`, search with `match`, filter rows with mode `select`, and ' +
       'summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. ' +
-      `Under ${WHOLE.toLocaleString('en-US')} characters, these come back whole too. ` +
-      'It never writes. To edit a file, Read it first, as ' +
-      'editing requires.',
+      `Data and Markdown under ${WHOLE.toLocaleString('en-US')} characters come back whole too. ` +
+      'It never writes. To edit a file, Read it first, as editing requires.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
     // > It should be the first look at a file. An agent that must load it first takes the shell.

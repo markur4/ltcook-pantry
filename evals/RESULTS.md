@@ -12,7 +12,7 @@ An agent does not know the length of a file before it opens it. The new instruct
 functions. The task had five questions about one named file of about 1,400 lines, in Python or in
 TypeScript. It did not say that the file is long.
 
-| In auto mode, with the text about the shell | First look with the tool | Steps | Characters read | ct per run |
+| In auto mode, with the text about the shell | First look with the tool | Steps | Characters read | Cents per run |
 | --- | --- | --- | --- | --- |
 | Haiku 5.5, version 0.32.0 | 1 of 3 | 12.3 | 47,284 | 1.90 |
 | Haiku 5.5, with the instruction | 3 of 3 | 12.7 | 41,004 | 1.60 |

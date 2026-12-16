@@ -438,13 +438,13 @@ changed and how a parser is kept from harming the server.
 
 ### Code
 
-A code file of up to about 300 lines comes back whole, with line numbers. For a longer one, the overview is a list of what the file declares: its classes, functions, types and
+Code and other text under 12,000 characters come back whole, with line numbers. For longer code, the overview is a list of what the file declares: its classes, functions, types and
 longer values, each with its first and last line. It has about 5 % of the characters of
 the file. With `names`, the tool returns single functions, and with `around` the function that
 holds a line. A folder gives the same list for all of its files.
 
 So an agent can open any file this way without knowing how long it is. Text that is neither code nor data, such as a
-`justfile`, comes back with line numbers as far as it fits, and `lines` reads on.
+`justfile`, comes back with line numbers as far as it fits, and `lines` reads on. Such text takes no `names`, `around`, `match` or `mode: "structure"`, and the answer says so.
 
 JavaScript, TypeScript and Python are read by a parser. Other languages are read by
 the words that start a declaration and by the indentation, which is less exact, and the answer

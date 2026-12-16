@@ -21,7 +21,7 @@ function inspected() {
   };
 }
 
-/** A file of more than 4,000 characters, because a shorter one comes back whole. */
+/** Filler that makes `warm` long, so that its outline shows lines 5 to 70. */
 const filler = Array.from(
   { length: 60 },
   (_, at) => `  // stir slowly, and count to ${at}, then rest`,
@@ -111,6 +111,28 @@ test('short functions leave their space to the long ones that are read with them
   });
   expect(tight.match(/is not shown/g)).toHaveLength(1);
   expect(tight.length).toBeGreaterThan(5_000);
+});
+
+test('text whose name tells no language is read by its lines, and takes no parts of code', async () => {
+  const { write, ask } = inspected();
+  write('notes', 'salt\n'.repeat(9_000));
+  const parts = [{ names: ['salt'] }, { around: 40 }, { match: 'pepper' }, { mode: 'structure' }];
+  for (const part of parts) {
+    expect(await ask('notes', part)).toBe(
+      'notes has no known format or language, so names, around, match and structure do not apply. Read it with `lines`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.',
+    );
+  }
+  expect(await ask('notes', { lines: { start: 40, end: 41 } })).toBe(
+    'notes:40-41\n40 | salt\n41 | salt',
+  );
+});
+
+test('one line longer than the answer is cut, so that it cannot fill the answer', async () => {
+  const { write, ask } = inspected();
+  write('payload', 'x'.repeat(60_000));
+  const answer = await ask('payload');
+  expect(answer.length).toBeLessThan(12_500);
+  expect(answer).toContain('The rest of line 1 is not shown.');
 });
 
 test('names read single functions, and a wrong name says what there is', async () => {

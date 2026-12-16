@@ -17,7 +17,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
-## [0.35.0] - 2026-12-16
+## [0.36.0] - 2026-12-16
 
 ### ✨ Added
 
@@ -32,7 +32,12 @@ Notable changes to LTCook Pantry, with the newest version first. The
   both runs of Opus 5.5 started with it. The one with version 0.32.0 did not.
 - Claude Code always shows the description of `file_inspect`. This costs about 1,200 tokens in every session.
 - `file_inspect` reads up to 30 functions in one call, before 12, and has twice the space for them. Short functions
-  leave their space to long ones, so fewer are cut. `maxOutputTokens` allows 10,000, before 4,000.
+  leave their space to long ones, so fewer are cut. For code, `maxOutputTokens` allows 10,000, before 4,000.
+
+### 🐛 Fixed
+
+- A single line that is longer than the answer, as in minified code, is cut in `file_inspect` and `code_trace`. Before, it came
+  back whole.
 
 ## [0.34.1] - 2026-12-16
 

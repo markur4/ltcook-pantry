@@ -828,7 +828,7 @@ place in the pantry are in the
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
   parts first, so none of them lost methods or names. The instructions have 136 more characters.
 - **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were
-  enough. For long files they were not, so version 0.35.0
+  enough. For long files they were not, so version 0.36.0
   [does it](#make-file_inspect-the-first-look-at-a-file).
 - **Limits:** Two folders, few runs, and the re-exports came after the test. In auto mode, Claude Code 2.1.332
   and later can tell the model to read files with `cat`, `sed -n` and `grep`. All 8 agents still listed the folder with
@@ -843,7 +843,7 @@ place in the pantry are in the
   ([issue 86](https://github.com/markur4/ltcook-pantry/issues/86)). But an agent does not know how long a file is before it opens
   it, and many began with `wc -l`. The owner saw that the tool can answer this question.
 - **Decision:** The instructions name the tool as the first look at any file. It gives the length in every case. Code and text
-  under 12,000 characters, about 300 lines, come back whole and with line numbers, so that this first look costs no second
+  under 12,000 characters come back whole and with line numbers, so that this first look costs no second
   call. Longer code comes back as the list of its functions.
 - **Always in view:** Claude Code shows the description from the start. With the instruction alone, Opus 5.5 took the
   shell, probably because it would have had to load the tool first. This costs about 1,200 tokens in every session.
