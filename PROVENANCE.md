@@ -52,16 +52,18 @@ versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect
 - `web.ts` takes addresses and tokens from its caller instead of LTCook's configuration, and
   writes the settings that LTCook's `src/ltcook/config/pi_config.py` wrote. It left out the
   registration as LTCook tools.
-- The program can return whole pages, a language can be set, and answers of newer SearXNG
-  versions are read.
+- The program can return whole pages, and answers of newer SearXNG versions are read. A
+  language can be set, and SafeSearch is then off, as in the pantry's earlier search.
 - The test calls the service directly. Its case on LTCook's tool catalog is left out, because
   the pantry has no such catalog.
 
 The pinned SearXNG image comes from LTCook's `containers/compose.yaml`, and the settings of
 Crawl4AI from `containers/templates/crawl4ai.yml`. The recipe in
-`src/web/crawl4ai.Containerfile` is new. It installs Crawl4AI 0.9.0 (Apache-2.0) from its
-source on the user's computer, so the plugin contains nothing of it.
-`patches/pi-web-access@0.47.0.patch` changes how that package (MIT) completes links.
+`src/web/crawl4ai.Containerfile` is new. It installs Crawl4AI 0.9.6 (Apache-2.0) from its
+source on the user's computer and changes how long it waits for a page, so the plugin contains
+nothing of it.
+`patches/pi-web-access@0.47.0.patch` changes how that package (MIT) completes links, and
+makes a page with fewer than 20 words from Crawl4AI an error.
 
 `src/web/public-code/client.ts` is a copy from `@nicknisi/pi-codesearch` 0.3.4 (MIT), which
 LTCook used. Its licenses lie beside it. `tests/web-public-code.test.ts` is the package's

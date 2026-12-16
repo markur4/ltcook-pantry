@@ -173,7 +173,11 @@ test('a start that fails says why and what to install', async () => {
     run: fakeRun(async (place, command, args) => {
       places.push(place);
       if (command === 'wsl.exe') return result(0, 'Ubuntu\n');
-      return args[0] === 'run' ? result(125, '', 'Error: port 8890 is in use') : result(125);
+      return result(
+        125,
+        '',
+        args[0] === 'run' ? 'Error: port 8890 is in use' : 'Error: no such container',
+      );
     }),
     environment: {},
     platform: 'win32',
@@ -183,9 +187,36 @@ test('a start that fails says why and what to install', async () => {
   expect(await busy.address('\\\\wsl.localhost\\fedora\\home\\cook', signal)).toEqual({
     problem: `podman could not start the container ${CONTAINER} in WSL (fedora): Error: port 8890 is in use\nFix that, or set PANTRY_SEARXNG_URL to a SearXNG instance whose settings allow JSON output.`,
   });
-  expect(places.map((place) => place.distro)).toEqual(['fedora', 'fedora']);
+  expect(places.map((place) => place.distro)).toEqual(['fedora', 'fedora', 'fedora']);
   await busy.address('C:\\Users\\cook\\pantry', signal);
-  expect(places.slice(2).map((place) => place.distro)).toEqual([undefined, 'Ubuntu', 'Ubuntu']);
+  expect(places.slice(3).map((place) => place.distro)).toEqual([
+    undefined,
+    ...['Ubuntu', 'Ubuntu', 'Ubuntu'],
+  ]);
+});
+
+test('a container that another session creates at the same time is used, and a broken one says why', async () => {
+  let up = false;
+  const local = serve(() => new Response('OK', { status: up ? 200 : 503 }));
+  const taken = 'Error: the container name "pantry-searxng" is already in use';
+  const start = (existing: (asked: number) => ReturnType<typeof result>) => {
+    let asked = 0;
+    return createSearxng({
+      ...{ environment: {}, platform: 'linux', local, waitSeconds: 1 },
+      run: fakeRun(async (_, __, args) =>
+        args[0] === 'start' ? existing(++asked) : result(125, '', taken),
+      ),
+    }).address('/home/cook', signal);
+  };
+
+  const broken = await start(() => result(125, '', 'Error: port 8890 is in use'));
+  expect('problem' in broken && broken.problem).toContain('Error: port 8890 is in use\n');
+  const raced = await start((asked) => {
+    if (asked === 1) return result(125, '', 'Error: no such container');
+    up = true;
+    return result(0);
+  });
+  expect(raced).toEqual({ url: local });
 });
 
 test('the web tools are listed only where they can work', () => {
@@ -457,7 +488,7 @@ test('a private address is refused until the setting allows it', async () => {
 
 /** A stand-in for Crawl4AI that answers only with the token of its container. */
 function crawl4aiStandIn() {
-  const state = { up: false, asked: [] as string[], token: '' };
+  const state = { up: false, asked: [] as string[], token: '', words: 160 };
   const local = serve((request) => {
     if (!state.up) return new Response('starting', { status: 503 });
     if (new URL(request.url).pathname === '/health') return new Response('OK');
@@ -465,7 +496,8 @@ function crawl4aiStandIn() {
       return new Response('no', { status: 401 });
     state.asked.push(new URL(request.url).pathname);
     const markdown = `# Menu\n\n${'The soup of the day needs a browser. '.repeat(20)}`;
-    return Response.json({ markdown, success: true });
+    const words = markdown.split(' ').slice(0, state.words);
+    return Response.json({ markdown: words.join(' '), success: true });
   });
   return { state, local };
 }
@@ -476,6 +508,7 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
   const { state, local } = crawl4aiStandIn();
   const calls: string[] = [];
   let recipe = '';
+  let old = '';
   const run = Object.assign(
     async (
       _: Place,
@@ -492,7 +525,9 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
         state.token = args.find((each) => each.startsWith('CRAWL4AI_API_TOKEN='))!.split('=')[1]!;
         state.up = true;
       }
+      if (args.includes('{{.Config.Image}}')) return old ? result(0, `${old}\n`) : result(125);
       if (args[0] === 'inspect') return result(0, `["A=b","CRAWL4AI_API_TOKEN=${state.token}"]`);
+      if (args[0] === 'rm') state.up = false;
       return result(0);
     },
     { commandLine: async () => '' },
@@ -501,7 +536,8 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
   const [, read] = webTools(base, { crawl4ai });
 
   expect(await read!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
-  const started = ['start', 'image', 'build', 'run', 'inspect'].map((each) => `podman ${each}`);
+  const steps = (...all: string[]) => all.map((each) => `podman ${each}`);
+  const started = steps('inspect', 'start', 'image', 'build', 'run', 'inspect');
   expect(calls).toEqual(started);
   expect(recipe).toContain('playwright install --only-shell chromium');
   expect(state.token).toMatch(/^[0-9a-f]{48}$/);
@@ -509,6 +545,22 @@ test('a page that needs JavaScript starts Crawl4AI and comes back with its text'
   await read!.invoke({ url: `${base}/other` }, context);
   expect(calls).toEqual(started);
   expect(state.asked).toEqual(['/md', '/md']);
+
+  // > A page that the browser found nearly empty was not read.
+  state.words = 3;
+  expect(await read!.invoke({ url: `${base}/empty` }, context)).toBe(
+    `${base}/empty could not be read: Could not extract readable content from HTML structure. Crawl4AI did not read it either: Crawl4AI md found only 4 words: "# Menu The soup"`,
+  );
+  state.words = 160;
+
+  // > After an update of the pantry, a running container of an older image makes way.
+  old = 'localhost/pantry-crawl4ai:0.0.1-1';
+  calls.length = 0;
+  const [, updated] = webTools(base, {
+    crawl4ai: createCrawl4ai({ run, environment: {}, platform: 'linux', local }),
+  });
+  expect(await updated!.invoke({ url: `${base}/menu` }, context)).toContain('needs a browser.');
+  expect(calls).toEqual(steps('inspect', 'rm', 'rmi', 'start', 'image', 'build', 'run', 'inspect'));
 });
 
 test('a Crawl4AI that is still being built, or is off, is named in the answer', async () => {

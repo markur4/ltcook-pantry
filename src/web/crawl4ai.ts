@@ -1,6 +1,6 @@
 /**
  * Crawl4AI reads the pages that plain HTTP cannot, such as those that need JavaScript. It runs in
- * a container of the pantry's own, from an image a fifth as large as the official one. The first
+ * a container of the pantry's own, from an image less than a quarter as large as the official one. The first
  * page that needs it builds the image and starts the container.
  */
 import { randomBytes } from 'node:crypto';
@@ -8,8 +8,9 @@ import type { Run } from '../place/run.js';
 import { createLocalService } from './container.js';
 import containerfile from './crawl4ai.Containerfile' with { type: 'text' };
 
-/** Raise the last number with every change to the Containerfile, so that computers build it anew. */
-export const CRAWL4AI_IMAGE = 'localhost/pantry-crawl4ai:0.9.0-1';
+/** Raise the last number with every change to the Containerfile, so that computers build it anew
+ * and replace their container. */
+export const CRAWL4AI_IMAGE = 'localhost/pantry-crawl4ai:0.9.6-1';
 export const CRAWL4AI_CONTAINER = 'pantry-crawl4ai';
 /** Not LTCook's 11235, so that both can run. */
 export const CRAWL4AI_PORT = 11_236;

@@ -93,7 +93,8 @@
   `mode: "raw"` and `findMode`, and reads GitHub repositories, issues and pull requests.
   `web_content` takes `queryIndex` and `findMode`.
 - `web_fetch` reads pages that need JavaScript with Crawl4AI. The first such page builds its
-  image of 812 MB, a fifth of the official one, and starts the container `pantry-crawl4ai`.
+  image of 893 MB, less than a quarter of the official one, and starts the container `pantry-crawl4ai`.
+  It waits until a page's text stops growing, which the official image does not.
   `PANTRY_CRAWL4AI_URL` names another instance, or turns it off.
 - `web_code_search` finds code in public repositories through grep.app, and `web_code_fetch`
   reads a file from GitHub. `PANTRY_PUBLIC_CODE_SEARCH=off` removes both.

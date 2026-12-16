@@ -148,8 +148,9 @@ export function createWebTools(
         'and `domainFilter` narrow them by age and site. The answer is stored as an id such as ' +
         's1, which web_content reads again. Read a source with web_fetch, or all of them at once ' +
         `with \`includeContent\`. Without ${ADDRESS_VARIABLE}, the first search starts a local ` +
-        'SearXNG container, which takes up to a minute. If SearXNG cannot start or does not ' +
-        'answer, use the built-in search. For code, use web_code_search.',
+        'SearXNG container, which takes up to a minute, and longer when its image is downloaded ' +
+        'first. If SearXNG cannot start or does not answer, use the built-in search. For code, ' +
+        'use web_code_search.',
       inputSchema: schema(searchInput),
       readOnly: true,
 
@@ -210,7 +211,13 @@ export function createWebTools(
         if (wrong !== undefined)
           return `web_fetch reads http and https addresses. ${wrong} is not one.`;
         const wanted = [...new Set(urls.map((each) => each.trim()))];
-        const pages = await reader.read(wanted, mode, workspace, signal);
+        let pages;
+        try {
+          pages = await reader.read(wanted, mode, workspace, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          return `${wanted.join(', ')} could not be read: ${error instanceof Error ? error.message : String(error)}`;
+        }
         const limit = Math.max(1_500, Math.floor(PAGE / pages.length));
         return pages
           .map((page) => {

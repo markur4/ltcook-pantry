@@ -665,11 +665,22 @@ place in the pantry are in the
   keeps 4.7 MB out of the server, which starts for every session.
 - **Why an own image for Crawl4AI:** the official one has 3.99 GB. It holds three browsers,
   Chromium twice, compilers, and libraries that only the analysis with a language model
-  needs. The pantry's has 812 MB: one Chromium without windows, and the same code and
-  versions for the rest. It started in 2.7 instead of 4.6 seconds and used 580 instead of
-  788 MB of memory. Of 12 pages, 10 came back the same, and
-  Stack Overflow refused both. The GitHub page of `just` came back short for whichever image
-  asked first, and at about 167,000 characters from both after that.
+  needs. The pantry's has 893 MB: one Chromium without windows, and nothing for models. It starts
+  in about three seconds and used 462 MB of memory after 32 pages.
+- **Why it waits for a page:** Crawl4AI takes the text once a page has loaded. Many pages are
+  still empty then, so the image changes that one place: it waits until the text stops growing,
+  for ten seconds at most. A profile on Bluesky went from 3 to 1,512 words, a package on
+  crates.io from 4 to 353, one on Docker Hub from 76 to 582 in most tries, and a page of Apple's documentation from at most 872 to 1,164. A page takes one to three seconds longer. Fewer than 20
+  words from the browser count as a page that could not be read.
+- **Why the browser keeps out of your network:** a public page can send a browser on to a
+  private address. Crawl4AI sends all of its browser's requests through a proxy that
+  refuses such addresses. A public page tried navigation, images, frames, `fetch` and
+  WebSocket against four private addresses: none of the 20 requests arrived. Without the
+  proxy, one did.
+- **Why not LTCook's version:** LTCook pinned Crawl4AI 0.9.0. By 2026-12-16 its project had
+  published 25 advisories that only later versions fix. Two matter for reading pages: Chromium
+  ran without checking certificates, and the Brotli decoder had a hole. The pantry has 0.9.6. A
+  container of an older image is replaced at its next use, so that a later fix arrives too.
 - **Why it is built on your computer:** a ready image would have to be published. The build
   took 66 to 72 seconds here, without the download of the base image.
 - **Changed against LTCook:** a page shows 6,000 characters at first instead of 30,000,
@@ -681,7 +692,10 @@ place in the pantry are in the
   `PANTRY_WEB_ALLOW_RANGES` allows them. The reasons of failed engines are LTCook's classes,
   such as `blocked`, instead of the engine's words.
 - **Not brought back, open for the owner:** LTCook could also pass on the hosted service
-  Context7, which was off by default, and the browser control `agent-browser`. Its commands
+  Context7, which was off by default, and the browser control `agent-browser`. Its settings for
+  running its own services are gone too: the path of podman, a podman machine or connection, the
+  compose file and its program, and a tunnel through Paseo. A service somewhere else is named by
+  its address, in `PANTRY_SEARXNG_URL` or `PANTRY_CRAWL4AI_URL`. Its commands
   `ltcook services start`, `stop`, `status` and `logs` are podman commands in the
   [guide](How-To-User-Guides.md#look-after-the-two-containers).
 - **Limits:** the image reads pages only. Crawl4AI's extraction with a language model or by

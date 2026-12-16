@@ -1,3 +1,17 @@
+diff --git a/crawl4ai.ts b/crawl4ai.ts
+index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed959d5f1a 100644
+--- a/crawl4ai.ts
++++ b/crawl4ai.ts
+@@ -186,7 +186,8 @@ export async function extractWithCrawl4ai(
+ 		}
+ 		activityMonitor.logComplete(activityId, response.status);
+ 		const content = envelope.markdown.trim();
+-		if (!content) return null;
++		const words = content.split(/\s+/).filter(Boolean);
++		if (words.length < 20) throw new Error(`Crawl4AI md found only ${words.length} words: "${words.join(" ").slice(0, 300)}"`);
+ 		return { url, title: firstHeadingTitle(content), content, error: null };
+ 	} catch (err) {
+ 		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
 index c958782dd414f0eb4176e27587ba9b14f389da74..62f7e15c98e3178a33c0f5df99cc6153c19ff8ec 100644
 --- a/extract.ts

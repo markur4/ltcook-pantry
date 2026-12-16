@@ -216,13 +216,13 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | `file_inspect`, largest file | 400 MiB for JSON, JSONL and CSV, 100 MiB for XML, and 20 MiB for YAML, TOML and Markdown. JSONL and CSV that hold only small values need too much memory near 400 MiB. 200 MiB worked. |
 | `file_inspect`, several files at once | Files above 2 MiB are read and parsed one after the other. |
 | `file_inspect`, parser | 10 seconds and 1 GB of memory for a file up to 2 MiB. Above that 60 seconds, and 6 GB or half of the computer's memory, whichever is less. A TOML file of 20 MiB needed 4.6 GB. |
-| Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 100,000. Several pages in one call share the 6,000, with at least 1,500 each. |
+| Web page or stored answer, per call | 6,000 characters by default. `web_content` returns up to 100,000. Each page of a call gets an equal part of the 6,000, but at least 1,500, so five pages can return 7,500 characters. |
 | Texts for `find` | Ten, with 500 characters each |
 | Matches of `find` | About 8,000 characters, and 20,000 in the modes `exact` and `fuzzy` |
 | Stored web answers | The newest 200, until the server stops |
 | A quote for `web_verify` | At least three words |
-| SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. The first search waits up to 60 seconds for it to answer. A SearXNG on `127.0.0.1` that you named gets 10 seconds to become ready. |
-| Crawl4AI container | Named `pantry-crawl4ai`, answers on `127.0.0.1:11236` and reads two pages at a time. A page waits up to 50 seconds for it. The image is `localhost/pantry-crawl4ai:0.9.0-1`. |
+| SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. After the start, the first search waits up to 60 seconds for it to answer. A start that downloads the image takes longer. A SearXNG on `127.0.0.1` that you named gets 10 seconds to become ready. |
+| Crawl4AI container | Named `pantry-crawl4ai`, answers on `127.0.0.1:11236` and reads two pages at a time. A page waits up to 50 seconds for the container, and up to ten for its own text to stop growing. Fewer than 20 words count as not read. The image is `localhost/pantry-crawl4ai:0.9.6-1`. An update of the pantry with another image replaces both. |
 | File for `web_code_fetch` | 2 MiB, text only |
 
 <br>

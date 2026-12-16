@@ -58,12 +58,15 @@ export function createLocalService({
 }: LocalServiceOptions): LocalService {
   // > Calls that arrive while the container starts wait for the same start.
   let starting: Promise<Address> | undefined;
+  // > A container outlives an update of the pantry, so its image is looked at once.
+  let current = !containerfile;
 
   async function start(workspace: string, signal: AbortSignal): Promise<Address> {
     const place = await engineHome(workspace, signal);
     if ('problem' in place) return place;
     const where = place.distro ? ` in WSL (${place.distro})` : '';
     for (const engine of engines) {
+      if (!current) await removeOutdated(place, engine, signal);
       const resumed = await run(place, engine, ['start', container], {
         signal,
         timeoutSeconds: 60,
@@ -72,15 +75,27 @@ export function createLocalService({
       if (resumed.code !== 0) {
         const failed =
           (await build(place, engine, signal)) ?? (await create(place, engine, signal));
-        if (failed)
-          return {
-            problem: `${engine} could not ${failed.step} the ${failed.what}${where}: ${failed.text}\nFix that, ${instead}`,
-          };
+        if (failed) {
+          // > Another session may have created the container in the meantime. One that exists but
+          // > does not start says why here, and not that its name is taken.
+          const again = await run(place, engine, ['start', container], {
+            signal,
+            timeoutSeconds: 60,
+          });
+          const text = /no such container/i.test(again.stderr) ? failed.text : excerpt(again);
+          if (again.code !== 0)
+            return {
+              problem: `${engine} could not ${failed.step} the ${failed.what}${where}: ${text}\nFix that, ${instead}`,
+            };
+        }
       }
       // > Counted by the clock, because a port that hangs makes each probe take seconds.
       const until = Date.now() + waitSeconds * 1000;
       do {
-        if (await answers(local + health, signal)) return { url: local };
+        if (await answers(local + health, signal)) {
+          current = true;
+          return { url: local };
+        }
         await sleep(500, undefined, { signal });
       } while (Date.now() < until);
       return {
@@ -88,6 +103,23 @@ export function createLocalService({
       };
     }
     return { problem: `Neither podman nor docker was found${where}. Install podman, ${instead}` };
+  }
+
+  /** Makes way for a container of the present image, and frees the space of the earlier one. */
+  async function removeOutdated(place: Place, engine: string, signal: AbortSignal) {
+    const limits = { signal, timeoutSeconds: 60 };
+    const shown = await run(
+      place,
+      engine,
+      ['inspect', '--format', '{{.Config.Image}}', container],
+      limits,
+    );
+    const used = shown.stdout.trim();
+    if (shown.code !== 0 || !used || used === image) return;
+    await run(place, engine, ['rm', '--force', container], limits);
+    // !! Only an image that the pantry built. Another container may still need it, then it stays.
+    if (used.startsWith(image.slice(0, image.lastIndexOf(':') + 1)))
+      await run(place, engine, ['rmi', used], limits);
   }
 
   async function build(place: Place, engine: string, signal: AbortSignal) {
@@ -150,7 +182,7 @@ export function createLocalService({
 
   return {
     async address(workspace, signal) {
-      if (await answers(local + health, signal)) return { url: local };
+      if (current && (await answers(local + health, signal))) return { url: local };
       // > The start belongs to no caller. A caller that gives up must not fail the others.
       starting ??= start(workspace, AbortSignal.timeout(startLimit))
         .catch((error: unknown) => ({
@@ -173,8 +205,8 @@ export function createLocalService({
           { signal, timeoutSeconds: 30 },
         );
         if (shown.code !== 0) continue;
-        const entries = JSON.parse(shown.stdout) as string[];
-        return entries.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
+        const entries = JSON.parse(shown.stdout) as string[] | null;
+        return entries?.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
       }
       return undefined;
     },
