@@ -622,9 +622,10 @@ browser that the server runs with podman or Docker.
 1. The first time, the server downloads its image of 60 MB. If that takes longer than 30
    seconds, the answer says so and the download goes on. Fetch the page again in a minute.
 2. Later pages take two to five seconds. Nothing keeps running between them.
-3. A short page that runs scripts is read by both, and the longer text is returned.
-4. When a long page still misses a part of its text, fetch it with `mode: "rendered"`. That
-   asks the browser at once. Plain HTTP cannot always tell that something is missing.
+3. A page with scripts and fewer than 2,000 letters is read by both. You get the browser's text
+   when it is clearly longer.
+4. When a page still misses a part of its text, fetch it with `mode: "rendered"`. That asks the
+   browser at once. Plain HTTP cannot always tell that something is missing.
 
 A few sites let only people in, for example `observablehq.com`. The answer says so, and another
 source from the search helps. For such sites you can name your own

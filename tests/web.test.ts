@@ -622,7 +622,7 @@ test('a page that the reader cuts to one part comes back whole, without its menu
   ).join('');
   const base = serve(() =>
     page(
-      `${menus}<div class="state"><h2>All stoves operational</h2><img src="data:image/png;base64,AAAA"></div>` +
+      `${menus}<div class="state"><h2>All stoves operational</h2><img src="da&#9;ta:image/png;base64,AAAA"></div>` +
         `<div class="list"><ul>${stoves}</ul></div>` +
         `<div class="incident"><article>${paragraphs('The oven was cold, and the cook lit it again.', 4)}</article></div>${footer}`,
     ),
@@ -672,6 +672,14 @@ test('the browser reads a short page with scripts too, and only more of its text
 
   const menu = `${'The kitchen publishes its news here. '.repeat(18)}Every menu`;
   expect((await textWith(rendered({ content: menu }))).text).not.toContain('Every menu');
+  const stop = new AbortController();
+  const { browser } = lightpandaWith(async (args) => {
+    if (args[0] === 'run') stop.abort(new Error('The cook left.'));
+    return rendered({ content: full });
+  });
+  const [, read] = webTools(base, { browser });
+  await expect(read!.invoke({ url: base }, { ...context, signal: stop.signal })).rejects.toThrow();
+
   const failed = await textWith(rendered({ http_status: 403 }));
   expect(failed.runs).toBe(1);
   expect(failed.text).not.toContain('could not be read');
