@@ -24,8 +24,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 - `web_fetch` no longer leaves out a large part of a page without saying so. This happened with lists, manuals, status
   pages and package pages: the manual of `git rebase` came back with 29 % of its text, and GitHub's status page without
   its status. Such a page now comes back whole, without its menus. Articles still come back without the stories around
-  them. Of 105 public pages with text, 35 returned more text and none returned less. Those 35 use more tokens, half of them more
-  than four times as many.
+  them. Of 105 public pages with text, 34 returned more text and none returned less. Those 34 use more tokens, because
+  half of them are more than four times as long.
 - A short page that runs scripts is read by the browser too, so text that a script adds is no longer missing. Some short
   pages that were complete before take 1 to 9 seconds longer.
 

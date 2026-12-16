@@ -675,7 +675,7 @@ test('the browser reads a short page with scripts too, and only more of its text
   const stop = new AbortController();
   const { browser } = lightpandaWith(async (args) => {
     if (args[0] === 'run') stop.abort(new Error('The cook left.'));
-    return rendered({ content: full });
+    return rendered({ http_status: 403 });
   });
   const [, read] = webTools(base, { browser });
   await expect(read!.invoke({ url: base }, { ...context, signal: stop.signal })).rejects.toThrow();

@@ -1095,25 +1095,29 @@ place in the pantry are in the
   pages that lost text, the reader kept at most 74 %, and of articles at least 80 %. Counting
   letters in place of words also works for languages without spaces.
 - **Why 2,000 letters and 1.5 times:** the news of the WHO come from a script, and the page had
-  1,647 letters without them. In a first look at short pages, the browser returned 1.7 to 3.2
-  times as many words where a script added text, and at most 1.14 times as many where the page
-  was complete.
+  1,647 letters without them. Of eight short pages, four got text from a script, and the browser
+  returned 1.8 to 3.4 times as many letters. The other four were complete, and it returned at
+  most 1.11 times as many.
+- **Why 15 seconds:** the slowest of the measured pages took 9 seconds. Without a limit of its
+  own, a page that was read already waited 60 seconds for a browser that never answered. During
+  the first download of Lightpanda, a short page can therefore come back without the browser.
 - **Why the second check needs the browser:** the HTML of a page does not tell whether a script
   will add text. Most short pages are complete, and the browser also returns menus and notices,
   so only a clearly longer text counts. When the browser fails, the text from plain HTTP stays.
 - **Why a check for people is left alone:** some sites first ask the browser to show that a
-  person is there. The second check does not send such a page to the browser, so the answer
-  holds the site's own words, as before.
+  person is there, for example with Anubis. The second check does not send such a page to the
+  browser, so the answer holds the site's own words, as before.
 - **Measured with the finished tool:** 114 public pages, read by 0.36.0 and by the changed
-  version. 40 of them were chosen after the limits. Of the 105 pages with text, 35 returned more
+  version. 40 of them were chosen after the limits. Of the 105 pages with text, 34 returned more
   text and none returned less. The manual of `git rebase` grew from 12,870 to 44,669 letters,
-  and a tutorial of DigitalOcean from 795 to 22,702. The browser was asked about 16 more pages.
+  and a tutorial of DigitalOcean from 795 to 22,702. The browser was asked about 15 more pages.
   Four of them were complete and took 1 to 9 seconds longer. The median time of a page rose from
-  0.47 to 0.55 seconds in the first 74 pages.
+  0.52 to 0.57 seconds in the first 74 pages. Stack Overflow is not counted, because it refuses
+  the browser only now and then.
 - **Rejected:** Defuddle, the second reader of the package, for pages that lost text. It kept
   9 % of a Packagist page and 39 % of GitHub's releases.
 - **Limits:** a whole page can begin with a menu that no element marks as one, and it costs more
-  tokens: half of the 35 pages became more than four times as long. One article, of The Verge,
+  tokens: half of the 34 pages became more than four times as long. One article, of The Verge,
   came back whole because it is short and stands among many teasers. A lost part below 25 %
   stays unnoticed, and so does a script that adds a part to a long page. Then `mode: "rendered"`
   helps.
