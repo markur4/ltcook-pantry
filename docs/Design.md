@@ -750,9 +750,10 @@ place in the pantry are in the
   parts first, so none of them lost methods or names. The instructions have 136 more characters.
 - **Alternative:** Show the description from the start, as for `code_trace`. It costs about 1,100 tokens in
   every session, and for folders the instructions were enough.
-- **Limits:** Two folders, few runs, and the re-exports came after the test. The runs were not in auto mode.
-  There, Claude Code 2.1.332 and later can tell the model to read files with `cat`, `sed -n` and `grep`, so agents may
-  choose the tool less often than in the test.
+- **Limits:** Two folders, few runs, and the re-exports came after the test. In auto mode, Claude Code 2.1.332
+  and later can tell the model to read files with `cat`, `sed -n` and `grep`. All 8 agents still listed the folder with
+  the tool, but none of 10 used it for questions about named files
+  ([results](../evals/RESULTS.md#file_inspect-in-auto-mode-2026-12-16)).
 - **Agreed by the owner** on 2026-12-16.
 
 ### Explore structured files with LTCook's file explorer
