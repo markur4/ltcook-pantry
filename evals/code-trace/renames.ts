@@ -1,17 +1,18 @@
 /**
- * Asks code_search about ten renames that really happened, in the state before each rename.
+ * Asks code_trace about ten renames that really happened, in the state before each rename.
  * A text search finds every file with the old name. What it misses are the files that the
  * commit changed although they never contain the name. This counts how many of those the
  * list of similar places names.
  *
- * Usage: bun evals/code-search/renames.ts <folder with checkouts of the three repositories>
+ * Usage: bun evals/code-trace/renames.ts <folder with checkouts of the three repositories>
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { createColgrep, type Colgrep } from '../../src/code-search/colgrep.js';
-import { codeSearch, patternOf } from '../../src/code-search/search.js';
+import { createColgrep, type Colgrep } from '../../src/code-trace/colgrep.js';
+import { patternOf } from '../../src/code-trace/spelling.js';
+import { createCodeTraceTool } from '../../src/code-trace/tool.js';
 import { createRun } from '../../src/place/run.js';
 
 interface Rename {
@@ -93,16 +94,16 @@ for (const { repository, commit, name, meaning } of renames) {
     .filter((file) => !readFileSync(path.join(directory, file), 'utf8').match(patternOf(name)));
   const cells: string[] = [];
   for (const [question, asked] of [
-    ['name', { name }],
-    ['name and meaning', { name, meaning }],
+    ['name', { names: [name], question: name, code: 'none' }],
+    ['name and meaning', { names: [name], question: meaning, code: 'none' }],
   ] as const)
     for (const [part, colgrep] of [
       ['keywords', without],
       ['both', withColgrep],
     ] as const) {
-      const signal = AbortSignal.timeout(3_600_000);
-      const answer = await codeSearch({ run, colgrep }, { directory }, asked, signal);
-      const list = answer.slice(answer.search(/^Places that avoid the name/m));
+      const context = { workspace: directory, signal: AbortSignal.timeout(3_600_000) };
+      const answer = String(await createCodeTraceTool(run, colgrep).invoke(asked, context));
+      const list = answer.slice(answer.search(/^Places that may belong to it/m));
       const named = new Set([...list.matchAll(/^(\S.*?):\d+-\d+/gm)].map((match) => match[1]!));
       const count = hidden.filter((file) => named.has(file)).length;
       const key = `${question}, ${part}`;

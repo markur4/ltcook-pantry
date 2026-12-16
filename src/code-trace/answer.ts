@@ -1,0 +1,406 @@
+/** Writes what is known about a name as text. A long answer gives up details, and never places. */
+import { oneLine, type Block } from '../code/code.js';
+import { blockText, lengthOf, plural, spanOf } from '../code/outline.js';
+import { holdsSecrets, isTest } from '../code/repository.js';
+import type { Definition, Found, Link, Place, Places } from './places.js';
+import type { Spellings } from './spelling.js';
+
+/** So many declarations are listed with their first line. The others only with their place. */
+const WITH_SIGNATURE = 8;
+/** So many mentions in text are shown with their line. */
+const WITH_TEXT = 8;
+/** More tests than this show only their lines. */
+const MANY_TESTS = 15;
+/** So many calls are listed. The code of the declaration shows them all. */
+const CALLS = 15;
+/** So many longer names are listed. */
+const LONGER = 10;
+
+export interface View {
+  places: Places;
+  /** Whether the filters of the question let a place through. */
+  allows: (file: string, line: number) => boolean;
+  /** Files that come first, because they changed. */
+  changed: ReadonlySet<string>;
+  steps: number;
+}
+
+/** From everything to the numbers only. */
+type Level = 0 | 1 | 2 | 3 | 4;
+const notes: Record<Level, string> = {
+  0: '',
+  1: 'Shortened: tests and mentions show only their lines.',
+  2: 'Shortened: callers show no lines. Name a part with paths to see it in full.',
+  3: 'Shortened: each file shows only its number of lines. Name a part with paths to see more.',
+  4: 'Shortened: too many files to name, so folders show their number of lines. Name one with paths.',
+};
+
+/** Everything about one name, in at most about `most` characters, without the code. */
+export function aboutName(
+  found: Found,
+  spellings: Spellings | undefined,
+  view: View,
+  most: number,
+): string {
+  let text = '';
+  for (const level of [0, 1, 2, 3, 4] as const) {
+    const lines = listed(found, spellings, view, level);
+    text = [...lines, ...(notes[level] ? [notes[level]] : [])].join('\n');
+    if (lengthOf(lines) <= most) break;
+  }
+  return text;
+}
+
+function listed(
+  found: Found,
+  spellings: Spellings | undefined,
+  view: View,
+  level: Level,
+): string[] {
+  const { name, definitions } = found;
+  const allowed = ({ file, line }: Place) => view.allows(file, line);
+  const places = found.places.filter(allowed);
+  const elsewhere = found.elsewhere.filter(allowed);
+  const left = found.places.length + found.elsewhere.length - places.length - elsewhere.length;
+  const all = new Set([
+    ...places.map(({ file, line }) => `${file}:${line}`),
+    ...definitions.map(({ file, block }) => `${file}:${block.start}`),
+  ]);
+  const files = new Set([...places, ...definitions].map(({ file }) => file));
+  const tests = places.filter(
+    ({ file, kind }) => isTest(file) && (kind === 'call' || kind === 'use'),
+  );
+  const code = places.filter(({ file }) => !isTest(file));
+  const of = (kind: Place['kind'], open: boolean) =>
+    code.filter((place) => place.kind === kind && isOpen(place, found) === open);
+  const imports = places.filter(({ kind }) => kind === 'import');
+  const group = (title: string, own: readonly Place[], at: Level = level) =>
+    own.length > 0 ? [title, ...byFile(own, found, view, at)] : [];
+  const deep = view.steps > 1 && definitions.length > 0;
+  const generated = [...found.generated].filter(([file]) => view.allows(file, 0));
+
+  return [
+    `${name}: ${plural(all.size, 'line')} in ${plural(files.size, 'file')}.` +
+      (left > 0 ? ` The filter leaves out ${plural(left, 'other line')}.` : ''),
+    ...declared(definitions),
+    ...(deep
+      ? tree(found, view, 'users')
+      : [
+          ...group('called by', of('call', false)),
+          ...group('used by', of('use', false)),
+          ...group('may be called by', of('call', true)),
+          ...mayUse(of('use', true), view, level),
+        ]),
+    ...group('tests', tests, level === 0 && tests.length > MANY_TESTS ? 1 : level),
+    ...(tests.some((place) => isOpen(place, found)) ? ['  (? = may mean another thing)'] : []),
+    ...(imports.length > 0 ? [importedIn(imports, view, level)] : []),
+    ...group(
+      'in strings',
+      places.filter(({ file, kind }) => kind === 'string' && !isTest(file)),
+    ),
+    ...mentions(
+      found,
+      places.filter(({ file, kind }) => kind === 'text' || (kind === 'string' && isTest(file))),
+      view,
+      level,
+    ),
+    ...(deep ? tree(found, view, 'calls') : calls(found, view)),
+    ...(spellings ? spelled(spellings, view, isWord(name) ? 2 : level) : []),
+    ...(elsewhere.length > 0
+      ? [
+          `${plural(elsewhere.length, 'place')} of something else with this name: ${brief(elsewhere, level)}`,
+        ]
+      : []),
+    ...(generated.length > 0
+      ? [
+          `in generated files or data: ${generated
+            .slice(0, 10)
+            .map(([file, count]) => `${file} ${plural(count, 'line')}`)
+            .join(', ')}${generated.length > 10 ? `, and ${generated.length - 10} more` : ''}`,
+        ]
+      : []),
+  ];
+}
+
+/** A word of everyday language, which documents use for other things too. */
+const isWord = (name: string) => /^\p{Lu}?\p{Ll}+$/u.test(name);
+
+/** Whether nothing shows that the place means one of the declarations. */
+const isOpen = ({ kind, of }: Place, { definitions }: Found) =>
+  (kind === 'call' || kind === 'use') && of === undefined && definitions.length > 0;
+
+function declared(definitions: readonly Definition[]): string[] {
+  if (definitions.length === 0) return [];
+  const many = definitions.length > 1;
+  return [
+    many
+      ? `defined ${definitions.length} times. A place without a number means (1).`
+      : 'defined in',
+    ...definitions.map(({ file, block }, at) => {
+      const number = many ? `(${at + 1}) ` : '';
+      const signature = at < WITH_SIGNATURE ? ` ${oneLine(block.signature, 160)}` : '';
+      const path = block.path === block.name ? '' : ` ${block.path}`;
+      return `  ${number}${file}:${spanOf(block)}${path}${signature ? ` |${signature}` : ''}`;
+    }),
+  ];
+}
+
+const nameOf = (block: Block | undefined) => {
+  if (!block) return 'top level';
+  return block.kind === 'test' && /\W/.test(block.name)
+    ? `"${oneLine(block.name, 60)}"`
+    : block.path.length > 80
+      ? block.name
+      : block.path;
+};
+
+/** The places of each file, named by the function around them. */
+function byFile(places: readonly Place[], found: Found, view: View, level: Level): string[] {
+  const files = sorted(
+    groupBy(places, ({ file }) => file),
+    view,
+  );
+  if (level === 4) return folders(files);
+  return files.map(([file, own]) => {
+    const title = `  ${titled(file, view)}`;
+    if (level === 3) return `${title}: ${plural(own.length, 'line')}`;
+    if (level === 1 && isTest(file)) return `${title}: ${spans(own)}`;
+    const inside = groupBy(own, ({ inside }) => nameOf(inside));
+    if (level === 2) return `${title}: ${[...inside.keys()].join(', ')}`;
+    return `${title}: ${[...inside]
+      .map(([name, at]) => `${name} ${at.map((place) => marked(place, found)).join(', ')}`)
+      .join('; ')}`;
+  });
+}
+
+/** `40` for a sure place, `40?` for an open one, and `40 (2)` where several things have the name. */
+function marked(place: Place, found: Found): string {
+  const { file, line, of, as } = place;
+  const number = of ? ` (${of + 1})` : '';
+  const open = isTest(file) && isOpen(place, found) ? '?' : '';
+  return `${line}${open}${number}${as ? ` as ${as}` : ''}`;
+}
+
+const titled = (file: string, { changed }: View) =>
+  changed.has(file) ? `${file} (changed)` : file;
+
+function sorted<T>(files: Map<string, T[]>, { changed }: View): [string, T[]][] {
+  return [...files].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)));
+}
+
+function importedIn(imports: readonly Place[], view: View, level: Level): string {
+  const files = sorted(
+    groupBy(imports, ({ file }) => file),
+    view,
+  ).map(([file]) => file);
+  const named = level === 0 && files.length <= 6 ? `: ${files.join(', ')}` : '';
+  return `imported in ${plural(files.length, 'file')}${named}`;
+}
+
+/** Reading a part of an unknown object says little, so these places get no function. */
+function mayUse(places: readonly Place[], view: View, level: Level): string[] {
+  if (places.length === 0) return [];
+  const files = groupBy(places, ({ file }) => file);
+  return [`may be used in: ${level > 1 ? plural(files.size, 'file') : byLines(files, view)}`];
+}
+
+const byLines = (files: Map<string, Place[]>, view: View) =>
+  sorted(files, view)
+    .map(([file, own]) => `${file}:${spans(own)}`)
+    .join('; ');
+
+function mentions(found: Found, all: readonly Place[], view: View, level: Level): string[] {
+  const { name, definitions } = found;
+  const lineOf = ({ file, line }: Place) => view.places.textOf(file).split('\n', line).at(-1)!;
+  // > `open` is a function and a word. Only `open` in backticks or with a parenthesis counts.
+  const own = name.split('.').at(-1)!;
+  const common = definitions.length > 0 && (isWord(own) || own !== name) && all.length > WITH_TEXT;
+  const meant = new RegExp(
+    `(?:\`[^\`]*|\\.)\\b${own.replace(/\W/g, '\\$&')}\\b|\\b${own.replace(/\W/g, '\\$&')}\\(`,
+  );
+  const places = common ? all.filter((place) => meant.test(lineOf(place))) : all;
+  const words = all.length - places.length;
+  const rest = words > 0 ? [`${plural(words, 'line')} of text have it as a plain word.`] : [];
+  if (places.length === 0) return rest;
+  const files = sorted(
+    groupBy(places, ({ file }) => file),
+    view,
+  );
+  const title = 'mentioned in text';
+  if (level === 4) return [title, ...folders(files), ...rest];
+  if (level === 0 && places.length <= WITH_TEXT)
+    return [
+      title,
+      ...files.flatMap(([file, own]) =>
+        holdsSecrets(file)
+          ? [`  ${file}:${spans(own)}: hidden, because the file may hold secrets`]
+          : own.map(
+              (place) => `  ${titled(file, view)}:${place.line}: ${oneLine(lineOf(place), 120)}`,
+            ),
+      ),
+      ...rest,
+    ];
+  return [
+    title,
+    ...files.map(
+      ([file, own]) =>
+        `  ${titled(file, view)}: ${level === 3 ? plural(own.length, 'line') : spans(own)}`,
+    ),
+    ...rest,
+  ];
+}
+
+/** What the first declaration with code calls. */
+function calls({ definitions }: Found, view: View): string[] {
+  const own = definitions.filter(
+    ({ block }) => block.kind === 'function' || block.kind === 'class',
+  );
+  const links = own.slice(0, 1).flatMap((each) => view.places.callsOf(each));
+  if (links.length === 0) return [];
+  const which = definitions.length > 1 ? ` (${definitions.indexOf(own[0]!) + 1})` : '';
+  const rest = links.length - CALLS;
+  const more = rest > 0 ? `, and ${rest} more` : '';
+  return [`calls${which}: ${links.slice(0, CALLS).map(calledText).join(', ')}${more}`];
+}
+
+const calledText = ({ file, block, sure }: Link) =>
+  `${block?.path}${sure ? '' : '?'} ${file}:${block?.start}`;
+
+/** Callers of callers, or calls of calls. What stands in the tree already is not followed again. */
+function tree(
+  { definitions }: Found,
+  { places, steps, allows }: View,
+  way: 'users' | 'calls',
+): string[] {
+  const seen = new Set<string>();
+  const follow = ({ file, block }: Definition, step: number): string[] => {
+    const links: Link[] =
+      way === 'users' ? places.usersOf({ file, block }) : places.callsOf({ file, block });
+    return links.flatMap((link) => {
+      const at = link.block?.start ?? link.lines[0]!;
+      const key = `${link.file}:${link.block?.path}:${at}`;
+      if (way === 'users' && !link.lines.some((line) => allows(link.file, line))) return [];
+      const text =
+        way === 'users'
+          ? `${nameOf(link.block)}${link.sure ? '' : '?'} ${link.file}:${link.lines.join(',')}`
+          : calledText(link);
+      const again = seen.has(key);
+      seen.add(key);
+      const line = `${'  '.repeat(step)}${text}${again ? ' (see above)' : ''}`;
+      const on = !again && link.block && step < steps;
+      return [line, ...(on ? follow({ file: link.file, block: link.block! }, step + 1) : [])];
+    });
+  };
+  const title =
+    way === 'users' ? `called or used by, up to ${steps} steps` : `calls, up to ${steps} steps`;
+  const lines = definitions.filter(({ file }) => !isTest(file)).flatMap((each) => follow(each, 1));
+  return lines.length > 0 ? [title, ...lines] : [];
+}
+
+function spelled({ same, longer, files }: Spellings, view: View, level: Level): string[] {
+  const forms = [...same].map(([form, places]): [string, [string, number[]][]] => [
+    form,
+    [...places].flatMap(([file, lines]) => {
+      const own = lines.filter((line) => view.allows(file, line));
+      return own.length > 0 ? [[file, own] as [string, number[]]] : [];
+    }),
+  ]);
+  const lines = forms
+    .filter(([, places]) => places.length > 0)
+    .map(([form, places]) => {
+      const count = places.reduce((sum, [, own]) => sum + own.length, 0);
+      const where =
+        level < 2
+          ? places.map(([file, own]) => `${file}:${own.join(',')}`).join(', ')
+          : `${plural(count, 'line')} in ${plural(places.length, 'file')}`;
+      return `  ${form}: ${where}`;
+    });
+  const more = [...longer].sort((a, b) => b[1] - a[1]);
+  const rest = more.length - LONGER;
+  const named = files.filter((file) => view.allows(file, 0));
+  return [
+    ...(lines.length > 0 ? ['other spellings', ...lines] : []),
+    ...(more.length > 0
+      ? [
+          `longer names: ${more
+            .slice(0, LONGER)
+            .map(([form, count]) => `${form} ${count}`)
+            .join(', ')}${rest > 0 ? `, and ${rest} more` : ''}`,
+        ]
+      : []),
+    ...(named.length > 0 && named.length <= 10 ? [`files named like it: ${named.join(', ')}`] : []),
+  ];
+}
+
+// -- Short forms
+
+function brief(places: readonly Place[], level: Level): string {
+  const files = groupBy(places, ({ file }) => file);
+  if (level > 1 || files.size > 12) return `in ${plural(files.size, 'file')}`;
+  return [...files].map(([file, own]) => `${file}:${spans(own)}`).join(', ');
+}
+
+function folders(files: readonly (readonly [string, readonly unknown[]])[]): string[] {
+  for (const depth of [4, 3, 2, 1]) {
+    const groups = new Map<string, { files: number; lines: number }>();
+    for (const [file, own] of files) {
+      const folder = file.split('/').slice(0, -1).slice(0, depth).join('/') || '(top level)';
+      const { files: count, lines } = groups.get(folder) ?? { files: 0, lines: 0 };
+      groups.set(folder, { files: count + 1, lines: lines + own.length });
+    }
+    if (groups.size <= 25 || depth === 1)
+      return [...groups].map(
+        ([folder, { files, lines }]) =>
+          `  ${folder}: ${plural(lines, 'line')} in ${plural(files, 'file')}`,
+      );
+  }
+  return [];
+}
+
+/** `3, 5-7, 12` for the lines 3, 5, 6, 7 and 12. */
+function spans(places: readonly { line: number }[]): string {
+  const ranges: { start: number; end: number }[] = [];
+  const lines = [...new Set(places.map(({ line }) => line))].sort((a, b) => a - b);
+  for (const line of lines) {
+    const last = ranges.at(-1);
+    if (last && line === last.end + 1) last.end = line;
+    else ranges.push({ start: line, end: line });
+  }
+  return ranges.map(spanOf).join(', ');
+}
+
+function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group) group.push(item);
+    else groups.set(key(item), [item]);
+  }
+  return groups;
+}
+
+// -- Code
+
+/** The code of declarations, or of the functions that call them. */
+export function codeOf(
+  places: Places,
+  targets: readonly { file: string; block: Block }[],
+  most: number,
+): string[] {
+  const shown: string[] = [];
+  let left = most;
+  for (const { file, block } of targets) {
+    const code = places.code(file);
+    if (!code || left < 300) break;
+    const text = blockText({ file, text: places.textOf(file), code }, block, left);
+    shown.push(text);
+    left -= text.length;
+  }
+  const missing = targets.length - shown.length;
+  return [
+    ...shown,
+    ...(missing > 0
+      ? [`The code of ${missing} more is not shown. file_inspect reads each by its name.`]
+      : []),
+  ];
+}

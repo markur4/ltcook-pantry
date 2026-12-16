@@ -1,7 +1,7 @@
 schema_version: '1.1'
-name: code-search-terra
+name: code-trace-terra
 description: 'A real rename. The documents say Terra, and the code says medium. Does the agent find the files that never say Terra?'
-tags: [code-search, hidden-name]
+tags: [code-trace, hidden-name]
 plugins: ['../../plugin']
 execution:
   max_turns: 40
@@ -36,7 +36,7 @@ graders:
     target: { source: file, path: plan.md }
     # > Naming the whole repository would find every file too.
     pattern: '^(?:[^\n]*\n){0,45}[^\n]*$'
-  - name: used-code-search
+  - name: used-code-trace
     type: tool_used
     arm: with-only
-    tool: mcp__plugin_pantry_pantry__code_search
+    tool: mcp__plugin_pantry_pantry__code_trace

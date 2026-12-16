@@ -19,8 +19,8 @@ import {
 } from '../place/run.js';
 import type { Piece } from './pieces.js';
 
-/** A question waits this long for new pieces. Indexing goes on afterwards. */
-const PATIENCE = 45;
+/** A question waits this long for new pieces. Indexing goes on afterwards, and words rank until then. */
+const PATIENCE = 3;
 /** ColGREP indexes about 50 pieces a second in one session, so more would take too long. */
 const MOST = 20_000;
 
@@ -71,7 +71,7 @@ export function createColgrep(
         return { problem: `the repository has more than ${MOST.toLocaleString('en-US')} pieces` };
 
       const join = place.distro ? path.posix.join : path.join;
-      const base = join(await cacheOf(place, signal), 'ltcook-pantry', 'code-search');
+      const base = join(await cacheOf(place, signal), 'ltcook-pantry', 'code-trace');
       // > The folder's name becomes the name of ColGREP's index.
       // !! An address can hold a password, so only its last part is written out.
       const title = slug(

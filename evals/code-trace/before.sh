@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts a real repository into the empty workspace, in the state before one of its commits.
-# The history goes, because it holds the answer. The remote stays, because code_search finds
+# The history goes, because it holds the answer. The remote stays, because code_trace finds
 # its index by it.
 before_commit() {
   local address="https://github.com/$1"
