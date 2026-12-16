@@ -26,7 +26,7 @@ Three whole repositories with one worker and batches of one piece, as the pantry
 | Pieces | Seconds | Memory |
 | --- | --- | --- |
 | 4,665 | 238 | 2.1 GB |
-| 10,039 | 367 | 2.1 GB |
+| 10,039 | 367 | 1.7 GB |
 | 4,108 | 248 | 2.1 GB |
 
 - **Limits:** One run each. The 296 pieces are a small sample, and larger batches were measured with one worker only. Four
