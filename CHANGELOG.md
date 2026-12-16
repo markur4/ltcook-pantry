@@ -17,6 +17,25 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.31.0] - 2026-12-16
+
+### 🛠️ Changed
+
+- `code_trace` with only a `question` returns a short choice of names, and the agent calls it again with one
+  of them. It lists 15 functions with one line each, also several of one file, then up to 8 sections of
+  documents and 5 tests. The answer no longer shows lines of the code, the callers and calls of the best
+  places, or a list of less likely files. The second call shows the code, the callers and the calls of the
+  chosen function.
+- That choice names a right function more often, because each function is ranked on its own: in 73 % of 180
+  past commits, where the answer before named one in 52 %. No agent has been tested with it yet.
+- With ColGREP, the first question in each repository builds its index again. Until that is done, the answer
+  comes from the words alone.
+
+### 🐛 Fixed
+
+- `code_trace` with a name and `paths` shows the code of the function in those paths. It showed
+  the first two functions with that name, also when they stood elsewhere.
+
 ## [0.29.1] - 2026-12-16
 
 ### ✨ Added
