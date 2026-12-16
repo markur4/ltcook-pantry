@@ -1250,8 +1250,10 @@ test('a search for several names that are declared gets one hint in a session', 
 });
 
 test('other searches get no hint, and neither does who has called code_trace', async () => {
-  const { after, record } = searched();
-  for (const pattern of ['takeOrder', 'takeOrder|noSuchName', 'import|function', 'order|dish'])
+  const { after, record, write } = searched();
+  write('src/door.ts', 'export function open() {}\nexport function next() {}\n');
+  const plain = ['import|function', 'order|dish', 'open|next|noSuchName'];
+  for (const pattern of ['takeOrder', 'takeOrder|noSuchName', ...plain])
     expect(await after('Grep', { pattern })).toBeUndefined();
   const printed = { command: `git commit -m "join takeOrder and cookOrder"` };
   expect(await after('Bash', printed)).toBeUndefined();

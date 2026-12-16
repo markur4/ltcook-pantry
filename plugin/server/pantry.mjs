@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.38.0",
+  version: "0.38.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -35780,7 +35780,7 @@ async function searchHint(run, input, { signal, marks = tmpdir() }) {
     return;
   const places = new Places(sources, new CodeReader, cwd);
   const declared = words.filter((word) => places.definitionsOf(word).some(({ file, block }) => !isTest(file) && block.kind !== "field"));
-  if (declared.length < 2 || !setMark(mark))
+  if (declared.length < 2 || !declared.some(isCompound) || !setMark(mark))
     return;
   const names = declared.slice(0, MOST_NAMES2);
   return `${names.join(", ")} are declared in this repository. To understand how they work together, one ` + `call of the code_trace tool with names: ${JSON.stringify(names)}, code: "whole" and your question ` + "as `question` returns their whole code, who calls them, what they call, and a list of the " + "functions around them. It can take the place of the next searches and reads.";
