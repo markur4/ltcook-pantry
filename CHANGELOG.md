@@ -170,6 +170,9 @@
 
 ### 🐛 Fixed
 
+- `web_fetch` reads a page that needs JavaScript with the browser also when the page
+  declares links, such as to its `llms.txt`. The first such page of a session came back
+  with these links alone and counted as read.
 - The dev routine list shows a recipe in a `just` module by its complete name, such
   as `data weigh`. It showed `weigh` indented below `data:`, and agents called
   `just weigh`, which fails.

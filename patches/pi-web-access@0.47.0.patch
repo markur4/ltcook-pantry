@@ -16,6 +16,15 @@ diff --git a/extract.ts b/extract.ts
 index c958782dd414f0eb4176e27587ba9b14f389da74..62f7e15c98e3178a33c0f5df99cc6153c19ff8ec 100644
 --- a/extract.ts
 +++ b/extract.ts
+@@ -1127,7 +1127,7 @@ export async function extractContent(
+ 
+ 	if (signal?.aborted) return abortedResult(url);
+ 	const finalHttpResult = httpResult as ExtractedContent | null;
+-	if (finalHttpResult && declaredLinks.length > 0) return { ...finalHttpResult, error: null };
++	// ltcook-pantry: declared links come with the page, but they alone do not make it read.
+ 
+ 	// A definitive 404/410 from the origin means no extraction provider can
+ 	// retrieve the page, so the provider-configuration checklist below would
 @@ -1522,6 +1522,12 @@ async function extractViaHttp(
  
  		const { parseHTML } = await import("linkedom");
