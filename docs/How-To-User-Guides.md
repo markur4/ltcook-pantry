@@ -418,13 +418,17 @@ with the folder, which lists what each file declares and the lines. This is the 
 `{ "file": "src/worktree" }` in the pantry, shortened after the third name of a list:
 
 ```text
-src/worktree: 2 files with code, 613 lines. All they declare, with lines. What is not exported, or private, is marked.
+src/worktree: 2 files, 657 lines. All hold code, and Git knows no others here. Their top-level classes with methods, functions, types and constants are all listed, with lines. What is not exported, or private, is marked, and short constants of that kind are only counted.
 hook.ts 133 lines
   functions hookBranch 26-34, worktreeHook 40-56
   types HookOutcome 14-18
+  short constants 3 not exported
   not exported: onCreate 58-76, newestKnown 83-103, onRemove 105-122, …
-tools.ts 480 lines
-  functions createWorktreeTools 46-82, create 101-169, newestTarget 172-189, …
+tools.ts 524 lines
+  functions createWorktreeTools 46-82, create 101-172, newestTarget 175-192, …
+  types Start 92-95
+  short constants 1 not exported
+  not exported: creation 13-31, removal 33-44, schema 84-86, …
 ```
 
 | You want | Inputs |

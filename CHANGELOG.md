@@ -17,6 +17,29 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.30.0] - 2026-12-16
+
+### ✨ Added
+
+- `file_inspect` also lists the short constants of a folder or a source file, and the names that a
+  file passes on from others with `export … from` or in an `__init__.py`.
+- `file_inspect` names the other files of a folder, such as a README, an image or an empty file, or
+  says that there are none.
+
+### 🛠️ Changed
+
+- The server instructions tell agents to call `file_inspect` in place of searching for `export`, `def`
+  or `class`. In a test, 11 of 11 agents then listed the folder with it. With version 0.29.1,
+  4 of 8 did.
+- The list of a folder says when a file was read without a parser and may declare more.
+
+### 🐛 Fixed
+
+- `file_inspect` no longer says "All they declare" about a folder while it leaves out short
+  constants. 101 of 186 measured lists did.
+- `match` finds short constants and fields in a single file too. It said that the file declares
+  nothing with that text.
+
 ## [0.29.1] - 2026-12-16
 
 ### ✨ Added

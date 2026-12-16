@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.29.1",
+  version: "0.30.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -41761,9 +41761,9 @@ function blocksNamed({ blocks }, name) {
   return whole.length > 0 ? whole : blocks.filter(({ path }) => path.endsWith(`.${name}`));
 }
 var isLandmark = ({ kind, start, end }) => kind !== "field" && (kind !== "value" || end - start + 1 >= LONG_VALUE);
-function nested(blocks) {
+function nested(blocks, shown = isLandmark) {
   const around = [];
-  return blocks.filter(isLandmark).map((block) => {
+  return blocks.filter(shown).map((block) => {
     while (around.length > 0 && around.at(-1).end < block.start)
       around.pop();
     const depth = around.length;
@@ -41773,26 +41773,28 @@ function nested(blocks) {
 }
 function outlineOf({ file, text, code }, most, match) {
   const wanted = match?.toLowerCase();
-  const all = nested(code.blocks);
+  const all = nested(code.blocks, wanted ? () => true : isLandmark);
+  const rest = wanted ? [] : [...constantsOf(code), ...passedOn(file, code)];
   const entries = wanted ? all.filter(({ block }) => `${block.path} ${block.signature}`.toLowerCase().includes(wanted)) : all;
   const size = `${plural(linesIn(text), "line")}, ${plural(text.length, "character")}`;
   const head = `${file}: ${size}.${code.read === "lines" ? " Read by its lines, without a parser." : ""}`;
-  if (entries.length === 0)
+  if (entries.length === 0 && rest.length === 0)
     return `${head}
 ${match ? `Nothing it declares contains "${match}".` : "It declares no class or function."}`;
-  const shown = (depth) => {
+  const shown = (depth, small = false) => {
     const kept = entries.filter((entry) => entry.depth <= depth);
     const lines = kept.map((entry) => `${"  ".repeat(wanted ? 0 : entry.depth)}${spanOf(entry.block)} ${titleOf(entry.block)}`);
     const left = entries.length - kept.length;
     return [
       head,
       ...lines,
+      ...small || rest.length === 0 ? rest : ["Short constants and re-exports are left out."],
       ...left > 0 ? [`${plural(left, "inner declaration")} left out.`] : []
     ];
   };
-  const deepest = Math.max(...entries.map(({ depth }) => depth));
-  let lines = shown(deepest);
-  for (let depth = deepest - 1;depth >= 0 && lengthOf(lines) > most; depth--)
+  const deepest = Math.max(0, ...entries.map(({ depth }) => depth));
+  let lines = shown(deepest, true);
+  for (let depth = deepest;depth >= 0 && lengthOf(lines) > most; depth--)
     lines = shown(depth);
   return fitted(lines, most, "declarations", "Name a part of what you look for with match.");
 }
@@ -41809,19 +41811,50 @@ function fitted(lines, most, noun, hint) {
   return [...lines.slice(0, kept), `${left} more ${noun} are not shown. ${hint}`].join(`
 `);
 }
-function treeOf(folder, files, most) {
-  const total = files.reduce((sum, { text }) => sum + linesIn(text), 0);
-  const head = `${folder}: ${plural(files.length, "file")} with code, ${plural(total, "line")}.`;
+var OTHERS = 300;
+function filesOf(folder, files, others) {
+  const lines = plural(files.reduce((sum, { text }) => sum + linesIn(text), 0), "line");
+  if (others?.length === 0)
+    return `${folder}: ${plural(files.length, "file")}, ${lines}. All hold code, and Git knows no others here.`;
+  const head = `${folder}: ${plural(files.length, "file")} with code, ${lines}.`;
+  if (others === undefined)
+    return head;
+  const depth = (file) => file.split("/").length;
+  const names = others.toSorted((a, b) => depth(a) - depth(b) || (a < b ? -1 : 1));
+  let length = 0;
+  const end = names.findIndex((name) => (length += name.length + 2) > OTHERS);
+  const kept = end < 0 ? names.length : Math.max(1, end);
+  const more = names.length > kept ? ` and ${names.length - kept} more` : "";
+  return `${head} ${plural(others.length, "other file")}: ${names.slice(0, kept).join(", ")}${more}.`;
+}
+function treeOf(folder, files, most, others) {
+  const head = filesOf(folder, files, others);
   const tests = files.filter(({ file }) => isTest(file));
   const folded = tests.length < files.length && tests.length > 0;
   const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
   const left = folded ? ` ${plural(tests.length, "file")} with tests left out.` : "";
   const smaller = "Name a smaller folder to see";
-  const whole = files.some(({ code }) => code.blocks.some(({ inner }) => inner)) ? "All they declare, with lines. What is not exported, or private, is marked." : "All they declare, with lines.";
+  const guessed = files.filter(({ code }) => code.read === "lines").length;
+  const whole = [
+    "Their top-level classes with methods, functions, types and constants are all listed, with lines.",
+    ...files.some(({ code }) => code.blocks.some(({ inner }) => inner)) ? [
+      "What is not exported, or private, is marked, and short constants of that kind are only counted."
+    ] : [],
+    ...guessed > 0 ? [`${plural(guessed, "file")} had no parser and may declare more.`] : []
+  ].join(" ");
   const views = [
-    [files, whole, (file) => fileTree(file, true)],
-    [written, `${whole}${left}`, (file) => fileTree(file, true)],
-    [written, `Methods are left out. ${smaller} them.${left}`, (file) => fileTree(file, false)],
+    [files, whole, (file) => fileTree(folder, file, "all")],
+    [written, `${whole}${left}`, (file) => fileTree(folder, file, "all")],
+    [
+      written,
+      `Short constants and re-exports are left out. ${smaller} them.${left}`,
+      (file) => fileTree(folder, file, "members")
+    ],
+    [
+      written,
+      `Methods are left out. So are short constants and re-exports. ${smaller} them.${left}`,
+      (file) => fileTree(folder, file, "names")
+    ],
     [written, `Only names are shown. ${smaller} more.${left}`, (file) => namesOf(file, Infinity)],
     ...[8, 5, 3].map((most) => [
       written,
@@ -41857,8 +41890,33 @@ function namesOf({ file, text, code }, most) {
   const shown = names.slice(0, most).map(({ name }) => name).join(", ");
   return [`${file} ${linesIn(text)}${names.length > 0 ? `: ${shown}${more}` : ""}`];
 }
-var isTop = ({ blocks }, block) => isLandmark(block) && block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end);
-function fileTree({ file, text, code }, members) {
+var isOuter = ({ blocks }, block) => block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end);
+var isTop = (code, block) => isLandmark(block) && isOuter(code, block);
+function constantsOf(code) {
+  const short = code.blocks.filter((block) => block.kind === "value" && !isLandmark(block) && isOuter(code, block));
+  const open = short.filter(({ inner }) => !inner);
+  const closed = short.length - open.length;
+  const parts = [
+    open.map(({ name, start }) => `${name} ${start}`).join(", "),
+    closed > 0 ? `${closed} not exported` : ""
+  ].filter(Boolean);
+  return parts.length > 0 ? [`short constants ${parts.join("; ")}`] : [];
+}
+function passedOn(file, { imports }) {
+  const folders = file.split("/").slice(0, -1);
+  const isOwn = (module) => module.startsWith(".") || folders.includes(module.split(".")[0]);
+  const python = /\.pyi?$/.test(file);
+  const isPackage = /(?:^|\/)__init__\.pyi?$/.test(file);
+  const modules = new Map;
+  for (const { local, module, exported } of imports) {
+    if (!exported || python && !(isPackage && isOwn(module) && local !== module))
+      continue;
+    modules.set(module, (modules.get(module) ?? new Set).add(local));
+  }
+  const parts = [...modules].map(([module, names]) => `${[...names].join(", ")} from ${module}`);
+  return parts.length > 0 ? [`re-exports ${parts.join("; ")}`] : [];
+}
+function fileTree(folder, { file, text, code }, detail) {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === "test").length;
   const listed = (title, own) => own.length > 0 ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(", ")}`] : [];
@@ -41872,7 +41930,7 @@ function fileTree({ file, text, code }, members) {
       starts(own.filter(({ inner }) => !inner)),
       closed.length > 0 ? `private ${starts(closed)}` : ""
     ].filter(Boolean);
-    return `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? " (not exported)" : ""}` + (members && parts.length > 0 ? `: ${parts.join("; ")}` : "");
+    return `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? " (not exported)" : ""}` + (detail !== "names" && parts.length > 0 ? `: ${parts.join("; ")}` : "");
   });
   return [
     `${file} ${plural(linesIn(text), "line")}`,
@@ -41880,6 +41938,7 @@ function fileTree({ file, text, code }, members) {
     ...listed("functions", open("function")),
     ...listed("types", open("type")),
     ...listed("values", open("value")),
+    ...detail === "all" ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`) : [],
     ...listed("not exported:", top.filter(({ inner, kind }) => inner && kind !== "class")),
     ...tests > 0 ? [`  ${plural(tests, "test")}`] : []
   ];
@@ -44901,13 +44960,28 @@ class FolderReader {
   constructor(run) {
     this.run = run;
   }
+  async namesIn(place, signal) {
+    const kinds = ["--cached", "--others", "--exclude-standard"];
+    const [known, deleted] = await Promise.all([kinds, ["--deleted"]].map((which) => this.run(place, "git", ["ls-files", "-z", ...which], {
+      signal,
+      timeoutSeconds: 60,
+      maxOutput: 50 * 1024 * 1024
+    })));
+    if ([known, deleted].some((each) => !each || each.code !== 0 || each.timedOut))
+      return;
+    const gone = new Set(deleted.stdout.split("\x00"));
+    return [...new Set(known.stdout.split("\x00"))].filter((file) => file && !gone.has(file));
+  }
   async read(place, {
     folder,
     match,
     paths,
     most
   }, signal) {
-    const sources = await readSources(this.run, place, signal, { loose: true });
+    const [sources, listed] = await Promise.all([
+      readSources(this.run, place, signal, { loose: true }),
+      this.namesIn(place, signal)
+    ]);
     if ("problem" in sources)
       return sources.problem;
     const key = `${place.distro ?? ""}\x00${place.directory}`;
@@ -44919,8 +44993,11 @@ class FolderReader {
     });
     if (files.length === 0)
       return `${folder} has ${plural(wanted.length, "text file")}${paths ? " in these paths" : ""}, and none holds code${wanted.every(isWritten) ? "" : " that a person wrote"}. List them with Glob.`;
-    if (match === undefined)
-      return treeOf(folder, files, most);
+    if (match === undefined) {
+      const code = new Set(files.map(({ file }) => file));
+      const others = listed?.filter((file) => !code.has(file) && allows(file));
+      return treeOf(folder, files, most, paths && others?.length === 0 ? undefined : others);
+    }
     const part = match.toLowerCase();
     const found = files.flatMap(({ file, code }) => code.blocks.filter(({ path, signature }) => `${path} ${signature}`.toLowerCase().includes(part)).map((block) => `${file}:${spanOf(block)} ${block.signature}`));
     if (found.length === 0)
@@ -45310,7 +45387,7 @@ function createFileInspectTool({
   }
   return {
     name: "file_inspect",
-    description: "Shows what is inside a file or folder without reading it whole. A folder of code comes " + "back as the classes and functions of each file, and a file of code as its classes and " + "functions with their lines. Then read only the functions you need with `names`, or the " + "one around a line with `around`. Use it in place of reading a whole source file. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, search with `match`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `With only \`file\`, a file under ${WHOLE.toLocaleString("en-US")} characters comes back ` + "whole. Answers name the source lines. It never writes. To edit a file, Read it first, as " + "editing requires.",
+    description: "Shows what is inside a file or folder without reading it whole. A folder of code comes " + "back as everything that each file declares or re-exports, and a file of code as its " + "classes and functions with their lines. Then read only the functions you need with " + "`names`, or the one around a line with `around`. Use it in place of searching for " + "`export`, `def` or `class`, or reading a whole source file. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, search with `match`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `With only \`file\`, a file under ${WHOLE.toLocaleString("en-US")} characters comes back ` + "whole. Answers name the source lines. It never writes. To edit a file, Read it first, as " + "editing requires.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
@@ -58606,7 +58683,7 @@ var instructions = [
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
   "- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and other spellings. With a question, it finds code whose name you do not know.",
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
-  "- To see what a folder or a source file contains, use file_inspect in place of reading files. It lists the classes and functions with their lines, and reads single functions by name. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole."
+  "- To see what a folder of code or a source file declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. It also reads single functions by name. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole."
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.";

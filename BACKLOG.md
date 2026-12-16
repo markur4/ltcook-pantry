@@ -14,7 +14,7 @@ keeps deferred work at the end. Follow the
    1. [P1 / E2 - Count which tools agents choose](#issue-65)
    2. [P2 / E1 - Find code by a question](#issue-84)
    3. [P2 / E1 - Find every place of a rename](#issue-85)
-   4. [P3 / E2 - Make agents trust the list of a folder](#issue-86)
+   4. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
    5. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
@@ -58,12 +58,13 @@ keeps deferred work at the end. Follow the
 
 <a id="issue-86"></a>
 
-## P3 / E2 [Feature] - _Make agents choose and trust the list of a folder_
+## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
 
-- **Problem:** `file_inspect` lists what every file of a folder declares. Agents often overlook
-  it, and those who use it search for the same exports again.
-- **Expected outcome:** Agents choose it in most runs of its eval case and do not search again
-  afterwards.
+- **Problem:** Agents now choose `file_inspect` for the list of a folder, but Haiku 5.5 searched for the
+  same declarations again in 8 of 8 runs, and Opus 5.5 in 1 of 3. For JSON, YAML and Markdown files,
+  agents rarely choose the tool.
+- **Expected outcome:** Opus does not search again after the list. It is known for which files
+  the tool is better than reading them, and agents choose it for those.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/86
 
 <a id="issue-19"></a>

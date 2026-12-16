@@ -27,9 +27,12 @@ const isLandmark = ({ kind, start, end }: Block) =>
   kind !== 'field' && (kind !== 'value' || end - start + 1 >= LONG_VALUE);
 
 /** Each landmark with the number of landmarks around it. */
-function nested(blocks: readonly Block[]): { block: Block; depth: number }[] {
+function nested(
+  blocks: readonly Block[],
+  shown: (block: Block) => boolean = isLandmark,
+): { block: Block; depth: number }[] {
   const around: Block[] = [];
-  return blocks.filter(isLandmark).map((block) => {
+  return blocks.filter(shown).map((block) => {
     while (around.length > 0 && around.at(-1)!.end < block.start) around.pop();
     const depth = around.length;
     around.push(block);
@@ -37,18 +40,23 @@ function nested(blocks: readonly Block[]): { block: Block; depth: number }[] {
   });
 }
 
-/** One line for each class, function, type and long value. Deep ones go first when it gets long. */
+/**
+ * One line for each class, function, type and long value, and one for all short constants. Deep ones
+ * go first when it gets long.
+ */
 export function outlineOf({ file, text, code }: CodeFile, most: number, match?: string): string {
   const wanted = match?.toLowerCase();
-  const all = nested(code.blocks);
+  // > A search finds the small ones too, as it does in a folder.
+  const all = nested(code.blocks, wanted ? () => true : isLandmark);
+  const rest = wanted ? [] : [...constantsOf(code), ...passedOn(file, code)];
   const entries = wanted
     ? all.filter(({ block }) => `${block.path} ${block.signature}`.toLowerCase().includes(wanted))
     : all;
   const size = `${plural(linesIn(text), 'line')}, ${plural(text.length, 'character')}`;
   const head = `${file}: ${size}.${code.read === 'lines' ? ' Read by its lines, without a parser.' : ''}`;
-  if (entries.length === 0)
+  if (entries.length === 0 && rest.length === 0)
     return `${head}\n${match ? `Nothing it declares contains "${match}".` : 'It declares no class or function.'}`;
-  const shown = (depth: number) => {
+  const shown = (depth: number, small = false) => {
     const kept = entries.filter((entry) => entry.depth <= depth);
     const lines = kept.map(
       (entry) =>
@@ -58,12 +66,13 @@ export function outlineOf({ file, text, code }: CodeFile, most: number, match?: 
     return [
       head,
       ...lines,
+      ...(small || rest.length === 0 ? rest : ['Short constants and re-exports are left out.']),
       ...(left > 0 ? [`${plural(left, 'inner declaration')} left out.`] : []),
     ];
   };
-  const deepest = Math.max(...entries.map(({ depth }) => depth));
-  let lines = shown(deepest);
-  for (let depth = deepest - 1; depth >= 0 && lengthOf(lines) > most; depth--) lines = shown(depth);
+  const deepest = Math.max(0, ...entries.map(({ depth }) => depth));
+  let lines = shown(deepest, true);
+  for (let depth = deepest; depth >= 0 && lengthOf(lines) > most; depth--) lines = shown(depth);
   return fitted(lines, most, 'declarations', 'Name a part of what you look for with match.');
 }
 
@@ -82,23 +91,73 @@ export function fitted(lines: readonly string[], most: number, noun: string, hin
   return [...lines.slice(0, kept), `${left} more ${noun} are not shown. ${hint}`].join('\n');
 }
 
-/** What each code file of a folder declares. Details go first when it gets long, and tests before code. */
-export function treeOf(folder: string, files: readonly CodeFile[], most: number): string {
-  const total = files.reduce((sum, { text }) => sum + linesIn(text), 0);
-  const head = `${folder}: ${plural(files.length, 'file')} with code, ${plural(total, 'line')}.`;
+/** Names up to this many characters tell which other files a folder holds. */
+const OTHERS = 300;
+
+/** Which files a folder holds. The answer says so, because agents listed them again when it did not. */
+function filesOf(
+  folder: string,
+  files: readonly CodeFile[],
+  others: readonly string[] | undefined,
+): string {
+  const lines = plural(
+    files.reduce((sum, { text }) => sum + linesIn(text), 0),
+    'line',
+  );
+  if (others?.length === 0)
+    return `${folder}: ${plural(files.length, 'file')}, ${lines}. All hold code, and Git knows no others here.`;
+  const head = `${folder}: ${plural(files.length, 'file')} with code, ${lines}.`;
+  if (others === undefined) return head;
+  // > The files of the folder itself come before those of the folders in it.
+  const depth = (file: string) => file.split('/').length;
+  const names = others.toSorted((a, b) => depth(a) - depth(b) || (a < b ? -1 : 1));
+  let length = 0;
+  const end = names.findIndex((name) => (length += name.length + 2) > OTHERS);
+  const kept = end < 0 ? names.length : Math.max(1, end);
+  const more = names.length > kept ? ` and ${names.length - kept} more` : '';
+  return `${head} ${plural(others.length, 'other file')}: ${names.slice(0, kept).join(', ')}${more}.`;
+}
+
+/**
+ * What each code file of a folder declares. Details go first when it gets long, and tests before code.
+ * @param others The files without code, when they are known.
+ */
+export function treeOf(
+  folder: string,
+  files: readonly CodeFile[],
+  most: number,
+  others?: readonly string[],
+): string {
+  const head = filesOf(folder, files, others);
   const tests = files.filter(({ file }) => isTest(file));
   const folded = tests.length < files.length && tests.length > 0;
   const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
   const left = folded ? ` ${plural(tests.length, 'file')} with tests left out.` : '';
   const smaller = 'Name a smaller folder to see';
+  const guessed = files.filter(({ code }) => code.read === 'lines').length;
   // > Agents searched again for exports when the answer did not say that it has them all.
-  const whole = files.some(({ code }) => code.blocks.some(({ inner }) => inner))
-    ? 'All they declare, with lines. What is not exported, or private, is marked.'
-    : 'All they declare, with lines.';
+  const whole = [
+    'Their top-level classes with methods, functions, types and constants are all listed, with lines.',
+    ...(files.some(({ code }) => code.blocks.some(({ inner }) => inner))
+      ? [
+          'What is not exported, or private, is marked, and short constants of that kind are only counted.',
+        ]
+      : []),
+    ...(guessed > 0 ? [`${plural(guessed, 'file')} had no parser and may declare more.`] : []),
+  ].join(' ');
   const views: [shown: readonly CodeFile[], note: string, view: (file: CodeFile) => string[]][] = [
-    [files, whole, (file) => fileTree(file, true)],
-    [written, `${whole}${left}`, (file) => fileTree(file, true)],
-    [written, `Methods are left out. ${smaller} them.${left}`, (file) => fileTree(file, false)],
+    [files, whole, (file) => fileTree(folder, file, 'all')],
+    [written, `${whole}${left}`, (file) => fileTree(folder, file, 'all')],
+    [
+      written,
+      `Short constants and re-exports are left out. ${smaller} them.${left}`,
+      (file) => fileTree(folder, file, 'members'),
+    ],
+    [
+      written,
+      `Methods are left out. So are short constants and re-exports. ${smaller} them.${left}`,
+      (file) => fileTree(folder, file, 'names'),
+    ],
     [written, `Only names are shown. ${smaller} more.${left}`, (file) => namesOf(file, Infinity)],
     ...[8, 5, 3].map((most): (typeof views)[number] => [
       written,
@@ -140,13 +199,55 @@ function namesOf({ file, text, code }: CodeFile, most: number): string[] {
   return [`${file} ${linesIn(text)}${names.length > 0 ? `: ${shown}${more}` : ''}`];
 }
 
-const isTop = ({ blocks }: Code, block: Block) =>
-  isLandmark(block) &&
+const isOuter = ({ blocks }: Code, block: Block) =>
   block.kind !== 'test' &&
   block.path === block.name &&
   !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end);
+const isTop = (code: Code, block: Block) => isLandmark(block) && isOuter(code, block);
 
-function fileTree({ file, text, code }: CodeFile, members: boolean): string[] {
+/**
+ * The constants that are no landmark. An exported one has its name, because agents opened the file
+ * when a search found one that the list did not have.
+ */
+function constantsOf(code: Code): string[] {
+  const short = code.blocks.filter(
+    (block) => block.kind === 'value' && !isLandmark(block) && isOuter(code, block),
+  );
+  const open = short.filter(({ inner }) => !inner);
+  const closed = short.length - open.length;
+  const parts = [
+    open.map(({ name, start }) => `${name} ${start}`).join(', '),
+    closed > 0 ? `${closed} not exported` : '',
+  ].filter(Boolean);
+  return parts.length > 0 ? [`short constants ${parts.join('; ')}`] : [];
+}
+
+/**
+ * What a file passes on from other files. Every import of a Python file can be used from outside, so
+ * only those count that a package takes from its own files.
+ */
+function passedOn(file: string, { imports }: Code): string[] {
+  const folders = file.split('/').slice(0, -1);
+  const isOwn = (module: string) =>
+    module.startsWith('.') || folders.includes(module.split('.')[0]!);
+  const python = /\.pyi?$/.test(file);
+  const isPackage = /(?:^|\/)__init__\.pyi?$/.test(file);
+  const modules = new Map<string, Set<string>>();
+  for (const { local, module, exported } of imports) {
+    // > `import a.b` only makes a module known, and passes on no name of it.
+    if (!exported || (python && !(isPackage && isOwn(module) && local !== module))) continue;
+    modules.set(module, (modules.get(module) ?? new Set()).add(local));
+  }
+  const parts = [...modules].map(([module, names]) => `${[...names].join(', ')} from ${module}`);
+  return parts.length > 0 ? [`re-exports ${parts.join('; ')}`] : [];
+}
+
+/** @param detail `members` leaves out short constants and re-exports, and `names` also methods. */
+function fileTree(
+  folder: string,
+  { file, text, code }: CodeFile,
+  detail: 'all' | 'members' | 'names',
+): string[] {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === 'test').length;
   const listed = (title: string, own: readonly Block[]) =>
@@ -170,7 +271,7 @@ function fileTree({ file, text, code }: CodeFile, members: boolean): string[] {
       ].filter(Boolean);
       return (
         `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? ' (not exported)' : ''}` +
-        (members && parts.length > 0 ? `: ${parts.join('; ')}` : '')
+        (detail !== 'names' && parts.length > 0 ? `: ${parts.join('; ')}` : '')
       );
     });
   return [
@@ -179,6 +280,9 @@ function fileTree({ file, text, code }: CodeFile, members: boolean): string[] {
     ...listed('functions', open('function')),
     ...listed('types', open('type')),
     ...listed('values', open('value')),
+    ...(detail === 'all'
+      ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`)
+      : []),
     ...listed(
       'not exported:',
       top.filter(({ inner, kind }) => inner && kind !== 'class'),

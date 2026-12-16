@@ -77,6 +77,27 @@ export class FolderReader {
 
   constructor(private readonly run: Run) {}
 
+  /**
+   * Every file that Git knows in a folder, also an image or an empty one, which `readSources` leaves
+   * out. Outside of a repository there is no answer.
+   */
+  private async namesIn(place: Place, signal: AbortSignal): Promise<string[] | undefined> {
+    const kinds = ['--cached', '--others', '--exclude-standard'];
+    const [known, deleted] = await Promise.all(
+      [kinds, ['--deleted']].map((which) =>
+        this.run(place, 'git', ['ls-files', '-z', ...which], {
+          signal,
+          timeoutSeconds: 60,
+          maxOutput: 50 * 1024 * 1024,
+        }),
+      ),
+    );
+    if ([known, deleted].some((each) => !each || each.code !== 0 || each.timedOut))
+      return undefined;
+    const gone = new Set(deleted!.stdout.split('\0'));
+    return [...new Set(known!.stdout.split('\0'))].filter((file) => file && !gone.has(file));
+  }
+
   async read(
     place: Place,
     {
@@ -92,7 +113,10 @@ export class FolderReader {
     },
     signal: AbortSignal,
   ): Promise<string> {
-    const sources = await readSources(this.run, place, signal, { loose: true });
+    const [sources, listed] = await Promise.all([
+      readSources(this.run, place, signal, { loose: true }),
+      this.namesIn(place, signal),
+    ]);
     if ('problem' in sources) return sources.problem;
     const key = `${place.distro ?? ''}\0${place.directory}`;
     const allows = pathFilter(paths);
@@ -103,7 +127,12 @@ export class FolderReader {
     });
     if (files.length === 0)
       return `${folder} has ${plural(wanted.length, 'text file')}${paths ? ' in these paths' : ''}, and none holds code${wanted.every(isWritten) ? '' : ' that a person wrote'}. List them with Glob.`;
-    if (match === undefined) return treeOf(folder, files, most);
+    if (match === undefined) {
+      const code = new Set(files.map(({ file }) => file));
+      const others = listed?.filter((file) => !code.has(file) && allows(file));
+      // > With paths, the answer speaks only of the files that were asked for.
+      return treeOf(folder, files, most, paths && others?.length === 0 ? undefined : others);
+    }
     const part = match.toLowerCase();
     const found = files.flatMap(({ file, code }) =>
       code.blocks
