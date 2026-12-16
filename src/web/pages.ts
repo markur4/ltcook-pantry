@@ -1,133 +1,12 @@
 /**
- * Reads web pages over plain HTTP as readable text, and keeps the responses of the web tools so
- * that an agent can read on in pages or find text in them.
+ * Keeps the responses of the web tools, so that an agent can read on in pages or find text in them.
  */
+import { findContent } from './ltcook/find.mjs';
 
-const maxBytes = 5 * 1024 * 1024;
-const userAgent = 'Mozilla/5.0 (compatible; ltcook-pantry)';
 /** How many characters a page shows when the call names no limit. */
 export const PAGE = 6_000;
 /** Answers to find stop growing at about this many characters. */
 const FOUND = 8_000;
-
-export interface Page {
-  title: string;
-  url: string;
-  text: string;
-}
-
-/** A page as readable text: HTML without markup, as Markdown, and other text as it is. */
-export async function readPage(
-  address: string,
-  signal: AbortSignal,
-): Promise<Page | { problem: string }> {
-  const url = URL.parse(address.trim());
-  if (!url || !/^https?:$/.test(url.protocol))
-    return { problem: `web_fetch reads http and https addresses. ${address} is not one.` };
-  if (url.username || url.password)
-    return { problem: 'web_fetch sends no credentials, so an address must not hold any.' };
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      redirect: 'follow',
-      headers: {
-        'user-agent': userAgent,
-        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
-      },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-    });
-  } catch (error) {
-    signal.throwIfAborted();
-    return { problem: `${url.href} did not answer: ${reason(error)}` };
-  }
-  const final = response.url || url.href;
-  if (!response.ok) {
-    await response.body?.cancel();
-    // > Many sites turn away programs. Another source helps more than a retry.
-    const refused = [401, 403, 429].includes(response.status)
-      ? ' The site refuses automated reads: take another source from the search.'
-      : '';
-    return { problem: `${final} answered HTTP ${response.status}.${refused}` };
-  }
-  const type = response.headers.get('content-type') ?? '';
-  let bytes: Uint8Array | undefined;
-  try {
-    bytes = await limited(response);
-  } catch (error) {
-    // > A download can break off, or time out, after the headers arrived.
-    signal.throwIfAborted();
-    return { problem: `${final} did not finish: ${reason(error)}` };
-  }
-  if (!bytes) return { problem: `${final} is larger than 5 MB.` };
-  const text = decode(bytes, type);
-
-  if (/html/i.test(type) || (!type && /^\s*<(?:!doctype html|html)/i.test(text)))
-    return readable(text, final);
-  if (/^text\/|json|xml|yaml|toml|javascript/i.test(type))
-    return { title: final, url: final, text };
-  return {
-    problem: `${final} is ${type.split(';')[0] || 'of no stated type'}, which web_fetch cannot read. It reads HTML and text.`,
-  };
-}
-
-async function readable(html: string, url: string): Promise<Page | { problem: string }> {
-  // > Loaded on the first page only, so that every server and session-start hook starts fast.
-  const [{ Defuddle }, { parseHTML }] = await Promise.all([
-    import('defuddle/node'),
-    import('linkedom'),
-  ]);
-  const { document } = parseHTML(html);
-  // > Defuddle resolves links against the document's address, which linkedom does not set.
-  Object.defineProperty(document, 'location', { value: new URL(url), configurable: true });
-  try {
-    // > linkedom builds a DOM of its own, which Defuddle reads like a browser document.
-    const result = await Defuddle(document as unknown as Parameters<typeof Defuddle>[0], url, {
-      markdown: true,
-      removeImages: true,
-      useAsync: false, // < No requests to third-party services.
-    });
-    const text = result.content.trim();
-    if (!text)
-      return {
-        problem: `${url} has no readable text. It may need JavaScript, which web_fetch does not run.`,
-      };
-    return { title: result.title.trim() || url, url, text };
-  } catch (error) {
-    return { problem: `${url} could not be turned into text: ${reason(error)}` };
-  }
-}
-
-async function limited(response: Response): Promise<Uint8Array | undefined> {
-  if (!response.body) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > maxBytes) {
-      await response.body.cancel().catch(() => {});
-      return undefined;
-    }
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
-function decode(bytes: Uint8Array, type: string): string {
-  const charset = /charset="?([^";\s]+)/i.exec(type)?.[1];
-  try {
-    // > Any label the page names; TextDecoder throws for one it does not know.
-    const label = (charset ?? 'utf-8') as ConstructorParameters<typeof TextDecoder>[0];
-    return new TextDecoder(label).decode(bytes);
-  } catch {
-    return new TextDecoder('utf-8').decode(bytes); // < An unknown charset name.
-  }
-}
-
-const reason = (error: unknown) =>
-  error instanceof Error
-    ? ((error.cause as Error | undefined)?.message ?? error.message)
-    : String(error);
 
 // ===============================================================
 // Stored responses
@@ -139,20 +18,35 @@ export interface Stored {
   title: string;
   url?: string;
   text: string;
+  /** The answer to each query of a search, in their order. */
+  parts?: string[];
 }
 
 export interface WebStore {
-  add(kind: 'search' | 'page', title: string, text: string, url?: string): Stored;
+  add(
+    kind: 'search' | 'page',
+    title: string,
+    text: string,
+    more?: { url?: string; parts?: string[] },
+  ): Stored;
   get(id: string): Stored | undefined;
 }
 
+/** One search with its pages can store up to 81 answers. */
+export const KEPT = 200;
+
 /** Keeps the last responses for as long as the server runs. */
-export function createWebStore(limit = 50): WebStore {
+export function createWebStore(limit = KEPT): WebStore {
   const items = new Map<string, Stored>();
   let made = 0;
   return {
-    add(kind, title, text, url) {
-      const item: Stored = { id: `${kind === 'search' ? 's' : 'p'}${++made}`, title, text, url };
+    add(kind, title, text, more) {
+      const item: Stored = {
+        id: `${kind === 'search' ? 's' : 'p'}${++made}`,
+        title,
+        text,
+        ...more,
+      };
       items.set(item.id, item);
       if (items.size > limit) items.delete(items.keys().next().value!);
       return item;
@@ -160,6 +54,8 @@ export function createWebStore(limit = 50): WebStore {
     get: (id) => items.get(id.trim()),
   };
 }
+
+export type FindMode = 'exact' | 'case-insensitive' | 'fuzzy';
 
 const count = (value: number) => value.toLocaleString('en-US');
 const label = ({ id, title, url }: Stored) =>
@@ -183,9 +79,19 @@ export function pageOf(item: Stored, offset = 0, limit = PAGE): string {
 
 /**
  * The lines that hold any of the terms, ignoring case, each with two lines around it and the
- * position where its excerpt starts.
+ * position where its excerpt starts. The other modes are LTCook's and show passages.
  */
-export function findIn(item: Stored, terms: string[], around = 2): string {
+export function findIn(
+  item: Stored,
+  terms: string[],
+  mode: FindMode = 'case-insensitive',
+  around = 2,
+): string {
+  if (mode !== 'case-insensitive') {
+    const { text, matchCount } = findContent(item.text, terms, mode);
+    const matches = matchCount === 1 ? '1 match' : `${count(matchCount)} matches`;
+    return `${label(item)}\n${matches}, ${mode} search.${matchCount ? `\n\n${text}` : ''}`;
+  }
   const lines = item.text.split('\n');
   const starts: number[] = [];
   let position = 0;

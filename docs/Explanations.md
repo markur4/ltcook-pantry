@@ -77,6 +77,7 @@ The build writes four files of the plugin from sources elsewhere in the reposito
 | Built file | Source |
 | --- | --- |
 | `plugin/server/pantry.mjs` | `src/` and the packages it uses |
+| `plugin/server/web.mjs` | `src/web/ltcook/` and the packages it uses |
 | `plugin/skills/glossary/SKILL.md` | [Domain terminology](#domain-terminology) on this page |
 | `plugin/THIRD_PARTY_NOTICES.md` | The licenses of the packages inside the server |
 | `plugin/LICENSE` | `LICENSE` |
@@ -378,19 +379,32 @@ changed and how a parser is kept from harming the server.
 
 ## Web tools and research
 
-Four tools work together on one store of answers inside the server:
+Six tools work together on one store of answers inside the server:
 
 1. `web_search` asks [SearXNG](https://docs.searxng.org), a search engine you run
    yourself that asks many others. Without an address in `PANTRY_SEARXNG_URL`, the first
    search starts it in a container.
-2. `web_fetch` reads a page and turns its HTML into Markdown with
-   [Defuddle](https://github.com/kepano/defuddle).
+2. `web_fetch` reads pages and turns their HTML into Markdown. A page that needs JavaScript
+   or refuses the plain request goes to [Lightpanda](https://lightpanda.io), a small browser
+   without windows. The server runs it in a container that lasts for one page.
 3. `web_content` reads a stored answer on from an offset, or finds words in it.
 4. `web_verify` checks quotes word for word against the stored pages.
+5. `web_code_search` finds code in public repositories through [grep.app](https://grep.app),
+   which others run.
+6. `web_code_fetch` reads a file from GitHub with the GitHub CLI's login.
 
-The store holds the newest 50 answers until the server stops, so a quote can be checked
-only in the session that fetched its page. The server offers the four tools only where an
+Searching and reading is LTCook's code. It runs as a program of its own,
+`plugin/server/web.mjs`, which the server starts with the first call and which gets none of
+the harness's keys. The addresses of pages go to their site and to the browser that reads
+them, Lightpanda on your computer or your own Crawl4AI, never to a reading service of others
+([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)).
+
+The store holds the newest 200 answers until the server stops, so a quote can be checked
+only in the session that fetched its page. The server offers the six tools only where an
 address or a container engine is available.
+
+The skills `web-lookup` and `web-explore` say how to use them: the first for checking one
+known source, the second for a question whose answers are still open.
 
 The subagent `web-researcher` uses these tools to answer one question. It exists because
 a model that cites a page can quote words the page does not contain. The pages it reads

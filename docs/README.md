@@ -64,7 +64,7 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [Worktree tools](Explanations.md#worktrees) | `git_worktree_create` and `git_worktree_remove` in `src/worktree/` | Create and remove a branch's own folder without losing work. |
 | [Worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules) | `pantry.mjs worktree-hook` | Gives Claude Code's own worktrees the rules of the two tools. |
 | [`file_inspect`](Explanations.md#file-inspection) | `src/files/` | Explores large structured files in parts, and returns small ones whole. |
-| [Web tools](Explanations.md#web-tools-and-research) | The four `web_*` tools in `src/web/` | Search, read pages, read on, and check quotes. |
+| [Web tools](Explanations.md#web-tools-and-research) | The six `web_*` tools in `src/web/` | Search, read pages, read on, check quotes, and find public code. |
 | [`web-researcher`](Explanations.md#web-tools-and-research) | `plugin/agents/web-researcher.md` | The Claude Code subagent that answers with checked quotes. |
 | [LTCook](References.md#names-that-mislead) | [LTCook Classic](https://github.com/markur4/LTCook-classic) | The application that the pantry's first parts came from. |
 

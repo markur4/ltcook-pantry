@@ -43,7 +43,9 @@ complete `~/.claude/settings.json`. If you already have one, merge the entries i
       "mcp__plugin_pantry_pantry__web_search",
       "mcp__plugin_pantry_pantry__web_fetch",
       "mcp__plugin_pantry_pantry__web_content",
-      "mcp__plugin_pantry_pantry__web_verify"
+      "mcp__plugin_pantry_pantry__web_verify",
+      "mcp__plugin_pantry_pantry__web_code_search",
+      "mcp__plugin_pantry_pantry__web_code_fetch"
     ]
   },
   "hooks": {

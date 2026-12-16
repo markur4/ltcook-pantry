@@ -44,13 +44,37 @@ leads nowhere come from the pantry's earlier `file_inspect`, which was new code 
 versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect.ts`, and
 `tests/file-inspect-pantry.test.ts` continues its tests. JSONL is new.
 
-`src/web/` is new code. The tool names, the limit of four queries and the stored answers
-that later calls read in parts come from LTCook's `runtime/src/tools/web.ts`, and the
-pinned SearXNG image from its `containers/compose.yaml`. LTCook reaches SearXNG through a
-separate web service. The pantry calls it directly and starts it itself. `src/web/verify.ts`
-and `plugin/agents/web-researcher.md` are new: LTCook has no research subagent.
+`src/web/ltcook/` is LTCook's code from commit `60ea4171`: `runtime/src/tools/web.ts`,
+`web-mcp.mjs` and `searxng.mjs`, with its test `tests/runtime/unit/web-tools.test.ts` as
+`tests/web-ltcook.test.ts`. Commit `fc14883` holds the unchanged copy, so
+`git diff fc14883 -- src/web/ltcook` shows every change since. The pantry changed this:
 
-`plugin/server/pantry.mjs` and `plugin/server/inspect-worker.mjs` contain npm packages. `bun run build` takes the list of
-packages from the bundler and their license texts from `node_modules/`, and writes both
+- `web.ts` takes addresses and tokens from its caller instead of LTCook's configuration, and
+  writes the settings that LTCook's `src/ltcook/config/pi_config.py` wrote. It left out the
+  registration as LTCook tools.
+- The program can return whole pages, and answers of newer SearXNG versions are read. A
+  language can be set, and SafeSearch is then off, as in the pantry's earlier search.
+- The test calls the service directly. Its case on LTCook's tool catalog is left out, because
+  the pantry has no such catalog.
+
+The pinned SearXNG image comes from LTCook's `containers/compose.yaml`.
+`src/web/lightpanda.ts` and `src/web/browser.ts` are new. They run Lightpanda (AGPL-3.0)
+unmodified from its official image, so the plugin contains nothing of it.
+`patches/pi-web-access@0.47.0.patch` changes how that package (MIT) completes links, and
+makes a page with fewer than 20 words from the browser an error. A page of which only its
+declared links could be read is an error too.
+
+`src/web/public-code/client.ts` is a copy from `@nicknisi/pi-codesearch` 0.3.4 (MIT), which
+LTCook used. Its licenses lie beside it. `tests/web-public-code.test.ts` is the package's
+test without the case on cutting long answers, because the pantry stores them.
+
+The skills `web-lookup` and `web-explore` and `evals/web-search-engine-mix.ts` come from
+LTCook's `runtime/resources/` and `evals/`. `src/web/verify.ts` and
+`plugin/agents/web-researcher.md` are new: LTCook has no research subagent.
+
+The three programs in `plugin/server/` contain npm packages. `bun run build` takes the list
+of packages from the bundler and their license texts from `node_modules/`, and writes both
 to `plugin/THIRD_PARTY_NOTICES.md`. The package saxes ships no license text, so
 `src/files/inspect/saxes-license.txt` holds the one from its repository at `v6.0.0`.
+`src/web/boolbase-license.txt` does the same for boolbase 1.0.0, with the text of its version
+2.0.0.

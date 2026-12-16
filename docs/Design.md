@@ -670,6 +670,11 @@ place in the pantry are in the
 
 ### Search the web through a SearXNG container that the server starts
 
+> [!NOTE]
+> Since 0.25.0, LTCook's code searches and reads, and it replaced Defuddle and the
+> pantry's own reader ([decision](#use-ltcooks-web-code-in-place-of-a-rewrite)). The container
+> and its start are as decided here.
+
 - **Context:** LTCook's web tools need LTCook's services and its secret store. In their
   test, each side won one of two questions against Claude Code's WebSearch, and LTCook's
   answer to the first came as a German page
@@ -704,6 +709,95 @@ place in the pantry are in the
   repository without its README: 279,414 characters of HTML with the file list only. Tables
   with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
   container until the next search.
+
+### Use LTCook's web code in place of a rewrite
+
+- **Context:** the web tools of version 0.15.0 were new code. They lacked features that
+  LTCook had: filters by age and site, reading the sources with the search, several pages per
+  call, raw mode, exact and fuzzy search, GitHub repositories and issues, the block on private
+  addresses, and Crawl4AI for pages that need JavaScript. The pull request listed none of
+  these losses. The owner asked for LTCook's own code instead.
+- **Decision:** copy LTCook's `web.ts`, `web-mcp.mjs` and `searxng.mjs` with their tests, and
+  change only what ties them to LTCook. They use `pi-web-access`. The pantry keeps its tool
+  names, the ids such as `p2`, `web_verify`, the language setting and the start of SearXNG.
+- **Why a second program:** LTCook runs this code apart from the harness, with a short list of
+  environment variables, so that no key reaches it. The pantry keeps that. The program also
+  keeps 4.7 MB out of the server, which starts for every session.
+- **Which browser reads a page:** version 0.25.0 built its own Crawl4AI image. Lightpanda
+  replaced it in 0.26.0 ([decision](#read-pages-that-need-javascript-with-lightpanda)).
+- **Changed against LTCook:** a page shows 6,000 characters at first instead of 30,000,
+  answers are text instead of JSON, and results are in English unless the call says
+  otherwise. Each page has its own id instead of an index. Videos on YouTube are read as
+  plain pages: LTCook tried a Google login that its program never had. The program names
+  itself `ltcook-pantry` to sites, because the package's default names OpenAI and xAI.
+- **Changed against version 0.24.0:** private addresses are refused unless
+  `PANTRY_WEB_ALLOW_RANGES` allows them. The reasons of failed engines are LTCook's classes,
+  such as `blocked`, instead of the engine's words.
+- **Not brought back, open for the owner:** LTCook could also pass on the hosted service
+  Context7, which was off by default, and the browser control `agent-browser`. Its settings for
+  running its own services are gone too: the path of podman, a podman machine or connection, the
+  compose file and its program, and a tunnel through Paseo. A service somewhere else is named by
+  its address, in `PANTRY_SEARXNG_URL` or `PANTRY_CRAWL4AI_URL`. Its commands
+  `ltcook services start`, `stop`, `status` and `logs` are podman commands in the
+  [guide](How-To-User-Guides.md#look-after-the-containers).
+- **Limits:** the new version is not compared with Claude Code's own tools, and the numbers of `web-researcher`
+  come from the earlier one. grep.app answered 2 of 5 trial searches with a timeout, and one
+  of these a moment later.
+
+### Read pages that need JavaScript with Lightpanda
+
+- **Context:** plain HTTP misses the text of many pages. Version 0.25.0 read them with a
+  Crawl4AI image that it built on the user's computer: 893 MB on disk, about a minute to build,
+  and a container that kept running with about 500 MB of memory. The owner asked for something
+  smaller, for a comparison of the programs that can do this, and for a decision.
+- **Decision:** read such pages with [Lightpanda](https://lightpanda.io) 1.0.9, a browser without
+  windows that does not build on Chromium. Its official image is a download of 60 MB and takes
+  160 MB on disk. Every page gets a container of its own that is gone afterwards.
+  `PANTRY_CRAWL4AI_URL` still names a Crawl4AI of your own, which then takes its place.
+- **Measured on 2026-12-16:** 64 public pages, read twice by each program: documentation,
+  package registries, forums, news, status pages and public offices. A read counts when it
+  holds at least 80 % of the text on which two different browsers agreed.
+
+  | Program | Complete reads of 128 | Median time | What it needs |
+  | --- | --- | --- | --- |
+  | Plain HTTP | 70 | 0.3 s | Nothing |
+  | **Lightpanda 1.0.9** | 115 | 2.4 s | Official image, 60 MB to download |
+  | Moli 1.1.32 | 125 | 3.0 s | No image. The pantry would build and publish one |
+  | Crawl4AI 0.9.6, waiting three seconds more | 119 | 4.1 s | An image of 893 MB, built by the pantry |
+  | Chrome Headless Shell | 106 | 1.3 s | An image of its own, with Chromium's updates |
+  | Obscura | 104 | 4.8 s | Official image, 100 MB to download |
+
+- **Why Lightpanda:** it read nearly as many pages as the Crawl4AI image, in less time and from
+  the smallest image. Six of its 13 misses came from three sites that refuse its name: arXiv,
+  Codeberg and dev.to. They let the name `ltcook-pantry` in, which the pantry uses.
+- **Why not Moli, which read the most:** it was four months old, had 1,220 open issues and no
+  container image. The pantry would have to build one, publish it and follow its security fixes.
+  It is the first one to try again when that changes.
+- **Why a container for each page:** a page runs the code of strangers. A container of its own
+  adds 0.6 seconds, keeps nothing for the next page, and needs no memory between pages. It may
+  not write to its disk, has no privileges and at most 512 MB of memory. Seven heavy pages needed
+  42 to 179 MB each. At most four are read at once, and others wait for their turn.
+- **Why the browser keeps out of your network:** a public page can send a browser on to a
+  private address. Lightpanda refuses these. Tried were the address itself, a name that leads
+  to one, its IPv6 form, `fetch`, a script that changes the page, and a redirect: none arrived.
+  `PANTRY_WEB_ALLOW_RANGES` opens the same ranges for the browser and for plain HTTP.
+- **Why it waits until the network is quiet:** that gave the same text in both rounds. Two
+  faster settings lost text. Waiting for every timer took 12.6 seconds a page, so only a page
+  that shows fewer than 500 characters within ten seconds gets that. The Crawl4AI image waited
+  until the text stopped growing, and Lightpanda has no such setting.
+- **Why `rendered`:** on 13 of the 64 pages, plain HTTP found some text and reported no error,
+  but 44 % to 97 % of the words that the browser shows were missing. The program cannot know
+  that, but an agent that misses something can, and then asks the browser at once.
+- **Why the server answers in Crawl4AI's format:** LTCook's program and `pi-web-access` already
+  know it, so both stay as they are. The address is on `127.0.0.1` under a random port, and only
+  the web program gets its token.
+- **Lost against 0.25.0:** Chromium itself. Of the 64 pages, `observablehq.com` let Chromium in
+  and keeps Lightpanda out with a check for bots. `leetcode.com` did so in one later run. A
+  page that uses a feature that Lightpanda lacks can stay incomplete. For such pages, you can
+  name a Crawl4AI of your own.
+- **Limits:** Lightpanda sends its makers usage data unless it is told not to, and the pantry
+  tells it. It is under AGPL-3.0 and runs unmodified from its own image, so nothing of it is in
+  the plugin.
 
 ### Answer research questions with a subagent that checks its quotes
 

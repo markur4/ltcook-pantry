@@ -93,6 +93,22 @@
   worktrees that changed last with their last commit and uncommitted files, the three open
   pull requests that were updated last, and up to six other busy Claude Code sessions. The
   hook fetches first, with the GitHub CLI's login.
+- The web tools run LTCook's own code and can do what it could
+  ([decision](docs/Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). `web_search` takes
+  `recencyFilter`, `domainFilter` and `includeContent`. `web_fetch` takes up to five `urls`,
+  `mode: "raw"` and `findMode`, and reads GitHub repositories, issues and pull requests.
+  `web_content` takes `queryIndex` and `findMode`.
+- `web_fetch` reads pages that need JavaScript with Lightpanda, a small browser. Its image is a
+  download of 60 MB, each page gets a container of its own, and nothing runs between pages. On
+  64 test pages it read nearly as many as the Crawl4AI image of 0.25.0, and faster
+  ([decision](docs/Design.md#read-pages-that-need-javascript-with-lightpanda)). It replaces that
+  image of 893 MB, and removes that container and image when
+  it is downloaded. `PANTRY_CRAWL4AI_URL` names a Crawl4AI of your own, or turns the browser off.
+- `web_fetch` takes `mode: "rendered"`, which reads a page in the browser at once. Use it when a
+  page came back with only a part of its text.
+- `web_code_search` finds code in public repositories through grep.app, and `web_code_fetch`
+  reads a file from GitHub. `PANTRY_PUBLIC_CODE_SEARCH=off` removes both.
+- The skills `web-lookup` and `web-explore`, which were LTCook's.
 
 ### 🛠️ Changed
 
@@ -100,6 +116,12 @@
   without an alias. It keeps the inputs and the list, and adds the other parts of the
   overview. The documents say "dev routines" in place of "dev workflows". A permission rule
   that names an old tool needs the new name.
+- The tools need Node.js 22.19 or newer.
+- A search names failed engines by class, such as `blocked` or `rate limited`, and sends a
+  query again to other engines when the failed ones left no results. Snippets are no longer
+  cut at 300 characters.
+- The server keeps the newest 200 web answers instead of 50, and `web_content` returns up to
+  100,000 characters instead of 40,000.
 - **Breaking:** 💥 The Git tools now start with `git_`, without an alias. `deliver_status`,
   `deliver_commit`, `deliver_push`, `deliver_pr`, `deliver_comment` and `deliver_merge`
   are now `git_deliver_status` and so on. `worktree_create` and `worktree_remove` are now
@@ -158,6 +180,10 @@
 
 ### 🐛 Fixed
 
+- `web_fetch` reads a page that needs JavaScript with the browser also when the page
+  declares links, such as to its `llms.txt`. The first such page of a session came back
+  with these links alone and counted as read. Short and incomplete pages with such links get
+  the browser too, as those without links did.
 - The dev routine list shows a recipe in a `just` module by its complete name, such
   as `data weigh`. It showed `weigh` indented below `data:`, and agents called
   `just weigh`, which fails.
@@ -208,6 +234,10 @@
   `justfile` out without a word, as if there were none.
 
 ### 🔒 Security
+
+- `web_fetch` refuses private addresses such as `127.0.0.1`, so that a web page cannot lead an
+  agent to a service in your network. `PANTRY_WEB_ALLOW_RANGES` allows ranges.
+- Searching and reading run in a program that gets none of the harness's keys.
 
 - On Windows, the pantry no longer starts a program that lies in the opened
   repository. A `just.exe` there ran when a session started, and a `git.exe` or

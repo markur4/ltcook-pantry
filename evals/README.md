@@ -37,6 +37,11 @@ The runs grant `WebSearch`, `WebFetch` and the pantry's web tools. The web cases
 the pantry's server starts when no address is set. Their answers were checked on their
 pages on 2026-12-15; a page that changes can make a case wrong.
 
+`bun evals/web-search-engine-mix.ts` compares three mixes of search engines on six
+questions and calls no model. It asks the pantry's SearXNG, or the address you name. On
+2026-12-16 DuckDuckGo and Brave refused every question. The default mix still found the
+wanted source for 4 of 6 questions, and so did Google with Brave.
+
 A hidden dev routine writes its file in a format that an agent cannot know without
 reading the script. A correct file therefore shows that the agent used the routine's
 output. An agent that reads the script can copy its format, so the `ran-the-dev-routine`
