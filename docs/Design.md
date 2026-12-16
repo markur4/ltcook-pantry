@@ -1315,7 +1315,7 @@ place in the pantry are in the
   Claude Code and Codex install only `plugin/`, so an agent in another repository never
   sees `docs/`.
 - **Decision:** [Domain terminology](Explanations.md#domain-terminology) in
-  `docs/Explanations.md` is the only definition of the seven work terms, from Design to
+  `docs/Explanations.md` is the only definition of the work terms, from Design to
   Action. The build writes the skill `glossary` from that section, and a test fails while
   the two differ. The three methods link to the skill. Instructions outside the pantry
   should name it and keep no copy. The
@@ -1334,6 +1334,35 @@ place in the pantry are in the
   replaces copies of the same table and is not meant to make an agent faster.
 - **Trade-offs:** The skill's description enters every session. The definitions themselves
   are seen only when an agent opens the skill, so instructions have to say when to read it.
+
+### Name the whole work, and size the Passes in it
+
+- **Context:** Plans with several Passes opened many pull requests, and nothing on GitHub showed
+  which Plan they belong to. There was no term for the work from approval to its end. A Pass had
+  no size, and the Plan skill allowed a split whenever parts "can be integrated independently",
+  which is almost always true. The effort labels said only how well issues can be batched.
+- **Decision:** The glossary defines **Job**, describes Pass and Task by what separates them, names
+  three reasons to split a Pass, explains the labels `effort/E1` to `effort/E3` by these terms, and
+  sets the form of titles such as `[Plan #84 | Pass 2 of 4]`. A Plan with several Passes has an
+  issue, whose number stands in the titles and which lists its pull requests.
+- **Rationale:** The number in "Pass 2 of 4" means something only when the size of a Pass is clear.
+  The title names the Plan and not the Job, because a second Job can finish the Plan of a failed one.
+  The labels and titles stand next to the terms they use, where every harness and every repository
+  can reach them.
+- **Alternatives for Job:** _Turn_ means a whole request in Codex and one round of a loop in Claude's
+  Agent SDK. _Run_ is a common verb. _Plan_ is the document, not the work. _Mission_ is free, but
+  the author prefers an everyday word.
+- **Alternatives for the titles:** One pull request for a whole Plan, with each Pass merged as a part.
+  GitHub merges a pull request only as a whole. Its stacked pull requests need force-pushes.
+- **Evidence:** A fresh Claude Haiku labelled 29 open issues of six repositories by the new text alone,
+  without seeing the old labels, and wrote three titles. With a draft it was sure about 11 labels, with
+  the corrected text about 17. All titles had the agreed form both times. "Not worth merging
+  alone" was dropped as the meaning of E3, because it fitted none of five small issues: even a tiny
+  fix is useful by itself.
+- **Limits:** One small model and 29 issues show unclear sentences, not how well agents follow the rules
+  in daily work. Four sentences were corrected after the last test. No tool checks a title.
+- **Trade-offs:** The skill grew from 2,000 to about 5,300 characters. "Small" and "clear" remain a
+  judgment.
 
 ### Follow buildben's documentation structure
 

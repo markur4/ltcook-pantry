@@ -6,9 +6,9 @@ part, because it says what belongs here and what was already decided against.
 
 ## Work terms
 
-Design, Plan, Pass-Preparation, Pass, Task, Step and Action have fixed meanings. The
+Design, Plan, Pass-Preparation, Job, Pass, Task, Step and Action have fixed meanings. The
 `pantry:glossary` skill defines them. Read it before you plan, assign, review or report
-work. Without the plugin, read its source,
+work, and before you open an issue or a pull request. Without the plugin, read its source,
 [Domain terminology](docs/Explanations.md#domain-terminology).
 
 - **Change a term only in `docs/Explanations.md`**, then run `bun run build`. Never edit

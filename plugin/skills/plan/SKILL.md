@@ -21,7 +21,8 @@ or conditional, so a small change produces a short Plan.
 - Write `Repository default` with a link where the repository's contribution
   rules already decide a delivery item. Describe the item yourself only where
   the Plan deviates from those rules or they leave a choice open.
-- Use one Pass unless parts of the change can be integrated independently.
+- Start with one Pass. The [glossary](../glossary/SKILL.md#choose-the-size-of-a-pass) says
+  when to split it, and how its issues and pull requests are named.
 - Combine work that shares an owner and an expected result into one Task.
 
 ## Start from the Design
@@ -69,6 +70,7 @@ the candidate checks that both texts are there.
     - Double-check that the discussion, Design, and actual code are in sync. Pull relevant information into context.
     - If the checkout is outdated, record the required synchronization. Synchronize through an authorized preparation or execution step under the active native permissions.
     - Inspect relevant source code, existing tests, documentation, dependencies, and project policies.
+    - Search the open issues for work on the same files. Include small ones whose solution is clear as Tasks, and name the others.
 2. _Identify_ the gaps, meaning every unresolved decision that matters for the user's intent.
 3. _Settle_ each gap by the first route that applies:
     - Look it up in the user's request, the code, documentation, earlier decisions and repository policy.

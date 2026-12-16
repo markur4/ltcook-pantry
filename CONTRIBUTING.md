@@ -112,7 +112,7 @@ An issue that was triaged has one label of each kind, and its backlog entry repe
 | Kind | Labels |
 | --- | --- |
 | Priority | `priority/P1` as soon as possible, `priority/P2` before the next milestone, `priority/P3` later |
-| Effort | `effort/E1` deserves its own Pass, `effort/E2` fits with a few others, `effort/E3` fits with many others |
+| Effort | `effort/E1`, `effort/E2`, `effort/E3`. **E1** needs several Passes. **E2** needs one Pass of its own. **E3** is small and clear and joins a related Pass. The [pantry's glossary](docs/Explanations.md#issues-and-pull-requests) says how to choose. |
 | Type | `type/bug`, `type/bug-risk`, `type/feature`, `type/code-smell`, `type/docs-drift`, `type/tooling`, `type/security`, `type/question` |
 
 Three more labels are independent of these: `accepted` marks selected work, `needs info` a
