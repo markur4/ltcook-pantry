@@ -857,9 +857,35 @@ place in the pantry are in the
   ([results](../evals/RESULTS.md#file_inspect-in-auto-mode-2026-12-16)).
 - **Agreed by the owner** on 2026-12-16.
 
+### Search and read several files with one call of `file_inspect`
+
+- **Context:** Agents that know which files matter search them with one `grep` pattern for each and then read around the matches with
+  `sed -n`. Opus 5.5 did so in 6 steps and did not touch `file_inspect`. The tool refused a search in Markdown and in a
+  `justfile`. The owner asked for a tool that leaves agents no reason to go elsewhere.
+- **Decision:** `match` is a search in code, documents, other text and folders. It returns every line that matches, and the whole
+  function or section around it while there is room. When there is not, the lines stay, and at last their numbers, so the
+  answer never hides a match.
+- **The short form** `path:name`, `path:10-40`, `path#Section` and `path?pattern` names the part of each file in a list. It is shorter
+  than an object for each file, and agents know most of it from error messages and links. A file whose name
+  holds such a character is found first.
+- **`question`** ranks the functions and sections of the named files by shared words, as `code_trace` does without its model. It is
+  for an agent that knows the files and no pattern.
+- **No options of ripgrep.** The pantry searches with RE2 itself. Some options of ripgrep start programs, and ripgrep is
+  not installed everywhere. The search ignores case, because agents mix `TTL` and `expire` in one pattern.
+- **The border to `code_trace`:** It follows a name through the whole repository. `file_inspect` works in the files and folders
+  that the agent names.
+- **The name stays.** `file_grep` was considered. It fits the search only, and not opening files, listing functions or
+  reading data.
+- **The hint** after a shell command gives the fitting call once in a session. The hook starts only after a search and after `wc`,
+  because it takes about 0.2 seconds each time.
+- **What changed:** `match` in code and folders listed only declarations. With `mode: "structure"` it still does.
+- **Evidence:** Opus 5.5 used the tool in 5 of 5 runs and needed about 4 steps in place of 6. Haiku 5.5 used it in 9 of 14. The
+  hint was followed in 1 of 6 runs ([results](../evals/RESULTS.md#file_inspect-for-several-files-2026-12-17)).
+- **Agreed by the owner** on 2026-12-17.
+
 ### Make `file_inspect` the first look at a file
 
-- **Context:** In auto mode, agents read named files with `cat` and `sed`, and not with `file_inspect`. A draft that reads
+- **Context:** In auto mode, agents read named files with `cat` and `sed`, and not with `file_inspect`. A first draft that reads
   several files in one call, and a command for the shell, changed nothing
   ([issue 86](https://github.com/markur4/ltcook-pantry/issues/86)). But an agent does not know how long a file is before it opens
   it, and many began with `wc -l`. The owner saw that the tool can answer this question.

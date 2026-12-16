@@ -149,8 +149,8 @@ finds the skills through the `pi` entry of `package.json`.
 - **MCP server:** A harness starts it without arguments. It speaks MCP over standard
   input and output, offers the pantry's tools, and tells the model in a few lines when
   to use each tool family. Inside WSL, the first line says so.
-- **After a search:** With `search-hint` it answers Claude Code's hook after a search, with one line about
-  `code_trace` or with nothing.
+- **After a search:** With `search-hint` it answers Claude Code's hook after a search or `wc` in the shell, with one line about
+  `code_trace` or `file_inspect`, or with nothing.
 - **Session start:** With `session-start` it prints the
   [repository overview](#repository-overview) and the [repository state](#repository-state),
   and ends.
@@ -444,7 +444,20 @@ the file. With `names`, the tool returns single functions, and with `around` the
 holds a line. A folder gives the same list for all of its files.
 
 So an agent can open any file this way without knowing how long it is. Text that is neither code nor data, such as a
-`justfile`, comes back with line numbers as far as it fits, and `lines` reads on. Such text takes no `names`, `around`, `match` or `mode: "structure"`, and the answer says so.
+`justfile`, comes back with line numbers as far as it fits, and `lines` reads on. Such text takes no `names`, `around` or `mode: "structure"`, and the answer says so.
+
+### Search
+
+`match` searches code, documents, other text and folders for a regular expression. Every line that matches is in the
+answer, marked with `>`. An agent mostly has to read around a match, so the whole function or section comes with it
+while there is room, the parts with the most different matches first. In a file that has no functions, such as a `justfile`,
+it is the recipe or the paragraph. A part that holds only a few of the searched words comes back as its lines
+alone. When the lines do not fit either, the answer lists their numbers.
+
+With `question` in place of a pattern, the tool ranks the functions and sections of the named files by the words that
+they share with the question. It knows no meaning, so a question with other words than the file finds little.
+
+In a folder, files that hold secrets and files that a program wrote are not searched. The answer counts them.
 
 JavaScript, TypeScript and Python are read by a parser. Other languages are read by
 the words that start a declaration and by the indentation, which is less exact, and the answer

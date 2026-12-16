@@ -17,6 +17,27 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.38.0] - 2026-12-17
+
+### ✨ Added
+
+- `file_inspect` searches. `match` takes a regular expression for code, Markdown, other text and folders, and returns every
+  line that matches. While there is room, the whole function or section around a match comes with it, so no second
+  call has to read it.
+- One call of `file_inspect` takes up to 12 files, and each can name its part, as in
+  `["justfile?retry|sleep", "src/order.ts:save", "src/cli.py:40-80", "docs/guide.md#Setup"]`.
+- `question` in `file_inspect` returns the functions and sections of the named files that share the most words with a
+  question.
+- After a search in a file or `wc` over several files in the shell, Claude Code's hook gives the fitting call of `file_inspect`,
+  once in a session. In a small test, the agent followed this hint in 1 of 6 runs.
+
+### 🛠️ Changed
+
+- In code and folders, `match` searches all lines. Before, it listed only declarations, which `match` together with
+  `mode: "structure"` still does.
+- In a small test with questions about several files, Opus 5.5 used `file_inspect` in 5 of 5 runs, and Haiku 5.5 in 9 of 14.
+  With version 0.36.0, none of 5 runs did. Opus needed about 4 steps in place of 6. The cost stayed about the same.
+
 ## [0.37.0] - 2026-12-17
 
 ### 🛠️ Changed

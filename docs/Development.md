@@ -139,7 +139,9 @@ plugin/                      What a harness installs
     ├── web-lookup/, web-explore/  Check one source, or compare several
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
-├── tools/tool.ts            Harness-neutral shape of a tool
+├── tools/
+│   ├── tool.ts              Harness-neutral shape of a tool
+│   └── once.ts              What the hooks share that add one line once in a session
 ├── place/
 │   ├── run.ts               Runs programs here or inside WSL, with the user's PATH
 │   ├── root.ts              Finds the root of the checkout around a folder
@@ -170,6 +172,8 @@ src/
 ├── files/
 │   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
 │   ├── code.ts              Its answers about source files and folders
+│   ├── search.ts            Its search and its answers to a question
+│   ├── hint.ts              The line after a shell command over files
 │   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
 ├── code/
 │   ├── repository.ts        Finds lines with `git grep`, reads files and keeps them while unchanged

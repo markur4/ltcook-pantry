@@ -64,11 +64,11 @@ keeps deferred work at the end. Follow the
 
 ## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
 
-- **Problem:** Since version 0.36.0, agents open a long file with `file_inspect`, in a test with few runs. Opus 5.5 then read
-  the functions with `sed`, which shows no line numbers. Haiku 5.5 still searched for the declarations of a
-  folder again in 8 of 8 runs.
-- **Expected outcome:** Agents read the functions that they need from the list with the same tool, and do not search again after
-  it. Real sessions show that they choose the tool for long files.
+- **Problem:** Since version 0.38.0, one call of `file_inspect` searches and reads several files. In a small test, Opus 5.5 used it
+  in 5 of 5 runs and Haiku 5.5 in 9 of 14. Haiku followed the hint after a shell command in only 1 of 6 runs, and
+  it searched for the declarations of a folder again in 8 of 8 older runs. Nobody has counted real sessions yet.
+- **Expected outcome:** Real sessions show that agents choose the tool for files that they can name, and do not search again after
+  its answer.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/86
 
 <a id="issue-84"></a>
