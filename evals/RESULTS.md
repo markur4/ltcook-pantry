@@ -17,7 +17,7 @@ answer names it.
 | The same without that limit, 289 renames | 1,361 of 2,025 | 1,812 of 2,025 |
 | Characters of the answer, median of the 155 | 1,070 | 2,619 |
 | Characters for 300 ordinary functions and classes, median | 826 | 990 |
-| The same, mean | 1,223 | 1,597 |
+| The same, mean | 1,223 | 1,598 |
 | The same, nine of ten are shorter than | 2,281 | 3,884 |
 
 - **Nothing got lost in the ordinary answers.** The lists of definition, callers, uses and tests are the same in

@@ -748,23 +748,22 @@ place in the pantry are in the
 | Longer names, counted | Each line in its group, and counted too where the text does not fit |
 | Files that import the name, above six only their number | All of them, or as many as `limit` says |
 | Web addresses, with their lines | Only counted, unless nothing else has the name |
-| Other spellings in lock files, with their lines | Only counted. Those in other generated files are listed as before |
+| Other spellings in lock files, with their lines | Only counted while the text of the other lines fits. Those in other generated files are listed as before |
 | `pylock.toml`, read like a file that a person wrote | Only counted, like other lock files |
 | Longer words that merely contain the name, as `resorted` contains `sort`, counted | The same |
 
   Where the groups do not fit even with line numbers alone, the answer lists or counts these places as
   before. If some have another spelling or a longer name, it says that there are too many to show. The first line of an
   answer counts these.
-- **Files that may hold secrets:** an answer says no more about them than before: the lines with the name in another
-  spelling, never their text, and for an everyday word only how many there are.
-
+- **Files that may hold secrets:** an answer says no more about them than before: the spelling and the line number,
+  and nothing else of the line. For an everyday word it only counts them together with the other files.
 - **Only counted:** web addresses, because a rename changed 7 of 133, and lock files, because it changed none of 2,362. Links
   to headings are listed, because a third of them changed.
 - **Evidence:** In the same 155 renames, the answer now names 956 of the 975 files. For 300 ordinary functions and
   classes, the parts on definition, callers, uses and tests are the same as before, and no file is missing that stood
   there ([results](../evals/RESULTS.md#every-place-of-a-name-2026-12-16)).
 - **Trade-off:** For an ordinary function or class, the median answer grows from 826 to 990 characters, and the
-  mean from 1,223 to 1,597.
+  mean from 1,223 to 1,598.
 - **Limits:** A frequent name in many files is still only counted, and then the agent has to ask for
   one folder. A capital letter inside a word is no sure sign of a symbol, so a name such as
   `JavaScript` counts as prose unless it has backticks. No agent has used the new answer, so it is open whether renames get better.
