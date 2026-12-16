@@ -543,10 +543,7 @@ export function codeOf(
   for (const { file, block } of targets) {
     const code = places.code(file);
     if (!code || left < 300) break;
-    // > Files that often hold secrets show their line numbers only, as `mentions` does.
-    const text = holdsSecrets(file)
-      ? `${file}:${spanOf(block)} ${block.path}: hidden, because the file may hold secrets`
-      : blockText({ file, text: places.textOf(file), code }, block, left);
+    const text = blockText({ file, text: places.textOf(file), code }, block, left);
     shown.push(text);
     left -= text.length;
   }

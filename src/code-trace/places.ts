@@ -1,7 +1,13 @@
 /** Finds every place of a name, and tells which of them belong to which declaration. */
 import { posix } from 'node:path';
 import { blockAt, languageOf, lineCounter, type Block, type Code } from '../code/code.js';
-import { isGenerated, isTest, type CodeReader, type Source } from '../code/repository.js';
+import {
+  holdsSecrets,
+  isGenerated,
+  isTest,
+  type CodeReader,
+  type Source,
+} from '../code/repository.js';
 import { Packages } from './packages.js';
 import { Resolver, sameTarget, type Target } from './resolve.js';
 
@@ -74,9 +80,10 @@ export class Places {
     );
   }
 
+  /** The structure of a file. Nothing for one that may hold secrets, as `const key = '…'` shows one. */
   code(file: string): Code | undefined {
     const source = this.byFile.get(file);
-    return source && this.reader.read(this.checkout, source);
+    return source && !holdsSecrets(file) ? this.reader.read(this.checkout, source) : undefined;
   }
 
   textOf(file: string): string {

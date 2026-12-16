@@ -327,15 +327,35 @@ test('a secret is never shown, and packages and submodules are named as such', a
   const { write, ask } = traced({ colgrep: false });
   write('src/oven.ts', 'export function token() {}\n');
   write('.env', 'KEY=tokenabc123\nOTHER=token\n');
-  write('config/.env.local.ts', "export function token() {\n  return 'abc123';\n}\n");
+  write(
+    'config/.env.local.ts',
+    "import { token } from '../src/oven.js';\nexport const pan = 'abc123';\n" +
+      "export function boil() {\n  token(pan, 'abc123');\n}\n",
+  );
+  write('config/.npmrc', 'pan=abc123\n');
+  write(
+    'src/cook.ts',
+    "import { pan } from '../config/.env.local.js';\nexport const cook = () => pan;\n",
+  );
   write('dist/oven.js', 'token();\n');
   write('.gitmodules', '[submodule "pan"]\n');
   const answer = await ask({ names: ['token'] });
   expect(answer).not.toContain('abc123');
-  expect(answer).toContain('token: hidden, because the file may hold secrets');
   expect(answer).toContain('in generated files or data: dist/oven.js 1 line');
   expect(answer).toContain('Submodules are not read.');
   expect(answer).toContain('.env:2');
+
+  for (const asked of [
+    { names: ['pan', 'boil', 'OTHER', 'cook'], code: 'callers', steps: 4 },
+    { names: ['cook'], follow: 'calls', steps: 4 },
+    { names: ['boil'], to: 'token' },
+    { names: ['config/.env.local.ts', '.env', '.npmrc', 'src/cook.ts'] },
+    { names: ['pan'], question: 'Which pan is used to boil?' },
+    { question: 'OTHER token pan boil' },
+    { lines: ['pan|token|boil|OTHER'] },
+  ])
+    expect(await ask(asked)).not.toContain('abc123');
+  expect(await ask({ names: ['pan'] })).toContain('config/.env.local.ts:2');
 
   // > The answer must be the same for a right guess and a wrong one.
   write('.env', 'KEY=gratinabc-123\n');

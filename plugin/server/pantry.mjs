@@ -35565,7 +35565,7 @@ function codeOf(places, targets, most, total = targets.length) {
     const code = places.code(file);
     if (!code || left < 300)
       break;
-    const text = holdsSecrets(file) ? `${file}:${spanOf(block)} ${block.path}: hidden, because the file may hold secrets` : blockText({ file, text: places.textOf(file), code }, block, left);
+    const text = blockText({ file, text: places.textOf(file), code }, block, left);
     shown.push(text);
     left -= text.length;
   }
@@ -35963,7 +35963,7 @@ class Places {
   }
   code(file) {
     const source = this.byFile.get(file);
-    return source && this.reader.read(this.checkout, source);
+    return source && !holdsSecrets(file) ? this.reader.read(this.checkout, source) : undefined;
   }
   textOf(file) {
     return this.byFile.get(file)?.text ?? "";
