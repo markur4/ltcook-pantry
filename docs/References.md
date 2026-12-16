@@ -132,7 +132,7 @@ the `PATH` that Windows gives it.
 | Part | Claude Code | Codex | Pi |
 | --- | --- | --- | --- |
 | `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
-| Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | Tried with `git_deliver_status` and `dev_routines_list`, the forerunner of `repo_env_overview` | No |
+| Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | All are offered. Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
 | Repository overview and state at session start | Yes | Not tested. Codex runs a plugin's hooks only after you trust them with `/hooks`. | No |
 | A first line in the server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |
 | `web-researcher` subagent | Yes | No | No |

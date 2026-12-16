@@ -170,8 +170,7 @@ codex plugin add pantry@ltcook-pantry
 
 These commands were tested with Codex 0.171 on Linux, including an update from 0.13.0 to
 0.14.0. The tools work on the project that the Codex session has open. This was tried with
-`git_deliver_status` and `dev_routines_list`, which `repo_env_overview` has replaced, and not
-yet with a tool that changes something.
+`git_deliver_status` and `repo_env_overview`, and on Windows with `git_worktree_remove`.
 
 ## Install it in Pi
 

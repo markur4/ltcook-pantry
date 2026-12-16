@@ -6,6 +6,7 @@
   - [Set up development](#set-up-development)
   - [Run checks](#run-checks)
   - [Check the packaging](#check-the-packaging)
+  - [Check the plugin in Codex](#check-the-plugin-in-codex)
   - [Try a checkout](#try-a-checkout)
   - [Repository layout](#repository-layout)
 - [Change a part](#change-a-part)
@@ -79,6 +80,32 @@ uvx check-jsonschema --schemafile https://agent-plugins.org/schemas/1.0.0/mcp.sc
 > such as `.gitmodules`, `.npmrc`, `bunfig.toml`, `package-lock.json`, `yarn.lock` and
 > several `.env` files. That is why the checks above start from an empty folder. If you find
 > such files in the checkout, do not commit them, and delete the ones that are empty.
+
+## Check the plugin in Codex
+
+```shell
+just check-codex
+```
+
+This installs the plugin of your checkout in an empty, temporary Codex home, so your own Codex
+stays as it is. It needs no login and no internet, calls no model and takes a few seconds. It
+checks two things:
+
+- **Codex offers every skill and every tool** of the plugin.
+- **A tool works in the project that Codex has open**, although the call names no `checkout`.
+
+Inside WSL, the command runs twice: with the `codex` on your `PATH`, and with the Codex app on
+Windows. The second run also opens a project on a Windows drive that is named through WSL, and
+one inside WSL. It needs the Codex app, Node.js and `just` on Windows. Without them, run only
+the first part with `node tests/codex-check.ts`.
+
+The check does not show whether a model chooses the right tool, and it calls no tool that
+changes something.
+
+> [!NOTE]
+> A failure can also come from an update of Codex, because its app server is experimental. The
+> output names the version of Codex. [Design](Design.md#check-the-plugin-in-a-real-codex-without-a-model)
+> says why the check is not part of `bun test`.
 
 ## Try a checkout
 
@@ -179,7 +206,8 @@ src/
     └── instructions.ts      Tells a model when to use the tools
 build.ts                     Writes the built files of plugin/
 patches/                     Changes to packages, which `bun install` applies
-tests/                       Tests of the source, the packaged server and the documentation
+tests/                       Tests of the source, the packaged server and the documentation, and
+                             the check of the plugin in Codex
 evals/                       Cases that compare Claude Code with and without the plugin, and a
                              count of the tools that agents choose
 docs/                        Documentation for people and for agents in this repository
@@ -282,12 +310,14 @@ issues of this repository link to sections of the [Design](Design.md).
 | Source under `src/` | [Run checks](#run-checks). Add a test for the changed behavior. |
 | A part that `exports` in `package.json` names | The same. Other programs depend on it, so a failure in `tests/library.test.ts` means that they break too. |
 | Skills, manifests or hooks | [Run checks](#run-checks) and [check the packaging](#check-the-packaging) |
+| Skills, manifests, `src/mcp/` or `src/place/` | Also [check the plugin in Codex](#check-the-plugin-in-codex) |
 | Documentation | `bun test`, and the changed examples |
 | A tool's description, a method or the server instructions | An [eval](../evals/README.md) when a case covers it. It uses your Claude plan. Otherwise say that the effect is not measured. Later, `just tool-choice --since <date>` [counts](../evals/README.md#count-what-agents-choose) whether agents choose the tool. |
 
 The repository has no hosted CI, so run the checks locally before a merge. The tests run
-on Linux. Behavior on Windows, such as a repository in WSL, has to be tried by hand. A run
-on macOS is not recorded yet ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
+on Linux. On Windows, only the [check in Codex](#check-the-plugin-in-codex) runs by itself. Try
+other behavior there by hand, such as a Deliver tool on a repository in WSL. A run on macOS is
+not recorded yet ([issue 60](https://github.com/markur4/ltcook-pantry/issues/60)).
 
 ## Publish a version
 

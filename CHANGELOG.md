@@ -122,6 +122,9 @@
   ([#13](https://github.com/markur4/ltcook-pantry/issues/13))
 - `file_inspect` reads code. It lists the classes and functions of a file or a folder with their lines,
   and returns single functions by `names` or `around` a line. This brings back LTCook's outline.
+- `just check-codex` installs the plugin of a checkout in an empty Codex home and checks that
+  Codex offers every skill and tool, and that a tool works in the open project. From WSL it also
+  runs with the Codex app on Windows. It needs no login and calls no model.
 
 ### 🛠️ Changed
 
