@@ -17,6 +17,7 @@ import {
 } from '../code/outline.js';
 import {
   CodeReader,
+  holdsSecrets,
   isWritten,
   pathFilter,
   readSources,
@@ -121,6 +122,10 @@ function named(source: CodeFile, name: string): ((room: number) => string)[] {
   ];
 }
 
+/** What a search or a question in a folder says about the files that it left out. */
+export const notSearched = (others: number) =>
+  `Not searched: ${plural(others, 'file')} that a program wrote or that may hold secrets.`;
+
 /** What the code files of a folder declare. */
 export class FolderReader {
   private readonly reader = new CodeReader();
@@ -158,9 +163,17 @@ export class FolderReader {
     const sources = await readSources(this.run, place, signal, { loose: true });
     if ('problem' in sources) return sources;
     const key = `${place.distro ?? ''}\0${place.directory}`;
-    const wanted = sources.filter(({ file }) => pathFilter(paths)(file));
-    const written = wanted.filter(isWritten).map((source) => ({
-      file: path.posix.join(folder.replaceAll('\\', '/'), source.file),
+    const allows = pathFilter(paths);
+    const wanted = sources.filter(({ file }) => allows(file));
+    const named = folder.replaceAll('\\', '/');
+    // > `join` makes one slash of the two that start the name of a Windows share.
+    const share = /^\/\/[^/]/.test(named) ? '/' : '';
+    // !! Git names the files from this folder on, so `credentials` in `.aws` is known only by the whole path.
+    const isOpen = (file: string) =>
+      !holdsSecrets(`${place.directory.replaceAll('\\', '/')}/${file}`);
+    const open = wanted.filter((source) => isWritten(source) && isOpen(source.file));
+    const written = open.map((source) => ({
+      file: share + path.posix.join(named, source.file),
       text: source.text,
       code: this.reader.read(key, source),
     }));
@@ -176,9 +189,7 @@ export class FolderReader {
     if ('problem' in sources) return sources.problem;
     const { written, others } = sources;
     const answer = matchesIn(written, about.match, about.most - 100);
-    return others === 0
-      ? answer
-      : `${answer}\nNot searched: ${plural(others, 'file')} that a program wrote or that may hold secrets.`;
+    return others === 0 ? answer : `${answer}\n${notSearched(others)}`;
   }
 
   async read(

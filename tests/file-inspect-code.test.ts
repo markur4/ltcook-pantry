@@ -467,6 +467,47 @@ test('a search reads documents, other text, data and folders too', async () => {
   expect(await ask('.', { match: 'pan', paths: ['src/**'] })).toContain('No line matches');
 });
 
+test('a search keeps its line numbers and its size in unusual files', async () => {
+  const { write, ask, tool, repo } = inspected();
+  write('windows.txt', 'salt\r\npepper\r\n');
+  expect(await ask('windows.txt', { match: 'salt$' })).toContain('1 > salt\n2 | pepper');
+  write('menu.md', '# Menu\n\nSoup.\n\n');
+  expect(await ask('menu.md', { match: '^$' })).toBe(
+    'menu.md: 4 lines. 2 lines match, marked with >.\n1-3 Menu\n1 | # Menu\n2 > \n3 | Soup.\n4 Menu\n4 > ',
+  );
+  write('empty.txt', '');
+  expect(await ask('empty.txt', { match: 'x*' })).toBe('empty.txt is empty.');
+  write('test.sh', 'a || b\necho c\n');
+  expect(await ask('test.sh', { match: 'a \\|\\| b' })).toContain('1 line matches');
+  write('long.txt', `top\n${'  salt\n'.repeat(200_000)}`);
+  const long = await ask('long.txt', { match: 'salt' });
+  expect(long).toContain('200,000 lines match.\nToo many');
+  expect(long).toMatch(/: 2, 3, 4, .*, \d+ and \d+ more$/);
+  expect(long.length).toBeLessThan(9_000);
+  // > `paths` chooses files in a folder, also beside a pattern of its own.
+  write('src/a.py', 'salt = 1\n');
+  write('src/b.ts', 'export const salt = 1;\n');
+  expect(await ask('src?salt', { paths: ['*.py'] })).not.toContain('b.ts');
+  const both = await tool.invoke(
+    { file: ['src?salt', 'menu.md'], paths: ['*.py'] },
+    { workspace: repo, signal: new AbortController().signal },
+  );
+  expect(both).not.toContain('b.ts');
+  expect(await ask('src/a.py:salt', { names: ['pepper'] })).toContain('Leave out names');
+  expect(await ask('menu.md', { match: 'soup', mode: 'select' })).toContain('Leave out mode');
+  const parts = Array.from({ length: 49 }, (_, at) => at + 1).join(',');
+  expect(await ask(`src/a.py:${parts}`)).toContain('up to 48 parts');
+  // > A path that does not exist keeps its diagnosis, and no other part of the file is searched.
+  write('menu.json', '{"soup":{"name":"Leek"},"salad":{"name":"Green"}}\n');
+  expect(await ask('menu.json', { match: 'gre|x', paths: ['soup'] })).toMatchObject({
+    totalMatches: 0,
+  });
+  // > The folder itself can be the one that holds secrets.
+  write('.aws/credentials', 'pan = hot\n');
+  expect(await ask('.aws', { match: 'pan' })).not.toContain('hot');
+  expect(await ask('.aws', { question: 'Which pan?' })).toContain('Not searched: 1 file');
+});
+
 test('a question returns the parts of the named files that fit it', async () => {
   const { write, ask, tool, repo } = inspected();
   write('src/oven.ts', oven);
@@ -532,6 +573,17 @@ test('a command over several files gets one line with the call that does the sam
     ...['echo "cat justfile src/a.py"', 'cat gone.md justfile'],
   ])
     expect(after(other, 'two')).toBeUndefined();
+  for (const other of [
+    ...['wc -l docs/b.md src/a.py > counts', 'grep salt justfile >docs/b.md'],
+    "cat > run.sh <<'EOF'\ngrep -n salt justfile\nEOF",
+  ])
+    expect(after(other, 'six')).toBeUndefined();
+  // > The tool reads paths from the folder of the project, and the command ran in another one.
+  const below = { cwd: `${repo}/src`, session_id: 'seven', tool_name: 'Bash' };
+  const input = { ...below, tool_input: { command: 'grep -n salt a.py' } };
+  expect(readHint(JSON.stringify(input), { marks: repo, workspace: repo })).toContain(
+    '{"file":["src/a.py?salt"]}',
+  );
   write('record.jsonl', '{"type":"tool_use","id":"t1","name":"mcp__pantry__file_inspect"}\n');
   expect(after(command, 'three')).toBeUndefined();
 });

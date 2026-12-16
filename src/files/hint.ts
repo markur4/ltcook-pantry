@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { event, hasCalled, setMark } from '../tools/once.js';
+import { withAlternatives } from './search.js';
 
 /** So many files the example names. */
 const MOST_FILES = 6;
@@ -11,21 +12,27 @@ const LONGEST_PATTERN = 80;
 
 const SEARCHES = /^(?:git\s+grep|grep|rg)\s/;
 const READS = /^(?:cat|head|sed\s+-n|wc)\s/;
+/** `file_inspect` reads such a file by its paths, and not by its lines. */
+const DATA = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
+/** The text after `<<` is written somewhere, and is no command. */
+const HERE_TEXT = /<<-?\s*['"\\]?\w/;
 
 /**
  * The line for a command that searches a file, or reads two or more, with the call that does the same.
  * A session gets it at most once, and never after the agent has called `file_inspect`.
  * @param marks The folder that remembers the sessions.
+ * @param workspace The folder from which `file_inspect` reads a path. The command may have run in another.
  */
 export function readHint(
   input: string,
-  { marks = tmpdir() }: { marks?: string } = {},
+  { marks = tmpdir(), workspace }: { marks?: string; workspace?: string } = {},
 ): string | undefined {
   const { cwd, session_id, transcript_path, tool_name, tool_input } = event.parse(
     JSON.parse(input),
   );
   if (tool_name !== 'Bash') return undefined;
-  const files = filesOf(tool_input.command ?? '', cwd);
+  const [command = ''] = (tool_input.command ?? '').split(HERE_TEXT);
+  const files = filesOf(command, cwd);
   const isSearch = files.some(({ part }) => part.startsWith('?'));
   if (!isSearch && new Set(files.map(({ file }) => file)).size < 2) return undefined;
   const mark = path.join(marks, `pantry-read-hint-${session_id}`);
@@ -37,7 +44,7 @@ export function readHint(
   if (!setMark(mark)) return undefined;
   const named = files
     .filter(({ file, part }) => part || !files.some((each) => each.file === file && each.part))
-    .map(({ file, part }) => file + part);
+    .map(({ file, part }) => seenFrom(workspace ?? cwd, cwd, file) + part);
   const file = [...new Set(named)].slice(0, MOST_FILES);
   const call = isSearch ? { file } : { file, question: 'what you want to know about them' };
   return (
@@ -47,6 +54,14 @@ export function readHint(
       : 'It returns the functions and sections of all these files that fit the question. ') +
     'So one call takes the place of the next `grep`, `cat` and `sed -n`. After `?` you can write any pattern.'
   );
+}
+
+/** How a file of the command is named in another folder. */
+function seenFrom(workspace: string, cwd: string, file: string): string {
+  if (file.startsWith('/')) return file;
+  const whole = path.resolve(cwd, file);
+  const near = path.relative(workspace, whole);
+  return near.startsWith('..') || path.isAbsolute(near) ? whole : near.split(path.sep).join('/');
 }
 
 /** The files that a command names, each with the part it looks for, as `file_inspect` takes them. */
@@ -63,8 +78,11 @@ function filesOf(command: string, cwd: string): { file: string; part: string }[]
     const isSearch = SEARCHES.test(own);
     if (!isSearch && !READS.test(own)) continue;
     // > A command that changes a file, such as `cat > menu.md`, reads nothing.
-    if (words.some(({ text, isQuoted }) => !isQuoted && /^\d*>(?!&|\/dev\/null)/.test(text)))
-      continue;
+    const isInPlace = !isSearch && words.some(({ text }) => /^(?:-i|--in-place)/.test(text));
+    const isRedirected = words.some(
+      ({ text, isQuoted }) => !isQuoted && />(?!&|\/dev\/null)/.test(text),
+    );
+    if (isInPlace || isRedirected) continue;
     const pattern = isSearch
       ? (
           words.find(({ isQuoted }) => isQuoted) ??
@@ -76,12 +94,13 @@ function filesOf(command: string, cwd: string): { file: string; part: string }[]
       !pattern || !isShort
         ? ''
         : typeof pattern === 'string'
-          ? `?${pattern.replaceAll('\\|', '|')}`
+          ? `?${withAlternatives(pattern)}`
           : `:${pattern[1]}-${pattern[2]}`;
     for (const { text, isQuoted } of words.slice(1)) {
       if (text === pattern || text.startsWith('-') || (isQuoted && !/[./]/.test(text))) continue;
       const file = text.startsWith('/') ? text : path.posix.join(folder, text);
-      if (isFile(path.resolve(cwd, file))) found.push({ file, part });
+      const isLinesOfData = part.startsWith(':') && DATA.test(file);
+      if (isFile(path.resolve(cwd, file))) found.push({ file, part: isLinesOfData ? '' : part });
     }
   }
   return found;

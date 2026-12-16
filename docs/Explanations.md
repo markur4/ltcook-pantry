@@ -446,23 +446,23 @@ holds a line. A folder gives the same list for all of its files.
 So an agent can open any file this way without knowing how long it is. Text that is neither code nor data, such as a
 `justfile`, comes back with line numbers as far as it fits, and `lines` reads on. Such text takes no `names`, `around` or `mode: "structure"`, and the answer says so.
 
+JavaScript, TypeScript and Python are read by a parser. Other languages are read by
+the words that start a declaration and by the indentation, which is less exact, and the answer
+says so. Claude Code still requires Read before an edit, and the line numbers let the agent read
+only that part.
+
 ### Search
 
 `match` searches code, documents, other text and folders for a regular expression. Every line that matches is in the
-answer, marked with `>`. An agent mostly has to read around a match, so the whole function or section comes with it
+answer while there is room, marked with `>`. An agent mostly has to read around a match, so the whole function or section comes with it
 while there is room, the parts with the most different matches first. In a file that has no functions, such as a `justfile`,
 it is the recipe or the paragraph. A part that holds only a few of the searched words comes back as its lines
-alone. When the lines do not fit either, the answer lists their numbers.
+alone. When the lines do not fit either, the answer lists their numbers, and says how many more there are.
 
 With `question` in place of a pattern, the tool ranks the functions and sections of the named files by the words that
 they share with the question. It knows no meaning, so a question with other words than the file finds little.
 
 In a folder, files that hold secrets and files that a program wrote are not searched. The answer counts them.
-
-JavaScript, TypeScript and Python are read by a parser. Other languages are read by
-the words that start a declaration and by the indentation, which is less exact, and the answer
-says so. Claude Code still requires Read before an edit, and the line numbers let the agent read
-only that part.
 
 ## Code tracing
 

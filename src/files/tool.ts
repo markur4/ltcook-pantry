@@ -12,7 +12,7 @@ import { languageOf, readCode } from '../code/code.js';
 import { createRun, hostPath, locate, type Place, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 import { matchesIn, partsFor, type Searched } from './search.js';
-import { aboutCode, FolderReader, openText } from './code.js';
+import { aboutCode, FolderReader, notSearched, openText } from './code.js';
 import type { InspectFormat } from './inspect/adapters.js';
 import type { InspectCsvOptions } from './inspect/csv.js';
 import type { InspectOptions, InspectResult } from './inspect/engine.js';
@@ -67,6 +67,10 @@ const MOST_NAMES = 30;
 /** Several files share this. With the most files, each still gets more than `TOKENS`. */
 const SEVERAL_TOKENS = 13_000;
 const MOST_FILES = 12;
+/** One file can name several parts, such as `menu.py:1-20,70-90`, and each of them is read on its own. */
+const MOST_PARTS = 48;
+/** No part gets less than this, also when a call asks for a smaller answer. */
+const LEAST_TOKENS = 256;
 /** A search mostly wants a few places, and one of several files gets less. */
 const MATCH_TOKENS = { one: 3_000, several: 2_000 };
 
@@ -201,7 +205,9 @@ function listIn(text: string): unknown {
 /** A part of a data file, such as `version` in `package.json:version`, is one of its paths. */
 function partsOf(file: string, part: string): Entry[] {
   const format = languageOf(file) ? undefined : formatOf(file);
-  if (format && format !== 'markdown') return [{ file, paths: [part] }];
+  // > Lines of a data file are refused with a reason, and not looked up as a path.
+  const isData = format !== undefined && format !== 'markdown';
+  if (isData && !/^\d+-\d+$/.test(part)) return [{ file, paths: [part] }];
   const each = part
     .split(',')
     .map((one) => one.trim())
@@ -215,7 +221,8 @@ function partsOf(file: string, part: string): Entry[] {
   });
   const names = each.filter((one) => !/^\d+(?:-\d+)?$/.test(one));
   // > A heading can hold a comma, so it stays whole.
-  if (format === 'markdown') return names.length > 0 ? [{ file, section: part }] : ranges;
+  if (format === 'markdown' && names.length > 0) return [{ file, section: part }];
+  if (each.length === 0) return [{ file }];
   return [...(names.length > 0 ? [{ file, names }] : []), ...ranges];
 }
 
@@ -330,7 +337,9 @@ async function entriesOf(named: string, workspace: string): Promise<Entry[]> {
       () => false,
     );
   if (await exists(named)) return [{ file: named }];
+  const isDrive = /^[a-z]:[\\/]/i.test(named);
   for (const { index, 0: mark } of named.matchAll(/[:#?]/g)) {
+    if (isDrive && index === 1) continue;
     const [file, part] = [named.slice(0, index), named.slice(index + 1).trim()];
     if (!file || !part || !(await exists(file))) continue;
     if (mark === '?') return [{ file, match: part }];
@@ -340,11 +349,29 @@ async function entriesOf(named: string, workspace: string): Promise<Entry[]> {
 }
 
 /** A file that names its own part does not take the one that is meant for all of them. */
-function withShared({ file, ...own }: Entry, shared: Omit<Input, 'file'>): Input {
+async function withShared(
+  { file, ...own }: Entry,
+  shared: Omit<Input, 'file'>,
+  workspace: string,
+): Promise<Input> {
   if (Object.keys(own).length === 0) return { ...shared, file };
-  const { names: _n, around: _a, lines: _l, section: _s, match: _m, paths: _p, ...rest } = shared;
-  return { ...rest, ...own, file };
+  const { names: _n, around: _a, lines: _l, section: _s, match: _m, paths, ...rest } = shared;
+  // > In a folder, `paths` is no part. It chooses the files for the search.
+  const isFiltered = paths !== undefined && (await isFolder(hostPath(placeOf(file, workspace))));
+  return { ...rest, ...(isFiltered ? { paths } : {}), ...own, file };
 }
+
+/** One file takes its own part and the other inputs together, so none is ignored without a word. */
+function withRest({ file, ...own }: Entry, request: Omit<Input, 'file'>): Input {
+  const twice = Object.keys(own).filter((name) => request[name as keyof typeof request]);
+  if (twice.length > 0)
+    throw new Refusal(`${file} names its own part already. Leave out ${twice.join(', ')}.`);
+  return { ...request, ...own, file };
+}
+
+/** With mode `structure`, `match` only chooses declarations. */
+const isSearch = ({ match, mode }: Pick<Input, 'match' | 'mode'>) =>
+  match !== undefined && mode !== 'structure';
 
 interface Snapshot {
   bytes: Buffer;
@@ -522,13 +549,14 @@ export function createFileInspectTool({
     const most = estimateCharacters(
       Math.min(
         maxOutputTokens ??
-          (names ? PART_TOKENS : match === undefined ? CODE_TOKENS : MATCH_TOKENS.one),
+          (names ? PART_TOKENS : isSearch(request) ? MATCH_TOKENS.one : CODE_TOKENS),
         share,
       ),
     );
     const search = async () => {
       const snapshot = await readSnapshot(file, where, LARGEST_CODE);
       const text = new TextDecoder().decode(snapshot.bytes);
+      if (text.length === 0) return `${file} is empty.`;
       return matchesIn([{ file, text, code: readCode(file, text) }], match!, most);
     };
     if (await isFolder(where)) {
@@ -537,9 +565,8 @@ export function createFileInspectTool({
           `${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`,
         );
       checkCodeInputs(request, true);
-      const isSearch = match !== undefined && request.mode !== 'structure';
       const about = { folder: file, match, paths: query.paths, most };
-      return isSearch
+      return match !== undefined && isSearch(request)
         ? folders.search(place, { ...about, match }, signal)
         : folders.read(place, about, signal);
     }
@@ -590,17 +617,12 @@ export function createFileInspectTool({
         : shown;
     }
     if (format === 'markdown' && match !== undefined) {
-      const others = {
-        names,
-        around,
-        lines,
-        ...query,
-        match: undefined,
-        limit: undefined,
-        depth: undefined,
-      };
-      const { mode: _mode, options: _options, ...rest } = others;
-      const wrong = Object.entries(rest).filter(([, value]) => value !== undefined);
+      const { mode: asked = 'auto', section, paths, cursor } = query;
+      if (asked !== 'auto' && asked !== 'find')
+        throw new Refusal(`match searches a document by its lines. Leave out mode ${asked}.`);
+      checkInputs(request, format)('find');
+      const others = { lines, section, paths, cursor };
+      const wrong = Object.entries(others).filter(([, value]) => value !== undefined);
       if (wrong.length > 0)
         throw new Refusal(
           `match searches the whole file. Leave out ${wrong.map(([name]) => name).join(', ')}.`,
@@ -649,8 +671,11 @@ export function createFileInspectTool({
       };
     const { nextOffset, ...result } = reply.result;
     // > A value is found by its plain text. An expression such as `name|version` is searched by lines.
+    // > With a path or a document, lines from elsewhere in the file would be a wrong answer.
+    const isAnywhere = paths === undefined && document === undefined;
     const isExpression = match !== undefined && /[|\\*+?^$[\]()]/.test(match);
-    if (isExpression && result.totalMatches === 0 && bytes < LARGEST_CODE) return await search();
+    if (isExpression && isAnywhere && result.totalMatches === 0 && bytes < LARGEST_CODE)
+      return await search();
     const output = {
       ...result,
       ...(nextOffset === undefined ? {} : { cursor: pageToken(secret, scope, nextOffset) }),
@@ -669,21 +694,21 @@ export function createFileInspectTool({
   ): Promise<string> {
     if (shared.cursor !== undefined)
       throw new Refusal('A cursor belongs to one file. Name only that one, and repeat its inputs.');
-    const read = async (entry: Entry, share?: number) => {
-      const answer = await explore(withShared(entry, shared), workspace, signal, share).catch(
-        (error: unknown) => {
-          if (error instanceof Refusal) return error.message;
-          throw error;
-        },
-      );
+    const headOf = ({ file }: Input) => `=== ${file}\n`;
+    const read = async (request: Input, share?: number) => {
+      const answer = await explore(request, workspace, signal, share).catch((error: unknown) => {
+        if (error instanceof Refusal) return error.message;
+        throw error;
+      });
       const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
-      return `=== ${entry.file}\n${text.trimEnd()}`;
+      return headOf(request) + text.trimEnd();
     };
+    const requests = await Promise.all(
+      entries.map((entry) => withShared(entry, shared, workspace)),
+    );
     const answers: string[] = [];
-    for (const entry of entries) {
-      const isSearch = withShared(entry, shared).match !== undefined;
-      answers.push(await read(entry, isSearch ? MATCH_TOKENS.several : undefined));
-    }
+    for (const request of requests)
+      answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
     // > What a short answer leaves over goes to the longer ones. Only those are read again.
     let left = estimateCharacters(maxOutputTokens);
     const byLength = answers
@@ -691,11 +716,10 @@ export function createFileInspectTool({
       .sort((a, b) => answers[a]!.length - answers[b]!.length);
     for (const [done, at] of byLength.entries()) {
       const room = Math.floor(left / (entries.length - done));
+      const request = requests[at]!;
+      const share = Math.floor((room - headOf(request).length) / estimateCharacters(1));
       if (answers[at]!.length > room)
-        answers[at] = await read(
-          entries[at]!,
-          Math.max(256, Math.floor(room / estimateCharacters(1))),
-        );
+        answers[at] = await read(request, Math.max(LEAST_TOKENS, share));
       left -= answers[at]!.length;
     }
     return answers.join('\n\n');
@@ -732,9 +756,14 @@ export function createFileInspectTool({
     if (own.length > 0)
       answers.push(await exploreAll(own, { ...request, maxOutputTokens }, workspace, signal));
     const sources: Searched[] = [];
+    let others = 0;
     for (const { file } of open)
       try {
-        sources.push(...(await sourcesOf(file, request.paths, workspace, signal)));
+        const found = await sourcesOf(file, request.paths, workspace, signal);
+        sources.push(...found.written);
+        others += found.others;
+        if (found.written.length === 0)
+          answers.push(`${file} has no text to search${request.paths ? ' in these paths' : ''}.`);
       } catch (error) {
         if (!(error instanceof Refusal)) throw error;
         answers.push(error.message);
@@ -743,6 +772,7 @@ export function createFileInspectTool({
       answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
     else if (open.length === 0)
       answers.push('Every file names its own part, so the question was not used.');
+    if (others > 0) answers.push(notSearched(others));
     return answers.join('\n\n');
   }
 
@@ -751,17 +781,17 @@ export function createFileInspectTool({
     paths: readonly string[] | undefined,
     workspace: string,
     signal: AbortSignal,
-  ): Promise<Searched[]> {
+  ): Promise<{ written: Searched[]; others: number }> {
     const place = placeOf(file, workspace);
     const where = hostPath(place);
     if (await isFolder(where)) {
       const found = await folders.sources(place, { folder: file, paths }, signal);
       if ('problem' in found) throw new Refusal(found.problem);
-      return found.written;
+      return found;
     }
     const { bytes } = await readSnapshot(file, where, LARGEST_QUESTIONED);
     const text = new TextDecoder().decode(bytes);
-    return [{ file, text, code: readCode(file, text) }];
+    return { written: [{ file, text, code: readCode(file, text) }], others: 0 };
   }
 
   return {
@@ -796,10 +826,14 @@ export function createFileInspectTool({
       try {
         const named = typeof file === 'string' ? [file] : file;
         const entries = (await Promise.all(named.map((each) => entriesOf(each, workspace)))).flat();
+        if (entries.length > MOST_PARTS)
+          throw new Refusal(
+            `One call reads up to ${MOST_PARTS} parts, and these are ${entries.length}.`,
+          );
         if (question !== undefined)
           return await answer(entries, question, request, workspace, signal);
         return entries.length === 1
-          ? await explore(withShared(entries[0]!, request), workspace, signal)
+          ? await explore(withRest(entries[0]!, request), workspace, signal)
           : await exploreAll(entries, request, workspace, signal);
       } catch (error) {
         if (error instanceof Refusal) return error.message;

@@ -863,8 +863,8 @@ place in the pantry are in the
   `sed -n`. Opus 5.5 did so in 6 steps and did not touch `file_inspect`. The tool refused a search in Markdown and in a
   `justfile`. The owner asked for a tool that leaves agents no reason to go elsewhere.
 - **Decision:** `match` is a search in code, documents, other text and folders. It returns every line that matches, and the whole
-  function or section around it while there is room. When there is not, the lines stay, and at last their numbers, so the
-  answer never hides a match.
+  function or section around it while there is room. When there is not, the lines stay, and at last their numbers and how many
+  more there are, so the answer never hides a match without saying so.
 - **The short form** `path:name`, `path:10-40`, `path#Section` and `path?pattern` names the part of each file in a list. It is shorter
   than an object for each file, and agents know most of it from error messages and links. A file whose name
   holds such a character is found first.

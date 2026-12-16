@@ -168,7 +168,8 @@ async function printSearchHint(): Promise<void> {
     let input = '';
     for await (const text of process.stdin.setEncoding('utf8')) input += text;
     const additionalContext =
-      (await searchHint(run, input, { signal: AbortSignal.timeout(3_500) })) ?? readHint(input);
+      (await searchHint(run, input, { signal: AbortSignal.timeout(3_500) })) ??
+      readHint(input, { workspace });
     if (additionalContext)
       console.log(
         JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }),
