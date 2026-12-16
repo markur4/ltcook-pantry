@@ -29,9 +29,9 @@ keeps deferred work at the end. Follow the
 
 ## P1 / E2 [Feature] - _Count in real sessions which tools agents choose_
 
-- **Problem:** Agents rarely or never used `git_deliver_status` and `file_inspect`, although each
-  tool costs context in every session. Both tools have changed since, and `code_trace` is
-  new, but nobody has counted real sessions again.
+- **Problem:** Agents chose `git_deliver_status` in 3 of 40 cases and `file_inspect` in none of
+  145, although each tool costs context in every session. Both tools have changed since, and
+  `code_trace` is new, but nobody has counted real sessions again.
 - **Expected outcome:** `just tool-choice` shows, after about a week of work, whether agents
   choose each tool in most of the cases it is made for. The count removes no tool.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/65

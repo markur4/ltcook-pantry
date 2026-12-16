@@ -323,7 +323,9 @@ Linux and macOS. That result is advice, as `RELEASE_REQUIRE_CI` in the [justfile
 says. It does not cover the packaging or the plugin in Codex. On Windows, only the
 [check in Codex](#check-the-plugin-in-codex) runs by itself. Try other behavior there by hand,
 such as a Deliver tool on a repository in WSL. The tests first passed on macOS on
-2026-12-16, on GitHub. A session with the plugin on macOS is not recorded.
+2026-12-16, on GitHub, without those of the helper inside WSL, which need Linux. A session with
+the plugin on macOS is not recorded. A test may take 30 seconds on GitHub and 5 seconds on your
+computer, unless it names its own limit.
 
 ## Publish a version
 
