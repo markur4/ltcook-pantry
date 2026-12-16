@@ -54,9 +54,9 @@ it says so. No model was called.
 | The 63 recorded calls with `code: "whole"`, in repositories of up to 680 files: mean, and slowest | 0.4 and 1.6 |
 | Five central classes and functions of LTCook Classic, 680 files, with a question | 2.6 |
 | The hook, for a search without two names to look up, or after the hint | 0.1 |
-| The hook, for a search with two names, in a repository of 680 files | 0.4 to 0.7 |
+| The hook, for a search with two names, also in LTCook Classic | 0.4 to 0.7 |
 | The hook on Windows for a checkout in WSL: with two names, and after the hint | 1.1 and 0.2 |
-| The hook outside of Git, with a session record of 200 MB | 0.4 |
+| The hook outside of Git, where it stays silent, with a session record of 200 MB | 0.4 |
 
 An earlier version of the hook also read folders outside of Git. A search in a large folder for temporary files then took 3.3
 seconds, so the final version leaves such folders out. The hook was started by hand with the input that Claude Code sends:
