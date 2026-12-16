@@ -3,7 +3,7 @@
  *
  * !! Only names leave this module. A value can be a password, also one that spans several lines.
  */
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { access, readdir, readFile, stat } from 'node:fs/promises';
 import { hostPath, type Place } from '../place/run.js';
 
 interface VariableFile {
@@ -16,7 +16,8 @@ interface VariableFile {
   problem?: string;
 }
 
-const mostNames = 40;
+/** How many names of a file are shown, from much space to little. */
+export const variableLevels = [40, 12, 4] as const;
 const largestFile = 256 * 1024;
 
 /** The files in some folders of the checkout. The empty name is the root. */
@@ -54,7 +55,8 @@ async function readOne(root: Place, file: string): Promise<VariableFile | undefi
     if (found.size > largestFile) return { ...empty, names: [], steps: [], problem: 'too large' };
     const text = await readFile(where, 'utf8');
     const direnv = isDirenv(file);
-    return { file, kind, names: namesIn(text, direnv), steps: direnv ? stepsIn(text) : [] };
+    const steps = direnv ? await shownSteps(root, file, stepsIn(text)) : [];
+    return { file, kind, names: namesIn(text, direnv), steps };
   } catch {
     return { ...empty, names: [], steps: [], problem: 'not readable' };
   }
@@ -63,30 +65,49 @@ async function readOne(root: Place, file: string): Promise<VariableFile | undefi
 /** The variables that a file sets. In a script, only an exported one reaches a program. */
 export function namesIn(text: string, script: boolean): string[] {
   const names = new Set<string>();
+  for (const line of codeLines(text)) {
+    const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
+    if (exported) for (const name of exported[1]!.split(/\s+/)) names.add(name);
+    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
+    if (set && (!script || set[1]) && isName(set[2]!)) names.add(set[2]!);
+  }
+  return [...names];
+}
+
+/**
+ * The lines that are code. The rest of a value, a heredoc or a key that spans several lines is
+ * left out, because its text can be a secret. Neither a name nor a step may come from it.
+ */
+function codeLines(text: string): string[] {
+  const code: string[] = [];
   let until: RegExp | undefined; // < The end of a value or text that spans several lines.
   for (const line of text.split(/\r?\n/)) {
     if (until) {
       if (until.test(line)) until = undefined;
       continue;
     }
-    const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
-    if (exported) for (const name of exported[1]!.split(/\s+/)) names.add(name);
+    code.push(line);
     const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
-    if (set && (!script || set[1]) && isName(set[2]!)) names.add(set[2]!);
     until = endOf(set ? set[3]! : line, set !== null);
   }
-  return [...names];
+  return code;
 }
 
 /** What ends a text that goes on after this line, or undefined when the line completes it. */
 function endOf(text: string, isValue: boolean): RegExp | undefined {
   if (/-----BEGIN /.test(text) && !/-----END /.test(text)) return /-----END /;
-  const here = /<<-?\s*(["']?)(\w+)\1/.exec(text);
-  if (here) return new RegExp(`^\\s*${here[2]}\\s*$`);
-  const quote = isValue ? /^["'`]/.exec(text)?.[0] : undefined;
-  if (!quote) return undefined;
-  const closes = new RegExp(quote === '"' ? '(?:^|[^\\\\])(?:\\\\\\\\)*"' : quote);
-  return closes.test(text.slice(1)) ? undefined : closes;
+  const here = /<<-?\s*(["']?)([^\s"'<>|&;()]+)\1/.exec(text);
+  if (here) {
+    const marker = here[2]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // < Escaped, as regex text.
+    return new RegExp(`^\\s*${marker}\\s*$`);
+  }
+  // > A value starts with a quote, or with `$'` as in `$'a` and a line break. A backslash escapes
+  // > the quote, as in `"a\"b"`. In a plain `'` a backslash means nothing, but it is treated the
+  // > same way here, which errs toward fewer names.
+  const opened = isValue ? /^\$?(["'`])/.exec(text) : null;
+  if (!opened) return undefined;
+  const closes = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*${opened[1]}`);
+  return closes.test(text.slice(opened[0].length)) ? undefined : closes;
 }
 
 /** Whether this is written like a variable's name, and not like a piece of an encoded secret. */
@@ -97,22 +118,43 @@ function isName(name: string): boolean {
   );
 }
 
-/** The commands of direnv that load something, with their arguments when these are plain paths. */
-export function stepsIn(text: string): string[] {
-  const command =
+interface Step {
+  command: string;
+  /** The first argument as written. !! It can be a secret until `shownSteps` has looked at it. */
+  given: string;
+}
+
+/** The commands of direnv that load something. */
+export function stepsIn(text: string): Step[] {
+  const step =
     /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
-  const steps = text.split(/\r?\n/).flatMap((line) => {
-    const [, name, rest = ''] = command.exec(line) ?? [];
-    if (!name) return [];
-    const given = rest
-      .replace(/\s#.*$/, '')
-      .replace(/["']/g, '')
-      .trim();
-    return [
-      /^[\w ./~@${}+-]*$/.test(given) && given.length < 80 ? `${name} ${given}`.trim() : name,
-    ];
+  return codeLines(text).flatMap((line) => {
+    const [, command, rest = ''] = step.exec(line) ?? [];
+    return command ? [{ command, given: /^["']?([^\s"']*)/.exec(rest)![1]! }] : [];
   });
-  return [...new Set(steps)];
+}
+
+/** What `layout` and `use` can load, in direnv's own library and in common additions. */
+const environments =
+  /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
+
+/** The steps as text. An argument is shown only when it is known, or a path that is there. */
+async function shownSteps(root: Place, file: string, steps: readonly Step[]): Promise<string[]> {
+  const folder = file.slice(0, file.lastIndexOf('/') + 1);
+  const shown = await Promise.all(
+    steps.map(async ({ command, given }) => {
+      const known = /^(?:layout|use)$/.test(command)
+        ? environments.test(given)
+        : !/^(?:layout|use)_/.test(command) &&
+          /^[\w./@+-]+$/.test(given) &&
+          (await access(hostPath(root, `${folder}${given}`)).then(
+            () => true,
+            () => false,
+          ));
+      return known ? `${command} ${given}` : command;
+    }),
+  );
+  return [...new Set(shown)];
 }
 
 // ===============================================================
@@ -120,7 +162,11 @@ export function stepsIn(text: string): string[] {
 
 export function variableLines(
   files: readonly VariableFile[],
-  { wanted, direnv }: { wanted?: string; direnv?: boolean } = {},
+  {
+    wanted,
+    direnv,
+    most = variableLevels[0],
+  }: { wanted?: string; direnv?: boolean; most?: number } = {},
 ): string[] {
   const set = new Set(files.flatMap(({ kind, names }) => (kind === 'example' ? [] : names)));
   const lines = files.flatMap(({ file, kind, names, steps, problem }) => {
@@ -134,11 +180,11 @@ export function variableLines(
     if (kind === 'example' && names.length)
       return [
         shown.length
-          ? `${file} also names ${list(shown, wanted)}. No file above sets ${shown.length === 1 ? 'it' : 'them'}.`
+          ? `${file} also names ${list(shown, wanted, most)}. No file above sets ${shown.length === 1 ? 'it' : 'them'}.`
           : `${file}: the files above set everything that it names.`,
       ];
     return names.length || does.length
-      ? [`${file}: ${shown.length ? list(shown, wanted) : 'no variables'}`, ...does]
+      ? [`${file}: ${shown.length ? list(shown, wanted, most) : 'no variables'}`, ...does]
       : [];
   });
   if (!lines.length) return [];
@@ -149,10 +195,10 @@ export function variableLines(
   ];
 }
 
-const list = (names: readonly string[], wanted: string | undefined) =>
-  wanted || names.length <= mostNames
+const list = (names: readonly string[], wanted: string | undefined, most: number) =>
+  wanted || names.length <= most
     ? names.join(', ')
-    : `${names.slice(0, mostNames).join(', ')} and ${names.length - mostNames} more`;
+    : `${names.slice(0, most).join(', ')} and ${names.length - most} more`;
 
 /** In one repository, plain `bash` ran another Python than the shell that had loaded `.envrc`. */
 function loading(direnv: boolean | undefined): string {

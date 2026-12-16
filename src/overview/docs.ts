@@ -123,7 +123,8 @@ export function documentLines(
   return [
     'Documents with their sections. To read one section, call file_inspect with `file` and `section`.',
     ...shown.map(({ file, headings }) => {
-      const top = Math.min(...headings.map((heading) => heading.level));
+      // > A spread of tens of thousands of headings would exceed the call stack.
+      const top = headings.reduce((least, heading) => Math.min(least, heading.level), Infinity);
       // > A single title above the sections says less than they do.
       const alone = headings.filter((heading) => heading.level === top).length === 1;
       const kept =

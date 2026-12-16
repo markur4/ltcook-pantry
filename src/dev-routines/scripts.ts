@@ -1,9 +1,18 @@
 /** Dev routines that are files of their own, and the commands that a Python project installs. */
 import type { Dirent } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { hostPath, type Place } from '../place/run.js';
 import { isMissing } from '../place/root.js';
 import { type Entry, inFolder, type Source } from './list.js';
+
+/** The text of a script. It is empty for a larger file, which is a program or data. */
+async function textOf(where: string): Promise<string> {
+  const small = await stat(where).then(
+    ({ size }) => size <= 256 * 1024,
+    () => false,
+  );
+  return small ? readFile(where, 'utf8').catch(() => '') : '';
+}
 
 /** Scripts that agents keep for recurring procedures. */
 export async function agentSource(root: Place, folder: string): Promise<Source | undefined> {
@@ -21,7 +30,7 @@ export async function agentSource(root: Place, folder: string): Promise<Source |
   if (scripts.length === 0) return undefined;
   const entries = await Promise.all(
     scripts.map(async (name): Promise<Entry> => {
-      const text = await readFile(hostPath(root, title, name), 'utf8').catch(() => '');
+      const text = await textOf(hostPath(root, title, name));
       return { kind: 'devRoutine', depth: 1, name, signature: name, comment: firstComment(text) };
     }),
   );
@@ -78,7 +87,7 @@ export async function scriptSources(
         .sort();
       const read = await Promise.all(
         candidates.slice(0, mostScripts).map(async (file) => {
-          const text = await readFile(hostPath(root, here, file), 'utf8').catch(() => '');
+          const text = await textOf(hostPath(root, here, file));
           return { file, type: extension(file), text };
         }),
       );

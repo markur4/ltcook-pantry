@@ -24,7 +24,7 @@ computer. Both cases ran in the same small repository with five documents.
   that document. Five of them noticed the CSV file by themselves and added a row.
 - **Why the second case does not.** A label needs a format, so the agent searched for one
   and found it with Grep.
-- **The price** is about 12 % more per run in the first case, because the overview is read
+- **The price** is 0.04 ct more per run in the first case, because the overview is read
   and the document as well. All runs together cost about $0.41 at list prices.
 - **A mistake that the transcripts showed.** The overview first named only the input
   `section` of `file_inspect`. Claude Code loads the inputs of such a tool later, so the agent

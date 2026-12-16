@@ -79,10 +79,15 @@ test('names the variables of a repository and never a value', async () => {
         '}',
         'layout_uv',
         'dotenv_if_exists ./.env # the rest',
+        'use_vault hunter6',
+        'use hunter7',
+        'use node 22',
+        'source_env hunter8',
       ].join('\n'),
       '.env': "OVEN_PASSWORD='hunter3'\n# OLD_PASSWORD=hunter4\nOVEN_HEAT=200\n",
       '.env.example': 'OVEN_PASSWORD=\nOVEN_HEAT=\nOVEN_DOOR=hunter5\n',
       '.environment/notes.txt': 'x',
+      'bin/cook': 'x',
     },
     ['direnv'],
   );
@@ -91,7 +96,7 @@ test('names the variables of a repository and never a value', async () => {
     [
       'Environment variables by file. Values are left out, because they can be secret. Do not print these files.',
       '.envrc: KITCHEN_ROOT, SOUP_TOKEN, UV_PROJECT_ENVIRONMENT',
-      '    runs PATH_add bin; source $UV_PROJECT_ENVIRONMENT/bin/activate; layout_uv; dotenv_if_exists ./.env',
+      '    runs PATH_add bin; source; layout_uv; dotenv_if_exists ./.env; use_vault; use; use node; source_env',
       '.env: OVEN_PASSWORD, OVEN_HEAT',
       '.env.example also names OVEN_DOOR. No file above sets it.',
       expect.stringContaining('direnv exec . <command>'),
@@ -121,10 +126,11 @@ test('takes no part of a secret for a name', () => {
     'B',
     'D',
   ]);
-  expect(stepsIn('dotenv "$(op read op://kitchen/hunter2)"\nuse flake')).toEqual([
-    'dotenv',
-    'use flake',
-  ]);
+  // > The lines of a value, a `$'` value and a heredoc are no commands, so none of them is a step.
+  expect(stepsIn('export KEY="\nuse hunter2\n"')).toEqual([]);
+  expect(stepsIn("export KEY=$'\nuse hunter2'")).toEqual([]);
+  expect(stepsIn("export KEY=$(cat <<'END-KEY'\nuse hunter2\nEND-KEY\n)")).toEqual([]);
+  expect(namesIn("KEY=$'a\nhunter=2'\nFIRST=1", false)).toEqual(['KEY', 'FIRST']);
 });
 
 test('does not read a pipe, because a password manager would ask a person', async () => {
@@ -221,6 +227,28 @@ test('a session in a subfolder sees its own folder first, and what the root has'
     ],
     ['oven/docs/trays.md', 'docs/menu.md'],
   ]);
+});
+
+test('many variables leave room for the dev routines', async () => {
+  const names = (file: number) =>
+    Array.from({ length: 60 }, (_, index) => `KITCHEN_${file}_NAME_${index}=1`).join('\n');
+  const { show } = repository({
+    ...Object.fromEntries(Array.from({ length: 30 }, (_, file) => [`.env.${file}`, names(file)])),
+    'package.json': '{ "scripts": { "simmer": "x" } }',
+  });
+  const { parts, text, shortened } = await show({ skip: 'programs', budget: 5000 });
+  expect(text.length).toBeLessThanOrEqual(5000);
+  expect(shortened).toBe(true);
+  expect(parts[0]?.at(-1)).toBe('More variables are not listed.');
+  expect(parts[1]?.at(-1)).toBe('    simmer');
+});
+
+test('the tool says when it looked for dev routines and found none', async () => {
+  const { run, at } = repository({ 'bin/oven': 'x'.repeat(300 * 1024) });
+  const call = (input = {}) =>
+    createOverviewTool(run, {}).invoke(input, { workspace: at(), signal }) as Promise<string>;
+  expect(await call()).toContain(`No dev routines were found in ${at()} or at the root`);
+  expect(await call({ filter: 'soup' })).toContain('No dev routine matches "soup".');
 });
 
 test('each part can be switched off, and the tool says so', async () => {

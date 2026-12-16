@@ -104179,7 +104179,7 @@ function createFileInspectTool({
 }
 
 // src/overview/overview.ts
-import { access as access2 } from "node:fs/promises";
+import { access as access3 } from "node:fs/promises";
 
 // src/dev-routines/list.ts
 import { readdir as readdir2, readFile as readFile3 } from "node:fs/promises";
@@ -104210,7 +104210,11 @@ function isMissing(error) {
 }
 
 // src/dev-routines/scripts.ts
-import { readdir, readFile as readFile2 } from "node:fs/promises";
+import { readdir, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+async function textOf(where) {
+  const small = await stat2(where).then(({ size }) => size <= 256 * 1024, () => false);
+  return small ? readFile2(where, "utf8").catch(() => "") : "";
+}
 async function agentSource(root, folder) {
   const title = folder ? `${folder}/agents/dev/` : "agents/dev/";
   let files;
@@ -104223,7 +104227,7 @@ async function agentSource(root, folder) {
   if (scripts.length === 0)
     return;
   const entries = await Promise.all(scripts.map(async (name) => {
-    const text = await readFile2(hostPath(root, title, name), "utf8").catch(() => "");
+    const text = await textOf(hostPath(root, title, name));
     return { kind: "devRoutine", depth: 1, name, signature: name, comment: firstComment(text) };
   }));
   return { title, runWith: `agents/dev/<file>${inFolder(folder)}`, entries };
@@ -104250,7 +104254,7 @@ async function scriptSources(root, folder, { python, manager, callers }) {
     const files = await readdir(hostPath(root, here), { withFileTypes: true }).catch(() => []);
     const candidates = files.filter((file) => file.isFile() && starts[extension(file.name)] !== undefined).map((file) => file.name).filter((file) => !/^[._]|^test_|[._](?:test|spec)\./.test(file)).filter((file) => !callers.includes(`${name}/${file}`)).sort();
     const read = await Promise.all(candidates.slice(0, mostScripts).map(async (file) => {
-      const text = await readFile2(hostPath(root, here, file), "utf8").catch(() => "");
+      const text = await textOf(hostPath(root, here, file));
       return { file, type: extension(file), text };
     }));
     const scripts = read.filter(({ type, text }) => isProgram(type, text));
@@ -104569,7 +104573,7 @@ function render(source, level) {
 }
 
 // src/overview/docs.ts
-import { readdir as readdir3, readFile as readFile4, stat as stat2 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile4, stat as stat3 } from "node:fs/promises";
 
 // node_modules/@lezer/common/dist/index.js
 var DefaultBufferLength = 1024;
@@ -108034,7 +108038,7 @@ async function filesBelow(root, folder, depth = 0) {
 }
 async function headingsOf2(root, file) {
   const where = hostPath(root, file);
-  if ((await stat2(where)).size > most.bytes)
+  if ((await stat3(where)).size > most.bytes)
     return [];
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
   return markdownHeadings(await readFile4(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
@@ -108071,7 +108075,7 @@ function documentLines({ documents, more }, level, wanted) {
   return [
     "Documents with their sections. To read one section, call file_inspect with `file` and `section`.",
     ...shown.map(({ file, headings }) => {
-      const top = Math.min(...headings.map((heading) => heading.level));
+      const top = headings.reduce((least, heading) => Math.min(least, heading.level), Infinity);
       const alone = headings.filter((heading) => heading.level === top).length === 1;
       const kept = level === "full" ? headings : headings.filter((heading) => heading.level === top || alone && heading.level === 2);
       return kept.length ? `${file}: ${kept.map(({ text }) => text).join("; ")}` : file;
@@ -108172,8 +108176,8 @@ async function linuxName(root) {
 }
 
 // src/overview/variables.ts
-import { readdir as readdir5, readFile as readFile6, stat as stat3 } from "node:fs/promises";
-var mostNames = 40;
+import { access as access2, readdir as readdir5, readFile as readFile6, stat as stat4 } from "node:fs/promises";
+var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
   const files = await Promise.all(folders.map(async (folder) => {
@@ -108191,7 +108195,7 @@ async function readOne(root, file) {
   const empty = { file, kind, names: [], steps: [] };
   const where = hostPath(root, file);
   try {
-    const found = await stat3(where);
+    const found = await stat4(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
@@ -108200,20 +108204,15 @@ async function readOne(root, file) {
       return { ...empty, names: [], steps: [], problem: "too large" };
     const text = await readFile6(where, "utf8");
     const direnv = isDirenv(file);
-    return { file, kind, names: namesIn(text, direnv), steps: direnv ? stepsIn(text) : [] };
+    const steps = direnv ? await shownSteps(root, file, stepsIn(text)) : [];
+    return { file, kind, names: namesIn(text, direnv), steps };
   } catch {
     return { ...empty, names: [], steps: [], problem: "not readable" };
   }
 }
 function namesIn(text, script) {
   const names = new Set;
-  let until;
-  for (const line of text.split(/\r?\n/)) {
-    if (until) {
-      if (until.test(line))
-        until = undefined;
-      continue;
-    }
+  for (const line of codeLines(text)) {
     const exported = /^\s*export\s+([A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*(?:#.*)?$/.exec(line);
     if (exported)
       for (const name of exported[1].split(/\s+/))
@@ -108221,39 +108220,62 @@ function namesIn(text, script) {
     const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
     if (set && (!script || set[1]) && isName(set[2]))
       names.add(set[2]);
-    until = endOf(set ? set[3] : line, set !== null);
   }
   return [...names];
+}
+function codeLines(text) {
+  const code = [];
+  let until;
+  for (const line of text.split(/\r?\n/)) {
+    if (until) {
+      if (until.test(line))
+        until = undefined;
+      continue;
+    }
+    code.push(line);
+    const set = /^\s*(export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
+    until = endOf(set ? set[3] : line, set !== null);
+  }
+  return code;
 }
 function endOf(text, isValue) {
   if (/-----BEGIN /.test(text) && !/-----END /.test(text))
     return /-----END /;
-  const here = /<<-?\s*(["']?)(\w+)\1/.exec(text);
-  if (here)
-    return new RegExp(`^\\s*${here[2]}\\s*$`);
-  const quote = isValue ? /^["'`]/.exec(text)?.[0] : undefined;
-  if (!quote)
+  const here = /<<-?\s*(["']?)([^\s"'<>|&;()]+)\1/.exec(text);
+  if (here) {
+    const marker = here[2].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`^\\s*${marker}\\s*$`);
+  }
+  const opened = isValue ? /^\$?(["'`])/.exec(text) : null;
+  if (!opened)
     return;
-  const closes = new RegExp(quote === '"' ? '(?:^|[^\\\\])(?:\\\\\\\\)*"' : quote);
-  return closes.test(text.slice(1)) ? undefined : closes;
+  const closes = new RegExp(`(?:^|[^\\\\])(?:\\\\\\\\)*${opened[1]}`);
+  return closes.test(text.slice(opened[0].length)) ? undefined : closes;
 }
 function isName(name) {
   return (/^[A-Z_][A-Z\d_]*$/.test(name) || /^[a-z_][a-z\d_]*$/.test(name)) && name.length <= (name.includes("_") ? 80 : 24);
 }
 function stepsIn(text) {
-  const command = /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
-  const steps = text.split(/\r?\n/).flatMap((line) => {
-    const [, name, rest = ""] = command.exec(line) ?? [];
-    if (!name)
-      return [];
-    const given = rest.replace(/\s#.*$/, "").replace(/["']/g, "").trim();
-    return [
-      /^[\w ./~@${}+-]*$/.test(given) && given.length < 80 ? `${name} ${given}`.trim() : name
-    ];
+  const step = /^\s*(layout(?:_\w+)?|use(?:_\w+)?|source_env(?:_if_exists)?|source_up(?:_if_exists)?|dotenv(?:_if_exists)?|PATH_add|source|\.)(?:\s+(.*))?$/;
+  return codeLines(text).flatMap((line) => {
+    const [, command, rest = ""] = step.exec(line) ?? [];
+    return command ? [{ command, given: /^["']?([^\s"']*)/.exec(rest)[1] }] : [];
   });
-  return [...new Set(steps)];
 }
-function variableLines(files, { wanted, direnv } = {}) {
+var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
+async function shownSteps(root, file, steps) {
+  const folder = file.slice(0, file.lastIndexOf("/") + 1);
+  const shown = await Promise.all(steps.map(async ({ command, given }) => {
+    const known = /^(?:layout|use)$/.test(command) ? environments.test(given) : !/^(?:layout|use)_/.test(command) && /^[\w./@+-]+$/.test(given) && await access2(hostPath(root, `${folder}${given}`)).then(() => true, () => false);
+    return known ? `${command} ${given}` : command;
+  }));
+  return [...new Set(shown)];
+}
+function variableLines(files, {
+  wanted,
+  direnv,
+  most = variableLevels[0]
+} = {}) {
   const set = new Set(files.flatMap(({ kind, names }) => kind === "example" ? [] : names));
   const lines = files.flatMap(({ file, kind, names, steps, problem }) => {
     if (problem)
@@ -108266,9 +108288,9 @@ function variableLines(files, { wanted, direnv } = {}) {
     const does = steps.length ? [`    runs ${steps.join("; ")}`] : [];
     if (kind === "example" && names.length)
       return [
-        shown.length ? `${file} also names ${list(shown, wanted)}. No file above sets ${shown.length === 1 ? "it" : "them"}.` : `${file}: the files above set everything that it names.`
+        shown.length ? `${file} also names ${list(shown, wanted, most)}. No file above sets ${shown.length === 1 ? "it" : "them"}.` : `${file}: the files above set everything that it names.`
       ];
-    return names.length || does.length ? [`${file}: ${shown.length ? list(shown, wanted) : "no variables"}`, ...does] : [];
+    return names.length || does.length ? [`${file}: ${shown.length ? list(shown, wanted, most) : "no variables"}`, ...does] : [];
   });
   if (!lines.length)
     return [];
@@ -108278,7 +108300,7 @@ function variableLines(files, { wanted, direnv } = {}) {
     ...files.some(({ kind }) => kind === "direnv") ? [loading(direnv)] : []
   ];
 }
-var list = (names, wanted) => wanted || names.length <= mostNames ? names.join(", ") : `${names.slice(0, mostNames).join(", ")} and ${names.length - mostNames} more`;
+var list = (names, wanted, most) => wanted || names.length <= most ? names.join(", ") : `${names.slice(0, most).join(", ")} and ${names.length - most} more`;
 function loading(direnv) {
   return direnv === false ? "direnv would load .envrc, but it was not found here." : "direnv loads .envrc, but `bash -c` does not. To run a command with it, use this at the root: direnv exec . <command>. If direnv calls the file blocked, leave `direnv allow` to the user.";
 }
@@ -108297,7 +108319,7 @@ async function readOverview({
   signal,
   skip = new Set
 }) {
-  const exists = await access2(hostPath(place)).then(() => true, () => false);
+  const exists = await access3(hostPath(place)).then(() => true, () => false);
   if (!exists)
     return;
   const root = await checkoutRoot(place) ?? place;
@@ -108313,16 +108335,20 @@ async function readOverview({
   ]);
   return { system, programs, variables, routines, docs };
 }
+var variableShare = 0.4;
 function overviewText({ system, programs, variables, routines, docs }, { filter, budget }) {
   const wanted = filter?.trim().toLowerCase() || undefined;
   const direnv = programs && programs.found.includes("direnv");
+  const room = Math.floor(budget * variableShare);
+  const variableTexts = variableLevels.map((most) => variableLines(variables, { wanted, direnv, most }).join(`
+`));
+  const named = variableTexts.find((text) => text.length <= room) ?? cut(variableTexts.at(-1), room, "More variables are not listed.");
   const facts = [
     ["Overview of this repository and its environment.", ...system].join(`
 `),
     programs ? programLines(programs, wanted).join(`
 `) : "",
-    variableLines(variables, { wanted, direnv }).join(`
-`)
+    named
   ].filter(Boolean);
   const size = (texts) => texts.reduce((sum, text) => sum + text.length + 2, 0);
   const documents = documentLevels.map((level) => documentLines(docs, level, wanted).join(`
@@ -108335,21 +108361,20 @@ function overviewText({ system, programs, variables, routines, docs }, { filter,
   const before = [...facts, ...list ? [list.text] : []];
   const left = budget - size(before);
   const fitting = documents.find((text) => text.length <= left);
-  const chosen = fitting ?? cut(names, left);
+  const chosen = fitting ?? cut(names, left, "More documents are not listed.");
   return {
     text: [...before, chosen].filter(Boolean).join(`
 
 `),
-    shortened: Boolean(list?.shortened) || chosen !== documents[0]
+    shortened: named !== variableTexts[0] || Boolean(list?.shortened) || chosen !== documents[0]
   };
 }
-function cut(text, budget) {
-  const note = `
-More documents are not listed.`;
-  const kept = text.slice(0, Math.max(budget - note.length, 0));
+function cut(text, budget, note) {
+  const kept = text.slice(0, Math.max(budget - note.length - 1, 0));
   const end = Math.max(kept.lastIndexOf(", "), kept.lastIndexOf(`
 `));
-  return end > 0 ? `${kept.slice(0, end)}${note}` : "";
+  return end > 0 ? `${kept.slice(0, end)}
+${note}` : "";
 }
 
 // src/overview/tool.ts
@@ -108372,9 +108397,13 @@ function createOverviewTool(run, environment = process.env) {
       const overview = await readOverview({ run, place, signal, skip });
       if (!overview)
         return `${place.directory} is no folder that can be read.`;
+      const none = !filter && overview.routines && !listDevRoutines(overview.routines);
       const off = [...skip].filter((part) => part !== "state");
       return [
         overviewText(overview, { filter, budget: BUDGET }).text,
+        ...none ? [
+          `No dev routines were found in ${place.directory} or at the root of its repository: ` + "no `just` recipes, package scripts, Python commands or scripts in the usual folders."
+        ] : [],
         ...off.length ? [`Switched off with ${SKIP_VARIABLE}: ${off.join(", ")}.`] : [],
         ...unknown.length ? [`${SKIP_VARIABLE} names no known part: ${unknown.join(", ")}.`] : []
       ].join(`
@@ -108385,7 +108414,7 @@ function createOverviewTool(run, environment = process.env) {
 }
 
 // src/repository/state.ts
-import { stat as stat4 } from "node:fs/promises";
+import { stat as stat5 } from "node:fs/promises";
 
 // src/worktree/tools.ts
 import { lstat, readdir as readdir6, rmdir } from "node:fs/promises";
@@ -108899,7 +108928,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat4(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat5(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -111197,7 +111226,7 @@ async function printSessionStart() {
       const { text, shortened } = overviewText(overview, { budget });
       console.log(`${text}
 
-${shortened ? "This overview is shortened. The repo_env_overview tool shows all of it, or filters it." : "Refresh or filter this overview with the repo_env_overview tool."}`);
+${shortened ? "This overview is shortened. The repo_env_overview tool shows more of it, or filters it." : "Refresh or filter this overview with the repo_env_overview tool."}`);
     }
     if (stateText)
       console.log(overview ? `

@@ -1,5 +1,6 @@
 /** The `repo_env_overview` tool. */
 import * as z from 'zod';
+import { listDevRoutines } from '../dev-routines/list.js';
 import { locate, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 import { overviewText, readOverview, SKIP_VARIABLE, skippedParts } from './overview.js';
@@ -49,9 +50,17 @@ export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = pr
       const { skip, unknown } = skippedParts(environment[SKIP_VARIABLE]);
       const overview = await readOverview({ run, place, signal, skip });
       if (!overview) return `${place.directory} is no folder that can be read.`;
+      // > An agent that asks should not take a missing part for something that was not looked at.
+      const none = !filter && overview.routines && !listDevRoutines(overview.routines);
       const off = [...skip].filter((part) => part !== 'state');
       return [
         overviewText(overview, { filter, budget: BUDGET }).text,
+        ...(none
+          ? [
+              `No dev routines were found in ${place.directory} or at the root of its repository: ` +
+                'no `just` recipes, package scripts, Python commands or scripts in the usual folders.',
+            ]
+          : []),
         ...(off.length ? [`Switched off with ${SKIP_VARIABLE}: ${off.join(', ')}.`] : []),
         ...(unknown.length ? [`${SKIP_VARIABLE} names no known part: ${unknown.join(', ')}.`] : []),
       ].join('\n\n');

@@ -6,7 +6,7 @@ import { hostPath, type Place, type Run } from '../place/run.js';
 import { documentLevels, documentLines, type Documents, readDocuments } from './docs.js';
 import { findPrograms, programLines, type Programs } from './programs.js';
 import { systemLines } from './system.js';
-import { readVariables, variableLines } from './variables.js';
+import { readVariables, variableLevels, variableLines } from './variables.js';
 
 /** The variable that names the parts to leave out. */
 export const SKIP_VARIABLE = 'PANTRY_OVERVIEW_SKIP';
@@ -67,9 +67,12 @@ export async function readOverview({
   return { system, programs, variables, routines, docs };
 }
 
+/** The most that the variables may take of the budget. */
+const variableShare = 0.4;
+
 /**
  * The overview as text. When the budget is short, the headings of the documents go first, and
- * then the comments and the parameters of the dev routines.
+ * then the comments and the parameters of the dev routines. What that saves is free for headings.
  */
 export function overviewText(
   { system, programs, variables, routines, docs }: Overview,
@@ -77,10 +80,17 @@ export function overviewText(
 ): { text: string; shortened: boolean } {
   const wanted = filter?.trim().toLowerCase() || undefined;
   const direnv = programs && programs.found.includes('direnv');
+  const room = Math.floor(budget * variableShare);
+  const variableTexts = variableLevels.map((most) =>
+    variableLines(variables, { wanted, direnv, most }).join('\n'),
+  );
+  const named =
+    variableTexts.find((text) => text.length <= room) ??
+    cut(variableTexts.at(-1)!, room, 'More variables are not listed.');
   const facts = [
     ['Overview of this repository and its environment.', ...system].join('\n'),
     programs ? programLines(programs, wanted).join('\n') : '',
-    variableLines(variables, { wanted, direnv }).join('\n'),
+    named,
   ].filter(Boolean);
   // > Each part ends with an empty line.
   const size = (texts: readonly string[]) => texts.reduce((sum, text) => sum + text.length + 2, 0);
@@ -97,16 +107,15 @@ export function overviewText(
   const before = [...facts, ...(list ? [list.text] : [])];
   const left = budget - size(before);
   const fitting = documents.find((text) => text.length <= left);
-  const chosen = fitting ?? cut(names, left);
+  const chosen = fitting ?? cut(names, left, 'More documents are not listed.');
   return {
     text: [...before, chosen].filter(Boolean).join('\n\n'),
-    shortened: Boolean(list?.shortened) || chosen !== documents[0],
+    shortened: named !== variableTexts[0] || Boolean(list?.shortened) || chosen !== documents[0],
   };
 }
 
-function cut(text: string, budget: number): string {
-  const note = '\nMore documents are not listed.';
-  const kept = text.slice(0, Math.max(budget - note.length, 0));
+function cut(text: string, budget: number, note: string): string {
+  const kept = text.slice(0, Math.max(budget - note.length - 1, 0));
   const end = Math.max(kept.lastIndexOf(', '), kept.lastIndexOf('\n'));
-  return end > 0 ? `${kept.slice(0, end)}${note}` : '';
+  return end > 0 ? `${kept.slice(0, end)}\n${note}` : '';
 }

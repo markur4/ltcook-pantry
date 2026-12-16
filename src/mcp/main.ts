@@ -117,7 +117,7 @@ async function printSessionStart(): Promise<void> {
       const budget = Math.min(MOST.overview, MOST.together - (stateText?.length ?? 0));
       const { text, shortened } = overviewText(overview, { budget });
       console.log(
-        `${text}\n\n${shortened ? 'This overview is shortened. The repo_env_overview tool shows all of it, or filters it.' : 'Refresh or filter this overview with the repo_env_overview tool.'}`,
+        `${text}\n\n${shortened ? 'This overview is shortened. The repo_env_overview tool shows more of it, or filters it.' : 'Refresh or filter this overview with the repo_env_overview tool.'}`,
       );
     }
     if (stateText) console.log(overview ? `\n${stateText}` : stateText);
