@@ -41,6 +41,11 @@ descriptions as questions.
   names the right function in it.
 - **ColGREP added little:** three more functions of 94 in the list, and three fewer in the first place. On 21 commits
   it added none to the list.
+- **How much ColGREP counts:** On the same 21 commits, a right place was among the first five in 71 % of the cases
+  when words count twice as much, and in 38 % with a place from each ranking in turn, as before. On the 94
+  descriptions, the two ways differed by at most three functions of 47 there.
+- **For names the old ranking stays:** Of 21 files that past renames changed, the ranking by functions found 10 to 11 and
+  the one by blocks 12 to 13.
 - **The second call works:** For 301 of 304 listed functions, the name with `paths` showed the code of exactly this
   function. Before `paths` decided it, 293 did.
 - **Speed:** 0.4 to 2.1 seconds for the first question in a repository, and up to 0.1 seconds after that, by words.

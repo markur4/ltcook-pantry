@@ -40,7 +40,7 @@ export function choiceText(
       ...pieces.slice(0, Math.min(most, limit)).map((piece) => `  ${entry(piece, wanted, places)}`),
     ]),
     example === undefined
-      ? 'These are guesses. Read a section of a document with file_inspect and its heading.'
+      ? 'These are guesses. Read the lines of a place, or a section of a document with file_inspect and its heading.'
       : `These are guesses. Call code_trace again with a name from here, such as names: ["${example}"], to see its code, who calls it and what it calls. Where several share that name, add the file with paths.`,
   ].join('\n');
 }
@@ -91,8 +91,8 @@ function commentAt(lines: readonly string[], line: number): string[] {
   while (from > 0 && comment.test(lines[from - 1]!)) from--;
   let to = from;
   while (to < lines.length && comment.test(lines[to]!)) to++;
-  // > A heading such as `// == Parts` may stand above the comment, and a decorator below it.
-  const own = lines.slice(from, to).filter((each) => !/^\s*@/.test(each));
+  // > A heading such as `// == Parts` and a decorator are not part of what the comment says.
+  const own = lines.slice(from, to).filter((each) => !/^\s*(?:@|(?:\/\/|#)\s*==)/.test(each));
   return own.slice(
     Math.max(
       0,

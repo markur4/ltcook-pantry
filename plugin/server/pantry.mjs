@@ -42456,8 +42456,8 @@ ${`${piece.name} `.repeat(3)}`);
 var LONGEST2 = 60;
 var SHORTEST = 6;
 var isProse = (file) => /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
-function piecesOf(file, lines) {
-  const prose = isProse(file);
+var isDocument = (file) => isProse(file.replace(/\.tmpl$/i, ""));
+function piecesOf(file, lines, prose = isProse(file)) {
   const ranges = prose ? sections(lines) : blocks(lines, 0, lines.length, -1);
   return ranges.flatMap(([from, to]) => {
     let [start, end] = [from, to];
@@ -42475,7 +42475,6 @@ function piecesOf(file, lines) {
 }
 var LONG_FUNCTION = 70;
 var SMALL = 5;
-var GAP = 3;
 var comment3 = /^\s*(?:\/\/|\/?\*|#|@)/;
 var imports = /^[ \t]*(?:import\b(?:[^'"]*?from)?\s*['"][^'"\n]*['"];?|from\s+\S+\s+import\s+(?:\([^)]*\)|.*)|import\s+[\w., ]+)[ \t]*$/gm;
 function piecesOfCode(file, lines, { blocks }) {
@@ -42487,7 +42486,7 @@ function piecesOfCode(file, lines, { blocks }) {
   const between = (end) => {
     const text = lines.slice(taken, end).join(`
 `);
-    if (end - taken >= GAP && /\p{L}/u.test(text.replace(imports, "")))
+    if (/[\p{L}\p{N}]/u.test(text.replace(imports, "")))
       pieces.push({ file, line: taken + 1, end, name: "", text });
   };
   for (const block of own) {
@@ -42600,7 +42599,7 @@ function choiceText(question, { code, documents, tests, how }, places, limit) {
       title,
       ...pieces.slice(0, Math.min(most, limit)).map((piece) => `  ${entry(piece, wanted, places)}`)
     ]),
-    example === undefined ? "These are guesses. Read a section of a document with file_inspect and its heading." : `These are guesses. Call code_trace again with a name from here, such as names: ["${example}"], to see its code, who calls it and what it calls. Where several share that name, add the file with paths.`
+    example === undefined ? "These are guesses. Read the lines of a place, or a section of a document with file_inspect and its heading." : `These are guesses. Call code_trace again with a name from here, such as names: ["${example}"], to see its code, who calls it and what it calls. Where several share that name, add the file with paths.`
   ].join(`
 `);
 }
@@ -42639,7 +42638,7 @@ function commentAt(lines, line) {
   let to = from;
   while (to < lines.length && comment3.test(lines[to]))
     to++;
-  const own = lines.slice(from, to).filter((each) => !/^\s*@/.test(each));
+  const own = lines.slice(from, to).filter((each) => !/^\s*(?:@|(?:\/\/|#)\s*==)/.test(each));
   return own.slice(Math.max(0, own.findLastIndex((each) => /^\s*\/\*/.test(each))));
 }
 function docstringOf(lines, { start, end }) {
@@ -43426,11 +43425,10 @@ class SimilarPlaces {
       { pieces: words.rank(question).filter(holds), weight: 1 },
       { pieces: "pieces" in byMeaning ? byMeaning.pieces.filter(holds) : [], weight: MEANING }
     ]);
-    const isDocument = ({ file }) => isProse(file.replace(/\.tmpl$/i, ""));
-    const written = all.filter((piece) => !isDocument(piece));
+    const written = all.filter(({ file }) => !isDocument(file));
     return {
       code: written.filter(({ file }) => !isTrial(file)),
-      documents: all.filter(isDocument),
+      documents: all.filter(({ file }) => isDocument(file)),
       tests: written.filter(({ file }) => isTrial(file)),
       how: howFound(byMeaning)
     };
@@ -43467,10 +43465,12 @@ class SimilarPlaces {
     if (kept[by])
       return kept[by];
     const pieces = sources.filter(isWritten).flatMap(({ file, text }) => {
-      const code = codeOf(file);
       const lines = text.split(`
 `);
-      return code?.read === "parsed" ? piecesOfCode(file, lines, code) : piecesOf(file, lines);
+      if (by === "blocks")
+        return piecesOf(file, lines);
+      const code = codeOf(file);
+      return code?.read === "parsed" ? piecesOfCode(file, lines, code) : piecesOf(file, lines, isDocument(file));
     });
     return kept[by] = { pieces, words: new KeywordIndex(pieces) };
   }
@@ -43481,7 +43481,7 @@ function joined(rankings) {
   for (const { pieces, weight } of rankings) {
     const places = new Map;
     for (const piece of pieces) {
-      const key = `${piece.file}\x00${isProse(piece.file) ? piece.line : piece.name || piece.line}`;
+      const key = `${piece.file}\x00${isDocument(piece.file) ? piece.line : piece.name || piece.line}`;
       if (!places.has(key))
         places.set(key, piece);
     }
@@ -43834,7 +43834,7 @@ var input = strictObject({
   paths: array(text).min(1).max(12).optional().describe("List only places in these globs, such as `src/**`. `!tests/**` leaves out."),
   lines: array(text.max(500)).min(1).max(12).optional().describe("List only places whose line matches a regular expression (RE2). `!` leaves out. Without names " + "and question, list every line that matches, with the function around it."),
   base: text.optional().describe("List files first that changed since this revision."),
-  limit: int().min(1).max(200).optional().describe("Show at most this many places per list, and count the rest. Defaults to all."),
+  limit: int().min(1).max(200).optional().describe("Show at most this many places per list, and count the rest. Defaults to all. The short " + "choice for a question only gets shorter."),
   checkout: text.optional().describe("Absolute path of another checkout or worktree.")
 }).refine(({ names, question, lines = [] }) => names !== undefined || question !== undefined || lines.some((line) => !line.startsWith("!")), { message: "Give names, a question, or lines to find." }).refine(({ names, to }) => to === undefined || names !== undefined, {
   message: "`to` needs names to start from."
@@ -47878,7 +47878,7 @@ function markdownHeadings(text) {
 // src/overview/docs.ts
 var most = { documents: 150, bytes: 1024 * 1024, characters: 80 };
 var isMarkdown = (file) => /\.(?:md|mdx|markdown)$/i.test(file);
-var isDocument = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
+var isDocument2 = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
 async function readDocuments(root, folders) {
   const found = await Promise.all(folders.map(async (folder) => {
     const entries = await readdir4(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
@@ -47897,7 +47897,7 @@ async function filesBelow(root, folder, depth = 0) {
   const entries = await readdir4(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
   const isReadme = (name) => /^(?:readme|index)\./i.test(name);
   const sorted = entries.filter(({ name }) => !/^(?:[._]|node_modules$)/.test(name)).sort((a, b) => Number(isReadme(b.name)) - Number(isReadme(a.name)) || (a.name < b.name ? -1 : 1));
-  const files = sorted.filter((entry) => entry.isFile() && isDocument(entry.name));
+  const files = sorted.filter((entry) => entry.isFile() && isDocument2(entry.name));
   const folders = depth < 4 ? sorted.filter((entry) => entry.isDirectory()) : [];
   const below = folders.map(({ name }) => filesBelow(root, `${folder}/${name}`, depth + 1));
   return [...files.map(({ name }) => `${folder}/${name}`), ...(await Promise.all(below)).flat()];

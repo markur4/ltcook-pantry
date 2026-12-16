@@ -27,7 +27,8 @@ const kinds: {
   counts: (file: string) => boolean;
 }[] = [
   {
-    ...{ list: 'code', type: /^(?:feat|fix|perf|refactor)\b/ },
+    list: 'code',
+    type: /^(?:feat|fix|perf|refactor)\b/,
     counts: (file) => program.test(file) && !isTest(file),
   },
   { list: 'documents', type: /^docs\b/, counts: (file) => prose.test(file) },
@@ -47,7 +48,9 @@ function changed(cwd: string, commit: string): Map<string, Lines> {
   let file = '';
   const diff = git(cwd, ['diff', '-U0', '--no-renames', '--no-ext-diff', `${commit}^`, commit]);
   for (const line of diff.toString().split('\n')) {
-    if (line.startsWith('--- ')) file = line.startsWith('--- a/') ? line.slice(6) : '';
+    // > A removed line such as `-- soup` looks like the head of a file, but names none.
+    const head = /^--- (?:a\/(.+)|\/dev\/null)$/.exec(line);
+    if (head) file = head[1] ?? '';
     const hunk = /^@@ -(\d+)(?:,(\d+))? /.exec(line);
     if (!hunk || !file || beside.test(file)) continue;
     const [first, count] = [Number(hunk[1]), Number(hunk[2] ?? 1)];

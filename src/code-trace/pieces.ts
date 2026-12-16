@@ -17,7 +17,9 @@ const LONGEST = 60;
 const SHORTEST = 6;
 
 /** Whether a file holds text for people, which is split at its headings. */
-export const isProse = (file: string) => /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
+const isProse = (file: string) => /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
+/** Also a template of such a file. Chezmoi keeps one of `AGENTS.md` as `AGENTS.md.tmpl`. */
+export const isDocument = (file: string) => isProse(file.replace(/\.tmpl$/i, ''));
 
 type Range = readonly [start: number, end: number];
 
@@ -25,8 +27,7 @@ type Range = readonly [start: number, end: number];
  * The pieces of one file. It goes by indentation and blank lines and knows no language, so
  * every language works a little and none needs a parser.
  */
-export function piecesOf(file: string, lines: readonly string[]): Piece[] {
-  const prose = isProse(file);
+export function piecesOf(file: string, lines: readonly string[], prose = isProse(file)): Piece[] {
   const ranges = prose ? sections(lines) : blocks(lines, 0, lines.length, -1);
   return ranges.flatMap(([from, to]) => {
     let [start, end] = [from, to];
@@ -43,8 +44,6 @@ export function piecesOf(file: string, lines: readonly string[]): Piece[] {
 const LONG_FUNCTION = 70;
 /** What is shorter belongs to the function or class around it, and has no piece of its own. */
 const SMALL = 5;
-/** What is shorter between two declarations says nothing. */
-const GAP = 3;
 export const comment = /^\s*(?:\/\/|\/?\*|#|@)/;
 /** Imports say what a file uses, and not what it does. */
 const imports =
@@ -67,9 +66,10 @@ export function piecesOfCode(file: string, lines: readonly string[], { blocks }:
   const pieces: Piece[] = [];
   /** The last line that a declaration has taken so far. */
   let taken = 0;
+  // > Only imports, blank lines and single brackets between two declarations are left out.
   const between = (end: number) => {
     const text = lines.slice(taken, end).join('\n');
-    if (end - taken >= GAP && /\p{L}/u.test(text.replace(imports, '')))
+    if (/[\p{L}\p{N}]/u.test(text.replace(imports, '')))
       pieces.push({ file, line: taken + 1, end, name: '', text });
   };
   for (const block of own) {

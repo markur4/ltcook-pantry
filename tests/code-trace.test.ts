@@ -647,8 +647,21 @@ test('a question alone gets a short choice, with documents and tests in lists of
   const only = await ask({ question: 'stir the soup', paths: ['docs/**'] });
   expect(only).not.toContain('\ncode\n');
   expect(listed(only, 'documents')).toHaveLength(15);
-  expect(only).toEndWith('Read a section of a document with file_inspect and its heading.');
+  expect(only).toEndWith('or a section of a document with file_inspect and its heading.');
   expect(await ask({ question: 'zebra' })).toStartWith('Nothing fits "zebra" (searched by words');
+});
+
+test('a template of a document counts as one, and a script without names has no name to ask for', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  write('AGENTS.md.tmpl', '# Rules\n\nWash the pans.\n\n## Stove\n\nClean the stove.\n');
+  expect(listed(await ask({ question: 'clean the stove' }), 'documents')[0]).toBe(
+    '  AGENTS.md.tmpl:5-7 Stove',
+  );
+  write('kitchen.sh', 'brew install ripgrep\n');
+  const script = await ask({ question: 'install ripgrep' });
+  expect(listed(script, 'code')).toEqual(['  kitchen.sh:1 | brew install ripgrep']);
+  expect(script).not.toContain('names:');
+  expect(script).toContain('\nThese are guesses. Read the lines of a place, or a section');
 });
 
 test('a place of the choice says what it is, by its comment or by the line that fits best', async () => {
@@ -660,6 +673,10 @@ import { pepper } from './pepper.js';
 import { soup } from './soup.js';
 
 // == Soup
+// Pours soup on plates.
+export const ladle = 1;
+
+// == Salt
 /**
  * Seasons the soup, but
  * only once. Nobody likes it twice.
@@ -690,8 +707,9 @@ export function serve(guests: number) {
   );
   const answer = await ask({ question: 'plates of soup' });
   expect(listed(answer, 'code').toSorted()).toEqual([
-    '  a.ts:11-13 season | Seasons the soup, but only once.',
-    '  a.ts:15-18 serve | return pour(soup, plates); // < a plate for the cook',
+    '  a.ts:15-17 season | Seasons the soup, but only once.',
+    '  a.ts:19-22 serve | return pour(soup, plates); // < a plate for the cook',
+    '  a.ts:7 ladle | Pours soup on plates.',
     '  b.py:1-9 Soup | class Soup',
     '  b.py:2-9 Soup.taste | Tell how the soup tastes.',
   ]);
@@ -849,6 +867,14 @@ test('a parsed file is split into what it declares, and only imports and blank l
   );
   expect(found[0]!.text).not.toContain('    heat();');
   expect(found.at(-1)!.text).toBe('start();\nstart();\ncook();\n');
+
+  const short = pieces('b.ts', 'export function a() {}\nstart();\nexport function b() {}\n});\n');
+  expect(short.map((piece) => [piece.name, piece.line])).toEqual([
+    ['a', 1],
+    ['', 2],
+    ['b', 3],
+  ]);
+  expect(pieces('c.py', 'print("hi")').map(({ line }) => line)).toEqual([1]);
 
   const root = path.join(import.meta.dir, '..');
   for (const file of ['src/code-trace/trace.ts', 'src/place/run.ts', 'tests/kitchen.ts']) {

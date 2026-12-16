@@ -12,7 +12,7 @@ keeps deferred work at the end. Follow the
 
 1. [Planned Passes](#planned-passes)
    1. [P1 / E2 - Count which tools agents choose](#issue-65)
-   2. [P2 / E1 - Explain how named parts work together](#issue-90)
+   2. [P2 / E1 - Explain how the parts that an agent names work together](#issue-90)
    3. [P2 / E1 - Find every place of a rename](#issue-85)
    4. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
    5. [P3 / E1 - Show that a question saves agents work](#issue-84)

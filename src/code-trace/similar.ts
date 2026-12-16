@@ -4,7 +4,7 @@ import { isTest, isWritten, type Source } from '../code/repository.js';
 import type { Place } from '../place/run.js';
 import type { Colgrep, Similar as ByMeaning } from './colgrep.js';
 import { KeywordIndex } from './keywords.js';
-import { isProse, piecesOf, piecesOfCode, type Piece } from './pieces.js';
+import { isDocument, piecesOf, piecesOfCode, type Piece } from './pieces.js';
 
 /** ColGREP's answer starts with places that have the name, so this asks for many more. */
 const ASKED = 1_000;
@@ -78,12 +78,10 @@ export class SimilarPlaces {
       { pieces: words.rank(question).filter(holds), weight: 1 },
       { pieces: 'pieces' in byMeaning ? byMeaning.pieces.filter(holds) : [], weight: MEANING },
     ]);
-    // > Chezmoi keeps a template of `AGENTS.md` as `AGENTS.md.tmpl`.
-    const isDocument = ({ file }: Piece) => isProse(file.replace(/\.tmpl$/i, ''));
-    const written = all.filter((piece) => !isDocument(piece));
+    const written = all.filter(({ file }) => !isDocument(file));
     return {
       code: written.filter(({ file }) => !isTrial(file)),
-      documents: all.filter(isDocument),
+      documents: all.filter(({ file }) => isDocument(file)),
       tests: written.filter(({ file }) => isTrial(file)),
       how: howFound(byMeaning),
     };
@@ -148,9 +146,12 @@ export class SimilarPlaces {
     const kept = last && unchanged ? last : (this.last = { sources });
     if (kept[by]) return kept[by];
     const pieces = sources.filter(isWritten).flatMap(({ file, text }) => {
-      const code = codeOf(file);
       const lines = text.split('\n');
-      return code?.read === 'parsed' ? piecesOfCode(file, lines, code) : piecesOf(file, lines);
+      if (by === 'blocks') return piecesOf(file, lines);
+      const code = codeOf(file);
+      return code?.read === 'parsed'
+        ? piecesOfCode(file, lines, code)
+        : piecesOf(file, lines, isDocument(file));
     });
     return (kept[by] = { pieces, words: new KeywordIndex(pieces) });
   }
@@ -168,7 +169,7 @@ function joined(rankings: readonly { pieces: readonly Piece[]; weight: number }[
     const places = new Map<string, Piece>();
     for (const piece of pieces) {
       // > Sections of one document often share a heading, such as `Fixed`.
-      const key = `${piece.file}\0${isProse(piece.file) ? piece.line : piece.name || piece.line}`;
+      const key = `${piece.file}\0${isDocument(piece.file) ? piece.line : piece.name || piece.line}`;
       if (!places.has(key)) places.set(key, piece);
     }
     [...places].forEach(([key, piece], at) => {
