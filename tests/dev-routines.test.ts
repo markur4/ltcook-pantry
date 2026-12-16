@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,11 +60,13 @@ function repository(
   const PATH =
     just === 'missing' ? path.join(base, 'bin') : `${path.join(base, 'bin')}:${process.env.PATH}`;
   const run = createRun({ ...process.env, PATH }, false);
+  symlinkSync(path.join(base, 'repo'), path.join(base, 'linked'));
   const list = async ({
     folder,
+    checkout = 'repo',
     ...options
-  }: { filter?: string; budget?: number; folder?: string } = {}) => {
-    const root = { directory: path.join(base, 'repo') };
+  }: { filter?: string; budget?: number; folder?: string; checkout?: 'repo' | 'linked' } = {}) => {
+    const root = { directory: path.join(base, checkout) };
     const folders = folder ? [folder, ''] : [''];
     const { signal } = new AbortController();
     return listDevRoutines(await readDevRoutines({ run, root, folders, signal }), options);
@@ -120,6 +123,31 @@ test.skipIf(!Bun.which('just'))(
     expect(existsSync(at('ran'))).toBe(false);
   },
 );
+
+test.skipIf(!Bun.which('just'))('lists the same when a link leads to the checkout', async () => {
+  const { list } = repository({
+    justfile: "mod pans 'tools/just/pans.just'\n",
+    'tools/just/pans.just': 'scrub:\n    echo scrub\n',
+    'tools/just/package.json': '{ "scripts": { "shine": "x" } }',
+    'bar/justfile': "mod ice\nmod pans '../tools/just/pans.just'\n",
+    'bar/ice.just': 'crush:\n    echo crush\n',
+  });
+  const linked = await list({ checkout: 'linked', folder: 'bar' });
+  expect(linked?.text.split('\n')).toEqual([
+    opening,
+    'bar/justfile, run with: just <recipe>, in bar/',
+    '    ice: (bar/ice.just)',
+    '        ice crush',
+    '    pans: (tools/just/pans.just)',
+    '        pans scrub',
+    'tools/just/package.json, run with: npm run <script>, in tools/just/',
+    '    shine',
+    'justfile, run with: just <recipe>',
+    '    pans: (tools/just/pans.just)',
+    '        pans scrub',
+  ]);
+  expect(linked).toEqual(await list({ folder: 'bar' }));
+});
 
 test('lists package scripts and the scripts that agents keep', async () => {
   const { list } = repository({

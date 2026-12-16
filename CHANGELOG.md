@@ -7,6 +7,20 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
+### 🛠️ Changed
+
+### 🗑️ Deprecated
+
+### 🔥 Removed
+
+### 🐛 Fixed
+
+### 🔒 Security
+
+## [0.29.1] - 2026-12-16
+
+### ✨ Added
+
 - GitHub runs the checks for every pull request and every merge to `main`, on Linux and macOS.
   The result is advice, and the local checks stay required.
 - A form for new issues asks for the problem, the expected outcome and the evidence.
@@ -18,13 +32,16 @@ Notable changes to LTCook Pantry, with the newest version first. The
 - [BACKLOG.md](BACKLOG.md) orders the planned work in place of the roadmap issue.
 - `just` without a recipe lists the recipes. It ran every check.
 
-### 🗑️ Deprecated
-
-### 🔥 Removed
-
 ### 🐛 Fixed
 
-### 🔒 Security
+- `git_worktree_create` refuses a folder inside a checkout, also when `AGENT_WORKTREES` or
+  another part of the path leads there through a link. It created the worktree. A link inside a
+  checkout that leads out of it is allowed, because the worktree then lies outside.
+- `git_worktree_remove` removes an empty folder such as `feat/`, also when a link leads to the
+  folder for worktrees. It left that folder behind.
+- `repo_env_overview` names the files of `just` modules from the root of the checkout, and lists
+  the package scripts beside them, also when a link leads to the checkout. It named files such as
+  `../../../real/repo/tools/just/pans.just` and left those scripts out.
 
 ## [0.29.0] - 2026-12-16
 

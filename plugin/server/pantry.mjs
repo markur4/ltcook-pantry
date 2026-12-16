@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.29.0",
+  version: "0.29.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -45585,7 +45585,7 @@ async function justSource(run, root, folder, signal, justfile) {
   const source = problem === undefined ? {
     title,
     runWith: `just <recipe>${inFolder(folder)}`,
-    entries: parseJustList(result.stdout, folder, moduleFiles(root, dumped.stdout))
+    entries: parseJustList(result.stdout, folder, moduleFiles(place, folder, dumped.stdout))
   } : { title, entries: [], problem };
   return { just: source, recipes: dumped.stdout };
 }
@@ -45593,18 +45593,23 @@ var moduleSchema = object({
   source: string2().nullish(),
   modules: record(string2(), lazy(() => moduleSchema)).optional()
 });
-function moduleFiles(root, dump) {
+function moduleFiles(place, folder, dump) {
   const files = new Map;
-  const visit = ({ modules = {} }, above) => {
-    for (const [name, module] of Object.entries(modules)) {
-      const names = [...above, name];
-      if (module.source)
-        files.set(names.join(" "), relative(root, module.source));
-      visit(module, names);
-    }
-  };
   try {
-    visit(moduleSchema.parse(JSON.parse(dump)), []);
+    const top = moduleSchema.parse(JSON.parse(dump));
+    if (!top.source)
+      return files;
+    const { dirname } = place.distro ? path6.posix : path6;
+    const own = { ...place, directory: dirname(top.source) };
+    const visit = ({ modules = {} }, above) => {
+      for (const [name, module] of Object.entries(modules)) {
+        const names = [...above, name];
+        if (module.source)
+          files.set(names.join(" "), path6.posix.join(folder, relative(own, module.source)));
+        visit(module, names);
+      }
+    };
+    visit(top, []);
   } catch {}
   return files;
 }
@@ -48092,7 +48097,7 @@ ${note}` : "";
 import { stat as stat5 } from "node:fs/promises";
 
 // src/worktree/tools.ts
-import { lstat, readdir as readdir7, rmdir } from "node:fs/promises";
+import { lstat, readdir as readdir7, realpath, rmdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import path9 from "node:path";
 var creation = strictObject({
@@ -48146,9 +48151,13 @@ async function create(checkout, { branch, base, via: via2 }, start = (on, remote
   const { join, basename } = rules(place);
   const worktrees = await checkout.worktrees();
   const directory = join(await worktreesRoot(checkout), basename(worktrees[0].directory), ...branch.split("/"));
-  const around = worktrees.find((worktree) => within3(place, directory, worktree.directory));
+  const [real = directory, ...checkouts] = await withoutLinks(checkout, [
+    directory,
+    ...worktrees.map((worktree) => worktree.directory)
+  ]);
+  const around = checkouts.find((folder) => within3(place, real, folder));
   if (around)
-    stop2("blocked", "INSIDE_CHECKOUT", `${directory} would lie inside ${around.directory}.`);
+    stop2("blocked", "INSIDE_CHECKOUT", `${real} would lie inside ${around}.`);
   const onDisk = () => lstat(hostPath({ ...place, directory })).catch(() => {
     return;
   });
@@ -48323,7 +48332,11 @@ async function removeEmptyParents(checkout, directory) {
   });
   if (!worktrees || !root)
     return [];
-  const repository = join(root, basename(worktrees[0].directory));
+  const [repository] = await withoutLinks(checkout, [
+    join(root, basename(worktrees[0].directory))
+  ]).catch(() => []);
+  if (!repository)
+    return [];
   const removed = [];
   for (let folder = dirname(directory);relative(repository, folder) && within3(place, folder, repository); folder = dirname(folder)) {
     const gone = await rmdir(hostPath({ ...place, directory: folder })).then(() => true, () => false);
@@ -48396,6 +48409,35 @@ function rules(place) {
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
+}
+async function withoutLinks({ run, place, signal }, folders) {
+  if (!place.distro && process.platform === "win32")
+    return Promise.all(folders.map(followLinks));
+  const script = `for folder do
+  rest=
+  until real=$(cd -P -- "$folder" 2>/dev/null && pwd -P); do
+    rest="/\${folder##*/}$rest"
+    folder=\${folder%/*}
+    folder=\${folder:-/}
+  done
+  printf '%s%s\\0' "$real" "$rest"
+done`;
+  const told = await run(place, "sh", ["-c", script, "sh", ...folders], {
+    ...{ signal, timeoutSeconds: 30 }
+  });
+  const found = told.stdout.split("\x00").slice(0, -1);
+  if (told.code !== 0 || found.length !== folders.length)
+    stop2("failure", "LINKS_UNKNOWN", `No answer whether ${folders[0]} leads through a link.`);
+  return found.map((folder) => rules(place).normalize(folder));
+}
+async function followLinks(folder) {
+  const real = await realpath(folder).catch(() => {
+    return;
+  });
+  const above = path9.dirname(folder);
+  if (real || above === folder)
+    return real ?? folder;
+  return path9.join(await followLinks(above), path9.basename(folder));
 }
 function within3(place, directory, folder) {
   const { relative, isAbsolute, sep } = rules(place);
