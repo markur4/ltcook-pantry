@@ -507,18 +507,22 @@ links to headings, 4 lines
 ### Understand how several functions work together
 
 Ask how something works, and name the functions that you know. The agent calls `code_trace` with your question,
-these names and `code: "whole"`. This is the answer for `takeOrder` and `heatPan` in a small kitchen, without
-most lines of code:
+these names and `code: "whole"`. This is the answer for `takeOrder` and `heatPan` with the question "How does an
+order get its dish cooked?", in a small kitchen:
 
 ```text
 src/counter.ts:3-5 takeOrder
 3 | export function takeOrder(dish: string) {
-…
+4 |   return cookOrder(dish);
+5 | }
   calls cookOrder src/stove.ts:3
 
 src/pan.ts:3-7 heatPan
 3 | export function heatPan() {
-…
+4 |   const heat = PAN_HEAT;
+5 |   const ready = heat > 100;
+6 |   return ready ? heat : 0;
+7 | }
   called or used by cookOrder src/stove.ts:3
 
 Calls that join them:
@@ -531,11 +535,11 @@ src/stove.ts
 
 All code above is whole, so no Read is needed for it.
 
-If you need more code, choose all names for it from the list, the callers and the calls, …
+If you need more code, choose all names for it from the list, the callers and the calls, and give them in one call with the same question and code: "whole", up to 20 names.
 ```
 
-- **The second call** has the same form, with all names that are still needed, up to 20. One call for all of them is
-  cheaper than one Read for each.
+- **The second call** has the same form, with all names that are still needed, up to 20. One call can return all of
+  them, in place of one Read for each.
 - **Without a question**, the answer is only the code, the callers and the calls.
 - **Names can also be** settings that a function only contains, or the path of a file.
 - **In Claude Code**, an agent that searches for several of your functions gets a hint about this call, once in a

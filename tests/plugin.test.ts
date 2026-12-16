@@ -123,6 +123,7 @@ test('the search hook adds one line for names that the repository declares', asy
       path.join(place, 'order.ts'),
       'export function takeOrder() {}\nexport function cookOrder() {}\n',
     );
+    spawnSync('git', ['init', '--quiet'], { cwd: place });
     const search = (input: string) =>
       spawnSync(
         command,

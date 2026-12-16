@@ -16,6 +16,8 @@ const event = z.object({
   tool_input: z.object({ pattern: z.string().optional(), command: z.string().optional() }),
 });
 
+/** A shell command that runs a search: at the start, or after `;`, `&&`, `|` or `(`. */
+const SEARCH = /(?:^\s*|[;&|(]\s*)(?:git\s+grep|grep|rg)\s/;
 /** Only so many words of a search are looked up. */
 const MOST_WORDS = 12;
 /** So many names the line gives. */
@@ -34,7 +36,10 @@ export async function searchHint(
   const { cwd, session_id, transcript_path, tool_name, tool_input } = event.parse(
     JSON.parse(input),
   );
-  const words = wordsOf(tool_name === 'Grep' ? tool_input.pattern : quoted(tool_input.command));
+  const command = tool_input.command ?? '';
+  // > A Bash command counts only when it runs a search, not when it merely prints a name.
+  if (tool_name !== 'Grep' && !SEARCH.test(command)) return undefined;
+  const words = wordsOf(tool_name === 'Grep' ? tool_input.pattern : quoted(command));
   if (words.length < 2 || !words.some(isCompound)) return undefined;
   const mark = path.join(marks, `pantry-search-hint-${session_id}`);
   if (existsSync(mark)) return undefined;
@@ -42,7 +47,8 @@ export async function searchHint(
     setMark(mark);
     return undefined;
   }
-  const sources = await readSources(run, locate(cwd), signal, { loose: true });
+  // > Outside of a repository this would read a whole folder, such as a home folder, at each search.
+  const sources = await readSources(run, locate(cwd), signal);
   if ('problem' in sources) return undefined;
   const places = new Places(sources, new CodeReader(), cwd);
   const declared = words.filter((word) =>
@@ -54,7 +60,7 @@ export async function searchHint(
     `${names.join(', ')} are declared in this repository. To understand how they work together, one ` +
     `call of the code_trace tool with names: ${JSON.stringify(names)}, code: "whole" and your question ` +
     'as `question` returns their whole code, who calls them, what they call, and a list of the ' +
-    'functions around them. It takes the place of the next searches and reads.'
+    'functions around them. It can take the place of the next searches and reads.'
   );
 }
 

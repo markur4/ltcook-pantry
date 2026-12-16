@@ -744,14 +744,17 @@ place in the pantry are in the
   particular, `names` with a `question` still searches for places under other words.
 - **The list is in every answer to a question.** In the test it came only with the first call, and 14 of 30 agents
   never saw it, because they asked for whole code at once.
-- **Ranked by words alone**, without ColGREP, so that the answer takes about half a second.
-- **A hint after a search:** After Grep, or `grep`, `rg` and `git grep` in a shell, a hook of Claude Code
+- **Ranked by words alone**, without ColGREP, so that the answer needs no index and no model.
+- **A hint after a search:** After Grep, or after `grep`, `rg` or `git grep` in a shell, a hook of Claude Code
   looks whether the pattern has two or more names that the repository declares, one of them compound, such as
-  `saveOrder`. If so, it adds one line that shows the call. In the test, all 5 agents that saw the line called the
-  tool next. It comes once in a session, and never after a call of `code_trace`, because an agent that
-  passed it by once would only lose room with a second one.
-- **Limits:** The search waits for the hook, about 0.15 seconds when there is nothing to say and up to a second
-  otherwise. The hook gives up after 4 seconds. Codex and Pi do not get the hint.
+  `saveOrder`. In a shell command, only quoted text counts. If it finds them, it adds one line that shows
+  the call. In the test, all 5 agents that saw the line called the tool next. It comes once in a session,
+  and never after a call of `code_trace`, because an agent that passed it by once would only lose room with a
+  second one.
+- **Limits:** The search waits for the hook. That took about 0.1 seconds without two names to look up, and 0.4 to 0.7
+  with them, in a repository of 680 files. From Windows, for a checkout in WSL, it took 0.2 and 1.1 seconds.
+  The hook gives up after 4 seconds and then says nothing. It does not look outside of Git repositories.
+  Codex and Pi do not get the hint.
 
 ### List every place of a name, sorted by what it is there
 

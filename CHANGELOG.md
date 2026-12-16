@@ -26,7 +26,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
   the same form returns those that the agent chose. Other calls answer as before. In a test of a draft, agents used the tool
   more often, but saved nothing certain.
 - In Claude Code, an agent that searches for several functions of your repository gets one line about this call, once in
-  a session. A hook looks at each search for it and takes up to a second.
+  a session. A hook checks each search and gives up after 4 seconds, and then gives no line.
 
 ## [0.33.0] - 2026-12-16
 

@@ -35745,11 +35745,15 @@ var event = object({
   tool_name: string2(),
   tool_input: object({ pattern: string2().optional(), command: string2().optional() })
 });
+var SEARCH = /(?:^\s*|[;&|(]\s*)(?:git\s+grep|grep|rg)\s/;
 var MOST_WORDS = 12;
 var MOST_NAMES2 = 8;
 async function searchHint(run, input, { signal, marks = tmpdir() }) {
   const { cwd, session_id, transcript_path, tool_name, tool_input } = event.parse(JSON.parse(input));
-  const words = wordsOf(tool_name === "Grep" ? tool_input.pattern : quoted(tool_input.command));
+  const command = tool_input.command ?? "";
+  if (tool_name !== "Grep" && !SEARCH.test(command))
+    return;
+  const words = wordsOf(tool_name === "Grep" ? tool_input.pattern : quoted(command));
   if (words.length < 2 || !words.some(isCompound))
     return;
   const mark = path2.join(marks, `pantry-search-hint-${session_id}`);
@@ -35759,7 +35763,7 @@ async function searchHint(run, input, { signal, marks = tmpdir() }) {
     setMark(mark);
     return;
   }
-  const sources = await readSources(run, locate(cwd), signal, { loose: true });
+  const sources = await readSources(run, locate(cwd), signal);
   if ("problem" in sources)
     return;
   const places = new Places(sources, new CodeReader, cwd);
@@ -35767,7 +35771,7 @@ async function searchHint(run, input, { signal, marks = tmpdir() }) {
   if (declared.length < 2 || !setMark(mark))
     return;
   const names = declared.slice(0, MOST_NAMES2);
-  return `${names.join(", ")} are declared in this repository. To understand how they work together, one ` + `call of the code_trace tool with names: ${JSON.stringify(names)}, code: "whole" and your question ` + "as `question` returns their whole code, who calls them, what they call, and a list of the " + "functions around them. It takes the place of the next searches and reads.";
+  return `${names.join(", ")} are declared in this repository. To understand how they work together, one ` + `call of the code_trace tool with names: ${JSON.stringify(names)}, code: "whole" and your question ` + "as `question` returns their whole code, who calls them, what they call, and a list of the " + "functions around them. It can take the place of the next searches and reads.";
 }
 var quoted = (command = "") => [...command.matchAll(/'([^']*)'|"([^"]*)"/g)].map(([, a, b]) => a ?? b).join("|");
 var wordsOf = (pattern = "") => [...new Set(pattern.replace(/\\[a-zA-Z]/g, " ").match(/[A-Za-z_$][\w$]{3,}/g) ?? [])].slice(0, MOST_WORDS);
@@ -43899,9 +43903,21 @@ class Whole {
   text() {
     const { names, question } = this.chosen;
     const found = names.map((name) => this.partsOf(name));
-    const parts = withoutRepeats(found.flatMap((each) => each.parts));
-    const sizes = parts.map((part) => lengthOf2(this.linesOf(part)));
-    const most = shares(sizes);
+    const once = [
+      ...new Map(found.flatMap((each) => each.parts).map((part) => [keyOf(part), part])).values()
+    ];
+    const sizeOf = (part) => lengthOf2(this.linesOf(part));
+    const tooLong = new Set;
+    let parts = once;
+    let sizes = [];
+    let most = [];
+    for (let before = -1;before < tooLong.size; ) {
+      before = tooLong.size;
+      parts = once.filter((part) => !once.some((outer) => !tooLong.has(outer) && isInside(part, outer)));
+      sizes = parts.map(sizeOf);
+      most = shares(sizes);
+      parts.forEach((part, at) => sizes[at] > most[at] && tooLong.add(part));
+    }
     const whole = parts.filter((_, at) => sizes[at] <= most[at]);
     const cut = parts.length - whole.length;
     const code = parts.map((part, at) => {
@@ -43909,7 +43925,7 @@ class Whole {
       return [...own, ...this.linkLines(part)].join(`
 `);
     });
-    const said = cut === 0 ? "All code above is whole, so no Read is needed for it." : `${plural(cut, "part")} above ${cut === 1 ? "is" : "are"} too long and shown in passages. Any other is whole.`;
+    const said = cut === 0 ? "All code above is whole, so no Read is needed for it." : `${plural(cut, "part")} above ${cut === 1 ? "is" : "are"} too long and shown in passages.${whole.length > 0 ? " The others are whole." : ""}`;
     return [
       ...code,
       ...found.flatMap((each) => this.notShown(each)),
@@ -43934,7 +43950,7 @@ class Whole {
     if (declared.length > 0)
       return { name, parts: declared.slice(0, PER_NAME), more: declared.slice(PER_NAME) };
     const file = places.fileNamed(name);
-    if (file !== undefined && places.code(file))
+    if (file !== undefined && this.isRead(file))
       return {
         name,
         parts: [{ name, declared: true, file, block: this.wholeFile(file) }],
@@ -43942,6 +43958,9 @@ class Whole {
       };
     const holders = this.holdersOf(name);
     return { name, parts: holders.slice(0, PER_NAME + 1), more: holders.slice(PER_NAME + 1) };
+  }
+  isRead(file) {
+    return !isGenerated({ file, text: this.places.textOf(file) }) && this.places.code(file) !== undefined;
   }
   wholeFile(file) {
     const end = linesIn(this.places.textOf(file));
@@ -43985,6 +44004,11 @@ class Whole {
     }
     if (parts.length > 0)
       return [];
+    const file = this.places.fileNamed(name);
+    if (file !== undefined)
+      return [
+        `${name}: its text is not shown, because ${file} has no code that is read (no parser, too long, or made by a program). ` + "Read the file itself, or call code_trace with this name alone to see what imports it."
+      ];
     const dot = name.lastIndexOf(".");
     const [owner] = dot > 0 ? this.places.definitionsOf(name.slice(0, dot)) : [];
     if (owner) {
@@ -44009,7 +44033,10 @@ class Whole {
     const kept = new Set;
     let left = most - title.length;
     const keep = (from, to) => {
-      const fresh = lines.flatMap((_, at) => at >= from && at <= to && !kept.has(at) ? [at] : []);
+      const fresh = [];
+      for (let at = Math.max(0, from);at <= Math.min(to, lines.length - 1); at++)
+        if (!kept.has(at))
+          fresh.push(at);
       const length = lengthOf2(fresh.map((at) => lines[at]));
       if (length > left)
         return false;
@@ -44032,6 +44059,7 @@ class Whole {
         others = best.slice(1);
         kept.clear();
         left = most - title.length - lengthOf2(others.map(({ name }) => `${name}:1000-1000, `));
+        keep(0, methods[0].start - block.start - 1);
         this.keepPassages(part, lines, range(first), keep);
       }
     } else
@@ -44045,7 +44073,8 @@ class Whole {
       const from = at;
       while (at + 1 < lines.length && !kept.has(at + 1))
         at++;
-      shown.push(`  … ${block.start + from}-${block.start + at} not shown`);
+      const gap = { start: block.start + from, end: block.start + at };
+      shown.push(`  … ${spanOf(gap)} not shown`);
     }
     const named = others.toSorted((a, b) => a.start - b.start).map(({ name, start, end }) => `${name}:${start}-${end}`);
     const list = named.length > 0 ? [`  Its other methods: ${named.join(", ")}`] : [];
@@ -44074,7 +44103,10 @@ class Whole {
     const known = this.links.get(key);
     if (known)
       return known;
-    const links = each.block.kind === "test" || isFile(each) ? { calls: [], users: [] } : { calls: this.places.callsOf(each), users: this.places.usersOf(each) };
+    const links = each.block.kind === "test" || isFile(each) ? { calls: [], users: [] } : {
+      calls: this.places.callsOf(each),
+      users: this.places.usersOf(each).filter(({ file }) => this.chosen.inPaths(file))
+    };
     this.links.set(key, links);
     return links;
   }
@@ -44175,11 +44207,7 @@ var keyOf = ({ file, block }) => `${file}:${block.start}-${block.end}`;
 var placeOf = ({ file, block }) => `${file}:${block.start}`;
 var isFile = ({ file, block }) => block.name === file;
 var contains = (outer, inner) => outer.start <= inner.start && outer.end >= inner.end;
-function withoutRepeats(parts) {
-  const once = [...new Map(parts.map((part) => [keyOf(part), part])).values()];
-  const shows = (outer, { file, block }) => outer.file === file && outer.block !== block && contains(outer.block, block) && outer.block.end - outer.block.start < SHOWN_CLASS;
-  return once.filter((part) => !once.some((outer) => shows(outer, part)));
-}
+var isInside = ({ file, block }, outer) => outer.file === file && outer.block !== block && contains(outer.block, block) && outer.block.end - outer.block.start < SHOWN_CLASS;
 function shares(sizes) {
   const wanted = sizes.map((size) => size > HUGE ? PASSAGES : size);
   const given = wanted.map(() => 0);
@@ -44480,7 +44508,7 @@ function linksOf(places, target) {
 var MOST_NAMES3 = 8;
 var text = string2().trim().min(1);
 var input = strictObject({
-  names: array(text.max(200)).min(1).max(MOST_CHOSEN).optional().describe("Functions, classes, methods such as `Order.save`, settings, terms, routes, exact texts, or the " + "path of a file to see what imports it. " + `Several in one call are cheaper than one by one: up to ${MOST_NAMES3}, and up to ` + `${MOST_CHOSEN} with \`code: "whole"\`.`),
+  names: array(text.max(200)).min(1).max(MOST_CHOSEN, `At most ${MOST_CHOSEN} names with \`code: "whole"\`, and ${MOST_NAMES3} without it.`).optional().describe("Functions, classes, methods such as `Order.save`, settings, terms, routes, exact texts, or the " + "path of a file to see what imports it. " + `Several in one call are cheaper than one by one: up to ${MOST_NAMES3}, and up to ` + `${MOST_CHOSEN} with \`code: "whole"\`.`),
   question: text.max(1000).optional().describe("What the code does, when you do not know its name. Returns a short choice of names to " + "call again with. With names, it also finds places that belong to them under other words. With " + 'names and `code: "whole"`, it says what you want to understand, and the answer also lists ' + "the functions around them that fit."),
   steps: int().min(1).max(8).optional().describe("Follow callers of callers this far. 8 mostly reaches the commands, routes and events " + "where a flow starts. Defaults to 1."),
   follow: _enum(["callers", "calls"]).optional().describe("Where `steps` go. `calls` shows what it calls, and what that calls."),

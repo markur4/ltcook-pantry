@@ -4,8 +4,9 @@
 
 ## Whole code for names that an agent knows, 2026-12-16
 
-**With a draft of `code: "whole"`, Haiku 5.5 used `code_trace` more often and asked twice as intended. Fewer steps
-are likely but not certain, it read more text, and the cost stayed the same.** The owner keeps it as a first step.
+**With a draft of `code: "whole"`, Haiku 5.5 used `code_trace` more often, though not certainly (p = 0.12), and made
+the second call as intended. It read more text. Fewer steps are likely but not certain, and the cost stayed the same.**
+The owner keeps it as a first step.
 
 The four questions ask how a feature works over several files, and name two to six functions. They come from real
 sessions in two repositories and were drawn at random. The facts that a good answer has to name were written before
@@ -27,6 +28,12 @@ the names chosen from it.
 - **Quality is open.** The count of facts favours version 0.31.0 a little. One reader ranked the 16 answers of
   the told runs without knowing the version, and put the draft at 1.9 and version 0.31.0 at 3.1 of 4. Some answers
   name their calls, so this reading was not fully blind.
+- **Many never saw the list.** It came only with a first call. Of the 30 runs that used the draft, told or not, 14 asked
+  for whole code at once.
+- **An earlier draft** answered with a map of the named parts and excerpts of their code. It was tested with
+  other questions, and only 1 of 17 agents followed its advice to ask again
+  ([issue 90](https://github.com/markur4/ltcook-pantry/issues/90)).
+- **Speed:** An answer took 0.4 to 0.5 seconds on average, and at most 1.6.
 - **The hint after a search:** Five more runs, on two of the questions, had the old descriptions and the hook. All five
   called the tool right after the hint. Without it, 1 of 6 used the tool. They needed 11.0 steps against 10.2, so
   the hint alone saved nothing.
@@ -35,7 +42,7 @@ the names chosen from it.
   the lines of code of the first calls and 98 % of the later ones, and its answers were 8 and 15 % longer. No agent has
   used it yet.
 - **Not measured:** other models, long sessions, in which each step costs more, and auto mode.
-- **How:** `claude -p` with a shell and isolated settings, 54 runs for $0.95 at list prices. The questions come from
+- **How:** `claude -p` with a shell and isolated settings, 53 runs and one trial run for $0.95 at list prices. The questions come from
   private work and are not published.
 
 ## Every place of a name, 2026-12-16

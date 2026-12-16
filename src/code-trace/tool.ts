@@ -15,7 +15,10 @@ const input = z
     names: z
       .array(text.max(200))
       .min(1)
-      .max(MOST_CHOSEN)
+      .max(
+        MOST_CHOSEN,
+        `At most ${MOST_CHOSEN} names with \`code: "whole"\`, and ${MOST_NAMES} without it.`,
+      )
       .optional()
       .describe(
         'Functions, classes, methods such as `Order.save`, settings, terms, routes, exact texts, or the ' +

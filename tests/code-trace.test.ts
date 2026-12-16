@@ -1144,6 +1144,30 @@ test('a chosen name that does not exist says what to ask for instead', async () 
   expect(chosen).not.toContain('pot1');
 });
 
+test('a chosen method is shown when its class is too long, and only once when the class fits', async () => {
+  const { write, ask } = serving();
+  const line = `    this.count('${'x'.repeat(300)}');\n`;
+  write(
+    'src/cellar.ts',
+    `export class Cellar {\n  fill() {\n${line.repeat(60)}  }\n  chill() {\n    return 'cold';\n  }\n}\n`,
+  );
+  const cut = await ask({ names: ['Cellar', 'Cellar.chill', 'Cellar.fill'], code: 'whole' });
+  expect(cut).toContain(
+    "src/cellar.ts:64-66 Cellar.chill\n64 |   chill() {\n65 |     return 'cold';",
+  );
+  expect(cut).toContain('1 | export class Cellar {\n2 |   fill() {');
+  write('src/shelf.ts', 'export class Shelf {\n  wipe() {\n    return 1;\n  }\n}\n');
+  const fits = await ask({ names: ['Shelf.wipe', 'Shelf'], code: 'whole' });
+  expect(fits.match(/wipe\(\) \{/g)).toHaveLength(1);
+});
+
+test('a file that is no code says why it is not shown', async () => {
+  const { write, ask } = serving();
+  write('docs/menu.md', '# Menu\n\nSoup.\n');
+  const answer = await ask({ names: ['docs/menu.md'], code: 'whole' });
+  expect(answer).toStartWith('docs/menu.md: its text is not shown');
+});
+
 test('whole code never shows a file that may hold secrets', async () => {
   const { write, ask } = serving();
   write('.env', 'STOVE_KEY=hidden-value\n');
@@ -1160,8 +1184,10 @@ test('whole code says which inputs it does not use, and bounds the names of othe
     'steps and lines had no effect, because code: "whole" does not use them.',
   );
   const names = Array.from({ length: 9 }, (_, at) => `name${at}`);
-  expect(ask({ names })).rejects.toThrow('More than 8 names need');
-  expect(ask({ question: 'heat', code: 'whole' })).rejects.toThrow('needs names');
+  await expect(ask({ names })).rejects.toThrow('More than 8 names need');
+  const many = [...names, ...names, ...names];
+  await expect(ask({ names: many })).rejects.toThrow('At most 20 names');
+  await expect(ask({ question: 'heat', code: 'whole' })).rejects.toThrow('needs names');
 });
 
 // == The hint after a search
@@ -1198,6 +1224,8 @@ test('other searches get no hint, and neither does who has called code_trace', a
   const { after, record } = searched();
   for (const pattern of ['takeOrder', 'takeOrder|noSuchName', 'import|function', 'order|dish'])
     expect(await after('Grep', { pattern })).toBeUndefined();
+  const printed = { command: `git commit -m "join takeOrder and cookOrder"` };
+  expect(await after('Bash', printed)).toBeUndefined();
   const call = '{"content":[{"type":"tool_use","id":"t1","name":"mcp__pantry__code_trace"}]}\n';
   writeFileSync(record, call);
   expect(await after('Grep', { pattern: 'takeOrder|cookOrder' })).toBeUndefined();

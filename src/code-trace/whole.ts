@@ -4,7 +4,7 @@
  */
 import type { Block } from '../code/code.js';
 import { lengthOf, linesIn, numbered, plural, spanOf } from '../code/outline.js';
-import { isTest } from '../code/repository.js';
+import { isGenerated, isTest } from '../code/repository.js';
 import { KeywordIndex } from './keywords.js';
 import { isDocument, type Piece } from './pieces.js';
 import type { Definition, Link, Places } from './places.js';
@@ -19,7 +19,7 @@ const CODE = 30_000;
 /** A longer part is shown in passages, because agents read the code of shorter ones whole. */
 const HUGE = 16_000;
 const PASSAGES = 7_000;
-/** How long the list may be. Who gives more names than `FEW` has mostly chosen already. */
+/** How long the list may be. Whoever asks for more parts than `FEW` has mostly chosen already. */
 const LIST = { few: 4_500, many: 2_000 };
 const FEW = 4;
 /** So many declarations of one name are shown, and one more when functions only contain it. */
@@ -86,9 +86,24 @@ class Whole {
   text(): string {
     const { names, question } = this.chosen;
     const found = names.map((name) => this.partsOf(name));
-    const parts = withoutRepeats(found.flatMap((each) => each.parts));
-    const sizes = parts.map((part) => lengthOf(this.linesOf(part)));
-    const most = shares(sizes);
+    const once = [
+      ...new Map(found.flatMap((each) => each.parts).map((part) => [keyOf(part), part])).values(),
+    ];
+    const sizeOf = (part: Part) => lengthOf(this.linesOf(part));
+    // > A method comes with its class, but not when the class itself does not fit.
+    const tooLong = new Set<Part>();
+    let parts = once;
+    let sizes: number[] = [];
+    let most: number[] = [];
+    for (let before = -1; before < tooLong.size;) {
+      before = tooLong.size;
+      parts = once.filter(
+        (part) => !once.some((outer) => !tooLong.has(outer) && isInside(part, outer)),
+      );
+      sizes = parts.map(sizeOf);
+      most = shares(sizes);
+      parts.forEach((part, at) => sizes[at]! > most[at]! && tooLong.add(part));
+    }
     const whole = parts.filter((_, at) => sizes[at]! <= most[at]!);
     const cut = parts.length - whole.length;
     const code = parts.map((part, at) => {
@@ -101,7 +116,7 @@ class Whole {
     const said =
       cut === 0
         ? 'All code above is whole, so no Read is needed for it.'
-        : `${plural(cut, 'part')} above ${cut === 1 ? 'is' : 'are'} too long and shown in passages. Any other is whole.`;
+        : `${plural(cut, 'part')} above ${cut === 1 ? 'is' : 'are'} too long and shown in passages.${whole.length > 0 ? ' The others are whole.' : ''}`;
     return [
       ...code,
       ...found.flatMap((each) => this.notShown(each)),
@@ -130,7 +145,7 @@ class Whole {
     if (declared.length > 0)
       return { name, parts: declared.slice(0, PER_NAME), more: declared.slice(PER_NAME) };
     const file = places.fileNamed(name);
-    if (file !== undefined && places.code(file))
+    if (file !== undefined && this.isRead(file))
       return {
         name,
         parts: [{ name, declared: true, file, block: this.wholeFile(file) }],
@@ -138,6 +153,13 @@ class Whole {
       };
     const holders = this.holdersOf(name);
     return { name, parts: holders.slice(0, PER_NAME + 1), more: holders.slice(PER_NAME + 1) };
+  }
+
+  /** Whether the code of a file is read. It is not for a file that a program made, or one that is too long. */
+  private isRead(file: string): boolean {
+    return (
+      !isGenerated({ file, text: this.places.textOf(file) }) && this.places.code(file) !== undefined
+    );
   }
 
   private wholeFile(file: string): Block {
@@ -186,6 +208,12 @@ class Whole {
       ];
     }
     if (parts.length > 0) return [];
+    const file = this.places.fileNamed(name);
+    if (file !== undefined)
+      return [
+        `${name}: its text is not shown, because ${file} has no code that is read (no parser, too long, or made by a program). ` +
+          'Read the file itself, or call code_trace with this name alone to see what imports it.',
+      ];
     const dot = name.lastIndexOf('.');
     const [owner] = dot > 0 ? this.places.definitionsOf(name.slice(0, dot)) : [];
     if (owner) {
@@ -216,7 +244,10 @@ class Whole {
     const kept = new Set<number>();
     let left = most - title.length;
     const keep = (from: number, to: number): boolean => {
-      const fresh = lines.flatMap((_, at) => (at >= from && at <= to && !kept.has(at) ? [at] : []));
+      // > Only the lines of the range are looked at, because a long block has very many lines.
+      const fresh: number[] = [];
+      for (let at = Math.max(0, from); at <= Math.min(to, lines.length - 1); at++)
+        if (!kept.has(at)) fresh.push(at);
       const length = lengthOf(fresh.map((at) => lines[at]!));
       if (length > left) return false;
       for (const at of fresh) kept.add(at);
@@ -239,6 +270,7 @@ class Whole {
         others = best.slice(1);
         kept.clear();
         left = most - title.length - lengthOf(others.map(({ name }) => `${name}:1000-1000, `));
+        keep(0, methods[0]!.start - block.start - 1);
         this.keepPassages(part, lines, range(first!), keep);
       }
     } else this.keepPassages(part, lines, [0, lines.length - 1], keep);
@@ -250,7 +282,8 @@ class Whole {
       }
       const from = at;
       while (at + 1 < lines.length && !kept.has(at + 1)) at++;
-      shown.push(`  … ${block.start + from}-${block.start + at} not shown`);
+      const gap = { start: block.start + from, end: block.start + at };
+      shown.push(`  … ${spanOf(gap)} not shown`);
     }
     const named = others
       .toSorted((a, b) => a.start - b.start)
@@ -299,7 +332,11 @@ class Whole {
     const links =
       each.block.kind === 'test' || isFile(each)
         ? { calls: [], users: [] }
-        : { calls: this.places.callsOf(each), users: this.places.usersOf(each) };
+        : {
+            calls: this.places.callsOf(each),
+            // > Callers outside of the paths of the question are left out, as `callers` leaves them out.
+            users: this.places.usersOf(each).filter(({ file }) => this.chosen.inPaths(file)),
+          };
     this.links.set(key, links);
     return links;
   }
@@ -432,16 +469,12 @@ const isFile = ({ file, block }: Definition) => block.name === file;
 const contains = (outer: Block, inner: Block) =>
   outer.start <= inner.start && outer.end >= inner.end;
 
-/** Each block once, and no method whose class is shown too. */
-function withoutRepeats(parts: readonly Part[]): Part[] {
-  const once = [...new Map(parts.map((part) => [keyOf(part), part])).values()];
-  const shows = (outer: Part, { file, block }: Part) =>
-    outer.file === file &&
-    outer.block !== block &&
-    contains(outer.block, block) &&
-    outer.block.end - outer.block.start < SHOWN_CLASS;
-  return once.filter((part) => !once.some((outer) => shows(outer, part)));
-}
+/** Whether a part is shown with another one, such as a method with its class. */
+const isInside = ({ file, block }: Part, outer: Part) =>
+  outer.file === file &&
+  outer.block !== block &&
+  contains(outer.block, block) &&
+  outer.block.end - outer.block.start < SHOWN_CLASS;
 
 /** Shares the room so that short code stays whole, and only long code gives way. */
 function shares(sizes: readonly number[]): number[] {

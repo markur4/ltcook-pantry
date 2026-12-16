@@ -42,8 +42,8 @@ keeps deferred work at the end. Follow the
 ## P2 / E2 [Feature] - _Explain how the parts that an agent names work together_
 
 - **Problem:** Since version 0.34.0, `code_trace` with `code: "whole"` returns the code of several known
-  parts and lists the functions around them. Agents used a draft of it more often, but they still
-  searched and read for about five steps after it, and read more text than before.
+  parts and lists the functions around them. In a test of a draft, agents used it more often and read
+  more text than before. Their steps fell from 10.6 to 8.9, which is not certain.
 - **Expected outcome:** Agents need fewer steps or less text to explain how named parts work together, shown by
   a test against version 0.33.0. The first things to look at are the files that they still open after the
   second call, and long sessions.

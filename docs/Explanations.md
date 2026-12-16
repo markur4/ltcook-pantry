@@ -494,8 +494,8 @@ for nothing ([decision](Design.md#answer-a-question-with-a-short-choice-of-funct
 An agent that wants to understand how several parts work together asks with `code: "whole"`, its question
 and all names that it knows. In place of the lists of places, the answer holds:
 
-1. **The uncut code** of each named part, with the functions that call it and that it calls. Only very long
-   code is shown in passages, chosen by the words of the question.
+1. **The uncut code** of each named part, with the functions that call it and that it calls. Code that does not
+   fit the room for all parts is shown in passages, chosen by the words of the question and the names.
 2. **The calls that join the parts**, where one reaches another over several steps.
 3. **A list of functions around them** that fit the question, with their lines. Functions that the parts call,
    or that call them, come first.
