@@ -42466,13 +42466,10 @@ function byKind(found, spellings, others, view, most) {
   return { ...lengthOf(full) <= most ? { full } : {}, ...short ? { short } : {} };
 }
 function unlisted(name, spellings, view) {
-  const { same, generated } = spellings;
-  if (!isWord(name)) {
-    const allows = (file, line) => generated.has(file) && !isLockFile(file) && view.allows(file, line);
-    return formsIn("other spellings in generated files", spellings, { ...view, allows }, 0);
-  }
-  const files = [...same.values()].flatMap((places) => [...places.keys()]);
-  return files.some((file) => generated.has(file) || holdsSecrets(file)) ? formsIn("other spellings", spellings, view, 2) : [];
+  if (isWord(name))
+    return formsIn("other spellings", spellings, view, 2);
+  const allows = (file, line) => spellings.generated.has(file) && !isLockFile(file) && view.allows(file, line);
+  return formsIn("other spellings in generated files", spellings, { ...view, allows }, 0);
 }
 function hiddenIn(file, places, spellings) {
   const forms = [...spellings?.same ?? []].flatMap(([form, files]) => {

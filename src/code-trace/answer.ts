@@ -541,20 +541,14 @@ function byKind(
 }
 
 /**
- * The other spellings in files whose lines are not shown. Those of an everyday word are counted for
- * all files together, so that nothing tells whether one of them may hold secrets.
+ * The other spellings in files whose lines are not shown. Those of an everyday word are always
+ * counted, for all files together. Otherwise the count would tell that a file may hold secrets.
  */
 function unlisted(name: string, spellings: Spellings, view: View): string[] {
-  const { same, generated } = spellings;
-  if (!isWord(name)) {
-    const allows = (file: string, line: number) =>
-      generated.has(file) && !isLockFile(file) && view.allows(file, line);
-    return formsIn('other spellings in generated files', spellings, { ...view, allows }, 0);
-  }
-  const files = [...same.values()].flatMap((places) => [...places.keys()]);
-  return files.some((file) => generated.has(file) || holdsSecrets(file))
-    ? formsIn('other spellings', spellings, view, 2)
-    : [];
+  if (isWord(name)) return formsIn('other spellings', spellings, view, 2);
+  const allows = (file: string, line: number) =>
+    spellings.generated.has(file) && !isLockFile(file) && view.allows(file, line);
+  return formsIn('other spellings in generated files', spellings, { ...view, allows }, 0);
 }
 
 /** The lines of a file with secrets, and which of them have another spelling than the one asked for. */
