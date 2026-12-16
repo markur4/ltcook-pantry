@@ -63,8 +63,8 @@ keeps deferred work at the end. Follow the
 ## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
 
 - **Problem:** Agents now choose `file_inspect` for the list of a folder, but Haiku 5.5 searched for the
-  same declarations again in 8 of 8 runs, and Opus 5.5 in 1 of 3. For JSON, YAML and Markdown files,
-  agents rarely choose the tool.
+  same declarations again in 8 of 8 runs, and Opus 5.5 in 1 of 3. To read named files, agents rarely
+  choose the tool: none of 10 did in a test in auto mode.
 - **Expected outcome:** Opus does not search again after the list. It is known for which files
   the tool is better than reading them, and agents choose it for those.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/86
