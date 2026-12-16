@@ -5,6 +5,11 @@ check:
     bun run check
     bun test
 
+# Try the plugin in the installed Codex, and from WSL also in the Codex app on Windows. This calls no model.
+check-codex:
+    node tests/codex-check.ts
+    {{ if env("WSL_DISTRO_NAME", "") == "" { "" } else { 'node.exe "$(wslpath -w tests/codex-check.ts)"' } }}
+
 # Compare Claude Code with and without the pantry on every case. This uses your Claude plan.
 eval model="claude-haiku-5-5" runs="5" ceiling="1":
     evals/run.sh '*' {{model}} {{runs}} {{ceiling}}

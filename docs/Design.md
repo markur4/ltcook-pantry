@@ -1014,6 +1014,28 @@ place in the pantry are in the
   `just` must come from the system's package manager. The runs use the plan of
   whoever starts them.
 
+### Check the plugin in a real Codex, without a model
+
+- **Context:** The tests give the server what Codex is expected to send. On Windows, Codex
+  named a project on drive `C:` through WSL, and `dev_routines_list` could read nothing there.
+  No test ran on Windows, and none started Codex.
+- **Decision:** `just check-codex` installs the plugin in an empty Codex home and calls a tool
+  through Codex's app server, which the desktop app uses too. From WSL it also runs with the
+  Codex app on Windows. `bun test` leaves it out.
+- **Rationale:** The app server calls a tool on request, so the check needs no login, costs
+  nothing and gives the same answer each time. An update of Codex can break it, and that should
+  not stop the tests of the pantry itself.
+- **Trade-offs:** The app server is experimental, so the check may need a repair. Somebody has
+  to start it, because the repository has no hosted CI. The check keeps Codex
+  off the internet, because a download in the background sometimes held its temporary folder.
+- **Alternatives:**
+  1. `codex exec` with a model. It would also show which tool an agent chooses, but it needs a
+     login, uses the plan and has to run several times, because the answers differ.
+  2. More tests with invented Codex messages. They cannot show what Codex really sends.
+- **Evidence:** With the reading of Windows drives taken out again, only the project on the
+  Windows drive failed. Without the capability that asks Codex for its folder, every project
+  failed. The runs used Codex 0.171 on Linux and 0.178 on Windows.
+
 ### Count tool choices in session logs
 
 - **Context:** The sandbox of `claude plugin eval` blocks `git`, so the cases cannot show
@@ -1140,15 +1162,16 @@ place in the pantry are in the
   `src/mcp/server.ts` reads it. A call carries its own folder, so the Deliver engine takes it
   from the call and no longer when it is created.
 - **Trade-offs:** The capability belongs to Codex and not to MCP, so it may change. The tools
-  would then ask for `checkout` again. Codex on Windows with a project in WSL may name a
-  Linux folder that the server cannot place. That was not tried, and the server then works as
-  without the capability.
+  would then ask for `checkout` again. Codex 0.167 on Windows names no folder at all. When
+  Codex names a folder that the server cannot place, the server works as without the capability.
 - **Alternatives:**
   1. MCP roots, the standard's own way. Codex answered with an empty list.
   2. The list of repositories that Codex sends without being asked. It can name several.
   3. A `cwd` in the plugin's server configuration. It holds one fixed folder.
   4. An instruction to name `checkout` in every call. An agent can forget it.
 - **Evidence:** In Codex 0.171 in WSL, both tools answered for the project without `checkout`.
+  Codex 0.178 on Windows also names a project in WSL in a form that the server reads. The
+  [check in Codex](#check-the-plugin-in-a-real-codex-without-a-model) repeats this.
 
 ### Own the text of the three methods
 
