@@ -17,6 +17,26 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.33.0] - 2026-12-16
+
+### ✨ Added
+
+- `code_trace` lists every place of a name by what it is there: symbols, prose, paths and links to
+  headings. Before, it only counted longer names such as "dev workflows" for "dev workflow", and the other forms
+  of an everyday word. In 155 past renames, the answer now names 98 % of the files that had to change, before 65 %.
+- `code_trace` names every file that imports a name. Above six files, it gave only their number.
+
+### 🛠️ Changed
+
+- A `code_trace` answer shows the text of these places while they fit in about 4,000 characters. After that it
+  shows line numbers, and then the counts of before. A typical answer about a function grows by a fifth.
+- `code_trace` only counts web addresses, unless nothing else has the name, and other spellings in lock files.
+
+### 🐛 Fixed
+
+- `code_trace` finds a name of several words also where a line break splits it, when you ask for it exactly as it is written.
+- `code_trace` and `file_inspect` treat `pylock.toml` as a generated file, like other lock files.
+
 ## [0.32.0] - 2026-12-16
 
 ### ✨ Added

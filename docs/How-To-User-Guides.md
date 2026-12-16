@@ -444,10 +444,10 @@ tools.ts 524 lines
 
 Ask who calls a function, what breaks when you change it, or where a flow starts. The agent
 calls `code_trace`. This is the answer for `{ "names": ["blockAt"] }` in the pantry, with the
-code of the definition and four of the callers left out:
+code of the definition, four of the callers and the lines of this guide left out:
 
 ```text
-blockAt: 11 lines in 5 files.
+blockAt: 11 lines in 5 files. Also 1 line in 1 file with another spelling or a longer name.
 defined in
   src/code/code.ts:127-138 | export function blockAt( { blocks }: Code, line: number, …
 called by
@@ -455,10 +455,26 @@ called by
     436: blockAt(code, line, ({ kind }) => kind === 'test') ??
     437: blockAt(code, line, ({ kind }) => kind !== 'field');
 imported in 4 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
+prose, 1 line
+  src/code-trace/pieces.ts:42: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
 calls: size src/code/code.ts:140
-other spellings
-  block at: src/code-trace/pieces.ts:42
 in generated files or data: plugin/server/pantry.mjs 6 lines
+```
+
+A term works like a name of the code. Before you rename one, ask for it: the answer sorts its places into
+symbols, prose, paths and links to headings. This is a part of the answer for `{ "names": ["work term"] }`:
+
+```text
+work term: 4 lines in 3 files. Also 29 lines in 14 files with another spelling or a longer name.
+prose, 29 lines
+  CONTRIBUTING.md:69: - **Define a work term once**, under
+  docs/Development.md
+    15: - [Change a work term](#change-a-work-term)
+    265: ## Change a work term
+  …
+links to headings, 4 lines
+  README.md:145: [instead of copying them](docs/How-To-User-Guides.md#use-the-work-terms-in-your-own-instructions).
+  …
 ```
 
 | You want | Inputs |
@@ -471,6 +487,7 @@ in generated files or data: plugin/server/pantry.mjs 6 lines
 | Which files import a file | `names: ["src/code/code.ts"]` |
 | Code whose name you do not know | `question: "Where are old worktrees cleaned up?"`, then `names` with [one from the answer](#find-code-whose-name-you-do-not-know) |
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
+| Where a frequent name stands, when the answer says "Too many to show every line" | `names` and `paths` with one folder |
 | Only a part of the repository | `paths: ["src/**"]`, or `["!tests/**"]` to leave tests out |
 | Every line that matches a regular expression, with the function around it | `lines: ["timeout\\s*=\\s*\\d+"]` alone |
 | Only the first places of each list, with the number of the others | `limit: 5` |
