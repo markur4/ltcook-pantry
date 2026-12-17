@@ -104,6 +104,17 @@ test('SQL filters and counts the rows of a sheet', async () => {
   );
 });
 
+test('columns with the same name, or without one, can still be told apart', async () => {
+  const names = ['B', '', 'Price', 'price', 'Price (D)'].map((name, at) =>
+    cell(`${'ABCDE'[at]}1`, name),
+  );
+  const values = [1, 2, 3, 4, 5].map((value, at) => cell(`${'ABCDE'[at]}2`, value));
+  save('alike.xlsx', workbookOf({ Dishes: row(1, ...names) + row(2, ...values) }));
+  expect(await ask('alike.xlsx:Dishes', { options: { header: true } })).toBe(
+    'alike.xlsx: Dishes: 1 row\n["_row","B","B (B)","Price","price (D)","Price (D) (E)"]\n[2,1,2,3,4,5]',
+  );
+});
+
 test('the modes for data work on the rows of a sheet too', async () => {
   const answer = await ask('orders.xlsx', {
     mode: 'select',

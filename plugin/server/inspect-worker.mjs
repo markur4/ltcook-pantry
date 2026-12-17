@@ -18971,15 +18971,19 @@ function inspectLines(text, lines, options) {
     throw new InspectQueryError("markdown-lines-required", "Provide start and end line numbers in get mode.");
   if (!Number.isSafeInteger(selection.start) || !Number.isSafeInteger(selection.end) || selection.start < 1 || selection.end < selection.start)
     throw new InspectQueryError("markdown-lines-invalid", "The requested line range is invalid.");
-  if (selection.end > lines.length)
-    throw new InspectQueryError("markdown-lines-out-of-range", "The requested line range extends beyond the end of the file.");
-  const count = selection.end - selection.start + 1;
+  const last = `The last line of the file is ${lines.length}`;
+  if (selection.start > lines.length)
+    throw new InspectQueryError("markdown-lines-out-of-range", `${last}, so it has none of these.`);
+  const lastSelected = Math.min(selection.end, lines.length);
+  const count = lastSelected - selection.start + 1;
   const offset = options.offset ?? 0;
   const result = createResult(options, count);
+  if (lastSelected < selection.end)
+    result.diagnostics = [{ code: "lines-shortened", message: `${last}.` }];
   const budget = inspectResponseBudget(options, 160);
   let consumed = 0;
   let lastLine = selection.start - 1;
-  for (let index = selection.start - 1 + offset;index < selection.end; index++) {
+  for (let index = selection.start - 1 + offset;index < lastSelected; index++) {
     const line = lines[index];
     const end = line.end;
     const value = text.slice(lines[selection.start - 1 + offset].start, end);
@@ -19000,6 +19004,7 @@ function inspectLines(text, lines, options) {
     result.queryComplete = false;
     if (consumed === 0)
       result.diagnostics = [
+        ...result.diagnostics ?? [],
         { code: "result-budget", message: "A selected Markdown line exceeds the response limit." }
       ];
     break;

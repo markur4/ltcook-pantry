@@ -141,9 +141,30 @@ test('Markdown reports unsupported modes, missing ranges, and out-of-range selec
   expect(() => inspect('# Heading', { mode: 'aggregate' })).toThrow(
     'Markdown supports auto, structure, and get modes',
   );
-  expect(() => inspect('one line', { mode: 'get', lines: { start: 1, end: 2 } })).toThrow(
-    'extends beyond the end of the file',
+  expect(() => inspect('one line', { mode: 'get', lines: { start: 2, end: 3 } })).toThrow(
+    'The last line of the file is 1, so it has none of these.',
   );
+});
+
+test('Markdown ends a range at the last line of the file and says so', () => {
+  const text = '# Guide\n\nHot.\n';
+  const shortened = inspect(text, { mode: 'get', lines: { start: 2, end: 400 } });
+  expect(shortened).toMatchObject({
+    entries: [{ path: '#L2-L3', span: { startLine: 2, endLine: 3 }, value: '\nHot.' }],
+    ...{ queryComplete: true, outputOmitted: false, totalMatches: 2, returnedMatches: 2 },
+    diagnostics: [{ code: 'lines-shortened', message: 'The last line of the file is 3.' }],
+  });
+  expect(inspect(text, { mode: 'get', lines: { start: 2, end: 3 } }).diagnostics).toBeUndefined();
+
+  // > A long answer still continues, and ends at the same line.
+  const long = ['a'.repeat(180), 'b'.repeat(180)].join('\n');
+  const options = { mode: 'get', lines: { start: 1, end: 9 }, budgetBytes: 700 } as const;
+  const first = inspect(long, options);
+  expect(first).toMatchObject({ queryComplete: false, totalMatches: 2, nextOffset: 1 });
+  expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(options.budgetBytes);
+  const second = inspect(long, { ...options, offset: first.nextOffset });
+  expect(second).toMatchObject({ queryComplete: true, entries: [{ value: 'b'.repeat(180) }] });
+  expect(second.nextOffset).toBeUndefined();
 });
 
 test('Empty Markdown has an empty outline and can return its empty first line', () => {

@@ -267,8 +267,8 @@ function tableOf(rows: readonly Row[], header?: boolean) {
             .replace(/\s+/g, ' ')
             .trim()
         : '';
-      const name =
-        given === '' ? letters : taken.has(given.toLowerCase()) ? `${given} (${letters})` : given;
+      let name = given || letters;
+      while (taken.has(name.toLowerCase())) name += ` (${letters})`;
       taken.add(name.toLowerCase());
       return { letters, name };
     });
