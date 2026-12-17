@@ -438,6 +438,11 @@ test('what the code declares comes before what an eval declares under the same n
   expect(answer).toContain(
     'calls (1): stir src/soup.ts:2. The calls of 1 other definition are not listed.',
   );
+  // > A definition that calls nothing neither hides the calls of another nor counts.
+  write('src/run.ts', 'export function run() {\n  return 2;\n}\n');
+  const quiet = await ask({ names: ['run'], code: 'none' });
+  expect(quiet).toContain('calls (2): heat src/soup.ts:1');
+  expect(quiet).not.toContain('not listed');
 });
 
 test('a Python file whose name ends like a test counts as one only when it has a test', async () => {

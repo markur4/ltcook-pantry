@@ -44348,17 +44348,19 @@ function counted(title, forms, { limit }) {
   return [`${title}: ${shown.join(", ")}${more}`];
 }
 function calls({ definitions }, view) {
-  const own = definitions.filter(({ block }) => block.kind === "function" || block.kind === "class");
-  const links = own.slice(0, 1).flatMap((each) => view.places.callsOf(each));
-  if (links.length === 0)
+  const [first, ...others] = definitions.flatMap((each, at) => {
+    const hasCode = each.block.kind === "function" || each.block.kind === "class";
+    const links = hasCode ? view.places.callsOf(each) : [];
+    return links.length > 0 ? [{ at, links }] : [];
+  });
+  if (!first)
     return [];
-  const which = definitions.length > 1 ? ` (${definitions.indexOf(own[0]) + 1})` : "";
+  const which = definitions.length > 1 ? ` (${first.at + 1})` : "";
   const most = Math.min(CALLS, view.limit);
-  const rest = links.length - most;
+  const rest = first.links.length - most;
   const more = rest > 0 ? `, and ${rest} more` : "";
-  const others = own.length - 1;
-  const note = others > 0 ? `. The calls of ${plural(others, "other definition")} are not listed.` : "";
-  return [`calls${which}: ${links.slice(0, most).map(calledText).join(", ")}${more}${note}`];
+  const note = others.length > 0 ? `. The calls of ${plural(others.length, "other definition")} are not listed.` : "";
+  return [`calls${which}: ${first.links.slice(0, most).map(calledText).join(", ")}${more}${note}`];
 }
 var calledText = ({ file, block, sure }) => `${block?.path}${sure ? "" : "?"} ${file}:${block?.start}`;
 function tree({ definitions }, view) {

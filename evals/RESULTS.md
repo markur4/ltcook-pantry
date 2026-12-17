@@ -66,14 +66,14 @@ For each function and class of three repositories, a script compared the answer 
 | Names | 1,679 | 3,586 | 3,509 |
 | Answers with tests of callers | 1,119 | 2,520 | 1,055 |
 | Answers with a group for evals and examples | 75 | 481 | 273 |
-| More characters, median | 457 | 392 | 0 |
-| More characters, the longest tenth | 1,768 | 1,636 | 495 |
-| Answers that give up more details than before | 1 | 1 | 0 |
+| More characters, median | 457 | 393 | 0 |
+| More characters, the longest tenth | 1,768 | 1,636 | 504 |
+| Answers that give up more details than before | 1 | 3 | 0 |
 
 - **No caller is lost, but 13 answers no longer name a file that the old one named:**
-  - In seven, several definitions share the name, and the answer lists the calls of another one. As before, it lists them for one definition only, but that
+  - In six, several definitions share the name, and the answer lists the calls of another one. As before, it lists them for one definition only, but that
     of the code now comes before one in an eval. A new sentence says for how many definitions the calls are missing.
-  - In three, an uncertain place is counted in place of named.
+  - In four, an uncertain place is counted in place of named. For one of them, `ready`, the list of calls is new and takes the room.
   - In one, the line of an eval stands there without its text.
   - In two, both for the frequent name `now`, 15 files with mentions in prose are only counted. The group for evals needs 150 characters more, and the
     mentions [give up their lines first](../docs/Explanations.md#code-tracing).

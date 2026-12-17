@@ -33,7 +33,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
   imported. When a name is declared only in an eval or example, its callers stay where they were.
 - When several things share a name, the definition of the code comes before those in evals, examples and tests.
 - With `steps`, a function that only tests call says so, in place of "nothing here calls it".
-- When several functions share a name, the answer says that it lists the calls of only one. Before, it left out the others without a word.
+- When several functions share a name, the answer lists the calls of the first one that calls something, and says how many others it leaves out. Before,
+  it looked only at the first definition and said nothing about the others.
 
 ### 🐛 Fixed
 
