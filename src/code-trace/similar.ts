@@ -1,6 +1,6 @@
 /** Finds places by what they do: a ranking by shared words, joined with ColGREP's by meaning. */
 import type { Code } from '../code/code.js';
-import { isTest, isWritten, type Source } from '../code/repository.js';
+import { isExample, isTest, isWritten, type Source } from '../code/repository.js';
 import type { Place } from '../place/run.js';
 import type { Colgrep, Similar as ByMeaning } from './colgrep.js';
 import { KeywordIndex } from './keywords.js';
@@ -33,8 +33,7 @@ export interface Similar {
 }
 
 /** Tests, examples, evals and benchmarks. */
-export const isTrial = (file: string) =>
-  isTest(file) || /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file);
+export const isTrial = (file: string, text?: string) => isTest(file, text) || isExample(file, text);
 
 interface Where {
   place: Place;
@@ -80,11 +79,13 @@ export class SimilarPlaces {
       { pieces: words.rank(question).filter(holds), weight: 1 },
       { pieces: 'pieces' in byMeaning ? byMeaning.pieces.filter(holds) : [], weight: MEANING },
     ]);
+    const texts = new Map(sources.map(({ file, text }) => [file, text]));
+    const isAside = ({ file }: Piece) => isTrial(file, texts.get(file));
     const written = all.filter(({ file }) => !isDocument(file));
     return {
-      code: written.filter(({ file }) => !isTrial(file)),
+      code: written.filter((piece) => !isAside(piece)),
       documents: all.filter(({ file }) => isDocument(file)),
-      tests: written.filter(({ file }) => isTrial(file)),
+      tests: written.filter(isAside),
       how: howFound(byMeaning),
     };
   }

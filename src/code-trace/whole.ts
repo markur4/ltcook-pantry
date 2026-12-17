@@ -4,7 +4,7 @@
  */
 import type { Block } from '../code/code.js';
 import { lengthOf, linesIn, numbered, plural, spanOf } from '../code/outline.js';
-import { isGenerated, isTest } from '../code/repository.js';
+import { isGenerated } from '../code/repository.js';
 import { KeywordIndex } from './keywords.js';
 import { isDocument, type Piece } from './pieces.js';
 import type { Definition, Link, Places } from './places.js';
@@ -136,7 +136,7 @@ class Whole {
   private partsOf(name: string): NamedParts {
     const { places, chosen } = this;
     const all = places.find(name).definitions;
-    const written = all.filter(({ file }) => !isTest(file));
+    const written = all.filter(({ file }) => !places.isTest(file));
     const usable = written.length > 0 ? written : all;
     const inPaths = usable.filter(({ file }) => chosen.inPaths(file));
     const declared = (inPaths.length > 0 ? inPaths : usable).map((each): Part => {
@@ -192,7 +192,7 @@ class Whole {
         if (block) holders.set(keyOf({ file, block }), { name, declared: false, file, block });
       });
     }
-    const aside = ({ file }: Part) => Number(isTrial(file));
+    const aside = ({ file }: Part) => Number(isTrial(file, this.places.textOf(file)));
     return [...holders.values()].sort(
       (a, b) => aside(a) - aside(b) || this.fitOf(b) - this.fitOf(a),
     );
@@ -446,7 +446,8 @@ class Whole {
       .flat()
       .filter(({ piece }) => piece.name && !isShown(piece))
       .map(({ piece, score }) => {
-        const aside = isTrial(piece.file) && !asksTests ? 0.2 : 1;
+        const { file } = piece;
+        const aside = isTrial(file, this.places.textOf(file)) && !asksTests ? 0.2 : 1;
         return { piece, value: score * closeness(piece) * aside };
       })
       .sort((a, b) => b.value - a.value)

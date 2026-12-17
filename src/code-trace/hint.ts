@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CodeReader, isTest, readSources } from '../code/repository.js';
+import { CodeReader, readSources } from '../code/repository.js';
 import { checkoutRoot } from '../place/root.js';
 import { hostPath, locate, type Run } from '../place/run.js';
 import { event, hasCalled, setMark } from '../tools/once.js';
@@ -55,7 +55,9 @@ export async function searchHint(
   if ('problem' in sources) return undefined;
   const places = new Places(sources, new CodeReader(), root.directory);
   const isDeclared = (word: string) =>
-    places.definitionsOf(word).some(({ file, block }) => !isTest(file) && block.kind !== 'field');
+    places
+      .definitionsOf(word)
+      .some(({ file, block }) => !places.isTest(file) && block.kind !== 'field');
   // > `open` and `next` are declared somewhere too, but a search for them mostly means the words.
   const names = searched.words
     .filter((word) => isCompound(word) && isDeclared(word))

@@ -179,7 +179,7 @@ export class Tracer {
     }
     const text = aboutName(found, spellings, view, Math.floor(LISTS / count));
     const most = Math.floor(CODE / count);
-    const own = definitions.filter(({ file }) => !isTest(file));
+    const own = definitions.filter(({ file }) => !view.places.isTest(file));
     const usable = own.length > 0 ? own : definitions;
     const inPaths = usable.filter(({ file }) => view.allows(file, 0));
     const ranked = code === 'none' ? [] : [...new Set([...inPaths, ...usable])];
@@ -274,8 +274,10 @@ export class Tracer {
 function withTests(sources: readonly Source[], changed: ReadonlySet<string>): Set<string> {
   const stem = (file: string) =>
     posix.basename(file, posix.extname(file)).replace(/^test_|[._-](?:test|spec)$/, '');
-  const stems = new Set([...changed].filter((file) => !isTest(file)).map(stem));
-  const tests = sources.filter(({ file }) => isTest(file) && stems.has(stem(file)));
+  const all = sources.filter(({ file, text }) => isTest(file, text));
+  const isOne = new Set(all.map(({ file }) => file));
+  const stems = new Set([...changed].filter((file) => !isOne.has(file)).map(stem));
+  const tests = all.filter(({ file }) => stems.has(stem(file)));
   return new Set([...changed, ...tests.map(({ file }) => file)]);
 }
 

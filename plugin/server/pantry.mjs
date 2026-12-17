@@ -34475,7 +34475,14 @@ var isLockFile = (file) => /(?:^|\/)(?:package-lock\.json|[\w.-]+\.lock[b]?|pnpm
 var isGenerated = ({ file, text }) => foreign.test(file) || isLockFile(file) || text.length > LARGEST || text.length / text.split(`
 `).length >= 300;
 var isWritten = (source) => !holdsSecrets(source.file) && !isGenerated(source);
-var isTest = (file) => /(?:^|\/)(?:tests?|__tests__|specs?)\/|(?:^|\/)test_[^/]+$|(?:^|\/)conftest\.py$|[._-](?:test|spec)\.[^/]+$/.test(file);
+function isTest(file, text) {
+  if (/(?:^|\/)(?:tests?|__tests__|specs?)\/|(?:^|\/)test_[^/]+$|(?:^|\/)conftest\.py$/.test(file))
+    return true;
+  if (!/[._-](?:test|spec)\.[^/]+$/.test(file))
+    return false;
+  return text === undefined || !file.endsWith(".py") || /^[ \t]*(?:async )?def test/m.test(text);
+}
+var isExample = (file, text) => /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file) && !isTest(file, text);
 var KEPT = 40000000;
 
 class CodeReader {
@@ -35633,6 +35640,15 @@ class Places {
   textOf(file) {
     return this.byFile.get(file)?.text ?? "";
   }
+  isTest(file) {
+    return isTest(file, this.textOf(file));
+  }
+  isExample(file) {
+    return isExample(file, this.textOf(file));
+  }
+  testsBeside(file) {
+    return this.written.filter((each) => language(each.file) === language(file) && this.isTest(each.file)).map((each) => each.file);
+  }
   fileNamed(name) {
     const own = name.replace(/^\.\//, "");
     if (this.byFile.has(own))
@@ -35679,7 +35695,7 @@ class Places {
       const isModule = posix4.basename(file, posix4.extname(file)) === around.split(".").at(-1);
       return (this.code(file)?.blocks ?? []).filter(({ kind, name: each, path }) => each === own && kind !== "test" && (!around || path === name || path.endsWith(`.${name}`) || isModule && path === own)).map((block) => ({ file, block }));
     });
-    const rank = ({ file }) => isTest(file) ? 2 : /\.(?:d\.ts|pyi)$/.test(file) ? 1 : 0;
+    const rank = ({ file }) => this.isTest(file) ? 3 : this.isExample(file) ? 2 : /\.(?:d\.ts|pyi)$/.test(file) ? 1 : 0;
     const sorted = definitions.toSorted((a, b) => rank(a) - rank(b));
     this.defined.set(name, sorted);
     return sorted;
@@ -35798,7 +35814,7 @@ class Places {
     return parent !== undefined && (parent.kind === "type" || parent.bases.some((each) => /(?:^|\.)(?:Protocol|ABC)$/.test(each)));
   }
   keeper(name, dotted) {
-    const all = this.definitionsOf(name).filter((each) => each.block.kind !== "field" && !isTest(each.file) && !this.isPromise(each));
+    const all = this.definitionsOf(name).filter((each) => each.block.kind !== "field" && !this.isTest(each.file) && !this.isPromise(each));
     const own = all.filter(({ block }) => block.path.includes(".") === dotted);
     const [only, ...more] = own.length > 0 ? own : all;
     return more.length === 0 ? only : undefined;
@@ -35876,7 +35892,7 @@ class Places {
       }
     }
   }
-  usersOf(declared) {
+  usersOf(declared, { withTests = false } = {}) {
     const target = this.classOf(declared) ?? declared;
     const found = this.find(target.block.name);
     const own = found.definitions.findIndex((each) => sameTarget(each, target));
@@ -35884,7 +35900,7 @@ class Places {
     const only = (dotted) => more.length === 0 ? single : this.keeper(target.block.name, dotted);
     const links = new Map;
     for (const { file, line, kind, inside, of, sets, dotted = false } of found.places) {
-      if (kind !== "call" && kind !== "use" || isTest(file))
+      if (kind !== "call" && kind !== "use" || !withTests && this.isTest(file))
         continue;
       if (sets && target.block.kind !== "field")
         continue;
@@ -36015,7 +36031,7 @@ async function searchHint(run, input, {
   if ("problem" in sources)
     return;
   const places = new Places(sources, new CodeReader, root.directory);
-  const isDeclared = (word) => places.definitionsOf(word).some(({ file, block }) => !isTest(file) && block.kind !== "field");
+  const isDeclared = (word) => places.definitionsOf(word).some(({ file, block }) => !places.isTest(file) && block.kind !== "field");
   const names = searched.words.filter((word) => isCompound(word) && isDeclared(word)).slice(0, MOST_NAMES2);
   if (names.length < 2 || !setMark(mark))
     return;
@@ -43048,9 +43064,9 @@ function filesOf(folder, files, others) {
 }
 function treeOf(folder, files, most, others) {
   const head = filesOf(folder, files, others);
-  const tests = files.filter(({ file }) => isTest(file));
+  const tests = files.filter(({ file, text }) => isTest(file, text));
   const folded = tests.length < files.length && tests.length > 0;
-  const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
+  const written = folded ? files.filter(({ file, text }) => !isTest(file, text)) : files;
   const guessed = files.filter(({ code }) => code.read === "lines").length;
   const guess = guessed > 0 ? ` ${plural(guessed, "file")} had no parser and may declare more.` : "";
   const left = (folded ? ` ${plural(tests.length, "file")} with tests left out.` : "") + guess;
@@ -43812,11 +43828,53 @@ function holdsWords(form, words) {
   return ["", "s", "es"].some((ending) => own.includes(` ${words}${ending} `));
 }
 
+// src/code-trace/test-routes.ts
+var NEAR2 = 3;
+var FAR = 8;
+var MOST_FUNCTIONS = 150;
+function testRoutes({ definitions }, places, allows) {
+  const keyOf = ({ file, block }) => `${file}\x00${block.path}\x00${block.start}`;
+  let edge = definitions.flatMap((at, of) => places.isTest(at.file) || at.block.kind === "field" || at.block.kind === "type" ? [] : [{ at, of, callers: [] }]);
+  const seen = new Set(edge.map(({ at }) => keyOf(at)));
+  const routes = [];
+  let further = 0;
+  let cut = false;
+  for (let step = 1;step <= FAR && edge.length > 0 && !cut; step++) {
+    const next = [];
+    for (const { at, of, callers } of edge) {
+      cut = seen.size > MOST_FUNCTIONS;
+      if (cut)
+        break;
+      const tests = [];
+      for (const user of places.usersOf(at, { withTests: true })) {
+        const { file, block, lines } = user;
+        if (!block || seen.has(keyOf({ file, block })))
+          continue;
+        seen.add(keyOf({ file, block }));
+        if (block.kind !== "test")
+          next.push({ at: { file, block }, of, callers: [...callers, user] });
+        else if (step > 1 && lines.some((line) => allows(file, line)))
+          tests.push(user);
+      }
+      if (step > NEAR2)
+        further += tests.length;
+      else if (tests.length > 0)
+        routes.push({ of, callers, tests });
+    }
+    edge = next;
+  }
+  return { routes, further, cut };
+}
+
 // src/code-trace/answer.ts
 var WITH_SIGNATURE = 8;
 var WITH_TEXT = 8;
 var WITH_CALL = 12;
 var MANY_TESTS = 15;
+var ROUTES = 12;
+var ROUTE_FILES = 4;
+var ROUTE_TESTS = 12;
+var BY_ROUTE = 1 / 4;
 var CALLS = 15;
 var LONGER = 10;
 var BY_KIND = 4 / 9;
@@ -43834,7 +43892,6 @@ var notes = {
   4: "Shortened: too many files to name, so folders show their number of lines. Name one with paths."
 };
 function aboutName(found, spellings, view, most) {
-  let text = "";
   const deep = view.steps > 1 && found.definitions.length > 0 ? stepsOf(found, view, most / 2) : [];
   const others = othersOf(found, spellings, view);
   const { full, short } = byKind(found, spellings, others, view, most * BY_KIND);
@@ -43843,14 +43900,13 @@ function aboutName(found, spellings, view, most) {
     ...level < 3 && short ? [{ level, sorted: short }] : [],
     { level, sorted: undefined }
   ]);
-  for (const { level, sorted } of attempts) {
-    const lines = listed(found, spellings, others, sorted, view, level, deep);
-    text = [...lines, ...notes[level] ? [notes[level]] : []].join(`
+  const written = ({ level, sorted }, tests) => listed(found, spellings, others, sorted, view, level, { deep, tests });
+  const sizeOf = (attempt) => lengthOf2(written(attempt, []));
+  const fitting = attempts.find((attempt) => sizeOf(attempt) <= most) ?? attempts.at(-1);
+  const tests = routesOf(found, view, Math.min(most - sizeOf(fitting), most * BY_ROUTE));
+  const note = notes[fitting.level];
+  return [...written(fitting, tests), ...note ? [note] : []].join(`
 `);
-    if (lengthOf2(lines) <= most)
-      break;
-  }
-  return text;
 }
 function othersOf(found, spellings, view) {
   const own = new Set([
@@ -43870,6 +43926,7 @@ function stepsOf(found, view, most) {
 }
 function aboutFile(file, view, most) {
   const { places, allows, changed, limit } = view;
+  const isOther = (from) => places.isExample(from) && !places.isExample(file);
   const all = places.imports();
   const importers = all.filter(({ to }) => to === file);
   const into = importers.filter(({ from, line }) => allows(from, line));
@@ -43895,8 +43952,9 @@ function aboutFile(file, view, most) {
   for (const level of [0, 1, 2]) {
     lines = [
       head,
-      ...listed("imported by", into.filter(({ from }) => !isTest(from)), "from", level),
-      ...listed("imported by tests", into.filter(({ from }) => isTest(from)), "from", level),
+      ...listed("imported by", into.filter(({ from }) => !places.isTest(from) && !isOther(from)), "from", level),
+      ...listed(`imported by ${EXAMPLES}`, into.filter(({ from }) => isOther(from)), "from", level),
+      ...listed("imported by tests", into.filter(({ from }) => places.isTest(from)), "from", level),
       ...into.length === 0 ? [
         importers.length === 0 ? "No import of it was found." : "The filter leaves out every import of it."
       ] : [],
@@ -43929,7 +43987,7 @@ function aboutLines(rules, { places: all, generated }, view, most) {
   return lines.join(`
 `);
 }
-function listed(found, spellings, others, byKind, view, level, deep) {
+function listed(found, spellings, others, byKind, view, level, { deep, tests: routes }) {
   const { name, definitions } = found;
   const allowed = ({ file, line }) => view.allows(file, line);
   const places = found.places.filter(allowed);
@@ -43940,8 +43998,10 @@ function listed(found, spellings, others, byKind, view, level, deep) {
     ...definitions.map(({ file, block }) => `${file}:${block.start}`)
   ]);
   const files = new Set([...places, ...definitions].map(({ file }) => file));
-  const tests = places.filter(({ file, kind }) => isTest(file) && (kind === "call" || kind === "use"));
-  const code = places.filter(({ file }) => !isTest(file));
+  const used = places.filter(({ kind }) => kind === "call" || kind === "use");
+  const tests = used.filter(({ file }) => view.places.isTest(file));
+  const examples = used.filter(({ file }) => isApart(file, found, view));
+  const code = used.filter(({ file }) => !view.places.isTest(file) && !isApart(file, found, view));
   const of = (kind, open) => code.filter((place) => place.kind === kind && isOpen(place, found) === open);
   const imports = places.filter(({ kind }) => kind === "import");
   const group = (title, own, at = level) => own.length > 0 ? [entitled(title, own, view), ...byFile(firstOf(own, view), found, view, at)] : [];
@@ -43949,24 +44009,41 @@ function listed(found, spellings, others, byKind, view, level, deep) {
   const mayCall = of("call", true);
   const upwards = deep.length > 0 && view.follow === "callers";
   const linked = new Set((upwards ? definitions : []).flatMap((each) => view.places.usersOf(each).flatMap(({ file, lines }) => lines.map((line) => `${file}:${line}`))));
-  const unlinked = mayCall.filter(({ file, line }) => !linked.has(`${file}:${line}`));
-  const listedCalls = firstOf(called, view).length + firstOf(mayCall, view).length;
+  const unlinked = ({ file, line }) => !linked.has(`${file}:${line}`);
+  const callsInExamples = examples.filter(({ kind }) => kind === "call");
+  const listedCalls = [called, mayCall, callsInExamples].flatMap((own) => firstOf(own, view)).length;
   const few = level === 0 && listedCalls <= WITH_CALL;
   const callers = (title, own) => few ? withCalls(entitled(title, own, view), firstOf(own, view), found, view) : group(title, own);
+  const inExamples = (all) => {
+    const vague = all.filter((place) => place.kind === "use" && isOpen(place, found));
+    const own = all.filter((place) => !vague.includes(place));
+    const isCalled = own.every(({ kind }) => kind === "call");
+    return [
+      ...own.length === 0 && vague.length > 0 ? [EXAMPLES] : [],
+      ...isCalled ? callers(EXAMPLES, own) : group(EXAMPLES, own),
+      ...mayUse(vague, view, level).map((line) => `  ${line}`)
+    ];
+  };
   return [
     (all.size + others.places.length + left === 0 && found.generated.size > 0 ? `${name}: nothing that a person wrote contains it.` : `${name}: ${sizeOf2(all.size, files.size, others)}`) + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
     ...declared3(definitions, view),
-    ...upwards ? [...deep, ...callers("may be called by", unlinked)] : [
+    ...upwards ? [
+      ...deep,
+      ...callers("may be called by", mayCall.filter(unlinked)),
+      ...inExamples(examples.filter(unlinked))
+    ] : [
       ...callers("called by", called),
       ...group("used by", of("use", false)),
       ...callers("may be called by", mayCall),
-      ...mayUse(of("use", true), view, level)
+      ...mayUse(of("use", true), view, level),
+      ...inExamples(examples)
     ],
     ...group("tests", tests, level === 0 && tests.length > MANY_TESTS ? 1 : level),
-    ...tests.some((place) => isOpen(place, found)) ? ["  (? = may mean another thing)"] : [],
+    ...tests.some((place) => isOpen(place, found)) || examples.some((place) => place.kind === "call" && isOpen(place, found)) ? [OPEN] : [],
+    ...routes,
     ...imports.length > 0 ? [importedIn(imports, view, level, byKind !== undefined)] : [],
-    ...group("in strings", places.filter(({ file, kind }) => kind === "string" && !isTest(file))),
-    ...byKind ?? mentions(found, places.filter(isMention), view, level),
+    ...group("in strings", places.filter(({ file, kind }) => kind === "string" && !view.places.isTest(file))),
+    ...byKind ?? mentions(found, places.filter(isMention(view)), view, level),
     ...deep.length > 0 && !upwards ? deep : calls(found, view),
     ...spellings && !byKind ? spelled(spellings, view, isWord(name) ? 2 : level) : [],
     ...others.places.length > 0 && !byKind ? ["  Too many to show every line. Name a part with paths to see where they stand."] : [],
@@ -43986,7 +44063,11 @@ function sizeOf2(lines, files, { places }) {
     return `${more} in ${within}, all with another spelling or a longer name.`;
   return `${plural(lines, "line")} in ${plural(files, "file")}. Also ${more} in ${within} with another spelling or a longer name.`;
 }
-var isMention = ({ file, kind }) => kind === "text" || kind === "string" && isTest(file);
+var isMention = ({ places }) => ({ file, kind }) => kind === "text" || kind === "string" && places.isTest(file);
+var UNSEEN = "Other tests may run it through a command, a fixture or a framework, which is not seen here, so search for those too.";
+var EXAMPLES = "evals and examples";
+var OPEN = "  (? = may mean another thing)";
+var isApart = (file, { definitions }, { places }) => places.isExample(file) && (definitions.length === 0 || definitions.some((each) => !places.isExample(each.file)));
 var withOthers = ({ generated }, spellings) => new Map([...generated, ...spellings.generated]);
 function generatedIn({ generated }, view) {
   const own = [...generated].filter(([file]) => view.allows(file, 0));
@@ -44028,12 +44109,12 @@ function byFile(places, found, view, level) {
     const title = `  ${titled(file, view)}`;
     if (level === 3)
       return `${title}: ${plural(own.length, "line")}`;
-    if (level === 1 && isTest(file))
+    if (level === 1 && view.places.isTest(file))
       return `${title}: ${spans(own)}`;
     const inside = groupBy(own, ({ inside }) => nameOf2(inside));
     if (level === 2)
       return `${title}: ${[...inside.keys()].join(", ")}`;
-    return `${title}: ${[...inside].map(([name, at]) => `${name} ${at.map((place) => marked(place, found)).join(", ")}`).join("; ")}`;
+    return `${title}: ${[...inside].map(([name, at]) => `${name} ${at.map((place) => marked(place, found, view)).join(", ")}`).join("; ")}`;
   });
 }
 function withCalls(title, places, found, view) {
@@ -44045,15 +44126,16 @@ function withCalls(title, places, found, view) {
 `);
     return [...groupBy(own, ({ inside }) => nameOf2(inside))].flatMap(([name, at]) => [
       `  ${titled(file, view)}: ${name}`,
-      ...at.map((place) => `    ${marked(place, found)}: ${holdsSecrets(file) ? "hidden" : oneLine(text[place.line - 1] ?? "", 120)}`)
+      ...at.map((place) => `    ${marked(place, found, view)}: ${holdsSecrets(file) ? "hidden" : oneLine(text[place.line - 1] ?? "", 120)}`)
     ]);
   });
   return [title, ...lines];
 }
-function marked(place, found) {
+function marked(place, found, view) {
   const { file, line, of, as } = place;
   const number = of ? ` (${of + 1})` : "";
-  const open = isTest(file) && isOpen(place, found) ? "?" : "";
+  const isMixed = view.places.isTest(file) || isApart(file, found, view);
+  const open = isMixed && isOpen(place, found) ? "?" : "";
   return `${line}${open}${number}${as ? ` as ${as}` : ""}`;
 }
 var titled = (file, { changed }) => changed.has(file) ? `${file} (changed)` : file;
@@ -44066,6 +44148,56 @@ function importedIn(imports, view, level, each) {
   const rest = shown.length < files.length ? `, and ${files.length - shown.length} more` : "";
   const named = shown.length > 0 ? `: ${shown.join(", ")}${rest}` : "";
   return `imported in ${plural(files.length, "file")}${named}`;
+}
+function routesOf(found, view, room) {
+  const { places, allows, limit } = view;
+  const { routes, further, cut } = testRoutes(found, places, allows);
+  if (routes.length === 0 && further === 0)
+    return cut ? [] : untested(found, view);
+  const countOf = (all) => all.reduce((sum, { tests }) => sum + tests.length, 0);
+  const shown = routes.slice(0, Math.min(ROUTES, limit));
+  const left = routes.slice(shown.length);
+  const title = `tests of its callers. Each runs it only if that caller gets to it. ${UNSEEN}`;
+  const isUnsure = shown.some(({ callers, tests }) => [...callers, ...tests].some(({ sure }) => !sure));
+  const rest = [
+    ...isUnsure ? [OPEN] : [],
+    ...left.length > 0 ? [`  and ${plural(countOf(left), "test")} on ${plural(left.length, "more route")}`] : [],
+    ...further > 0 ? [`  ${plural(further, "test")} further away. Most do not run it.`] : [],
+    ...cut ? ["  Many functions lead to it, so not all were followed. More tests may reach it."] : []
+  ];
+  const lines = shown.map((route) => routeText(route, view, false));
+  let free = room - lengthOf2([title, ...lines, ...rest]);
+  if (free < 0)
+    return [
+      `tests of its callers: ${cut ? "at least " : ""}${countOf(routes)} nearby, ${further} further away. Name a caller to see them.`
+    ];
+  for (const [at, route] of shown.entries()) {
+    const named = routeText(route, view, true);
+    const longer = named.length - lines[at].length;
+    if (route.tests.length > ROUTE_TESTS || longer > free)
+      continue;
+    lines[at] = named;
+    free -= longer;
+  }
+  return [title, ...lines, ...rest];
+}
+function routeText({ of, callers, tests }, view, withNames) {
+  const named = ({ block, sure }) => `${nameOf2(block)}${sure ? "" : "?"}`;
+  const files = sorted(groupBy(tests, ({ file }) => file), view);
+  const texts = files.slice(0, ROUTE_FILES).map(([file, own]) => {
+    const title = titled(file, view);
+    return withNames ? `${title}: ${own.map(named).join(", ")}` : `${plural(own.length, "test")} in ${title}`;
+  });
+  const more = files.length - ROUTE_FILES;
+  return `  through ${callers.map(named).join(" < ")}${of ? ` (${of + 1})` : ""}: ${texts.join("; ")}` + (more > 0 ? `; and ${plural(more, "more file")}` : "");
+}
+function untested({ definitions, places: found }, { places, allows }) {
+  const own = definitions.filter(({ file, block }) => !places.isTest(file) && (block.kind === "function" || block.kind === "class"));
+  const isTested = found.some(({ file, kind }) => places.isTest(file) && (kind === "call" || kind === "use"));
+  const areSought = own.some(({ file }) => places.testsBeside(file).some((test) => allows(test, 0)));
+  if (isTested || !areSought)
+    return [];
+  return [`tests: no call leads to one. ${UNSEEN}`];
 }
 function mayUse(places, view, level) {
   if (places.length === 0)
@@ -44115,7 +44247,7 @@ var kinds = [
 function byKind(found, spellings, others, view, most) {
   const { name, definitions } = found;
   const own = found.places.filter(({ file, line }) => view.allows(file, line));
-  const mentioned = own.filter(isMention);
+  const mentioned = own.filter(isMention(view));
   const guarded = ({ file }) => isWord(name) && holdsSecrets(file);
   const places = [...mentioned, ...others.places.filter((place) => !guarded(place))].sort((a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line);
   if (places.length > MOST_BY_KIND)
@@ -44201,8 +44333,9 @@ function tree({ definitions }, view) {
   const next = ({ file, block }) => {
     if (!up)
       return places.callsOf({ file, block });
-    return places.usersOf({ file, block }).filter((link) => link.lines.some((line) => allows(link.file, line)));
+    return places.usersOf({ file, block }).filter((link) => link.lines.some((line) => allows(link.file, line))).toSorted((a, b) => Number(places.isExample(a.file)) - Number(places.isExample(b.file)));
   };
+  const isTested = (own) => places.usersOf(own, { withTests: true }).some(({ file, lines }) => places.isTest(file) && lines.some((line) => allows(file, line)));
   const walk = (links, step) => {
     const rest = links.length - limit;
     const lines = firstOf(links, view).flatMap((link) => {
@@ -44213,7 +44346,7 @@ function tree({ definitions }, view) {
       seen.add(key);
       const own = { file: link.file, block: link.block };
       const further = !again && link.block && step < steps ? next(own) : undefined;
-      const end = up && further?.length === 0 ? " (nothing here calls it)" : "";
+      const end = up && further?.length === 0 ? ` (${isTested(own) ? "only tests call it" : "nothing here calls it"})` : "";
       const text = up ? `${nameOf2(link.block)}${link.sure ? "" : "?"} ${link.file}:${link.lines.join(",")}` : calledText(link);
       return [
         `${"  ".repeat(step)}${text}${again ? " (see above)" : end}`,
@@ -44222,7 +44355,7 @@ function tree({ definitions }, view) {
     });
     return rest > 0 ? [...lines, `${"  ".repeat(step)}and ${rest} more`] : lines;
   };
-  const lines = definitions.filter(({ file }) => !isTest(file)).flatMap((each) => walk(next(each), 1));
+  const lines = definitions.filter(({ file }) => !places.isTest(file)).flatMap((each) => walk(next(each), 1));
   if (lines.length === 0)
     return [];
   return [`${up ? "called or used by" : "calls"}, up to ${plural(steps, "step")}`, ...lines];
@@ -44406,7 +44539,7 @@ var ASKED = 1000;
 var LINES = 4;
 var DAMPING = 30;
 var MEANING = 0.5;
-var isTrial = (file) => isTest(file) || /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file);
+var isTrial = (file, text) => isTest(file, text) || isExample(file, text);
 
 class SimilarPlaces {
   colgrep;
@@ -44426,11 +44559,13 @@ class SimilarPlaces {
       { pieces: words.rank(question).filter(holds), weight: 1 },
       { pieces: "pieces" in byMeaning ? byMeaning.pieces.filter(holds) : [], weight: MEANING }
     ]);
+    const texts = new Map(sources.map(({ file, text }) => [file, text]));
+    const isAside = ({ file }) => isTrial(file, texts.get(file));
     const written = all.filter(({ file }) => !isDocument2(file));
     return {
-      code: written.filter(({ file }) => !isTrial(file)),
+      code: written.filter((piece) => !isAside(piece)),
       documents: all.filter(({ file }) => isDocument2(file)),
-      tests: written.filter(({ file }) => isTrial(file)),
+      tests: written.filter(isAside),
       how: howFound(byMeaning)
     };
   }
@@ -44588,7 +44723,7 @@ class Whole {
   partsOf(name) {
     const { places, chosen } = this;
     const all = places.find(name).definitions;
-    const written = all.filter(({ file }) => !isTest(file));
+    const written = all.filter(({ file }) => !places.isTest(file));
     const usable = written.length > 0 ? written : all;
     const inPaths = usable.filter(({ file }) => chosen.inPaths(file));
     const declared = (inPaths.length > 0 ? inPaths : usable).map((each) => {
@@ -44638,7 +44773,7 @@ class Whole {
           holders.set(keyOf({ file, block }), { name, declared: false, file, block });
       });
     }
-    const aside = ({ file }) => Number(isTrial(file));
+    const aside = ({ file }) => Number(isTrial(file, this.places.textOf(file)));
     return [...holders.values()].sort((a, b) => aside(a) - aside(b) || this.fitOf(b) - this.fitOf(a));
   }
   notShown({ name, parts, more }) {
@@ -44839,7 +44974,8 @@ class Whole {
     };
     const isShown = ({ file, line, end }) => whole.some((part) => part.file === file && part.block.start <= line && part.block.end >= end);
     return [...this.fitting.values()].flat().filter(({ piece }) => piece.name && !isShown(piece)).map(({ piece, score }) => {
-      const aside = isTrial(piece.file) && !asksTests ? 0.2 : 1;
+      const { file } = piece;
+      const aside = isTrial(file, this.places.textOf(file)) && !asksTests ? 0.2 : 1;
       return { piece, value: score * closeness(piece) * aside };
     }).sort((a, b) => b.value - a.value).map(({ piece }) => piece);
   }
@@ -44986,7 +45122,7 @@ ${aboutName(found, undefined, view, most)}`;
     }
     const text = aboutName(found, spellings, view, Math.floor(LISTS / count));
     const most = Math.floor(CODE2 / count);
-    const own = definitions.filter(({ file }) => !isTest(file));
+    const own = definitions.filter(({ file }) => !view.places.isTest(file));
     const usable = own.length > 0 ? own : definitions;
     const inPaths = usable.filter(({ file }) => view.allows(file, 0));
     const ranked = code === "none" ? [] : [...new Set([...inPaths, ...usable])];
@@ -45057,8 +45193,10 @@ ${aboutName(found, undefined, view, most)}`;
 }
 function withTests(sources, changed) {
   const stem = (file) => posix5.basename(file, posix5.extname(file)).replace(/^test_|[._-](?:test|spec)$/, "");
-  const stems = new Set([...changed].filter((file) => !isTest(file)).map(stem));
-  const tests = sources.filter(({ file }) => isTest(file) && stems.has(stem(file)));
+  const all = sources.filter(({ file, text }) => isTest(file, text));
+  const isOne = new Set(all.map(({ file }) => file));
+  const stems = new Set([...changed].filter((file) => !isOne.has(file)).map(stem));
+  const tests = all.filter(({ file }) => stems.has(stem(file)));
   return new Set([...changed, ...tests.map(({ file }) => file)]);
 }
 function filterOf(sources, { paths, lines = [] }) {
@@ -45177,7 +45315,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
   const tracer = new Tracer(run, colgrep);
   return {
     name: "code_trace",
-    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, tests, other uses, imports, what it calls, and every other " + "place, also of other spellings and longer names, as a symbol, prose, a path or a link. " + "Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. To understand how something works " + "across several functions, before you explain, plan or change it, give your `question`, all " + '`names` that you know of it and `code: "whole"`: the answer holds their uncut code and lists ' + "the functions around them. Then choose all that you still need and ask for them together in " + "the same way, in place of reading them one by one. With only a `question`, it " + "names functions, documents and tests that may fit, and you call it again with one of the " + "names. For a name, the list is complete unless the answer says " + "otherwise, so no second search is needed. It reads the repository or folder, and follows " + "imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
+    description: "Shows everything about a name in one call: where it is defined, with the code, every " + "caller with its function, the tests that call it and those of its callers, evals and " + "examples, other uses, imports, what it calls, and every other " + "place, also of other spellings and longer names, as a symbol, prose, a path or a link. " + "Use it in place of Grep and Read to understand a " + "function, to find who uses something before you change or rename it, or, with `steps`, to " + "follow a flow up to the commands and routes where it starts. To understand how something works " + "across several functions, before you explain, plan or change it, give your `question`, all " + '`names` that you know of it and `code: "whole"`: the answer holds their uncut code and lists ' + "the functions around them. Then choose all that you still need and ask for them together in " + "the same way, in place of reading them one by one. With only a `question`, it " + "names functions, documents and tests that may fit, and you call it again with one of the " + "names. For a name, the list is complete unless the answer says " + "otherwise, so no second search is needed. It reads the repository or folder, and follows " + "imports in Python, JavaScript and TypeScript. For one exact line, use Grep.",
     inputSchema: { ...toJSONSchema(input, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
@@ -46765,7 +46903,7 @@ var LARGEST2 = 512 * 1024;
 var MOST_FILES2 = 100;
 var MOST_COMMITS = 300;
 var MOST_PATHS = 500;
-var NEAR2 = 3;
+var NEAR3 = 3;
 var WHOLE = 6000;
 var WIDEST2 = 300;
 var WIDEST_CHANGE = 2000;
@@ -47141,7 +47279,7 @@ async function read(git, { from, to, paths, lines }, files) {
     const args = diff("--patch", `--unified=${near}`, ...states, "--", ...named);
     return [...rowsIn(await git.git(args, { maxOutput: 100 * MEGABYTE }))];
   };
-  const rows = new Map([...await rowsOf(whole, ALL_LINES), ...await rowsOf(few, NEAR2)]);
+  const rows = new Map([...await rowsOf(whole, ALL_LINES), ...await rowsOf(few, NEAR3)]);
   const changed = new Map;
   for (const file of open) {
     const own = file.rows ?? rows.get(file.path);
@@ -47274,7 +47412,7 @@ class ChangedFile {
         this.changes.push({ start: at, end: at, regions: [] });
     });
     for (const { start, end } of this.changes)
-      for (let at = Math.max(0, start - NEAR2);at <= Math.min(rows.length - 1, end + NEAR2); at++)
+      for (let at = Math.max(0, start - NEAR3);at <= Math.min(rows.length - 1, end + NEAR3); at++)
         if (rows[at].mark !== "-" || isChanged(rows[at]))
           this.shown.add(at);
     if (text === undefined)
@@ -50640,10 +50778,10 @@ async function readVariables(root, folders) {
   return read.filter((file) => file !== undefined);
 }
 var isDirenv = (file) => /(?:^|\/)\.envrc(?:\.|$)/.test(file);
-var isExample = (file) => /\.(?:example|sample|template|dist)$/.test(file);
-var rank = (file) => isExample(file) ? 2 : isDirenv(file) ? 0 : 1;
+var isExample2 = (file) => /\.(?:example|sample|template|dist)$/.test(file);
+var rank = (file) => isExample2(file) ? 2 : isDirenv(file) ? 0 : 1;
 async function readOne(root, file) {
-  const kind = isExample(file) ? "example" : isDirenv(file) ? "direnv" : "values";
+  const kind = isExample2(file) ? "example" : isDirenv(file) ? "direnv" : "values";
   const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {

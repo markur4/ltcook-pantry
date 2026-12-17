@@ -106,11 +106,22 @@ export const isGenerated = ({ file, text }: Source): boolean =>
 export const isWritten = (source: Source): boolean =>
   !holdsSecrets(source.file) && !isGenerated(source);
 
-/** Whether a file holds tests. LTCook went by the same names. */
-export const isTest = (file: string) =>
-  /(?:^|\/)(?:tests?|__tests__|specs?)\/|(?:^|\/)test_[^/]+$|(?:^|\/)conftest\.py$|[._-](?:test|spec)\.[^/]+$/.test(
-    file,
-  );
+/**
+ * Whether a file holds tests. LTCook went by the same names.
+ * @param text Decides about a file such as `_distribution_test.py`. In Python this name can also
+ * belong to a command that tests something, and then no function in it is a test.
+ */
+export function isTest(file: string, text?: string): boolean {
+  if (/(?:^|\/)(?:tests?|__tests__|specs?)\/|(?:^|\/)test_[^/]+$|(?:^|\/)conftest\.py$/.test(file))
+    return true;
+  if (!/[._-](?:test|spec)\.[^/]+$/.test(file)) return false;
+  return text === undefined || !file.endsWith('.py') || /^[ \t]*(?:async )?def test/m.test(text);
+}
+
+/** Whether a file belongs to evals, benchmarks or examples. They use the code as tests do. */
+export const isExample = (file: string, text?: string) =>
+  /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file) &&
+  !isTest(file, text);
 
 /** Kept for the next question: what was parsed, up to this many characters of source. */
 const KEPT = 40_000_000;
