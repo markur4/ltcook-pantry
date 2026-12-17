@@ -694,26 +694,34 @@ test('a long page names the part that the reader dropped, outside the stored tex
 
 test('only what is new in a list, a table or a sentence counts as left out', async () => {
   const items = '<li>Stir the soup for ten minutes</li><li>Add the salt and the pepper last</li>';
-  const row = (stove: string, state: string) => `<tr><td>${stove}</td><td>${state}</td></tr>`;
+  const row = (stove: string, state: string) =>
+    `<tr><td><p>${stove}</p></td><td>${state}</td></tr>`;
   const { after } = await leftOut(
     `<div class="side"><ul>${items}<li>Recall: do not eat the cheese</li></ul>` +
       '<p>On Monday the cook never lit the big oven in the kitchen of the old house again.</p></div>' +
-      `<div class="side"><table>${row('Left stove', 'Operational')}${row('Right stove', 'Major outage')}</table></div>`,
-    `<ul>${items}</ul><p>On Monday the cook lit the big oven in the kitchen of the old house again.</p><p>Right stove</p>`,
+      `<div class="side"><table>${row('Left stove', 'Operational')}${row('The right stove of the old kitchen', 'Major outage')}</table></div>`,
+    `<ul>${items}</ul><p>On Monday the cook lit the big oven in the kitchen of the old house again.</p><p>The right stove of the old kitchen</p>`,
   );
   expect(after).toContain('do not eat the cheese');
   expect(after).toContain('the cook never lit the big oven');
-  expect(after).toMatch(/Right stove[^\n]*\n*[^\n]*Major outage/);
+  expect(after).toMatch(/The right stove of the old kitchen[\s\S]{0,20}Major outage/);
   expect(after).not.toMatch(/Stir the soup|Add the salt/);
 });
 
 test('a state that repeats keeps its place in the part that the reader dropped', async () => {
-  const states = ['API', 'Operational', 'Web', 'Major outage', 'Database', 'Operational'];
+  const down = 'Down for longer maintenance';
+  const states = ['API', 'Operational', 'Web', down, 'Database', down, 'Mail', 'Operational'];
   const { after } = await leftOut(
     `<div class="state">${states.map((state) => `<div>${state}</div>`).join('')}</div>`,
     '<p>Operational</p>',
   );
   expect(after.split(/\n+/)).toEqual(states);
+});
+
+test('signs between paragraphs do not count as left out', async () => {
+  const { before, after } = await leftOut('<div><span>·</span></div>', '<p>* * *</p>');
+  expect(before).not.toContain('left out');
+  expect(after).toBe('');
 });
 
 test('code in a list or with a fence of its own hides nothing that the reader dropped', async () => {
@@ -746,14 +754,18 @@ test('a page built to take long is read in seconds', async () => {
     `<p>a${'&nbsp;'.repeat(400_000)}b</p>`,
     `<pre>${'\u00a0'.repeat(400_000)}b</pre>`,
     `<p>a${'<b>&nbsp;</b>'.repeat(50_000)}b</p>`,
+    `<p>a${'\n&nbsp;'.repeat(200_000)}b</p>`,
+    `<pre>a${'\n\u00a0'.repeat(200_000)}b</pre>`,
+    `<p>a${`${'\u00a0'.repeat(199)}<!---->`.repeat(2_000)}b</p>`,
+    `<p>a${`${'\u00a0'.repeat(199)}<i></i>`.repeat(2_000)}b</p>`,
+    `<table>${'<tr><b>'.repeat(1_000)}${'. '.repeat(50_000)}</table>`,
     `<pre>${'\n'.repeat(400_000)}b</pre>`,
     `${'<div>'.repeat(2_000)}The deepest pot${'</div>'.repeat(2_000)}`,
     '<table><tr><td>'.repeat(400),
     '<p>pot</p>'.repeat(200),
   ]) {
     const started = performance.now();
-    const { after } = await leftOut(`<div class="side">${around}</div>`);
-    expect(after.length).toBeGreaterThanOrEqual(0);
+    await leftOut(`<div class="side">${around}</div>`);
     expect(performance.now() - started).toBeLessThan(4_000);
   }
 }, 40_000);

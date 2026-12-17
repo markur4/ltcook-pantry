@@ -60112,9 +60112,10 @@ function createWebTools(searxng, reader, store = createWebStore()) {
           const item = keep(page);
           const size = item && `${item.text.length.toLocaleString("en-US")} characters`;
           const { problem } = page;
+          const note = item && leftOutNote(item);
           return [
             page.url,
-            item ? `${item.id}, ${size}${problem ? `. ${problem}` : ""}` : problem
+            item ? [`${item.id}, ${size}`, problem, note].filter(Boolean).join(". ") : problem
           ];
         }));
         const parts = formatSearch(found.queries, address.url, read);
@@ -60198,19 +60199,17 @@ var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
 var LEFT_OUT = `
 ## Left out by the reader
 `;
-function leftOutNote({ id, text }, shown) {
+function leftOutNote({ id, text }, shown = "") {
   const at = text.lastIndexOf(LEFT_OUT);
   if (at < 0 || shown.includes(LEFT_OUT))
     return;
   const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1000);
-  const words = oneLine3(part.replace(/\]\([^)]{0,500}\)/g, "]")).split(" ");
-  let start = "";
-  for (const word of words)
-    if (start.length + word.length < 160)
-      start += `${word} `;
-    else
-      break;
-  return `The reader left out parts of ${id}. They follow the text from offset ${at + 1}: ${start}…`;
+  const start = oneLine3(part.split(`
+## Declared links
+`)[0].replace(/\]\([^)]{0,500}\)/g, "]"));
+  const end = start.length <= 160 ? start.length : start.lastIndexOf(" ", 160);
+  const shownStart = end > 0 ? start.slice(0, end) : [...start].slice(0, 80).join("");
+  return `The reader left out parts of ${id}. They follow the text from offset ${at + 1}: ${shownStart} …`;
 }
 function formatSearch(all, address, read) {
   return all.map((result) => {

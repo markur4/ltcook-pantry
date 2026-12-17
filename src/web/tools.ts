@@ -177,9 +177,10 @@ export function createWebTools(
             const item = keep(page);
             const size = item && `${item.text.length.toLocaleString('en-US')} characters`;
             const { problem } = page;
+            const note = item && leftOutNote(item);
             return [
               page.url,
-              item ? `${item.id}, ${size}${problem ? `. ${problem}` : ''}` : problem,
+              item ? [`${item.id}, ${size}`, problem, note].filter(Boolean).join('. ') : problem,
             ];
           }),
         );
@@ -286,16 +287,15 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 const LEFT_OUT = '\n## Left out by the reader\n';
 
 /** Where a stored page holds what the reader dropped, unless the answer already shows it. */
-function leftOutNote({ id, text }: Stored, shown: string): string | undefined {
+function leftOutNote({ id, text }: Stored, shown = ''): string | undefined {
   const at = text.lastIndexOf(LEFT_OUT);
   if (at < 0 || shown.includes(LEFT_OUT)) return undefined;
   const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1_000);
-  const words = oneLine(part.replace(/\]\([^)]{0,500}\)/g, ']')).split(' ');
-  let start = '';
-  for (const word of words)
-    if (start.length + word.length < 160) start += `${word} `;
-    else break;
-  return `The reader left out parts of ${id}. They follow the text from offset ${at + 1}: ${start}…`;
+  const start = oneLine(part.split('\n## Declared links\n')[0]!.replace(/\]\([^)]{0,500}\)/g, ']'));
+  // > Between two words where there is a space, and never inside a character.
+  const end = start.length <= 160 ? start.length : start.lastIndexOf(' ', 160);
+  const shownStart = end > 0 ? start.slice(0, end) : [...start].slice(0, 80).join('');
+  return `The reader left out parts of ${id}. They follow the text from offset ${at + 1}: ${shownStart} …`;
 }
 
 /** The answer to each query as text: sources with title, address, snippet and stored page. */

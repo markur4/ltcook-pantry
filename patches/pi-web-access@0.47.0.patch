@@ -13,10 +13,10 @@ index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed
  	} catch (err) {
  		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
-index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f3a201a09 100644
+index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1782377f8 100644
 --- a/extract.ts
 +++ b/extract.ts
-@@ -344,6 +344,179 @@ function getTurndown(): Promise<TurndownService> {
+@@ -344,6 +344,203 @@ function getTurndown(): Promise<TurndownService> {
  
  const fetchLimit = pLimit(CONCURRENT_LIMIT);
  
@@ -38,8 +38,9 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
 +const CHECKS_FOR_PEOPLE = /\b(?:automated (?:traffic|scraper|access|requests?)|not a (?:ro)?bot|(?:you are|you['’]re|visitors are) (?:a )?(?:human|people))\b/i;
 +
 +// ltcook-pantry: what stands around the text of a page.
++const NOT_SHOWN = "head, script, style, noscript, template, svg, iframe, dialog, [hidden], [aria-hidden='true']";
 +const AROUND_THE_TEXT = [
-+	"head, script, style, noscript, template, svg, iframe, dialog, [hidden], [aria-hidden='true']",
++	NOT_SHOWN,
 +	"nav, aside, footer, body > header, #comments, #respond, .comments-area, .commentlist, .comment-list",
 +	"[role='navigation'], [role='banner'], [role='contentinfo'], [role='dialog'], [role='menu']",
 +].join(", ");
@@ -66,7 +67,23 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
 +	return text.match(/[\p{L}\p{N}]+|\p{Extended_Pictographic}/gu) ?? [];
 +}
 +
-+/** ltcook-pantry: the blocks of text below an element, in their order. */
++/** ltcook-pantry: the lines of a Markdown text as words, without its marks. */
++function linesOf(markdown: string): string[][] {
++	return markdown.replace(/\]\([^)]{0,2000}\)/g, "]").split("\n").map((line) => wordsOf(line
++		.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "")
++		.replace(/\\(?=[\p{P}\p{S}])|[*`]+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")));
++}
++
++/**
++ * ltcook-pantry: whether a table row is data, and not the layout of a page or a comment. Call it for the
++ * outer one of two rows only, because it reads all that is below.
++ */
++function isShortRow(row: Element): boolean {
++	if (row.querySelector("table, ul, ol, pre")) return false;
++	return row.textContent!.trim().length < (row.querySelector("div, p") ? 100 : 500);
++}
++
++/** ltcook-pantry: the blocks of text below an element, in their order. One can hold only signs. */
 +function textBlocksOf(root: Element): TextBlock[] {
 +	const blocks: TextBlock[] = [];
 +	let nodes: Text[] = [];
@@ -74,10 +91,10 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
 +	let linked: string[] = [];
 +	const finish = () => {
 +		const words = wordsOf(parts.join(""));
-+		if (words.length > 0) blocks.push({ nodes, words, letters: words.join("").length, lettersInLinks: wordsOf(linked.join("")).join("").length });
++		if (nodes.length > 0) blocks.push({ nodes, words, letters: words.join("").length, lettersInLinks: wordsOf(linked.join("")).join("").length });
 +		[nodes, parts, linked] = [[], [], []];
 +	};
-+	const read = (parent: Element, inLink: boolean, inUnit: boolean) => {
++	const read = (parent: Element, inLink: boolean, inUnit: boolean, inRow: boolean) => {
 +		for (const child of parent.childNodes as unknown as Iterable<Element & Text>) {
 +			if (child.nodeType === 3) {
 +				nodes.push(child);
@@ -85,21 +102,26 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
 +				if (inLink) linked.push(child.data);
 +			} else if (child.nodeType === 1) {
 +				const tag = child.tagName.toUpperCase();
-+				// > The lines of a code block and the cells of a simple table row belong together.
-+				const isUnit = inUnit || tag === "PRE"
-+					|| (tag === "TR" && !child.querySelector("table, div, p, ul, ol, pre") && child.textContent!.length < 1000);
++				// > The lines of a code block and the cells of a short table row belong together.
++				const isUnit = inUnit || tag === "PRE" || (tag === "TR" && !inRow && isShortRow(child));
 +				const breaks = !IN_LINE.has(tag);
 +				if (breaks && inUnit) parts.push(" ");
 +				else if (breaks) finish();
-+				read(child, inLink || tag === "A", isUnit);
++				read(child, inLink || tag === "A", isUnit, tag === "TR" || (inRow && tag !== "TABLE"));
 +				if (breaks && inUnit) parts.push(" ");
 +				else if (breaks) finish();
 +			}
 +		}
 +	};
-+	read(root, false, false);
++	read(root, false, false, false);
 +	finish();
 +	return blocks;
++}
++
++/** ltcook-pantry: the words of each block that a document shows. */
++function wordsOfHtml(document: Document): string[][] {
++	for (const node of document.querySelectorAll(NOT_SHOWN)) node.remove();
++	return textBlocksOf(document.documentElement).map(({ words }) => words);
 +}
 +
 +/** ltcook-pantry: how many letters and digits the blocks hold. */
@@ -116,27 +138,29 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
 + * ltcook-pantry: removes from the page what the found text holds. Blocks that are nothing but
 + * links go too, because they are menus and other stories.
 + */
-+function keepLeftOut(page: Element, blocks: TextBlock[], title: string, found: string[][]): void {
++function keepLeftOut(page: Element, all: TextBlock[], title: string, found: string[][]): void {
++	const blocks = all.filter(({ words }) => words.length > 0);
++	for (const { nodes, words } of all) if (words.length === 0) for (const node of nodes) node.remove();
 +	const lines = new Set(found.map((words) => words.join(" ")));
 +	// > Across the ends of blocks too, because the reader can move a word such as a footnote number.
 +	const runs = new Set(runsOf(found.flat()));
-+	const heading = wordsOf(title).join(" ");
++	const heading = wordsOf(title.slice(0, 1000)).join(" ");
 +	for (const node of page.querySelectorAll("img, picture, video, audio, canvas, object, hr, select, datalist")) node.remove();
 +	// > Every answer names the title already.
 +	const isTitle = (line: string, words: string[]) =>
 +		line === heading || (words.length > 2 && ` ${heading} `.includes(` ${line} `));
++	const isShort = (words: string[]) => words.length < 5;
 +	const isNew = blocks.map(({ words }) => {
 +		const line = words.join(" ");
 +		if (isTitle(line, words)) return false;
-+		return words.length < 5 ? !lines.has(line) : runsOf(words).some((run) => !runs.has(run));
++		return isShort(words) ? !lines.has(line) : runsOf(words).some((run) => !runs.has(run));
 +	});
 +	const seen = new Set<string>();
 +	blocks.forEach(({ nodes, words, letters, lettersInLinks }, at) => {
-+		// > A short word such as a state belongs to the line beside it, also when the text has it elsewhere.
-+		const isShort = words.length < 3;
++		// > A short line such as a state belongs to the line beside it, also when the text has it elsewhere.
 +		const line = words.join(" ");
-+		const keep = (isNew[at] || (isShort && !isTitle(line, words) && (isNew[at - 1] || isNew[at + 1])))
-+			&& lettersInLinks <= LINK_SHARE * letters && (isShort || !seen.has(line));
++		const keep = (isNew[at] || (isShort(words) && !isTitle(line, words) && (isNew[at - 1] || isNew[at + 1])))
++			&& lettersInLinks <= LINK_SHARE * letters && (isShort(words) || !seen.has(line));
 +		seen.add(line);
 +		if (!keep) for (const node of nodes) node.remove();
 +	});
@@ -150,27 +174,27 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
 +	}
 +}
 +
-+/** ltcook-pantry: long runs of spaces cost Turndown time that grows with their square. */
++/**
++ * ltcook-pantry: long runs of spaces cost Turndown time that grows with their square. A run can go on
++ * across texts, because the parser makes a text of its own of each `&nbsp;`.
++ */
 +function shortenSpaces(document: Document): void {
-+	const texts = document.createTreeWalker(document as unknown as Node, 4);
-+	// > The parser makes a text of its own of each `&nbsp;`, so neighbours are joined first.
-+	let joined: Text[] = [];
-+	const shorten = () => {
-+		const text = joined.map((node) => node.data).join("");
-+		if (text.length < 200) return;
-+		joined[0]!.data = text.replace(/[^\S\n]{200,}/g, " ");
-+		for (const node of joined.slice(1)) node.remove();
-+	};
-+	const found: Text[] = [];
-+	while (texts.nextNode()) found.push(texts.currentNode as Text);
-+	for (const node of found) {
-+		if (joined.length > 0 && joined.at(-1)!.nextSibling !== node) {
-+			shorten();
-+			joined = [];
-+		}
-+		joined.push(node);
++	const longest = 200;
++	const walker = document.createTreeWalker(document as unknown as Node, 4);
++	const texts: Text[] = [];
++	while (walker.nextNode()) texts.push(walker.currentNode as Text);
++	let before = 0;
++	for (const node of texts) {
++		const text = node.data.replace(/\s{200,}/g, (run) => run.includes("\n") ? "\n" : " ");
++		const start = text.length - text.trimStart().length;
++		const isBlank = start === text.length;
++		const isTooLong = before + start > longest;
++		if (isBlank && isTooLong) node.remove();
++		else if (isTooLong) node.data = text.slice(start);
++		else if (text !== node.data) node.data = text;
++		if (!isBlank) before = text.length - text.trimEnd().length;
++		else if (!isTooLong) before += start;
 +	}
-+	if (joined.length > 0) shorten();
 +}
 +
 +/** ltcook-pantry: the page without its menus, and whether it runs scripts. */
@@ -196,7 +220,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  export interface VideoFrame {
  	data: string;
  	mimeType: string;
-@@ -365,7 +538,11 @@ export interface ExtractedContent {
+@@ -365,7 +562,11 @@ export interface ExtractedContent {
  	status?: number;
  }
  
@@ -209,7 +233,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  
  export interface ExtractOptions {
  	timeoutMs?: number;
-@@ -853,12 +1030,28 @@ export async function extractContent(
+@@ -853,12 +1054,28 @@ export async function extractContent(
  	const parseErrorResult = (message: string): ExtractedContent => httpResult
  		? { ...httpResult, error: message }
  		: { url, title: "", content: "", error: message };
@@ -240,7 +264,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  		if (isNonRecoverableHttpError(httpResult.error) || httpResult.error === options?.rejectDirectImages) {
  			return httpResult;
  		}
-@@ -1127,7 +1320,7 @@ export async function extractContent(
+@@ -1127,7 +1344,7 @@ export async function extractContent(
  
  	if (signal?.aborted) return abortedResult(url);
  	const finalHttpResult = httpResult as ExtractedContent | null;
@@ -249,7 +273,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  
  	// A definitive 404/410 from the origin means no extraction provider can
  	// retrieve the page, so the provider-configuration checklist below would
-@@ -1522,13 +1715,49 @@ async function extractViaHttp(
+@@ -1522,13 +1739,47 @@ async function extractViaHttp(
  
  		const { parseHTML } = await import("linkedom");
  		const { document } = parseHTML(text);
@@ -273,9 +297,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
 +			try {
 +				const { page, runsScripts } = await readWholePage(text, baseAddress);
 +				mayGrow = runsScripts && !CHECKS_FOR_PEOPLE.test(`${found}\n${page.textContent}`);
-+				const kept = foundHtml === undefined
-+					? found.replace(/\]\([^)]{0,2000}\)/g, "]").split("\n").map(wordsOf)
-+					: textBlocksOf(parseHTML(`<html><body>${foundHtml}</body></html>`).document.documentElement as unknown as Element).map((block) => block.words);
++				const kept = foundHtml === undefined ? linesOf(found) : wordsOfHtml(parseHTML(`<html><body>${foundHtml}</body></html>`).document as unknown as Document);
 +				const blocks = textBlocksOf(page);
 +				const isWhole = lettersOf(kept) < KEPT_SHARE * lettersOf(blocks.map((block) => block.words));
 +				if (!isWhole) keepLeftOut(page, blocks, title, kept);
@@ -299,7 +321,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  		const reader = new Readability(document as unknown as Document);
  		const article = reader.parse();
  
-@@ -1536,26 +1765,14 @@ async function extractViaHttp(
+@@ -1536,26 +1787,14 @@ async function extractViaHttp(
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
  				activityMonitor.logComplete(activityId, response.status);
@@ -328,7 +350,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  			}
  
  			activityMonitor.logComplete(activityId, response.status);
-@@ -1582,25 +1799,13 @@ async function extractViaHttp(
+@@ -1582,25 +1821,13 @@ async function extractViaHttp(
  		if (markdown.length < MIN_USEFUL_CONTENT) {
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
@@ -356,7 +378,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  			}
  			let error: string | null = "Page appears to be JavaScript-rendered (content loads dynamically)";
  			if (!isLikelyJSRendered(text)) {
-@@ -1619,6 +1824,7 @@ async function extractViaHttp(
+@@ -1619,6 +1846,7 @@ async function extractViaHttp(
  				else if (hasExecutableScript) error = `Extracted content appears incomplete: the page has only ${visibleChars} characters of visible text and runs scripts, so content may load dynamically`;
  				else error = extractedChars > 0 ? null : counts;
  			}
@@ -364,7 +386,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..715109148a3b79cd7d100e6591e7580f
  			return {
  				url,
  				title: article.title || documentTitle,
-@@ -1628,13 +1834,7 @@ async function extractViaHttp(
+@@ -1628,13 +1856,7 @@ async function extractViaHttp(
  			};
  		}
  
