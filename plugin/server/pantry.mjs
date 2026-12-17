@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.43.0",
+  version: "0.44.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -29979,6 +29979,375 @@ var package_default = {
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path4 from "node:path";
+
+// src/place/run.ts
+import { spawn as spawn2 } from "node:child_process";
+import path from "node:path";
+
+// src/place/wsl-helper.ts
+import { spawn } from "node:child_process";
+function taskkill(pid) {
+  spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }).on("error", () => {});
+}
+function eachLine(stream, take) {
+  let rest = [];
+  stream.setEncoding("utf8").on("data", (text) => {
+    const [first, ...others] = text.split(`
+`);
+    rest.push(first);
+    for (const next of others) {
+      take(rest.join(""));
+      rest = [next];
+    }
+  });
+}
+async function serve(readLines) {
+  const { spawn } = await import("node:child_process");
+  const running = new Map;
+  const say = (message) => process.stdout.write(`${JSON.stringify(message)}
+`);
+  process.stdout.on("error", () => {});
+  readLines(process.stdin, (line) => {
+    const { id, command, input, maxOutput } = JSON.parse(line);
+    if (!command) {
+      running.get(id)?.kill();
+      return;
+    }
+    const child = spawn(command[0], command.slice(1), { cwd: "/" });
+    running.set(id, child);
+    const output = { stdout: "", stderr: "" };
+    let overflow = false;
+    for (const name of ["stdout", "stderr"])
+      child[name].setEncoding("utf8").on("data", (text) => {
+        if (output[name].length + text.length > maxOutput) {
+          overflow = true;
+          child.kill();
+        } else
+          output[name] += text;
+      });
+    const finish = (code) => {
+      if (!running.delete(id))
+        return;
+      say({ id, code: code ?? 1, ...output, overflow });
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+    child.on("error", () => finish(127));
+    child.on("close", finish);
+    child.on("exit", (code) => setTimeout(() => setImmediate(finish, code), 200));
+  });
+  say({ ready: true });
+}
+function createWslHelper({
+  distro,
+  path,
+  env,
+  idleSeconds = 60
+}) {
+  let opened;
+  return async (command, options) => {
+    for (;; ) {
+      const pending = opened ??= open();
+      const helper = await pending;
+      options.signal.throwIfAborted();
+      if (!helper)
+        return;
+      if (!helper.ended)
+        return helper.run(command, options);
+      if (opened === pending)
+        opened = undefined;
+    }
+  };
+  function open() {
+    const child = spawn("wsl.exe", [
+      ...["--distribution", distro, "--cd", "/", "--exec", "env"],
+      ...path === undefined ? [] : [`PATH=${path}`],
+      ...["node", "--eval", `(${serve})(${eachLine})`]
+    ], { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    const waiting = new Map;
+    let count = 0;
+    let idle;
+    const send = (message) => child.stdin.write(`${JSON.stringify(message)}
+`);
+    function hold(wanted) {
+      for (const part of [child, child.stdin, child.stdout])
+        part[wanted ? "ref" : "unref"]?.();
+      clearTimeout(idle);
+      if (!wanted)
+        idle = setTimeout(() => {
+          helper.ended = true;
+          child.stdin.end();
+        }, idleSeconds * 1000).unref();
+    }
+    function lose() {
+      helper.ended = true;
+      clearTimeout(idle);
+      for (const { reject } of waiting.values())
+        reject(new Error("The helper inside WSL ended before the command did."));
+      waiting.clear();
+      if (!child.pid || child.exitCode !== null)
+        return;
+      if (process.platform === "win32")
+        taskkill(child.pid);
+      else
+        child.kill();
+    }
+    const helper = {
+      ended: false,
+      async run(command, { signal, timeoutSeconds, input, maxOutput }) {
+        const id = ++count;
+        const answer = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+        hold(true);
+        let limit = setTimeout(lose, (timeoutSeconds + 15) * 1000);
+        const stop = () => {
+          send({ id });
+          clearTimeout(limit);
+          limit = setTimeout(lose, 1e4);
+        };
+        signal.addEventListener("abort", stop, { once: true });
+        send({ id, command, input, maxOutput });
+        try {
+          return await answer;
+        } finally {
+          clearTimeout(limit);
+          signal.removeEventListener("abort", stop);
+          if (waiting.size === 0 && !helper.ended)
+            hold(false);
+        }
+      }
+    };
+    return new Promise((resolve) => {
+      const giveUp = () => {
+        clearTimeout(patience);
+        lose();
+        resolve(undefined);
+      };
+      const patience = setTimeout(giveUp, 1e4);
+      child.on("error", giveUp);
+      child.on("close", giveUp);
+      child.stdin.on("error", () => {});
+      eachLine(child.stdout, (line) => {
+        let message;
+        try {
+          message = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (message.ready) {
+          clearTimeout(patience);
+          hold(false);
+          resolve(helper);
+        }
+        const answer = waiting.get(message.id);
+        if (!answer)
+          return;
+        waiting.delete(message.id);
+        answer.resolve(message);
+      });
+    });
+  }
+}
+
+// src/place/run.ts
+class TooMuchOutput extends Error {
+  constructor(command) {
+    super(`${command} produced too much output.`);
+  }
+}
+var mostOutput = 8 * 1024 * 1024;
+var pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
+var shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
+function locate(directory, workspace, platform = process.platform) {
+  if (platform !== "win32")
+    return { directory };
+  const slashed = directory.replaceAll("\\", "/");
+  const share = /^\/\/wsl(?:\.localhost|\$)\/([^/]+)(\/.*)?$/i.exec(slashed);
+  if (share)
+    return { distro: share[1], directory: share[2] ?? "/" };
+  if (/^\/(?!\/)/.test(slashed) && workspace?.distro)
+    return { distro: workspace.distro, directory: slashed };
+  return { directory };
+}
+function createRun(environment = process.env, lookup = {}) {
+  if (process.platform === "win32")
+    process.env.NoDefaultCurrentDirectoryInExePath = "1";
+  const searchPaths = new Map;
+  const helpers = new Map;
+  function searchPath(place) {
+    const key = place.distro ?? "";
+    let found = searchPaths.get(key);
+    if (!found) {
+      const inherited = lookup === false || !place.distro && process.platform === "win32";
+      found = inherited ? Promise.resolve({}) : askShell(place, lookup);
+      searchPaths.set(key, found);
+    }
+    return found;
+  }
+  async function askShell(place, { shell, timeoutSeconds = 10 }) {
+    const named = shell ? `'${shell.replaceAll("'", `'\\''`)}'` : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
+    const script = `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` + 'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' + `exec "$shell" -ic 'printf "\\n<<pantry-path:"; printenv PATH | tr -d "\\n"; printf ":pantry-path>>\\n"'`;
+    try {
+      const result = await start({ ...place, directory: "/" }, "sh", ["-c", script], {
+        signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
+        timeoutSeconds
+      });
+      const path2 = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
+      if (path2)
+        return { path: path2, shell: shellMarker.exec(result.stdout)?.[1] };
+      return {
+        problem: result.timedOut ? `the shell did not answer within ${timeoutSeconds} s` : `the shell printed no PATH (exit status ${result.code})`
+      };
+    } catch {
+      return { problem: "the shell could not be started" };
+    }
+  }
+  async function start(place, command, args, { signal, timeoutSeconds, input = "", env, maxOutput = mostOutput }, path2, helped = false) {
+    signal.throwIfAborted();
+    const variables = {
+      LC_ALL: "C.UTF-8",
+      GIT_TERMINAL_PROMPT: "0",
+      GH_PROMPT_DISABLED: "1",
+      ...path2 !== undefined && { PATH: path2 },
+      ...env
+    };
+    const inherited = { ...environment };
+    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+      delete inherited[name];
+    const inWsl = [
+      ...["timeout", "--kill-after=5s", `${timeoutSeconds}s`],
+      ...["env", `--chdir=${place.directory}`],
+      ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
+      command,
+      ...args
+    ];
+    const ranOutOfTime = (code) => code === 124 || code === 137;
+    if (place.distro && helped) {
+      const { distro } = place;
+      let helper = helpers.get(distro);
+      if (!helper)
+        helpers.set(distro, helper = createWslHelper({ distro, path: path2, env: inherited }));
+      const answer = await helper(inWsl, { signal, timeoutSeconds, input, maxOutput });
+      signal.throwIfAborted();
+      if (answer?.overflow)
+        throw new TooMuchOutput(command);
+      if (answer) {
+        const { code, stdout, stderr } = answer;
+        return { code, stdout, stderr, timedOut: ranOutOfTime(code) };
+      }
+    }
+    const child = place.distro ? spawn2("wsl.exe", ["--distribution", place.distro, "--cd", "/", "--exec", ...inWsl], {
+      env: inherited,
+      windowsHide: true
+    }) : spawn2(command, args, {
+      cwd: place.directory,
+      env: { ...inherited, ...variables },
+      windowsHide: true,
+      detached: process.platform !== "win32"
+    });
+    return new Promise((resolve, reject) => {
+      let timedOut = false;
+      let overflow = false;
+      let insist;
+      const signalAll = (name) => {
+        try {
+          process.kill(-child.pid, name);
+        } catch {}
+      };
+      const stop = () => {
+        if (!child.pid)
+          return;
+        if (process.platform === "win32")
+          taskkill(child.pid);
+        else {
+          signalAll("SIGTERM");
+          insist ??= setTimeout(() => signalAll("SIGKILL"), 5000);
+        }
+      };
+      const timer = setTimeout(() => {
+        timedOut = true;
+        stop();
+      }, (timeoutSeconds + (place.distro ? 10 : 0)) * 1000);
+      signal.addEventListener("abort", stop, { once: true });
+      const settle = () => {
+        clearTimeout(timer);
+        clearTimeout(insist);
+        signal.removeEventListener("abort", stop);
+      };
+      const output = { stdout: "", stderr: "" };
+      for (const name of ["stdout", "stderr"]) {
+        child[name].setEncoding("utf8").on("data", (text) => {
+          if (output[name].length + text.length > maxOutput) {
+            overflow = true;
+            stop();
+          } else
+            output[name] += text;
+        });
+      }
+      child.stdin.on("error", () => {});
+      child.stdin.end(input);
+      child.on("error", (error) => {
+        settle();
+        if (error.code === "ENOENT")
+          resolve({ code: 127, ...output, timedOut: false });
+        else
+          reject(error);
+      });
+      child.on("close", (code) => {
+        settle();
+        if (signal.aborted)
+          reject(signal.reason);
+        else if (overflow)
+          reject(new TooMuchOutput(command));
+        else
+          resolve({
+            code: code ?? 1,
+            ...output,
+            timedOut: timedOut || Boolean(place.distro && ranOutOfTime(code))
+          });
+      });
+    });
+  }
+  const run = async (place, command, args, options) => {
+    options.signal.throwIfAborted();
+    const found = await searchPath(place);
+    const result = await start(place, command, args, options, found.path, true);
+    return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
+  };
+  return Object.assign(run, {
+    async commandLine(place, command) {
+      if (!place.distro)
+        return command;
+      const { shell } = await searchPath(place);
+      const directory = /^[\w@%+=:,./-]+$/.test(place.directory) ? place.directory : `"${place.directory}"`;
+      const inShell = shell ? `${shell.split("/").at(-1)} -ic` : "sh -lc";
+      return `wsl.exe -d ${place.distro} -- ${inShell} 'cd ${directory} && ${command}'`;
+    }
+  });
+}
+function hostPath(place, ...parts) {
+  if (!place.distro)
+    return path.join(place.directory, ...parts);
+  const folders = [place.directory, ...parts].flatMap((part) => part.split("/")).filter(Boolean);
+  return windowsDrive(`/${folders.join("/")}`) ?? ["\\\\wsl$", place.distro, ...folders].join("\\");
+}
+function windowsDrive(directory) {
+  const [, drive, below = ""] = /^\/mnt\/([a-z])(?:\/(.*))?$/.exec(directory) ?? [];
+  return drive && `${drive.toUpperCase()}:\\${below.replaceAll("/", "\\")}`;
+}
+function searched(place, { path: path2, problem }) {
+  const where = place.distro ? ` in WSL (${place.distro})` : "";
+  if (path2 !== undefined)
+    return `The pantry searched the PATH of your interactive shell${where}. ` + "Install the program or add its directory to that PATH, then restart the session.";
+  if (problem !== undefined)
+    return `The pantry could not read the PATH of your interactive shell${where}, because ${problem}. ` + "It searched the default PATH instead.";
+  return "The pantry searched the PATH it was started with.";
+}
+function excerpt({ stdout, stderr }) {
+  return `${stdout}
+${stderr}`.replace(/\/\/[^\s/]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b(token)\s+\S{20,}/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
+}
 
 // src/code/lines.ts
 var modifiers = "(?:(?:export|default|public|private|protected|internal|static|final|abstract|sealed|async|" + 'override|open|data|pub(?:\\([^)]*\\))?|unsafe|extern(?:\\s+"[^"]*")?|inline|virtual|partial|' + "readonly|suspend|local|declare|implicit|case|mut)\\s+)*";
@@ -34442,7 +34811,9 @@ async function readSources(run, place, signal, { paths = [], loose = false } = {
   if (result.code === 127)
     return { problem: `Git was not found. ${result.searched}` };
   if (result.code > 1 || result.timedOut)
-    return { problem: `Git could not read the files of ${place.directory}.` };
+    return {
+      problem: `Git could not read the files of ${place.directory}. ${said(result)}`.trim()
+    };
   const sources = sourcesOf(result.stdout);
   if (listed.timedOut)
     return { problem: `Git could not list the new files of ${place.directory}.` };
@@ -34456,6 +34827,7 @@ async function readSources(run, place, signal, { paths = [], loose = false } = {
   const known = new Set(sources.map(({ file }) => file));
   return [...sources, ...sourcesOf(untracked.stdout).filter(({ file }) => !known.has(file))].sort((a, b) => a.file < b.file ? -1 : 1);
 }
+var said = ({ stderr, timedOut }) => timedOut ? "It did not finish in time." : excerpt({ stdout: "", stderr });
 function sourcesOf(output) {
   const sources = [];
   for (const line of output.split(`
@@ -34532,372 +34904,6 @@ function globPattern(glob) {
 // src/place/root.ts
 import { access } from "node:fs/promises";
 import path2 from "node:path";
-
-// src/place/run.ts
-import { spawn as spawn2 } from "node:child_process";
-import path from "node:path";
-
-// src/place/wsl-helper.ts
-import { spawn } from "node:child_process";
-function taskkill(pid) {
-  spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }).on("error", () => {});
-}
-function eachLine(stream, take) {
-  let rest = [];
-  stream.setEncoding("utf8").on("data", (text) => {
-    const [first, ...others] = text.split(`
-`);
-    rest.push(first);
-    for (const next of others) {
-      take(rest.join(""));
-      rest = [next];
-    }
-  });
-}
-async function serve(readLines) {
-  const { spawn } = await import("node:child_process");
-  const running = new Map;
-  const say = (message) => process.stdout.write(`${JSON.stringify(message)}
-`);
-  process.stdout.on("error", () => {});
-  readLines(process.stdin, (line) => {
-    const { id, command, input, maxOutput } = JSON.parse(line);
-    if (!command) {
-      running.get(id)?.kill();
-      return;
-    }
-    const child = spawn(command[0], command.slice(1), { cwd: "/" });
-    running.set(id, child);
-    const output = { stdout: "", stderr: "" };
-    let overflow = false;
-    for (const name of ["stdout", "stderr"])
-      child[name].setEncoding("utf8").on("data", (text) => {
-        if (output[name].length + text.length > maxOutput) {
-          overflow = true;
-          child.kill();
-        } else
-          output[name] += text;
-      });
-    const finish = (code) => {
-      if (!running.delete(id))
-        return;
-      say({ id, code: code ?? 1, ...output, overflow });
-      child.stdout.destroy();
-      child.stderr.destroy();
-    };
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-    child.on("error", () => finish(127));
-    child.on("close", finish);
-    child.on("exit", (code) => setTimeout(() => setImmediate(finish, code), 200));
-  });
-  say({ ready: true });
-}
-function createWslHelper({
-  distro,
-  path,
-  env,
-  idleSeconds = 60
-}) {
-  let opened;
-  return async (command, options) => {
-    for (;; ) {
-      const pending = opened ??= open();
-      const helper = await pending;
-      options.signal.throwIfAborted();
-      if (!helper)
-        return;
-      if (!helper.ended)
-        return helper.run(command, options);
-      if (opened === pending)
-        opened = undefined;
-    }
-  };
-  function open() {
-    const child = spawn("wsl.exe", [
-      ...["--distribution", distro, "--cd", "/", "--exec", "env"],
-      ...path === undefined ? [] : [`PATH=${path}`],
-      ...["node", "--eval", `(${serve})(${eachLine})`]
-    ], { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
-    const waiting = new Map;
-    let count = 0;
-    let idle;
-    const send = (message) => child.stdin.write(`${JSON.stringify(message)}
-`);
-    function hold(wanted) {
-      for (const part of [child, child.stdin, child.stdout])
-        part[wanted ? "ref" : "unref"]?.();
-      clearTimeout(idle);
-      if (!wanted)
-        idle = setTimeout(() => {
-          helper.ended = true;
-          child.stdin.end();
-        }, idleSeconds * 1000).unref();
-    }
-    function lose() {
-      helper.ended = true;
-      clearTimeout(idle);
-      for (const { reject } of waiting.values())
-        reject(new Error("The helper inside WSL ended before the command did."));
-      waiting.clear();
-      if (!child.pid || child.exitCode !== null)
-        return;
-      if (process.platform === "win32")
-        taskkill(child.pid);
-      else
-        child.kill();
-    }
-    const helper = {
-      ended: false,
-      async run(command, { signal, timeoutSeconds, input, maxOutput }) {
-        const id = ++count;
-        const answer = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
-        hold(true);
-        let limit = setTimeout(lose, (timeoutSeconds + 15) * 1000);
-        const stop = () => {
-          send({ id });
-          clearTimeout(limit);
-          limit = setTimeout(lose, 1e4);
-        };
-        signal.addEventListener("abort", stop, { once: true });
-        send({ id, command, input, maxOutput });
-        try {
-          return await answer;
-        } finally {
-          clearTimeout(limit);
-          signal.removeEventListener("abort", stop);
-          if (waiting.size === 0 && !helper.ended)
-            hold(false);
-        }
-      }
-    };
-    return new Promise((resolve) => {
-      const giveUp = () => {
-        clearTimeout(patience);
-        lose();
-        resolve(undefined);
-      };
-      const patience = setTimeout(giveUp, 1e4);
-      child.on("error", giveUp);
-      child.on("close", giveUp);
-      child.stdin.on("error", () => {});
-      eachLine(child.stdout, (line) => {
-        let message;
-        try {
-          message = JSON.parse(line);
-        } catch {
-          return;
-        }
-        if (message.ready) {
-          clearTimeout(patience);
-          hold(false);
-          resolve(helper);
-        }
-        const answer = waiting.get(message.id);
-        if (!answer)
-          return;
-        waiting.delete(message.id);
-        answer.resolve(message);
-      });
-    });
-  }
-}
-
-// src/place/run.ts
-var mostOutput = 8 * 1024 * 1024;
-var pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
-var shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
-function locate(directory, workspace, platform = process.platform) {
-  if (platform !== "win32")
-    return { directory };
-  const slashed = directory.replaceAll("\\", "/");
-  const share = /^\/\/wsl(?:\.localhost|\$)\/([^/]+)(\/.*)?$/i.exec(slashed);
-  if (share)
-    return { distro: share[1], directory: share[2] ?? "/" };
-  if (/^\/(?!\/)/.test(slashed) && workspace?.distro)
-    return { distro: workspace.distro, directory: slashed };
-  return { directory };
-}
-function createRun(environment = process.env, lookup = {}) {
-  if (process.platform === "win32")
-    process.env.NoDefaultCurrentDirectoryInExePath = "1";
-  const searchPaths = new Map;
-  const helpers = new Map;
-  function searchPath(place) {
-    const key = place.distro ?? "";
-    let found = searchPaths.get(key);
-    if (!found) {
-      const inherited = lookup === false || !place.distro && process.platform === "win32";
-      found = inherited ? Promise.resolve({}) : askShell(place, lookup);
-      searchPaths.set(key, found);
-    }
-    return found;
-  }
-  async function askShell(place, { shell, timeoutSeconds = 10 }) {
-    const named = shell ? `'${shell.replaceAll("'", `'\\''`)}'` : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
-    const script = `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` + 'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' + `exec "$shell" -ic 'printf "\\n<<pantry-path:"; printenv PATH | tr -d "\\n"; printf ":pantry-path>>\\n"'`;
-    try {
-      const result = await start({ ...place, directory: "/" }, "sh", ["-c", script], {
-        signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
-        timeoutSeconds
-      });
-      const path2 = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
-      if (path2)
-        return { path: path2, shell: shellMarker.exec(result.stdout)?.[1] };
-      return {
-        problem: result.timedOut ? `the shell did not answer within ${timeoutSeconds} s` : `the shell printed no PATH (exit status ${result.code})`
-      };
-    } catch {
-      return { problem: "the shell could not be started" };
-    }
-  }
-  async function start(place, command, args, { signal, timeoutSeconds, input = "", env, maxOutput = mostOutput }, path2, helped = false) {
-    signal.throwIfAborted();
-    const variables = {
-      LC_ALL: "C.UTF-8",
-      GIT_TERMINAL_PROMPT: "0",
-      GH_PROMPT_DISABLED: "1",
-      ...path2 !== undefined && { PATH: path2 },
-      ...env
-    };
-    const inherited = { ...environment };
-    for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
-      delete inherited[name];
-    const inWsl = [
-      ...["timeout", "--kill-after=5s", `${timeoutSeconds}s`],
-      ...["env", `--chdir=${place.directory}`],
-      ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
-      command,
-      ...args
-    ];
-    const ranOutOfTime = (code) => code === 124 || code === 137;
-    if (place.distro && helped) {
-      const { distro } = place;
-      let helper = helpers.get(distro);
-      if (!helper)
-        helpers.set(distro, helper = createWslHelper({ distro, path: path2, env: inherited }));
-      const answer = await helper(inWsl, { signal, timeoutSeconds, input, maxOutput });
-      signal.throwIfAborted();
-      if (answer?.overflow)
-        throw new Error(`${command} produced too much output.`);
-      if (answer) {
-        const { code, stdout, stderr } = answer;
-        return { code, stdout, stderr, timedOut: ranOutOfTime(code) };
-      }
-    }
-    const child = place.distro ? spawn2("wsl.exe", ["--distribution", place.distro, "--cd", "/", "--exec", ...inWsl], {
-      env: inherited,
-      windowsHide: true
-    }) : spawn2(command, args, {
-      cwd: place.directory,
-      env: { ...inherited, ...variables },
-      windowsHide: true,
-      detached: process.platform !== "win32"
-    });
-    return new Promise((resolve, reject) => {
-      let timedOut = false;
-      let overflow = false;
-      let insist;
-      const signalAll = (name) => {
-        try {
-          process.kill(-child.pid, name);
-        } catch {}
-      };
-      const stop = () => {
-        if (!child.pid)
-          return;
-        if (process.platform === "win32")
-          taskkill(child.pid);
-        else {
-          signalAll("SIGTERM");
-          insist ??= setTimeout(() => signalAll("SIGKILL"), 5000);
-        }
-      };
-      const timer = setTimeout(() => {
-        timedOut = true;
-        stop();
-      }, (timeoutSeconds + (place.distro ? 10 : 0)) * 1000);
-      signal.addEventListener("abort", stop, { once: true });
-      const settle = () => {
-        clearTimeout(timer);
-        clearTimeout(insist);
-        signal.removeEventListener("abort", stop);
-      };
-      const output = { stdout: "", stderr: "" };
-      for (const name of ["stdout", "stderr"]) {
-        child[name].setEncoding("utf8").on("data", (text) => {
-          if (output[name].length + text.length > maxOutput) {
-            overflow = true;
-            stop();
-          } else
-            output[name] += text;
-        });
-      }
-      child.stdin.on("error", () => {});
-      child.stdin.end(input);
-      child.on("error", (error) => {
-        settle();
-        if (error.code === "ENOENT")
-          resolve({ code: 127, ...output, timedOut: false });
-        else
-          reject(error);
-      });
-      child.on("close", (code) => {
-        settle();
-        if (signal.aborted)
-          reject(signal.reason);
-        else if (overflow)
-          reject(new Error(`${command} produced too much output.`));
-        else
-          resolve({
-            code: code ?? 1,
-            ...output,
-            timedOut: timedOut || Boolean(place.distro && ranOutOfTime(code))
-          });
-      });
-    });
-  }
-  const run = async (place, command, args, options) => {
-    options.signal.throwIfAborted();
-    const found = await searchPath(place);
-    const result = await start(place, command, args, options, found.path, true);
-    return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
-  };
-  return Object.assign(run, {
-    async commandLine(place, command) {
-      if (!place.distro)
-        return command;
-      const { shell } = await searchPath(place);
-      const directory = /^[\w@%+=:,./-]+$/.test(place.directory) ? place.directory : `"${place.directory}"`;
-      const inShell = shell ? `${shell.split("/").at(-1)} -ic` : "sh -lc";
-      return `wsl.exe -d ${place.distro} -- ${inShell} 'cd ${directory} && ${command}'`;
-    }
-  });
-}
-function hostPath(place, ...parts) {
-  if (!place.distro)
-    return path.join(place.directory, ...parts);
-  const folders = [place.directory, ...parts].flatMap((part) => part.split("/")).filter(Boolean);
-  return windowsDrive(`/${folders.join("/")}`) ?? ["\\\\wsl$", place.distro, ...folders].join("\\");
-}
-function windowsDrive(directory) {
-  const [, drive, below = ""] = /^\/mnt\/([a-z])(?:\/(.*))?$/.exec(directory) ?? [];
-  return drive && `${drive.toUpperCase()}:\\${below.replaceAll("/", "\\")}`;
-}
-function searched(place, { path: path2, problem }) {
-  const where = place.distro ? ` in WSL (${place.distro})` : "";
-  if (path2 !== undefined)
-    return `The pantry searched the PATH of your interactive shell${where}. ` + "Install the program or add its directory to that PATH, then restart the session.";
-  if (problem !== undefined)
-    return `The pantry could not read the PATH of your interactive shell${where}, because ${problem}. ` + "It searched the default PATH instead.";
-  return "The pantry searched the PATH it was started with.";
-}
-function excerpt({ stdout, stderr }) {
-  return `${stdout}
-${stderr}`.replace(/\/\/[^\s/]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b(token)\s+\S{20,}/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
-}
-
-// src/place/root.ts
 async function checkoutRoot(place) {
   const { dirname } = place.distro ? path2.posix : path2;
   let { directory } = place;
@@ -45369,595 +45375,15 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
 import { mkdtemp, readFile, rm as rm2 } from "node:fs/promises";
 import { tmpdir as tmpdir3 } from "node:os";
 import path7 from "node:path";
-class Stop extends Error {
-  result;
-  constructor(result) {
-    super(result.code);
-    this.result = result;
-  }
-}
-function stop2(status, code, message) {
-  throw new Stop({ status, code, message });
-}
-function createTurns() {
-  let previous = Promise.resolve();
-  return (signal, work) => {
-    const current = previous.then(async () => {
-      signal.throwIfAborted();
-      try {
-        return await work();
-      } catch (error) {
-        if (error instanceof Stop)
-          return error.result;
-        throw error;
-      }
-    });
-    previous = current.catch(() => {});
-    return current;
-  };
-}
-var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
-function unfinishedChild(trace) {
-  const running = new Map;
-  let own;
-  for (const line of trace.split(`
-`)) {
-    if (!line.endsWith("}"))
-      continue;
-    const event = JSON.parse(line);
-    own ??= event.sid;
-    if (event.sid !== own)
-      continue;
-    if (event.event === "child_start")
-      running.set(event.child_id, event);
-    if (event.event === "child_exit")
-      running.delete(event.child_id);
-  }
-  return [...running.values()].at(-1);
-}
-function rejected({ waitedFor, ...result }) {
-  if (!result.timedOut)
-    return { code: "COMMIT_REJECTED", message: excerpt(result) };
-  if (waitedFor?.argv.some((arg) => arg === "-bsau" || arg === "-Y"))
-    return {
-      code: "SIGNER_NO_ANSWER",
-      message: "The signer did not answer within 60 seconds. It may be locked or waiting for an approval on the desktop."
-    };
-  const waiting = waitedFor?.hook_name ? `The ${waitedFor.hook_name} hook` : "A signer or a hook";
-  return {
-    code: "COMMIT_TIMED_OUT",
-    message: `The commit did not finish within 60 seconds. ${waiting} may be waiting.`
-  };
-}
-
-class Checkout {
-  run;
-  place;
-  signal;
-  constructor(run, place, signal) {
-    this.run = run;
-    this.place = place;
-    this.signal = signal;
-  }
-  static async open(run, place, signal) {
-    const found = await run(place, "git", ["rev-parse", "--show-toplevel"], {
-      signal,
-      timeoutSeconds: 30
-    });
-    if (found.code === 127)
-      stop2("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
-    if (found.timedOut)
-      stop2("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
-    const directory = found.stdout.replace(/\r?\n$/, "");
-    if (found.code !== 0 || !directory)
-      stop2("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`);
-    return new Checkout(run, { ...place, directory }, signal);
-  }
-  detached() {
-    return new Checkout(this.run, this.place, AbortSignal.timeout(60000));
-  }
-  git(args, options = {}) {
-    const { timeoutSeconds = 30, ...rest } = options;
-    return this.run(this.place, "git", args, { signal: this.signal, timeoutSeconds, ...rest });
-  }
-  async traced(args, options) {
-    const temporary = { ...this.place, directory: this.place.distro ? "/tmp" : tmpdir3() };
-    const folder = await mkdtemp(hostPath(temporary, "pantry-")).catch(() => {
-      return;
-    });
-    if (!folder)
-      return this.git(args, options);
-    try {
-      const trace = `${temporary.directory}/${path7.basename(folder)}/trace`;
-      const env = { ...options.env, GIT_TRACE2_EVENT: trace };
-      const result = await this.git(args, { ...options, env });
-      if (!result.timedOut)
-        return result;
-      const waitedFor = await readFile(path7.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
-        return;
-      });
-      return { ...result, waitedFor };
-    } finally {
-      await rm2(folder, { recursive: true, force: true }).catch(() => {});
-    }
-  }
-  async read(args) {
-    const result = await this.git(args);
-    if (result.code !== 0)
-      throw new Error(`git ${args[0]} failed: ${excerpt(result)}`);
-    return result.stdout.replace(/\r?\n$/, "");
-  }
-  async find(args) {
-    const result = await this.git(args);
-    return result.code === 0 ? result.stdout.replace(/\r?\n$/, "") || undefined : undefined;
-  }
-  commit(revision) {
-    return this.find(["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
-  }
-  branch() {
-    return this.find(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  }
-  async requireBranch() {
-    return await this.branch() ?? stop2("blocked", "NO_BRANCH", "The checkout is on a detached commit. Switch to a branch.");
-  }
-  emptyTree() {
-    return this.read(["hash-object", "-t", "tree", "--stdin"]);
-  }
-  async isAncestor(ancestor, descendant) {
-    return (await this.git(["merge-base", "--is-ancestor", ancestor, descendant])).code === 0;
-  }
-  async distance(from, to) {
-    const known = await Promise.all([this.commit(from), this.commit(to)]);
-    if (known.includes(undefined))
-      return;
-    const counts = await this.read(["rev-list", "--left-right", "--count", `${from}...${to}`]);
-    const [ahead, behind] = counts.split("\t").map(Number);
-    return { ahead, behind };
-  }
-  async remote(branch) {
-    const names = (await this.read(["remote"])).split(`
-`).filter(Boolean);
-    const configured = branch && await this.find(["config", `branch.${branch}.remote`]);
-    if (configured && names.includes(configured))
-      return configured;
-    if (names.includes("origin"))
-      return "origin";
-    return names.length === 1 ? names[0] : undefined;
-  }
-  async target(remote) {
-    if (remote) {
-      const head = await this.find(["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`]);
-      if (head)
-        return head.slice(`refs/remotes/${remote}/`.length);
-    }
-    for (const name of ["main", "master"]) {
-      if (await this.commit(`refs/heads/${name}`))
-        return name;
-      if (remote && await this.commit(`refs/remotes/${remote}/${name}`))
-        return name;
-    }
-    return stop2("blocked", "NO_TARGET", "The target branch is unclear. Name it in `target`.");
-  }
-  async changes() {
-    const args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames"];
-    const listed = await this.read(args);
-    return listed.split("\x00").filter(Boolean).map((entry) => ({ state: entry.slice(0, 2), path: entry.slice(3) }));
-  }
-  async requireClean() {
-    const changed = (await this.changes()).filter(({ state }) => state !== "??");
-    if (changed.length)
-      stop2("blocked", "UNCOMMITTED_CHANGES", `${this.place.directory} has ${changed.length} uncommitted changes.`);
-  }
-  async requireIdle() {
-    for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"])
-      if (await this.commit(name))
-        stop2("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of another step (${name}).`);
-  }
-  async worktrees() {
-    const listed = await this.read(["worktree", "list", "--porcelain", "-z"]);
-    const entries = listed.split("\x00\x00").filter(Boolean);
-    return entries.map((entry) => {
-      const fields = entry.split("\x00");
-      const value = (name) => fields.find((field) => field.startsWith(`${name} `))?.slice(name.length + 1);
-      const commit = value("HEAD");
-      return {
-        directory: fields[0].slice("worktree ".length),
-        branch: value("branch")?.slice("refs/heads/".length),
-        commit: /^0+$/.test(commit ?? "") ? undefined : commit
-      };
-    });
-  }
-  at(directory) {
-    return Checkout.open(this.run, { ...this.place, directory }, this.signal);
-  }
-  async checkoutOf(branch) {
-    const found = (await this.worktrees()).find((worktree) => worktree.branch === branch);
-    return found && this.at(found.directory);
-  }
-  async differences(from, to) {
-    const args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
-    return (await this.read(args)).split("\x00").filter(Boolean);
-  }
-  async record(message, beforeMutation, { paths = [], unsigned = false } = {}) {
-    const before = await this.commit("HEAD");
-    const attempt = async (options) => {
-      const result = await this.traced([
-        ...["commit", "--quiet", "--cleanup=whitespace", "--file=-", ...options],
-        ...paths.length ? ["--only", "--", ...paths] : []
-      ], { input: message, timeoutSeconds: 60, env: { GIT_LITERAL_PATHSPECS: "1" } });
-      const after = await this.commit("HEAD");
-      return { result, commit: after === before ? undefined : after };
-    };
-    const describe = async (commit, signingFailure) => {
-      const headers = (await this.read(["cat-file", "commit", commit])).split(`
-
-`, 1)[0];
-      return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
-    };
-    const withoutSignature = async (signingFailure) => {
-      await beforeMutation("commit without a signature");
-      const { commit, result } = await attempt(["--no-gpg-sign"]);
-      return commit ? describe(commit, signingFailure) : rejected(result);
-    };
-    if (unsigned)
-      return withoutSignature();
-    await beforeMutation("commit");
-    const { commit, result } = await attempt([]);
-    if (commit)
-      return describe(commit);
-    const signs = await this.find(["config", "--type=bool", "commit.gpgsign"]) === "true";
-    const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
-    if (result.timedOut || !signs || !notSigned)
-      return rejected(result);
-    if (!brokenSigner.test(result.stderr))
-      return { code: "SIGNING_FAILED", message: excerpt(result) };
-    return withoutSignature(excerpt(result));
-  }
-}
-
-// src/deliver/github.ts
-import { setTimeout as setTimeout2 } from "node:timers/promises";
-var pullRequest = object({
-  number: number2(),
-  title: string2(),
-  html_url: string2(),
-  state: _enum(["open", "closed"]),
-  draft: boolean2(),
-  merged_at: string2().nullable(),
-  merge_commit_sha: string2().nullable(),
-  body: string2().nullish(),
-  mergeable: boolean2().nullish(),
-  head: object({ sha: string2(), ref: string2() }),
-  base: object({ ref: string2() })
-});
-var openPullRequest = pullRequest.pick({ number: true, title: true, draft: true }).extend({
-  head: object({ ref: string2() }),
-  updated_at: string2(),
-  author_association: string2()
-});
-var checkRuns = object({
-  total_count: number2(),
-  check_runs: array(object({ name: string2(), status: string2(), conclusion: string2().nullable() }))
-});
-async function gh({ run, place, signal }, args, input) {
-  const result = await run(place, "gh", args, { signal, timeoutSeconds: 60, input });
-  if (result.code === 127)
-    stop2("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ""}`.trim());
-  if (result.code === 4 || /gh auth login/.test(result.stderr))
-    stop2("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
-  return result;
-}
-
-class GitHub {
-  caller;
-  repository;
-  constructor(caller, repository) {
-    this.caller = caller;
-    this.repository = repository;
-  }
-  static async of(checkout, remote) {
-    for (const lookup of [
-      ["config", `remote.${remote}.url`],
-      ["remote", "get-url", remote]
-    ]) {
-      const url = await checkout.find(lookup);
-      const name = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:ssh\.|www\.)?github\.com(?::\d+)?[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? "")?.[1];
-      if (name)
-        return new GitHub(checkout, name);
-    }
-    return;
-  }
-  gh(args, input) {
-    return gh(this.caller, args, input);
-  }
-  async requireLogin() {
-    await this.gh(["api", "--hostname", "github.com", "rate_limit"]);
-  }
-  async login(checkout, remote) {
-    const https = `https://github.com/${this.repository}.git`;
-    const address = await checkout.read(["config", `remote.${remote}.url`]);
-    return [
-      `url.${https}.insteadOf=${address}`,
-      `url.${https}.pushInsteadOf=${address}`,
-      "credential.helper=",
-      "credential.https://github.com.helper=!gh auth git-credential"
-    ].flatMap((setting) => ["-c", setting]);
-  }
-  request(endpoint, method = "GET", body) {
-    const url = `repos/${this.repository}/${endpoint}`;
-    const args = ["api", "--hostname", "github.com", url, "--method", method];
-    return body ? this.gh([...args, "--input", "-"], JSON.stringify(body)) : this.gh(args);
-  }
-  async get(endpoint) {
-    const result = await this.request(endpoint);
-    if (result.code !== 0)
-      throw new Error(`GitHub request failed: ${excerpt(result)}`);
-    return JSON.parse(result.stdout);
-  }
-  async pullRequest(branch) {
-    const head = encodeURIComponent(`${this.repository.split("/")[0]}:${branch}`);
-    const found = array(pullRequest).parse(await this.get(`pulls?head=${head}&state=all&per_page=100`)).filter((pr) => pr.head.ref === branch);
-    return found.find(({ state }) => state === "open") ?? found[0];
-  }
-  async newestOpen(limit) {
-    const newest = `state=open&sort=updated&direction=desc&per_page=${limit}`;
-    return array(openPullRequest).parse(await this.get(`pulls?${newest}`));
-  }
-  async reload({ number }) {
-    return pullRequest.parse(await this.get(`pulls/${number}`));
-  }
-  async numbered(number) {
-    const found = await this.request(`pulls/${number}`);
-    if (found.code === 0)
-      return pullRequest.parse(JSON.parse(found.stdout));
-    if (/HTTP 404/.test(found.stderr))
-      stop2("blocked", "NO_PULL_REQUEST", `${this.repository} has no pull request ${number}, or this login cannot see it.`);
-    stop2("failure", "GITHUB_UNAVAILABLE", excerpt(found));
-  }
-  async mergeable(pr) {
-    if (typeof pr.mergeable === "boolean")
-      return pr.mergeable;
-    for (const wait of pr.mergeable === null ? [1500] : [0, 1500]) {
-      await setTimeout2(wait, undefined, { signal: this.caller.signal });
-      const current = await this.reload(pr).catch(() => {
-        this.caller.signal.throwIfAborted();
-        return;
-      });
-      const mergeable = current?.mergeable;
-      if (typeof mergeable === "boolean")
-        return mergeable;
-    }
-    return null;
-  }
-  async checks(commit) {
-    const { total_count, check_runs } = checkRuns.parse(await this.get(`commits/${commit}/check-runs?per_page=100`));
-    const finished = check_runs.filter(({ status }) => status === "completed");
-    const failed = finished.filter(({ conclusion }) => !["success", "neutral", "skipped"].includes(conclusion ?? ""));
-    return {
-      total: total_count,
-      pending: total_count - finished.length,
-      failed: failed.map(({ name }) => name)
-    };
-  }
-  create(body) {
-    return this.request("pulls", "POST", body);
-  }
-  update({ number }, changes) {
-    return this.request(`pulls/${number}`, "PATCH", changes);
-  }
-  comment(number, body, id) {
-    return id === undefined ? this.request(`issues/${number}/comments`, "POST", { body }) : this.request(`issues/comments/${id}`, "PATCH", { body });
-  }
-  static addressOf({ stdout }) {
-    return object({ html_url: string2() }).parse(JSON.parse(stdout)).html_url;
-  }
-  ready({ number }) {
-    return this.gh(["pr", "ready", String(number), "--repo", `github.com/${this.repository}`]);
-  }
-  merge({ number }, sha, message) {
-    const [title, ...rest] = message?.trim().split(`
-`) ?? [];
-    return this.request(`pulls/${number}/merge`, "PUT", {
-      sha,
-      merge_method: "merge",
-      ...title && { commit_title: title, commit_message: rest.join(`
-`).trim() }
-    });
-  }
-}
-
-// src/deliver/comments.ts
-var author = object({ login: string2() }).nullable();
-var comment4 = object({
-  fullDatabaseId: string2(),
-  author,
-  viewerDidAuthor: boolean2(),
-  body: string2(),
-  createdAt: string2(),
-  lastEditedAt: string2().nullable(),
-  url: string2()
-});
-var review = object({
-  author,
-  viewerDidAuthor: boolean2(),
-  state: string2(),
-  body: string2(),
-  submittedAt: string2().nullable(),
-  lastEditedAt: string2().nullable(),
-  url: string2(),
-  comments: object({
-    totalCount: number2(),
-    nodes: array(object({
-      path: string2(),
-      line: number2().nullable(),
-      body: string2(),
-      diffHunk: string2(),
-      lastEditedAt: string2().nullable(),
-      url: string2()
-    }))
-  })
-});
-var conversation = object({
-  headRefOid: string2(),
-  headRefName: string2(),
-  headRepository: object({ nameWithOwner: string2() }).nullable(),
-  comments: object({ totalCount: number2(), nodes: array(comment4) }),
-  reviews: object({ totalCount: number2(), nodes: array(review) })
-});
-var commentFields = "fullDatabaseId author { login } viewerDidAuthor body createdAt lastEditedAt url";
-async function readComments({
-  repository,
-  number,
-  ...caller
-}) {
-  const found = conversation.parse(await askPullRequest(caller, { repository, number }, `headRefOid headRefName headRepository { nameWithOwner }
-      comments(last: 100) { totalCount nodes { ${commentFields} } }
-      reviews(last: 100) { totalCount nodes {
-        author { login } viewerDidAuthor state body submittedAt lastEditedAt url
-        comments(first: 100) { totalCount nodes { path line body diffHunk lastEditedAt url } }
-      } }`));
-  const comments = [
-    ...found.comments.nodes.map(fromComment),
-    ...found.reviews.nodes.flatMap(fromReview)
-  ].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
-  const lists = [
-    found.comments,
-    found.reviews,
-    ...found.reviews.nodes.map((each) => each.comments)
-  ];
-  const notRead = lists.reduce((sum, { totalCount, nodes }) => sum + totalCount - nodes.length, 0);
-  return { pushedAt: await pushTime(caller, found), comments, notRead };
-}
-function fromComment(node) {
-  const { name, text } = unmark(node.body);
-  const own = node.viewerDidAuthor && name !== undefined;
-  return {
-    kind: "comment",
-    author: node.author?.login,
-    sameAccount: node.viewerDidAuthor,
-    ...own && { name },
-    at: latest(node.createdAt, node.lastEditedAt),
-    text: own ? text : node.body.trim(),
-    url: node.url
-  };
-}
-function fromReview(node) {
-  const { submittedAt } = node;
-  if (!submittedAt)
-    return [];
-  const shared = {
-    author: node.author?.login,
-    sameAccount: node.viewerDidAuthor,
-    verdict: node.state.toLowerCase().replaceAll("_", " ")
-  };
-  const lines = node.comments.nodes.map(({ path, line, body, diffHunk, lastEditedAt, url }) => ({
-    kind: "line comment",
-    ...shared,
-    at: latest(submittedAt, lastEditedAt),
-    text: body.trim(),
-    url,
-    path,
-    ...line !== null && { line },
-    code: diffHunk
-  }));
-  const text = node.body.trim();
-  if (!text && node.state === "COMMENTED")
-    return lines;
-  const at = latest(submittedAt, node.lastEditedAt);
-  return [{ kind: "review", ...shared, at, text, url: node.url }, ...lines];
-}
-function latest(sent, edited) {
-  return edited && Date.parse(edited) > Date.parse(sent) ? edited : sent;
-}
-async function pushTime(caller, { headRefOid, headRefName, headRepository }) {
-  if (!headRepository)
-    return;
-  const ref = encodeURIComponent(`refs/heads/${headRefName}`);
-  const log = await gh(caller, [
-    ...["api", "--hostname", "github.com"],
-    `repos/${headRepository.nameWithOwner}/activity?ref=${ref}&per_page=100`
-  ]);
-  if (log.code !== 0)
-    return;
-  return array(object({ after: string2(), timestamp: string2() })).parse(JSON.parse(log.stdout)).find(({ after }) => after === headRefOid)?.timestamp;
-}
-async function askPullRequest(caller, { repository, number }, fields) {
-  const [owner, name] = repository.split("/");
-  const query = `query ($owner: String!, $name: String!, $number: Int!) {
-    repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${fields} } }
-  }`;
-  const asked = await gh(caller, ["api", "--hostname", "github.com", "graphql", "--input", "-"], JSON.stringify({ query, variables: { owner, name, number } }));
-  if (/Could not resolve to a PullRequest/.test(asked.stderr))
-    stop2("blocked", "NO_PULL_REQUEST", `${repository} has no pull request ${number}.`);
-  if (asked.code !== 0)
-    throw new Error(`GitHub request failed: ${excerpt(asked)}`);
-  return object({ data: object({ repository: object({ pullRequest: unknown() }) }) }).parse(JSON.parse(asked.stdout)).data.repository.pullRequest;
-}
-async function findNamed(caller, pullRequest, name) {
-  const page = object({
-    comments: object({
-      pageInfo: object({ hasPreviousPage: boolean2(), startCursor: string2().nullable() }),
-      nodes: array(comment4)
-    })
-  });
-  let before = null;
-  do {
-    const answer = await askPullRequest(caller, pullRequest, `comments(last: 100, before: ${JSON.stringify(before)}) {
-        pageInfo { hasPreviousPage startCursor } nodes { ${commentFields} }
-      }`);
-    const { pageInfo, nodes } = page.parse(answer).comments;
-    const found = nodes.findLast((node) => fromComment(node).name === name);
-    if (found)
-      return { id: found.fullDatabaseId, url: found.url, text: fromComment(found).text };
-    before = pageInfo.hasPreviousPage ? pageInfo.startCursor : null;
-  } while (before);
-  return;
-}
-function mark(name, text) {
-  return `<!-- pantry: ${name} -->
-${text}`;
-}
-function unmark(body) {
-  const [line, name] = /^<!-- pantry: (.+) -->\s*/.exec(body) ?? [""];
-  return { name, text: body.slice(line.length).trim() };
-}
-
-// src/deliver/remote.ts
-var via = _enum(["gh"]).optional();
-async function remoteHead(checkout, route, branch) {
-  const ref = `refs/heads/${branch}`;
-  const listed = await checkout.git([...route.login, "ls-remote", "--refs", "--", route.remote, ref], { timeoutSeconds: 60 });
-  if (listed.code !== 0)
-    return { failure: unreachable(route, listed) };
-  const line = listed.stdout.split(`
-`).find((entry) => entry.endsWith(`	${ref}`));
-  return { commit: line?.split("\t")[0] };
-}
-function unreachable({ remote, advice }, result) {
-  const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
-  return {
-    code: result.timedOut ? "REMOTE_NO_ANSWER" : "REMOTE_UNAVAILABLE",
-    message: [
-      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
-      ...advice && (result.timedOut || keyFailed) ? [advice] : []
-    ].join(`
-`)
-  };
-}
-async function routeTo(checkout, remote, via) {
-  const github = await GitHub.of(checkout, remote);
-  if (via === "gh") {
-    if (!github)
-      stop2("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
-    await github.requireLogin();
-    return { remote, login: await github.login(checkout, remote) };
-  }
-  const advice = "The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works";
-  const other = ', or pass `via: "gh"` to use the GitHub CLI\'s login';
-  return { remote, login: [], advice: `${advice}${github ? other : ""}.` };
-}
 
 // src/deliver/seam.ts
+class DeliverFailure extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
 function defineDeliverAction(action) {
   return {
     description: action.description,
@@ -46023,23 +45449,653 @@ function createDeliverTools({
       } catch (error) {
         if (withdrawn !== undefined)
           return withdrawal(withdrawn, mutating);
+        const status = mutating ? "unknown" : "failure";
+        if (error instanceof DeliverFailure && !signal.aborted)
+          return { status, code: error.code, message: error.message };
         onUnexpectedError?.(error);
-        return {
-          status: mutating ? "unknown" : "failure",
-          code: signal.aborted ? "CANCELLED" : "UNEXPECTED_ERROR"
-        };
+        if (signal.aborted)
+          return { status, code: "CANCELLED" };
+        return { status, code: "UNEXPECTED_ERROR", message: UNEXPECTED };
       } finally {
         finished = true;
       }
     }
   }));
 }
+var UNEXPECTED = "An unexpected error. Its details are in the server's log.";
 function withdrawal(reason, mutating) {
   return {
     status: mutating ? "partial" : "blocked",
     code: "AUTHORIZATION_WITHDRAWN",
     message: reason
   };
+}
+
+// src/deliver/checkout.ts
+class Stop extends Error {
+  result;
+  constructor(result) {
+    super(result.code);
+    this.result = result;
+  }
+}
+function stop2(status, code, message) {
+  throw new Stop({ status, code, message });
+}
+function createTurns() {
+  let previous = Promise.resolve();
+  return (signal, work) => {
+    const current = previous.then(async () => {
+      signal.throwIfAborted();
+      try {
+        return await work();
+      } catch (error) {
+        if (error instanceof Stop)
+          return error.result;
+        throw error;
+      }
+    });
+    previous = current.catch(() => {});
+    return current;
+  };
+}
+var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
+function gitReason(result) {
+  if (result.timedOut)
+    return "Git did not finish in time.";
+  return excerpt(result) || `exit status ${result.code}`;
+}
+function unfinishedChild(trace) {
+  const running = new Map;
+  let own;
+  for (const line of trace.split(`
+`)) {
+    if (!line.endsWith("}"))
+      continue;
+    const event = JSON.parse(line);
+    own ??= event.sid;
+    if (event.sid !== own)
+      continue;
+    if (event.event === "child_start")
+      running.set(event.child_id, event);
+    if (event.event === "child_exit")
+      running.delete(event.child_id);
+  }
+  return [...running.values()].at(-1);
+}
+function rejected({ waitedFor, ...result }) {
+  if (!result.timedOut)
+    return { code: "COMMIT_REJECTED", message: gitReason(result) };
+  if (waitedFor?.argv.some((arg) => arg === "-bsau" || arg === "-Y"))
+    return {
+      code: "SIGNER_NO_ANSWER",
+      message: "The signer did not answer within 60 seconds. It may be locked or waiting for an approval on the desktop."
+    };
+  const waiting = waitedFor?.hook_name ? `The ${waitedFor.hook_name} hook` : "A signer or a hook";
+  return {
+    code: "COMMIT_TIMED_OUT",
+    message: `The commit did not finish within 60 seconds. ${waiting} may be waiting.`
+  };
+}
+function some(files) {
+  const more = files.length > 20 ? ` and ${files.length - 20} more` : "";
+  return files.slice(0, 20).join(", ") + more;
+}
+
+class Checkout {
+  run;
+  place;
+  signal;
+  constructor(run, place, signal) {
+    this.run = run;
+    this.place = place;
+    this.signal = signal;
+  }
+  static async open(run, place, signal) {
+    const found = await run(place, "git", ["rev-parse", "--show-toplevel"], {
+      signal,
+      timeoutSeconds: 30
+    });
+    if (found.code === 127)
+      stop2("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
+    if (found.timedOut)
+      stop2("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
+    const directory = found.stdout.replace(/\r?\n$/, "");
+    const outside = /not a git repository \(or any|must be run in a work tree|cannot change directory/i.test(found.stderr);
+    if (found.code !== 0 && !outside)
+      stop2("failure", "GIT_FAILED", gitReason(found));
+    if (found.code !== 0 || !directory)
+      stop2("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`);
+    return new Checkout(run, { ...place, directory }, signal);
+  }
+  detached() {
+    return new Checkout(this.run, this.place, AbortSignal.timeout(60000));
+  }
+  git(args, options = {}) {
+    const { timeoutSeconds = 30, ...rest } = options;
+    return this.run(this.place, "git", args, { signal: this.signal, timeoutSeconds, ...rest });
+  }
+  async traced(args, options) {
+    const temporary = { ...this.place, directory: this.place.distro ? "/tmp" : tmpdir3() };
+    const folder = await mkdtemp(hostPath(temporary, "pantry-")).catch(() => {
+      return;
+    });
+    if (!folder)
+      return this.git(args, options);
+    try {
+      const trace = `${temporary.directory}/${path7.basename(folder)}/trace`;
+      const env = { ...options.env, GIT_TRACE2_EVENT: trace };
+      const result = await this.git(args, { ...options, env });
+      if (!result.timedOut)
+        return result;
+      const waitedFor = await readFile(path7.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
+        return;
+      });
+      return { ...result, waitedFor };
+    } finally {
+      await rm2(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+  async read(args) {
+    const result = await this.git(args);
+    const command = `git ${args.find((arg) => !arg.startsWith("-"))}`;
+    if (result.timedOut)
+      throw new DeliverFailure("GIT_NO_ANSWER", `${command} did not finish within 30 seconds.`);
+    if (result.code !== 0)
+      throw new DeliverFailure("GIT_FAILED", `${command} failed: ${gitReason(result)}`);
+    return result.stdout.replace(/\r?\n$/, "");
+  }
+  async find(args) {
+    const result = await this.git(args);
+    return result.code === 0 ? result.stdout.replace(/\r?\n$/, "") || undefined : undefined;
+  }
+  commit(revision) {
+    return this.find(["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
+  }
+  branch() {
+    return this.find(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  }
+  async requireBranch() {
+    return await this.branch() ?? stop2("blocked", "NO_BRANCH", "The checkout is on a detached commit. Switch to a branch.");
+  }
+  emptyTree() {
+    return this.read(["hash-object", "-t", "tree", "--stdin"]);
+  }
+  async isAncestor(ancestor, descendant) {
+    return (await this.git(["merge-base", "--is-ancestor", ancestor, descendant])).code === 0;
+  }
+  async distance(from, to) {
+    const known = await Promise.all([this.commit(from), this.commit(to)]);
+    if (known.includes(undefined))
+      return;
+    const counts = await this.read(["rev-list", "--left-right", "--count", `${from}...${to}`]);
+    const [ahead, behind] = counts.split("\t").map(Number);
+    return { ahead, behind };
+  }
+  async remote(branch) {
+    const names = (await this.read(["remote"])).split(`
+`).filter(Boolean);
+    const configured = branch && await this.find(["config", `branch.${branch}.remote`]);
+    if (configured && names.includes(configured))
+      return configured;
+    if (names.includes("origin"))
+      return "origin";
+    return names.length === 1 ? names[0] : undefined;
+  }
+  async target(remote) {
+    if (remote) {
+      const head = await this.find(["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`]);
+      if (head)
+        return head.slice(`refs/remotes/${remote}/`.length);
+    }
+    for (const name of ["main", "master"]) {
+      if (await this.commit(`refs/heads/${name}`))
+        return name;
+      if (remote && await this.commit(`refs/remotes/${remote}/${name}`))
+        return name;
+    }
+    return stop2("blocked", "NO_TARGET", "The target branch is unclear. Name it in `target`.");
+  }
+  async changes() {
+    const args = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames"];
+    const listed = await this.read(args);
+    return listed.split("\x00").filter(Boolean).map((entry) => ({ state: entry.slice(0, 2), path: entry.slice(3) }));
+  }
+  async requireClean() {
+    const changed = (await this.changes()).filter(({ state }) => state !== "??");
+    if (changed.length)
+      stop2("blocked", "UNCOMMITTED_CHANGES", `${this.place.directory} has uncommitted files: ${some(changed.map(({ path }) => path))}. Commit or move them first.`);
+  }
+  async requireIdle() {
+    for (const step of ["merge", "cherry-pick", "revert", "rebase"])
+      if (await this.commit(`${step.replace("-", "_").toUpperCase()}_HEAD`))
+        stop2("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`, which also discards the conflicts that were solved so far.`);
+  }
+  async worktrees() {
+    const listed = await this.read(["worktree", "list", "--porcelain", "-z"]);
+    const entries = listed.split("\x00\x00").filter(Boolean);
+    return entries.map((entry) => {
+      const fields = entry.split("\x00");
+      const value = (name) => fields.find((field) => field.startsWith(`${name} `))?.slice(name.length + 1);
+      const commit = value("HEAD");
+      return {
+        directory: fields[0].slice("worktree ".length),
+        branch: value("branch")?.slice("refs/heads/".length),
+        commit: /^0+$/.test(commit ?? "") ? undefined : commit
+      };
+    });
+  }
+  at(directory) {
+    return Checkout.open(this.run, { ...this.place, directory }, this.signal);
+  }
+  async checkoutOf(branch) {
+    const found = (await this.worktrees()).find((worktree) => worktree.branch === branch);
+    return found && this.at(found.directory);
+  }
+  async differences(from, to) {
+    const args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
+    return (await this.read(args)).split("\x00").filter(Boolean);
+  }
+  async record(message, beforeMutation, { paths = [], unsigned = false } = {}) {
+    const before = await this.commit("HEAD");
+    const attempt = async (options) => {
+      const result = await this.traced([
+        ...["commit", "--quiet", "--cleanup=whitespace", "--file=-", ...options],
+        ...paths.length ? ["--only", "--", ...paths] : []
+      ], { input: message, timeoutSeconds: 60, env: { GIT_LITERAL_PATHSPECS: "1" } });
+      const after = await this.commit("HEAD");
+      return { result, commit: after === before ? undefined : after };
+    };
+    const describe = async (commit, signingFailure) => {
+      const headers = (await this.read(["cat-file", "commit", commit])).split(`
+
+`, 1)[0];
+      return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
+    };
+    const withoutSignature = async (signingFailure) => {
+      await beforeMutation("commit without a signature");
+      const { commit, result } = await attempt(["--no-gpg-sign"]);
+      return commit ? describe(commit, signingFailure) : rejected(result);
+    };
+    if (unsigned)
+      return withoutSignature();
+    await beforeMutation("commit");
+    const { commit, result } = await attempt([]);
+    if (commit)
+      return describe(commit);
+    const signs = await this.find(["config", "--type=bool", "commit.gpgsign"]) === "true";
+    const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
+    if (result.timedOut || !signs || !notSigned)
+      return rejected(result);
+    if (!brokenSigner.test(result.stderr))
+      return { code: "SIGNING_FAILED", message: excerpt(result) };
+    return withoutSignature(excerpt(result));
+  }
+}
+
+// src/deliver/github.ts
+import { setTimeout as setTimeout2 } from "node:timers/promises";
+var SECONDS = 60;
+var pullRequest = object({
+  number: number2(),
+  title: string2(),
+  html_url: string2(),
+  state: _enum(["open", "closed"]),
+  draft: boolean2(),
+  merged_at: string2().nullable(),
+  merge_commit_sha: string2().nullable(),
+  body: string2().nullish(),
+  mergeable: boolean2().nullish(),
+  head: object({ sha: string2(), ref: string2() }),
+  base: object({ ref: string2() })
+});
+var openPullRequest = pullRequest.pick({ number: true, title: true, draft: true }).extend({
+  head: object({ ref: string2() }),
+  updated_at: string2(),
+  author_association: string2()
+});
+var checkRuns = object({
+  total_count: number2(),
+  check_runs: array(object({ name: string2(), status: string2(), conclusion: string2().nullable() }))
+});
+async function gh({ run, place, signal }, args, input) {
+  const result = await run(place, "gh", args, { signal, timeoutSeconds: SECONDS, input });
+  if (result.code === 127)
+    stop2("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ""}`.trim());
+  if (result.code === 4 || /gh auth login/.test(result.stderr))
+    stop2("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
+  return result;
+}
+function reasonOf(result) {
+  if (result.timedOut)
+    return `GitHub did not answer within ${SECONDS} seconds.`;
+  return excerpt(result) || `The GitHub CLI ended with exit status ${result.code}.`;
+}
+function answerOf(schema, result) {
+  if (result.timedOut)
+    throw new DeliverFailure("GITHUB_NO_ANSWER", reasonOf(result));
+  if (result.code !== 0)
+    throw new DeliverFailure("GITHUB_UNAVAILABLE", reasonOf(result));
+  let answer;
+  try {
+    answer = JSON.parse(result.stdout);
+  } catch {
+    throw new DeliverFailure("GITHUB_ANSWER_UNKNOWN", "GitHub answered with something else than JSON.");
+  }
+  const read = schema.safeParse(answer);
+  if (read.success)
+    return read.data;
+  throw new DeliverFailure("GITHUB_ANSWER_UNKNOWN", `GitHub answered in a form that the pantry does not know:
+${excerpt({ stdout: prettifyError(read.error), stderr: "" })}`);
+}
+
+class GitHub {
+  caller;
+  repository;
+  constructor(caller, repository) {
+    this.caller = caller;
+    this.repository = repository;
+  }
+  static async of(checkout, remote) {
+    for (const lookup of [
+      ["config", `remote.${remote}.url`],
+      ["remote", "get-url", remote]
+    ]) {
+      const url = await checkout.find(lookup);
+      const name = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?(?:ssh\.|www\.)?github\.com(?::\d+)?[:/]+([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? "")?.[1];
+      if (name)
+        return new GitHub(checkout, name);
+    }
+    return;
+  }
+  gh(args, input) {
+    return gh(this.caller, args, input);
+  }
+  async requireLogin() {
+    await this.gh(["api", "--hostname", "github.com", "rate_limit"]);
+  }
+  async login(checkout, remote) {
+    const https = `https://github.com/${this.repository}.git`;
+    const address = await checkout.read(["config", `remote.${remote}.url`]);
+    return [
+      `url.${https}.insteadOf=${address}`,
+      `url.${https}.pushInsteadOf=${address}`,
+      "credential.helper=",
+      "credential.https://github.com.helper=!gh auth git-credential"
+    ].flatMap((setting) => ["-c", setting]);
+  }
+  request(endpoint, method = "GET", body) {
+    const url = `repos/${this.repository}/${endpoint}`;
+    const args = ["api", "--hostname", "github.com", url, "--method", method];
+    return body ? this.gh([...args, "--input", "-"], JSON.stringify(body)) : this.gh(args);
+  }
+  async get(schema, endpoint) {
+    return answerOf(schema, await this.request(endpoint));
+  }
+  async pullRequest(branch) {
+    const head = encodeURIComponent(`${this.repository.split("/")[0]}:${branch}`);
+    const listed = await this.get(array(pullRequest), `pulls?head=${head}&state=all&per_page=100`);
+    const found = listed.filter((pr) => pr.head.ref === branch);
+    return found.find(({ state }) => state === "open") ?? found[0];
+  }
+  async newestOpen(limit) {
+    const newest = `state=open&sort=updated&direction=desc&per_page=${limit}`;
+    return this.get(array(openPullRequest), `pulls?${newest}`);
+  }
+  async reload({ number }) {
+    return this.get(pullRequest, `pulls/${number}`);
+  }
+  async numbered(number) {
+    const found = await this.request(`pulls/${number}`);
+    if (/HTTP 404/.test(found.stderr))
+      stop2("blocked", "NO_PULL_REQUEST", `${this.repository} has no pull request ${number}, or this login cannot see it.`);
+    return answerOf(pullRequest, found);
+  }
+  async mergeable(pr) {
+    if (typeof pr.mergeable === "boolean")
+      return pr.mergeable;
+    for (const wait of pr.mergeable === null ? [1500] : [0, 1500]) {
+      await setTimeout2(wait, undefined, { signal: this.caller.signal });
+      const current = await this.reload(pr).catch(() => {
+        this.caller.signal.throwIfAborted();
+        return;
+      });
+      const mergeable = current?.mergeable;
+      if (typeof mergeable === "boolean")
+        return mergeable;
+    }
+    return null;
+  }
+  async checks(commit) {
+    const { total_count, check_runs } = await this.get(checkRuns, `commits/${commit}/check-runs?per_page=100`);
+    const finished = check_runs.filter(({ status }) => status === "completed");
+    const failed = finished.filter(({ conclusion }) => !["success", "neutral", "skipped"].includes(conclusion ?? ""));
+    return {
+      total: total_count,
+      pending: total_count - finished.length,
+      failed: failed.map(({ name }) => name)
+    };
+  }
+  create(body) {
+    return this.request("pulls", "POST", body);
+  }
+  update({ number }, changes) {
+    return this.request(`pulls/${number}`, "PATCH", changes);
+  }
+  comment(number, body, id) {
+    return id === undefined ? this.request(`issues/${number}/comments`, "POST", { body }) : this.request(`issues/comments/${id}`, "PATCH", { body });
+  }
+  static addressOf(result) {
+    return answerOf(object({ html_url: string2() }), result).html_url;
+  }
+  ready({ number }) {
+    return this.gh(["pr", "ready", String(number), "--repo", `github.com/${this.repository}`]);
+  }
+  merge({ number }, sha, message) {
+    const [title, ...rest] = message?.trim().split(`
+`) ?? [];
+    return this.request(`pulls/${number}/merge`, "PUT", {
+      sha,
+      merge_method: "merge",
+      ...title && { commit_title: title, commit_message: rest.join(`
+`).trim() }
+    });
+  }
+}
+
+// src/deliver/comments.ts
+var author = object({ login: string2() }).nullable();
+var comment4 = object({
+  fullDatabaseId: string2(),
+  author,
+  viewerDidAuthor: boolean2(),
+  body: string2(),
+  createdAt: string2(),
+  lastEditedAt: string2().nullable(),
+  url: string2()
+});
+var review = object({
+  author,
+  viewerDidAuthor: boolean2(),
+  state: string2(),
+  body: string2(),
+  submittedAt: string2().nullable(),
+  lastEditedAt: string2().nullable(),
+  url: string2(),
+  comments: object({
+    totalCount: number2(),
+    nodes: array(object({
+      path: string2(),
+      line: number2().nullable(),
+      body: string2(),
+      diffHunk: string2(),
+      lastEditedAt: string2().nullable(),
+      url: string2()
+    }))
+  })
+});
+var conversation = object({
+  headRefOid: string2(),
+  headRefName: string2(),
+  headRepository: object({ nameWithOwner: string2() }).nullable(),
+  comments: object({ totalCount: number2(), nodes: array(comment4) }),
+  reviews: object({ totalCount: number2(), nodes: array(review) })
+});
+var commentFields = "fullDatabaseId author { login } viewerDidAuthor body createdAt lastEditedAt url";
+async function readComments({
+  repository,
+  number,
+  ...caller
+}) {
+  const found = await askPullRequest(caller, { repository, number }, conversation, `headRefOid headRefName headRepository { nameWithOwner }
+    comments(last: 100) { totalCount nodes { ${commentFields} } }
+    reviews(last: 100) { totalCount nodes {
+      author { login } viewerDidAuthor state body submittedAt lastEditedAt url
+      comments(first: 100) { totalCount nodes { path line body diffHunk lastEditedAt url } }
+    } }`);
+  const comments = [
+    ...found.comments.nodes.map(fromComment),
+    ...found.reviews.nodes.flatMap(fromReview)
+  ].sort((one, other) => Date.parse(one.at) - Date.parse(other.at));
+  const lists = [
+    found.comments,
+    found.reviews,
+    ...found.reviews.nodes.map((each) => each.comments)
+  ];
+  const notRead = lists.reduce((sum, { totalCount, nodes }) => sum + totalCount - nodes.length, 0);
+  return { pushedAt: await pushTime(caller, found), comments, notRead };
+}
+function fromComment(node) {
+  const { name, text } = unmark(node.body);
+  const own = node.viewerDidAuthor && name !== undefined;
+  return {
+    kind: "comment",
+    author: node.author?.login,
+    sameAccount: node.viewerDidAuthor,
+    ...own && { name },
+    at: latest(node.createdAt, node.lastEditedAt),
+    text: own ? text : node.body.trim(),
+    url: node.url
+  };
+}
+function fromReview(node) {
+  const { submittedAt } = node;
+  if (!submittedAt)
+    return [];
+  const shared = {
+    author: node.author?.login,
+    sameAccount: node.viewerDidAuthor,
+    verdict: node.state.toLowerCase().replaceAll("_", " ")
+  };
+  const lines = node.comments.nodes.map(({ path, line, body, diffHunk, lastEditedAt, url }) => ({
+    kind: "line comment",
+    ...shared,
+    at: latest(submittedAt, lastEditedAt),
+    text: body.trim(),
+    url,
+    path,
+    ...line !== null && { line },
+    code: diffHunk
+  }));
+  const text = node.body.trim();
+  if (!text && node.state === "COMMENTED")
+    return lines;
+  const at = latest(submittedAt, node.lastEditedAt);
+  return [{ kind: "review", ...shared, at, text, url: node.url }, ...lines];
+}
+function latest(sent, edited) {
+  return edited && Date.parse(edited) > Date.parse(sent) ? edited : sent;
+}
+async function pushTime(caller, { headRefOid, headRefName, headRepository }) {
+  if (!headRepository)
+    return;
+  const ref = encodeURIComponent(`refs/heads/${headRefName}`);
+  const log = await gh(caller, [
+    ...["api", "--hostname", "github.com"],
+    `repos/${headRepository.nameWithOwner}/activity?ref=${ref}&per_page=100`
+  ]);
+  if (log.code !== 0)
+    return;
+  const pushes = answerOf(array(object({ after: string2(), timestamp: string2() })), log);
+  return pushes.find(({ after }) => after === headRefOid)?.timestamp;
+}
+async function askPullRequest(caller, { repository, number }, schema, fields) {
+  const [owner, name] = repository.split("/");
+  const query = `query ($owner: String!, $name: String!, $number: Int!) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${fields} } }
+  }`;
+  const asked = await gh(caller, ["api", "--hostname", "github.com", "graphql", "--input", "-"], JSON.stringify({ query, variables: { owner, name, number } }));
+  if (/Could not resolve to a PullRequest/.test(asked.stderr))
+    stop2("blocked", "NO_PULL_REQUEST", `${repository} has no pull request ${number}.`);
+  const reply = object({
+    data: object({ repository: object({ pullRequest: schema }) })
+  });
+  return answerOf(reply, asked).data.repository.pullRequest;
+}
+async function findNamed(caller, pullRequest, name) {
+  const page = object({
+    comments: object({
+      pageInfo: object({ hasPreviousPage: boolean2(), startCursor: string2().nullable() }),
+      nodes: array(comment4)
+    })
+  });
+  let before = null;
+  do {
+    const answer = await askPullRequest(caller, pullRequest, page, `comments(last: 100, before: ${JSON.stringify(before)}) {
+        pageInfo { hasPreviousPage startCursor } nodes { ${commentFields} }
+      }`);
+    const { pageInfo, nodes } = answer.comments;
+    const found = nodes.findLast((node) => fromComment(node).name === name);
+    if (found)
+      return { id: found.fullDatabaseId, url: found.url, text: fromComment(found).text };
+    before = pageInfo.hasPreviousPage ? pageInfo.startCursor : null;
+  } while (before);
+  return;
+}
+function mark(name, text) {
+  return `<!-- pantry: ${name} -->
+${text}`;
+}
+function unmark(body) {
+  const [line, name] = /^<!-- pantry: (.+) -->\s*/.exec(body) ?? [""];
+  return { name, text: body.slice(line.length).trim() };
+}
+
+// src/deliver/remote.ts
+var via = _enum(["gh"]).optional();
+async function remoteHead(checkout, route, branch) {
+  const ref = `refs/heads/${branch}`;
+  const listed = await checkout.git([...route.login, "ls-remote", "--refs", "--", route.remote, ref], { timeoutSeconds: 60 });
+  if (listed.code !== 0)
+    return { failure: unreachable(route, listed) };
+  const line = listed.stdout.split(`
+`).find((entry) => entry.endsWith(`	${ref}`));
+  return { commit: line?.split("\t")[0] };
+}
+var remoteFailed = /could not read from remote|unable to access '[a-z+]+:\/\/|could not resolve|unable to connect|connection|authentication failed|permission denied \(|could not read (?:username|password)|not appear to be a git repository|repository .*not found|remote(?: error| end| helper|:)|RPC failed|early EOF|protocol error|expected flush/i;
+function unreachable({ remote, advice }, result) {
+  const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
+  const code = remoteFailed.test(result.stderr) ? "REMOTE_UNAVAILABLE" : "GIT_FAILED";
+  return {
+    code: result.timedOut ? "REMOTE_NO_ANSWER" : code,
+    message: [
+      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
+      ...advice && (result.timedOut || keyFailed) ? [advice] : []
+    ].join(`
+`)
+  };
+}
+async function routeTo(checkout, remote, via) {
+  const github = await GitHub.of(checkout, remote);
+  if (via === "gh") {
+    if (!github)
+      stop2("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
+    await github.requireLogin();
+    return { remote, login: await github.login(checkout, remote) };
+  }
+  const advice = "The SSH key may be locked or waiting for an approval on the desktop. Repeat the call once it works";
+  const other = ', or pass `via: "gh"` to use the GitHub CLI\'s login';
+  return { remote, login: [], advice: `${advice}${github ? other : ""}.` };
 }
 
 // src/deliver/engine.ts
@@ -46050,7 +46106,8 @@ var target = string2().min(1).optional().describe("Branch to merge into. Default
 var pullRequestName = /^(?:(?:https:\/\/github\.com\/)?([\w.-]+\/[\w.-]+)(?:#|\/pull\/)|#)?([1-9]\d*)(?:[/?#].*)?$/;
 function createDeliverEngine({
   run,
-  inTurn = createTurns()
+  inTurn = createTurns(),
+  onUnexpectedError = () => {}
 }) {
   function act(work, place, { workspace, signal, beforeMutation }) {
     return inTurn(signal, async () => {
@@ -46076,18 +46133,18 @@ function createDeliverEngine({
           const home = locate(operation.workspace);
           const place = named === undefined ? home : locate(named, home);
           const github = new GitHub({ run, place, signal }, repository);
-          return inTurn(signal, () => anyPullRequest(github, Number(number), commentsSince));
+          return inTurn(signal, () => anyPullRequest(github, Number(number), { commentsSince, onUnexpectedError }));
         }
         return act(async (checkout) => {
           if (!number)
-            return status(checkout, { target, commentsSince });
+            return status(checkout, { target, commentsSince, onUnexpectedError });
           const { github } = await requireGitHub(checkout, await checkout.branch());
-          return anyPullRequest(github, Number(number), commentsSince);
+          return anyPullRequest(github, Number(number), { commentsSince, onUnexpectedError });
         }, named, operation);
       }
     }),
     commit: defineDeliverAction({
-      description: "Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken or you pass `unsigned`. It commits whole files and never amends. For part of a file or an amended commit, use plain git.",
+      description: "Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: it refuses while other files are staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken or you pass `unsigned`. It commits whole files and never amends. For part of a file or an amended commit, use plain git.",
       effect: "local",
       input: strictObject({
         ...inCheckout,
@@ -46124,7 +46181,7 @@ function createDeliverEngine({
       effect: "remote",
       input: strictObject({
         ...inCheckout,
-        name: string2().max(80).regex(/^[A-Za-z0-9_]+(?:[ -][A-Za-z0-9_]+)*$/).describe("Such as `report`. Letters, digits and underscores, with single spaces or hyphens between."),
+        name: string2().max(80).regex(/^[A-Za-z0-9_]+(?:[ -][A-Za-z0-9_]+)*$/, "Use letters, digits and underscores, with single spaces or hyphens between.").describe("Such as `report`. Letters, digits and underscores, with single spaces or hyphens between."),
         body: string2().trim().min(1).max(65000).describe("Markdown. Replaces the whole earlier text."),
         pullRequest: number2().int().positive().optional().describe("Number of the pull request. Defaults to the branch's. Name it after a merge.")
       }),
@@ -46136,14 +46193,14 @@ function createDeliverEngine({
       input: strictObject({
         ...inCheckout,
         target,
-        head: string2().regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/).describe("Full ID of the commit you verified. Nothing else is merged."),
+        head: string2().regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/, "Give the full commit ID, as git_deliver_status shows it in `head`.").describe("Full ID of the commit you verified. Nothing else is merged."),
         message: string2().trim().min(1).optional().describe("Merge commit message.")
       }),
       run: (input, operation) => act((checkout, beforeMutation) => merge2(checkout, input, beforeMutation), input.checkout, operation)
     })
   };
 }
-async function status(checkout, { target: named, commentsSince }) {
+async function status(checkout, { target: named, ...choice }) {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
   const into = named ?? await checkout.target(remote);
@@ -46164,31 +46221,40 @@ async function status(checkout, { target: named, commentsSince }) {
       upstream: upstream && await distance(upstream) || null,
       changes: changes.slice(0, 50).map(({ state, path }) => `${state} ${path}`),
       ...changes.length > 50 && { moreChanges: changes.length - 50 },
-      ...remote && branch && branch !== into && await pullRequestState(checkout, remote, branch, commentsSince)
+      ...remote && branch && branch !== into && await pullRequestState(checkout, remote, branch, choice)
     }
   };
 }
-async function pullRequestState(checkout, remote, branch, commentsSince) {
+function problemOf(error, onUnexpectedError) {
+  if (error instanceof Stop)
+    return { code: error.result.code, message: error.result.message };
+  if (error instanceof DeliverFailure)
+    return { code: error.code, message: error.message };
+  onUnexpectedError(error);
+  return { code: "UNEXPECTED_ERROR", message: UNEXPECTED };
+}
+async function pullRequestState(checkout, remote, branch, choice) {
   try {
     const github = await GitHub.of(checkout, remote);
     const pr = await github?.pullRequest(branch);
     if (!github || !pr)
       return { pullRequest: null };
-    return await details(github, pr, { since: commentsSince, ownText: false });
+    return await details(github, pr, { ...choice, ownText: false });
   } catch (error) {
     checkout.signal.throwIfAborted();
-    return { pullRequest: error instanceof Stop ? error.result.code : "GITHUB_UNAVAILABLE" };
+    return { pullRequest: null, pullRequestProblem: problemOf(error, choice.onUnexpectedError) };
   }
 }
-async function anyPullRequest(github, number, commentsSince) {
+async function anyPullRequest(github, number, choice) {
   const pr = await github.numbered(number);
   const { pullRequest, ...rest } = await details(github, pr, {
-    since: commentsSince,
+    ...choice,
     ownText: true
-  }).catch(() => {
-    github.caller.signal.throwIfAborted();
+  }).catch((error) => {
+    if (!(error instanceof DeliverFailure))
+      throw error;
     const name = `${github.repository}#${number}`;
-    stop2("failure", "GITHUB_UNAVAILABLE", `GitHub did not answer every request for ${name}.`);
+    throw new DeliverFailure(error.code, `A request for ${name} failed: ${error.message}`);
   });
   const text = shorten(pr.body?.trim() ?? "", shownText);
   return {
@@ -46214,7 +46280,7 @@ async function details(github, pr, choice) {
       ...pr.merged_at && { mergeCommit: pr.merge_commit_sha }
     },
     checks,
-    comments
+    ...comments
   };
 }
 var shownComments = 20;
@@ -46224,7 +46290,7 @@ function shorten(text, limit) {
   const more = text.length - limit;
   return more > 0 ? `${text.slice(0, limit)}… (${more} more characters)` : text;
 }
-async function commentState({ caller, repository }, number, { since: named, ownText }) {
+async function commentState({ caller, repository }, number, { commentsSince: named, ownText, onUnexpectedError }) {
   try {
     const found = await readComments({ ...caller, repository, number });
     const { pushedAt, comments, notRead } = found;
@@ -46233,7 +46299,7 @@ async function commentState({ caller, repository }, number, { since: named, ownT
     const recent = comments.filter(isNew);
     const earlier = comments.filter((comment) => !isNew(comment) && comment.name === undefined);
     const latest = earlier.at(-1);
-    return {
+    const shown = {
       lastPush: pushedAt ?? null,
       new: recent.slice(-shownComments).map((comment) => show(comment, ownText)),
       ...recent.length > shownComments && { moreNew: recent.length - shownComments },
@@ -46243,9 +46309,10 @@ async function commentState({ caller, repository }, number, { since: named, ownT
       },
       ...notRead && { notRead }
     };
-  } catch {
+    return { comments: shown };
+  } catch (error) {
     caller.signal.throwIfAborted();
-    return "GITHUB_UNAVAILABLE";
+    return { comments: null, commentsProblem: problemOf(error, onUnexpectedError) };
   }
 }
 function show({ author, sameAccount, name, text, code: _, ...comment }, ownText) {
@@ -46281,7 +46348,7 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
   const before = await staged();
   const others = before.filter(({ path }) => !named(path));
   if (others.length)
-    stop2("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${others.map(({ path }) => path).join(", ")}`);
+    stop2("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which leaves the files on the disk as they are. Somebody else who works in this checkout may have staged them.`);
   await beforeMutation("stage files");
   const added = await checkout.git(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"], { input: paths.join("\x00"), env: { GIT_LITERAL_PATHSPECS: "1" } });
   if (added.code !== 0) {
@@ -46289,11 +46356,15 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
     return {
       status: unchanged ? "failure" : "partial",
       code: "NOT_STAGED",
-      message: excerpt(added)
+      message: gitReason(added)
     };
   }
   if (!(await staged()).length)
-    return { status: "failure", code: "NOTHING_TO_COMMIT", message: "Those paths are unchanged." };
+    return {
+      status: "failure",
+      code: "NOTHING_TO_COMMIT",
+      message: "Those paths have no changes. `changes` in git_deliver_status names the files that do."
+    };
   const parent = await checkout.commit("HEAD") ?? await checkout.emptyTree();
   const recorded = await checkout.record(message, beforeMutation, { paths, unsigned });
   if ("code" in recorded) {
@@ -46344,7 +46415,7 @@ async function openPullRequest2(checkout, input, beforeMutation) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
   const into = input.target ?? await checkout.target(remote);
   if (branch === into)
-    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
+    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch. Open the pull request from a working branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
   const existing = await github.pullRequest(branch);
   if (existing?.merged_at && existing.head.sha === head && existing.base.ref === into)
@@ -46353,10 +46424,10 @@ async function openPullRequest2(checkout, input, beforeMutation) {
   if (pushed.failure)
     return { status: "failure", ...pushed.failure };
   if (pushed.commit !== head)
-    stop2("blocked", "PUSH_FIRST", `${remote}/${branch} does not have the current commit yet.`);
+    stop2("blocked", "PUSH_FIRST", `${remote}/${branch} does not have the current commit yet. Push it with git_deliver_push, then repeat the call.`);
   if (existing?.state === "open") {
     if (input.target && existing.base.ref !== input.target)
-      stop2("blocked", "OTHER_TARGET", `The pull request targets ${existing.base.ref}.`);
+      stop2("blocked", "OTHER_TARGET", `The pull request targets ${existing.base.ref}. Leave out \`target\` to keep that, or change it with \`gh pr edit ${existing.number} --base ${input.target}\`.`);
     const { title, body } = input;
     const same = (title ?? existing.title) === existing.title && body === undefined;
     if (!same) {
@@ -46411,26 +46482,26 @@ async function requireGitHub(checkout, branch) {
 }
 function refused(result, code) {
   const certain = /HTTP 4\d\d/.test(result.stderr);
-  return { status: certain ? "failure" : "unknown", code, message: excerpt(result) };
+  return { status: certain ? "failure" : "unknown", code, message: reasonOf(result) };
 }
 async function merge2(checkout, input, beforeMutation) {
   const branch = await checkout.requireBranch();
   const head = await checkout.read(["rev-parse", "HEAD"]);
   if (head !== input.head)
-    stop2("blocked", "HEAD_CHANGED", `${branch} is at ${head}, not at the commit you verified.`);
+    stop2("blocked", "HEAD_CHANGED", `${branch} is at ${head}, not at the commit you verified. Verify that commit, then repeat the call with it as \`head\`.`);
   const hasRemote = Boolean(await checkout.read(["remote"]));
   return hasRemote ? mergePullRequest(checkout, branch, input, beforeMutation) : mergeLocally(checkout, branch, input, beforeMutation);
 }
 async function mergePullRequest(checkout, branch, { head, message, target: named }, beforeMutation) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
-  let pr = await github.pullRequest(branch) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with \`pr\`.`);
+  let pr = await github.pullRequest(branch) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with git_deliver_pr.`);
   if (pr.head.sha !== head)
-    stop2("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}.`);
+    stop2("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}. Push this checkout with git_deliver_push if it is newer. Otherwise fetch the newer commits and verify them.`);
   if (named && pr.base.ref !== named)
-    stop2("blocked", "OTHER_TARGET", `The pull request targets ${pr.base.ref}.`);
+    stop2("blocked", "OTHER_TARGET", `The pull request targets ${pr.base.ref}. Leave out \`target\` to merge it there, or change it with \`gh pr edit ${pr.number} --base ${named}\`.`);
   if (!pr.merged_at) {
     if (pr.state === "closed")
-      stop2("blocked", "PR_CLOSED", `Pull request ${pr.number} was closed without merging.`);
+      stop2("blocked", "PR_CLOSED", `Pull request ${pr.number} was closed without merging. Ask the user whether it should be reopened.`);
     const wasDraft = pr.draft;
     if (wasDraft) {
       await beforeMutation("mark the pull request ready");
@@ -46464,13 +46535,13 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
       const deleted = await checkout.git([...login, "push", lease, "--", remote, `:${ref}`], {
         timeoutSeconds: 180
       });
-      return deleted.code === 0 ? undefined : excerpt(deleted);
+      return deleted.code === 0 ? undefined : gitReason(deleted);
     });
     await attempt(`update local ${into}`, async () => {
       await beforeMutation("fetch");
       const fetched = await checkout.git([...login, "fetch", "--no-tags", "--", remote, `+refs/heads/${into}:${tracking}`], { timeoutSeconds: 180 });
       if (fetched.code !== 0)
-        return excerpt(fetched);
+        return gitReason(fetched);
       const other = await checkout.checkoutOf(into);
       await other?.requireIdle();
       const place = other ?? await checkoutFor(checkout, into, tracking, beforeMutation);
@@ -46479,7 +46550,7 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
         ...["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "--quiet"],
         tracking
       ]);
-      return updated.code === 0 ? undefined : excerpt(updated);
+      return updated.code === 0 ? undefined : gitReason(updated);
     });
     await attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking));
   });
@@ -46488,12 +46559,14 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
 async function mergeLocally(checkout, branch, { head, message, target: named }, beforeMutation) {
   const into = named ?? await checkout.target(undefined);
   if (branch === into)
-    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch.`);
+    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch. Switch to the branch that should be merged.`);
   const tip = await checkout.commit(`refs/heads/${into}`) ?? stop2("blocked", "NO_TARGET", `There is no local branch ${into}.`);
   const finish = async (data) => merged(data, await cleanUp((attempt) => attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation))));
   if (await checkout.isAncestor(head, tip))
     return finish({ commit: tip, target: into, alreadyMerged: true });
   const preview = await checkout.git(["merge-tree", "--write-tree", "--name-only", tip, head]);
+  if (preview.timedOut || preview.code > 1)
+    throw new DeliverFailure(preview.timedOut ? "GIT_NO_ANSWER" : "GIT_FAILED", `git merge-tree failed: ${gitReason(preview)}`);
   if (preview.code !== 0)
     stop2("blocked", "MERGE_CONFLICT", `Merge ${into} into ${branch} first.
 ${excerpt(preview)}`);
@@ -46521,7 +46594,12 @@ ${excerpt(preview)}`);
       ...["merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--quiet"],
       head
     ]);
-    recorded = started.code === 0 && await isExpected(place) ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation) : { code: "MERGE_NOT_STARTED", message: excerpt(started) };
+    if (started.timedOut)
+      throw new DeliverFailure("GIT_NO_ANSWER", `git merge failed: ${gitReason(started)}`);
+    recorded = started.code === 0 && await isExpected(place) ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation) : {
+      code: "MERGE_NOT_STARTED",
+      message: started.code === 0 ? "Git staged something else than the merge that was checked before." : gitReason(started)
+    };
   } catch (error) {
     await undo().catch(() => {});
     throw error;
@@ -46552,8 +46630,12 @@ async function checkoutFor(checkout, into, start, beforeMutation) {
   const exists = await checkout.commit(`refs/heads/${into}`);
   const args = exists || !start ? [into] : ["--create", into, "--track", start];
   const switched = await checkout.git(["switch", "--quiet", "--no-overwrite-ignore", ...args]);
-  if (switched.code !== 0)
-    stop2("failure", "SWITCH_FAILED", excerpt(switched));
+  if (switched.code !== 0) {
+    const reason = gitReason(switched);
+    if (switched.timedOut || await checkout.branch() === into)
+      throw new DeliverFailure("SWITCH_FAILED", `${checkout.place.directory} may be on ${into} now. ${reason}`);
+    stop2("failure", "SWITCH_FAILED", reason);
+  }
   return checkout;
 }
 async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking) {
@@ -46576,7 +46658,7 @@ async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutat
   }
   await beforeMutation("delete the local branch");
   const deleted = await checkout.git(["branch", "--delete", "--force", "--", branch]);
-  return deleted.code === 0 ? undefined : excerpt(deleted);
+  return deleted.code === 0 ? undefined : gitReason(deleted);
 }
 async function cleanUp(steps) {
   const left = [];
@@ -46584,6 +46666,8 @@ async function cleanUp(steps) {
     const problem = await work().catch((error) => {
       if (error instanceof Stop)
         return error.result.message;
+      if (error instanceof DeliverFailure)
+        return error.message;
       return excerpt({ stdout: "", stderr: String(error) });
     });
     if (problem)
@@ -46867,7 +46951,13 @@ class GitReader {
   root() {
     return this.top ??= checkoutRoot(this.home);
   }
-  async git(args, { input, maxOutput = 8 * MEGABYTE } = {}) {
+  async git(args, options) {
+    const result = await this.ask(args, options);
+    if (result.code !== 0)
+      throw new Refusal2(`Git could not answer: ${excerpt(result) || `exit status ${result.code}`}`);
+    return result.stdout;
+  }
+  async ask(args, { input, maxOutput = 8 * MEGABYTE } = {}) {
     const place = await this.root() ?? this.home;
     const own = [...FIXED.flatMap((setting) => ["-c", setting]), ...args];
     const env = { GIT_DIFF_OPTS: "" };
@@ -46875,15 +46965,15 @@ class GitReader {
     const result = await this.run(place, "git", ["--no-optional-locks", "--literal-pathspecs", ...own], input === undefined ? options : { ...options, input }).catch((error) => {
       if (this.signal.aborted)
         throw error;
-      throw new Refusal2(`Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`);
+      if (error instanceof TooMuchOutput)
+        throw new Refusal2(`Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`);
+      throw new Refusal2(`Git could not be started: ${excerpt({ stdout: "", stderr: `${error}` })}`);
     });
     if (result.code === 127)
       throw new Refusal2(`Git was not found. ${result.searched ?? ""}`.trim());
     if (result.timedOut)
       throw new Refusal2("Git did not answer within 30 seconds.");
-    if (result.code !== 0)
-      throw new Refusal2(`Git could not answer: ${excerpt(result) || `exit status ${result.code}`}`);
-    return result.stdout;
+    return result;
   }
   async onDisk(file) {
     return new DiskFile(file, hostPath(await this.root() ?? this.home, file));
@@ -46948,11 +47038,12 @@ class GitReader {
     const name = `${from}${dots}${to}`;
     const commits = [end.id, `^${start.id}`];
     if (dots === "...") {
-      const base = await this.git(["merge-base", start.id, end.id]).catch((error) => {
-        if (error instanceof Refusal2)
-          throw new Refusal2(`${from} and ${to} have no commit in common. Compare them with ${from}..${to}.`);
-        throw error;
-      });
+      const found = await this.ask(["merge-base", start.id, end.id]);
+      if (found.code === 1 && !/^(?:fatal|error):/m.test(found.stderr))
+        throw new Refusal2(`${from} and ${to} have no commit in common. Compare them with ${from}..${to}.`);
+      if (found.code !== 0)
+        throw new Refusal2(`Git could not answer: ${excerpt(found)}`);
+      const base = found.stdout;
       const about = `what ${to} changed since it left ${from} at ${short(base)}`;
       return { name, from: base.trim(), to: end.id, about, commits };
     }
@@ -47999,7 +48090,7 @@ var input2 = strictObject({
   lines: lines.optional().describe("Markdown and code: the lines to read."),
   depth: int().min(0).max(6).optional().describe("Levels of an overview. Defaults to 3."),
   limit: int().min(1).transform((entries) => Math.min(entries, MOST_ENTRIES)).optional().describe("Most entries per answer, up to 100. Defaults to 20, and for SQL to 100."),
-  maxOutputTokens: int().min(1).transform((tokens) => Math.min(Math.max(tokens, LEAST_TOKENS), MOST_TOKENS)).optional().describe("Size of the answer, from 256 to 10000. Defaults to 1000, to 4000 for code and folders, to 8000 for `names`, and to 10000 for what changed in Git. Data stops at about 16 KB."),
+  maxOutputTokens: int().min(1).transform((tokens) => Math.min(Math.max(tokens, LEAST_TOKENS), MOST_TOKENS)).optional().describe("Size of the answer, from 256 to 10000. Defaults to 1000, to 3000 for a search, to 4000 for code and folders, to 8000 for `names`, to 10000 for what changed in Git, and to 13000 that several files share. Data stops at about 16 KB."),
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
     format: _enum(["json", "jsonl", "yaml", "toml", "xml", "csv", "markdown"]).optional().describe("For a file whose name does not tell its format."),
@@ -51021,10 +51112,16 @@ var most = { documents: 150, bytes: 1024 * 1024, characters: 80 };
 var isMarkdown = (file) => /\.(?:md|mdx|markdown)$/i.test(file);
 var isDocument3 = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
 async function readDocuments(root, folders) {
+  const unreadable = new Set;
+  const entriesOf = (folder) => readdir4(hostPath(root, folder), { withFileTypes: true }).catch((error) => {
+    if (error.code !== "ENOENT")
+      unreadable.add(`${folder || "."}/`);
+    return [];
+  });
   const found = await Promise.all(folders.map(async (folder) => {
-    const entries = await readdir4(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
+    const entries = await entriesOf(folder);
     const named = entries.filter((entry) => entry.isDirectory() && /^(?:docs?|documentation)$/i.test(entry.name));
-    const below = named.map(({ name }) => filesBelow(root, folder ? `${folder}/${name}` : name));
+    const below = named.map(({ name }) => filesBelow(entriesOf, folder ? `${folder}/${name}` : name));
     return (await Promise.all(below)).flat();
   }));
   const files = found.flat();
@@ -51032,15 +51129,15 @@ async function readDocuments(root, folders) {
     file,
     headings: isMarkdown(file) ? await headingsOf2(root, file).catch(() => []) : []
   })));
-  return { documents, more: files.length - documents.length };
+  return { documents, more: files.length - documents.length, unreadable: [...unreadable] };
 }
-async function filesBelow(root, folder, depth = 0) {
-  const entries = await readdir4(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
+async function filesBelow(entriesOf, folder, depth = 0) {
+  const entries = await entriesOf(folder);
   const isReadme = (name) => /^(?:readme|index)\./i.test(name);
   const sorted = entries.filter(({ name }) => !/^(?:[._]|node_modules$)/.test(name)).sort((a, b) => Number(isReadme(b.name)) - Number(isReadme(a.name)) || (a.name < b.name ? -1 : 1));
   const files = sorted.filter((entry) => entry.isFile() && isDocument3(entry.name));
   const folders = depth < 4 ? sorted.filter((entry) => entry.isDirectory()) : [];
-  const below = folders.map(({ name }) => filesBelow(root, `${folder}/${name}`, depth + 1));
+  const below = folders.map(({ name }) => filesBelow(entriesOf, `${folder}/${name}`, depth + 1));
   return [...files.map(({ name }) => `${folder}/${name}`), ...(await Promise.all(below)).flat()];
 }
 async function headingsOf2(root, file) {
@@ -51441,7 +51538,11 @@ async function readOverview({
     unless("programs", () => findPrograms(run, root, signal), undefined),
     unless("variables", () => readVariables(root, folders), []),
     unless("routines", () => readDevRoutines({ run, root, folders, signal }), undefined),
-    unless("docs", () => readDocuments(root, folders), { documents: [], more: 0 })
+    unless("docs", () => readDocuments(root, folders), {
+      documents: [],
+      more: 0,
+      unreadable: []
+    })
   ]);
   return { system, programs, variables, routines, docs };
 }
@@ -51498,7 +51599,7 @@ import { homedir as homedir2 } from "node:os";
 import path14 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
-  base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
+  base: string2().regex(/^[^-]/, "Name a commit or a branch, which cannot begin with a hyphen.").optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
   checkout: string2().min(1).optional().describe("Absolute path of any checkout of the repository. Defaults to the project directory."),
   via: via.describe("Fetch with the GitHub CLI's login, for when the SSH key does not answer.")
 });
@@ -51520,10 +51621,10 @@ function createWorktreeTools({
       async invoke(raw, { workspace, signal }) {
         const { checkout, ...input } = creation.parse(raw);
         const home = locate(workspace);
-        return inTurn(signal, async () => {
+        return reported(inTurn(signal, async () => {
           const place = checkout === undefined ? home : locate(checkout, home);
           return create(await Checkout.open(run, place, signal), input);
-        });
+        }));
       }
     },
     {
@@ -51534,10 +51635,17 @@ function createWorktreeTools({
       async invoke(raw, { workspace, signal }) {
         const input = removal.parse(raw);
         const home = locate(workspace);
-        return inTurn(signal, () => remove(run, locate(input.checkout, home), home, input, signal));
+        return reported(inTurn(signal, () => remove(run, locate(input.checkout, home), home, input, signal)));
       }
     }
   ];
+}
+function reported(work) {
+  return work.catch((error) => {
+    if (!(error instanceof DeliverFailure))
+      throw error;
+    return { status: "failure", code: error.code, message: error.message };
+  });
 }
 function schema(input) {
   return { ...toJSONSchema(input, { io: "input" }), type: "object" };
@@ -51608,8 +51716,8 @@ async function newestTarget(checkout, remote, via2, timeoutSeconds = 120) {
   });
   if (fetched.code !== 0) {
     const { code, message } = unreachable(route, fetched);
-    stop2("failure", code, `${message}
-To start without a fetch, name a \`base\`.`);
+    const other = code === "GIT_FAILED" ? "" : "\nTo start without a fetch, name a `base`.";
+    stop2("failure", code, message + other);
   }
   return { name: `${remote}/${target}`, ref: `refs/remotes/${remote}/${target}` };
 }
@@ -51787,18 +51895,21 @@ async function requireMerged(checkout, named) {
   for (const [index, ref] of refs.entries())
     if (known[index] && await checkout.isAncestor(head, known[index]))
       return { branch, head, into, by: ref.replace(/^refs\/(?:heads|remotes)\//, "") };
-  let problem = "";
+  let advice = "If it was merged elsewhere, fetch first.";
   if (remote && branch) {
     try {
       const pr = await (await GitHub.of(checkout, remote))?.pullRequest(branch);
       if (pr?.merged_at && pr.head.sha === head && pr.base.ref === into)
         return { branch, head, into, by: `pull request ${pr.number}` };
-    } catch {
+    } catch (error) {
       checkout.signal.throwIfAborted();
-      problem = " GitHub could not be asked for a merged pull request.";
+      const expected = error instanceof Stop ? error.result.message : undefined;
+      const reason = error instanceof DeliverFailure ? error.message : expected;
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked${reason ? `: ${reason}` : "."}
+Repeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
-  return stop2("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
+  return stop2("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows. ${advice}`);
 }
 function rules(place) {
   return place.distro ? path14.posix : path14;
@@ -51845,10 +51956,6 @@ function windowsPath({ distro, directory }) {
     return {};
   const share = `\\\\wsl.localhost\\${distro}${directory.replaceAll("/", "\\")}`;
   return { windowsPath: windowsDrive(directory) ?? share };
-}
-function some(files) {
-  const more = files.length > 20 ? ` and ${files.length - 20} more` : "";
-  return files.slice(0, 20).join(", ") + more;
 }
 
 // src/repository/agents.ts
@@ -51951,7 +52058,7 @@ async function distances(checkout) {
   const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch(() => {
     return;
   });
-  const isOutdated = (name) => Boolean(outdated?.some((each) => name === `${remote}/${each}`));
+  const isOutdated = (name) => Array.isArray(outdated) && outdated.some((each) => name === `${remote}/${each}`);
   const main = remote ? `${remote}/${target}` : target;
   const own = branch ?? "The detached HEAD";
   const lines = await Promise.all([
@@ -51960,16 +52067,18 @@ async function distances(checkout) {
     remote && branch !== target ? distance(checkout, target, `refs/heads/${target}`, main, main, isOutdated(main)) : undefined
   ]);
   const known = lines.filter((line) => line !== undefined);
+  if (known.length && outdated === "elsewhere")
+    known.push(`${remote} is not on GitHub, so it was not asked, and this is as of the last fetch. Run \`git fetch\` before you rely on it.`);
   if (known.length && !outdated)
     known.push(`${remote} could not be asked, so this is as of the last fetch.`);
-  if (known.length && outdated?.length)
+  if (known.length && Array.isArray(outdated) && outdated.length)
     known.push(`The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(" and ")} could not be fetched in time. Run \`git fetch\` before you rely on this checkout.`);
   return known;
 }
 async function refresh(checkout, remote, branches) {
   const github = await GitHub.of(checkout, remote);
   if (!github)
-    return;
+    return "elsewhere";
   const login = await github.login(checkout, remote);
   const refs = branches.map((branch) => `refs/heads/${branch}`);
   const listed = await checkout.git([...login, "ls-remote", "--refs", "--", remote, ...refs], {
@@ -52165,6 +52274,8 @@ function nothing(part, { programs, variables, routines, docs }, directory, filte
         return;
       return wanted && variables.length ? `No variable matches "${filter}".` : `No variables were found in an \`.envrc\` or \`.env\` file in ${where}.`;
     case "docs":
+      if (docs.unreadable.length)
+        return `Not readable, so their documents are missing here: ${docs.unreadable.join(", ")}.`;
       if (documentLines(docs, "names", wanted).length)
         return;
       if (!docs.documents.length)
@@ -61002,7 +61113,7 @@ function createWebReader({
     allowRanges
   });
   const explained = (page) => {
-    const problem = problemOf(page, browser?.name);
+    const problem = problemOf2(page, browser?.name);
     return problem ? { ...page, problem } : page;
   };
   const service = new WebToolService(launcher, configuration, environment, patienceMs);
@@ -61109,7 +61220,7 @@ function createWebReader({
   };
 }
 var BROWSER_FAILED = /^Crawl4AI (?:fallback failed: (?:Crawl4AI md )?|md )(?:unsuccessful: )?/;
-function problemOf({ url, status, error }, browser = "The browser") {
+function problemOf2({ url, status, error }, browser = "The browser") {
   if (!error && !(status && status >= 400))
     return;
   const lines = (error ?? "").split(`
@@ -61939,7 +62050,7 @@ var fetchInput2 = strictObject({
   message: "Pass either url or urls."
 });
 var contentInput = strictObject({
-  id: string2().regex(/^[sp]\d+$/).describe("What web_search or web_fetch returned, such as s1 or p2."),
+  id: string2().regex(/^[sp]\d+$/, "Give an id that web_search or web_fetch returned, such as s1 or p2.").describe("What web_search or web_fetch returned, such as s1 or p2."),
   queryIndex: number2().int().min(0).max(3).optional().describe("Reads only one query of a search. The first one is 0."),
   offset: number2().int().min(0).optional().describe("The first character to return. Defaults to 0."),
   limit: number2().int().min(500).max(1e5).optional().describe(`How many characters to return. Defaults to ${PAGE.toLocaleString("en-US")}.`),
@@ -61948,7 +62059,7 @@ var contentInput = strictObject({
 });
 var verifyInput = strictObject({
   quotes: array(strictObject({
-    id: string2().regex(/^p\d+$/).describe("The page that web_fetch returned, such as p2."),
+    id: string2().regex(/^p\d+$/, "Give the id of a page that web_fetch returned, such as p2.").describe("The page that web_fetch returned, such as p2."),
     quote: string2().trim().min(1).max(1000).describe("The words as they stand in the page, at least three.")
   })).min(1).max(10).describe("One to ten quotes, each with its page.")
 });
@@ -62583,7 +62694,7 @@ function createPantryServer({
       if (error instanceof ZodError)
         return { isError: true, content: [{ type: "text", text: prettifyError(error) }] };
       onUnexpectedError?.(error);
-      return { isError: true, content: [{ type: "text", text: "The tool failed unexpectedly." }] };
+      return { isError: true, content: [{ type: "text", text: UNEXPECTED }] };
     }
   });
   return server;
@@ -62613,7 +62724,7 @@ else {
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
-        engine: createDeliverEngine({ run, inTurn }),
+        engine: createDeliverEngine({ run, inTurn, onUnexpectedError }),
         host: harness,
         onUnexpectedError
       }),

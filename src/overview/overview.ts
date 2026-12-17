@@ -62,7 +62,11 @@ export async function readOverview({
     unless('programs', () => findPrograms(run, root, signal), undefined),
     unless('variables', () => readVariables(root, folders), []),
     unless('routines', () => readDevRoutines({ run, root, folders, signal }), undefined),
-    unless('docs', () => readDocuments(root, folders), { documents: [], more: 0 }),
+    unless('docs', () => readDocuments(root, folders), {
+      documents: [],
+      more: 0,
+      unreadable: [],
+    }),
   ]);
   return { system, programs, variables, routines, docs };
 }

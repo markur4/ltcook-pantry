@@ -88,7 +88,7 @@ The skills `web-lookup` and `web-explore` and `evals/web-search-engine-mix.ts` c
 LTCook's `runtime/resources/` and `evals/`. `src/web/verify.ts` and
 `plugin/agents/web-researcher.md` are new: LTCook has no research subagent.
 
-The three programs in `plugin/server/` contain npm packages. `bun run build` takes the list
+The four programs in `plugin/server/` contain npm packages. `bun run build` takes the list
 of packages from the bundler and their license texts from `node_modules/`, and writes both
 to `plugin/THIRD_PARTY_NOTICES.md`. The package saxes ships no license text, so
 `src/files/inspect/saxes-license.txt` holds the one from its repository at `v6.0.0`.

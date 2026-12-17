@@ -3,10 +3,10 @@ import { lstat, readdir, realpath, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
-import { Checkout, type createTurns, Stop, stop } from '../deliver/checkout.js';
+import { Checkout, type createTurns, some, Stop, stop } from '../deliver/checkout.js';
 import { GitHub } from '../deliver/github.js';
 import { routeTo, unreachable, via } from '../deliver/remote.js';
-import type { DeliverResult } from '../deliver/seam.js';
+import { DeliverFailure, type DeliverResult } from '../deliver/seam.js';
 import { excerpt, hostPath, locate, type Place, type Run, windowsDrive } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 
@@ -17,7 +17,7 @@ const creation = z.strictObject({
     .describe('Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`.'),
   base: z
     .string()
-    .regex(/^[^-]/)
+    .regex(/^[^-]/, 'Name a commit or a branch, which cannot begin with a hyphen.')
     .optional()
     .describe('Commit or branch to start from. Defaults to the newest state of the target branch.'),
   checkout: z
@@ -60,10 +60,12 @@ export function createWorktreeTools({
       async invoke(raw, { workspace, signal }) {
         const { checkout, ...input } = creation.parse(raw);
         const home = locate(workspace);
-        return inTurn(signal, async () => {
-          const place = checkout === undefined ? home : locate(checkout, home);
-          return create(await Checkout.open(run, place, signal), input);
-        });
+        return reported(
+          inTurn(signal, async () => {
+            const place = checkout === undefined ? home : locate(checkout, home);
+            return create(await Checkout.open(run, place, signal), input);
+          }),
+        );
       },
     },
     {
@@ -75,10 +77,23 @@ export function createWorktreeTools({
       async invoke(raw, { workspace, signal }) {
         const input = removal.parse(raw);
         const home = locate(workspace);
-        return inTurn(signal, () => remove(run, locate(input.checkout, home), home, input, signal));
+        return reported(
+          inTurn(signal, () => remove(run, locate(input.checkout, home), home, input, signal)),
+        );
       },
     },
   ];
+}
+
+/**
+ * Answers with an expected failure, as Deliver's seam does. Both tools ask Git about what they
+ * changed in ways that do not throw, so a failure comes from before the first change.
+ */
+function reported(work: Promise<DeliverResult>): Promise<DeliverResult> {
+  return work.catch((error: unknown) => {
+    if (!(error instanceof DeliverFailure)) throw error;
+    return { status: 'failure', code: error.code, message: error.message };
+  });
 }
 
 function schema(input: z.ZodType): Tool['inputSchema'] {
@@ -186,7 +201,9 @@ export async function newestTarget(
   });
   if (fetched.code !== 0) {
     const { code, message } = unreachable(route, fetched);
-    stop('failure', code, `${message}\nTo start without a fetch, name a \`base\`.`);
+    // > Another start does not help when the repository itself is broken.
+    const other = code === 'GIT_FAILED' ? '' : '\nTo start without a fetch, name a `base`.';
+    stop('failure', code, message + other);
   }
   return { name: `${remote}/${target}`, ref: `refs/remotes/${remote}/${target}` };
 }
@@ -436,21 +453,23 @@ async function requireMerged(checkout: Checkout, named: string | undefined) {
       return { branch, head, into, by: ref.replace(/^refs\/(?:heads|remotes)\//, '') };
 
   // > A squash or a rebase leaves other commits in the target. GitHub knows which one it merged.
-  let problem = '';
+  let advice = 'If it was merged elsewhere, fetch first.';
   if (remote && branch) {
     try {
       const pr = await (await GitHub.of(checkout, remote))?.pullRequest(branch);
       if (pr?.merged_at && pr.head.sha === head && pr.base.ref === into)
         return { branch, head, into, by: `pull request ${pr.number}` };
-    } catch {
+    } catch (error) {
       checkout.signal.throwIfAborted();
-      problem = ' GitHub could not be asked for a merged pull request.';
+      const expected = error instanceof Stop ? error.result.message : undefined;
+      const reason = error instanceof DeliverFailure ? error.message : expected;
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked${reason ? `: ${reason}` : '.'}\nRepeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
   return stop(
     'blocked',
     'NOT_MERGED',
-    `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`,
+    `${into} does not contain ${branch ?? head} as far as this repository knows. ${advice}`,
   );
 }
 
@@ -516,9 +535,4 @@ function windowsPath({ distro, directory }: Place) {
   if (!distro) return {};
   const share = `\\\\wsl.localhost\\${distro}${directory.replaceAll('/', '\\')}`;
   return { windowsPath: windowsDrive(directory) ?? share };
-}
-
-function some(files: string[]): string {
-  const more = files.length > 20 ? ` and ${files.length - 20} more` : '';
-  return files.slice(0, 20).join(', ') + more;
 }

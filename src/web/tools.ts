@@ -76,7 +76,7 @@ const fetchInput = z
 const contentInput = z.strictObject({
   id: z
     .string()
-    .regex(/^[sp]\d+$/)
+    .regex(/^[sp]\d+$/, 'Give an id that web_search or web_fetch returned, such as s1 or p2.')
     .describe('What web_search or web_fetch returned, such as s1 or p2.'),
   queryIndex: z
     .number()
@@ -108,7 +108,7 @@ const verifyInput = z.strictObject({
       z.strictObject({
         id: z
           .string()
-          .regex(/^p\d+$/)
+          .regex(/^p\d+$/, 'Give the id of a page that web_fetch returned, such as p2.')
           .describe('The page that web_fetch returned, such as p2.'),
         quote: z
           .string()

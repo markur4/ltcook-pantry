@@ -82,7 +82,7 @@ These steps are for Claude Code:
    [overview](#see-the-overview-of-a-repository) that the plugin put into its context, without
    calling a tool.
 4. Ask which pantry tools it has. It names the six `git_deliver_*` tools, the two
-   `git_worktree_*` tools, `repo_env_overview` and `file_inspect`. The six `web_*` tools appear
+   `git_worktree_*` tools, `repo_env_overview`, `file_inspect` and `code_trace`. The six `web_*` tools appear
    only where their [requirements](References.md#requirements) are met.
 
 ## Update it

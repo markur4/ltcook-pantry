@@ -121,6 +121,12 @@ test('says when the remote could not be asked', async () => {
   ]);
 });
 
+test('says when the remote is not on GitHub and was not asked', async () => {
+  const place = kitchen({ remote: true });
+  place.git('remote', 'set-url', 'origin', 'https://gitlab.com/cook/menu.git');
+  expect((await stateOf(place))[1]).toStartWith('origin is not on GitHub, so it was not asked');
+});
+
 test('lists every worktree with its last commit and its uncommitted files', async () => {
   const place = kitchen();
   place.git('worktree', 'add', '--quiet', '-b', 'feat/pie', place.at('pie'));

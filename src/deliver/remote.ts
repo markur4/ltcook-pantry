@@ -27,11 +27,20 @@ export async function remoteHead(checkout: Checkout, route: Route, branch: strin
   return { commit: line?.split('\t')[0] };
 }
 
+/**
+ * What Git says when the remote or the way to it is the problem, and not this repository.
+ * "Permission denied" and "unable to access" alone can also be about a local file.
+ */
+const remoteFailed =
+  /could not read from remote|unable to access '[a-z+]+:\/\/|could not resolve|unable to connect|connection|authentication failed|permission denied \(|could not read (?:username|password)|not appear to be a git repository|repository .*not found|remote(?: error| end| helper|:)|RPC failed|early EOF|protocol error|expected flush/i;
+
 /** Say why the remote could not be used. An SSH key that waits looks like a slow network. */
 export function unreachable({ remote, advice }: Route, result: RunResult) {
   const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
+  // > A fetch also reads local files, such as the index.
+  const code = remoteFailed.test(result.stderr) ? 'REMOTE_UNAVAILABLE' : 'GIT_FAILED';
   return {
-    code: result.timedOut ? 'REMOTE_NO_ANSWER' : 'REMOTE_UNAVAILABLE',
+    code: result.timedOut ? 'REMOTE_NO_ANSWER' : code,
     message: [
       result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
       ...(advice && (result.timedOut || keyFailed) ? [advice] : []),

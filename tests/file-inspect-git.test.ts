@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createFileInspectTool } from '../src/files/tool.js';
-import { cleanKitchens, kitchen } from './kitchen.js';
+import { cleanKitchens, kitchen, withGit } from './kitchen.js';
 
 afterEach(cleanKitchens);
 
@@ -290,6 +290,30 @@ test('a file wins over what its name means to Git, and unknown names say so', as
   mkdirSync(at('plain'));
   expect(await ask('main...HEAD', {}, at('plain'))).toContain('is in no Git checkout.');
   expect(await ask('HEAD', {}, at('plain'))).toBe('There is no file at HEAD.');
+});
+
+test('only branches without a common commit are said to have none', async () => {
+  const { git, commit, ask, run, repo } = inspected();
+  commit('cook', { 'src/oven.ts': oven('to') });
+  git('switch', '--quiet', '--orphan', 'pie');
+  commit('bake', { 'pie.md': 'pie' });
+  expect(await ask('main...pie')).toStartWith('main and pie have no commit in common.');
+
+  const answer = (command: string, reply: Parameters<typeof withGit>[2]) =>
+    createFileInspectTool({ run: withGit(run, command, reply), node: Bun.which('node')! }).invoke(
+      { file: 'main...pie' },
+      { workspace: repo, signal: new AbortController().signal },
+    );
+  const late = { code: 1, stdout: '', stderr: '', timedOut: true };
+  expect(await answer('merge-base', () => Promise.resolve(late))).toBe(
+    'Git did not answer within 30 seconds.',
+  );
+  const warned = { ...late, stderr: "warning: unable to access 'attributes'", timedOut: false };
+  expect(await answer('merge-base', () => Promise.resolve(warned))).toStartWith(
+    'main and pie have no commit in common.',
+  );
+  const broken = () => Promise.reject(new Error('spawn EMFILE'));
+  expect(await answer('merge-base', broken)).toContain('Git could not be started');
 });
 
 test('another checkout answers when the call names it', async () => {

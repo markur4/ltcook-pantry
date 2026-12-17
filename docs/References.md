@@ -174,7 +174,11 @@ defaults to `main`.
 
 A change of Deliver or of a worktree answers with a `status`. `success` carries the
 result. `blocked` and `failure` carry a code and mostly a message, and nothing was changed.
-An unexpected error has only the code, because Git errors can contain credentials.
+When Git or GitHub fails, the code says which one, and the message has its own words without
+credentials: `GIT_FAILED`, `GIT_NO_ANSWER`, `GITHUB_UNAVAILABLE`, `GITHUB_NO_ANSWER` or
+`GITHUB_ANSWER_UNKNOWN`. Only for an `UNEXPECTED_ERROR` the details stay in the server's log, because
+they can contain credentials. `git_deliver_status` stays a `success` without GitHub: `pullRequest` or
+`comments` is `null` then, and `pullRequestProblem` or `commentsProblem` has the `code` and the `message`.
 After `partial` or `unknown`, look at the current state before you repeat the call.
 
 ## Permission names

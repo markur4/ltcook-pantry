@@ -1,5 +1,5 @@
 /** Reads the text files of a repository, and keeps the structure of those that were parsed. */
-import type { Place, Run } from '../place/run.js';
+import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
 import { languageOf, readCode, type Code } from './code.js';
 
 /** A text file, relative to the folder that was read. */
@@ -50,7 +50,9 @@ export async function readSources(
   if (result.code === 127) return { problem: `Git was not found. ${result.searched}` };
   // > A command that ran out of time ends with code 1 on some hosts, so its output is not whole.
   if (result.code > 1 || result.timedOut)
-    return { problem: `Git could not read the files of ${place.directory}.` };
+    return {
+      problem: `Git could not read the files of ${place.directory}. ${said(result)}`.trim(),
+    };
   const sources = sourcesOf(result.stdout);
   if (listed.timedOut)
     return { problem: `Git could not list the new files of ${place.directory}.` };
@@ -65,6 +67,10 @@ export async function readSources(
     (a, b) => (a.file < b.file ? -1 : 1),
   );
 }
+
+/** Git's own reason. Its output is source code and no reason. */
+const said = ({ stderr, timedOut }: RunResult) =>
+  timedOut ? 'It did not finish in time.' : excerpt({ stdout: '', stderr });
 
 /** Reads `git grep -z --heading`: a line with the file, then `<number>\0<text>` for each line. */
 function sourcesOf(output: string): Source[] {

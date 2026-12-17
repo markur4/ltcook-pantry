@@ -1,6 +1,13 @@
 /** Finds what a name means to Git where no file has it: a comparison of two states, or a file in a commit. */
 import { checkoutRoot } from '../place/root.js';
-import { excerpt, hostPath, type Place, type Run } from '../place/run.js';
+import {
+  excerpt,
+  hostPath,
+  type Place,
+  type Run,
+  type RunResult,
+  TooMuchOutput,
+} from '../place/run.js';
 import {
   checkText,
   DiskFile,
@@ -68,6 +75,11 @@ interface GitObject {
   size: number;
 }
 
+interface GitOptions {
+  input?: string;
+  maxOutput?: number;
+}
+
 /** Asks Git in the checkout around a folder. */
 export class GitReader {
   private top: Promise<Place | undefined> | undefined;
@@ -84,10 +96,18 @@ export class GitReader {
   }
 
   /** The output of a command, or a refusal that says what Git said. */
-  async git(
+  async git(args: readonly string[], options?: GitOptions): Promise<string> {
+    const result = await this.ask(args, options);
+    if (result.code !== 0)
+      throw new Refusal(`Git could not answer: ${excerpt(result) || `exit status ${result.code}`}`);
+    return result.stdout;
+  }
+
+  /** What a command answered, also when it failed. A refusal when Git gave no answer. */
+  private async ask(
     args: readonly string[],
-    { input, maxOutput = 8 * MEGABYTE }: { input?: string; maxOutput?: number } = {},
-  ): Promise<string> {
+    { input, maxOutput = 8 * MEGABYTE }: GitOptions = {},
+  ): Promise<RunResult> {
     const place = (await this.root()) ?? this.home;
     const own = [...FIXED.flatMap((setting) => ['-c', setting]), ...args];
     const env = { GIT_DIFF_OPTS: '' }; // < It would win over `--unified`.
@@ -99,16 +119,16 @@ export class GitReader {
       input === undefined ? options : { ...options, input },
     ).catch((error: unknown) => {
       if (this.signal.aborted) throw error;
-      throw new Refusal(
-        `Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`,
-      );
+      if (error instanceof TooMuchOutput)
+        throw new Refusal(
+          `Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`,
+        );
+      throw new Refusal(`Git could not be started: ${excerpt({ stdout: '', stderr: `${error}` })}`);
     });
     if (result.code === 127)
       throw new Refusal(`Git was not found. ${result.searched ?? ''}`.trim());
     if (result.timedOut) throw new Refusal('Git did not answer within 30 seconds.');
-    if (result.code !== 0)
-      throw new Refusal(`Git could not answer: ${excerpt(result) || `exit status ${result.code}`}`);
-    return result.stdout;
+    return result;
   }
 
   /** A file of the checkout as it lies on the disk. */
@@ -190,13 +210,15 @@ export class GitReader {
     const name = `${from}${dots}${to}`;
     const commits = [end.id, `^${start.id}`];
     if (dots === '...') {
-      const base = await this.git(['merge-base', start.id, end.id]).catch((error: unknown) => {
-        if (error instanceof Refusal)
-          throw new Refusal(
-            `${from} and ${to} have no commit in common. Compare them with ${from}..${to}.`,
-          );
-        throw error;
-      });
+      const found = await this.ask(['merge-base', start.id, end.id]);
+      // > This is how Git says that there is none, also next to a warning. Everything else is a
+      // > failure.
+      if (found.code === 1 && !/^(?:fatal|error):/m.test(found.stderr))
+        throw new Refusal(
+          `${from} and ${to} have no commit in common. Compare them with ${from}..${to}.`,
+        );
+      if (found.code !== 0) throw new Refusal(`Git could not answer: ${excerpt(found)}`);
+      const base = found.stdout;
       const about = `what ${to} changed since it left ${from} at ${short(base)}`;
       return { name, from: base.trim(), to: end.id, about, commits };
     }

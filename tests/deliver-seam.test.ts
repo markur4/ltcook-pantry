@@ -6,6 +6,7 @@ import {
   createDeliverTools,
   defineDeliverAction,
   type DeliverGrant,
+  DeliverFailure,
   type DeliverOperation,
   type DeliverRequest,
   type DeliverResult,
@@ -141,9 +142,11 @@ test('stops when approval is withdrawn or its scope changes between mutations', 
 
 test('calls a failure unknown once a mutation may have happened, without leaking the error', async () => {
   const early = setup({ failAfter: 'start' });
-  expect(await early.invoke(commit)).toEqual({ status: 'failure', code: 'UNEXPECTED_ERROR' });
+  const message = expect.stringContaining('log');
+  const code = 'UNEXPECTED_ERROR';
+  expect(await early.invoke(commit)).toEqual({ status: 'failure', code, message });
   const late = setup({ failAfter: 'commit' });
-  expect(await late.invoke(commit)).toEqual({ status: 'unknown', code: 'UNEXPECTED_ERROR' });
+  expect(await late.invoke(commit)).toEqual({ status: 'unknown', code, message });
   expect(late.errors).toHaveLength(1);
 });
 
@@ -176,8 +179,23 @@ test('reports a failing host by code at the opening check and before a mutation'
     expect(await invoke(commit)).toEqual({
       status: failing === 'push' ? 'unknown' : 'failure',
       code: 'UNEXPECTED_ERROR',
+      message: expect.not.stringContaining('hunter2'),
     });
     expect(errors).toHaveLength(1);
+  }
+});
+
+test('passes on an expected failure, and calls it unknown after a mutation', async () => {
+  const failure = { code: 'GIT_FAILED', message: 'git status failed: index file corrupt' };
+  for (const [status, mutates] of [
+    ['failure', false],
+    ['unknown', true],
+  ] as const) {
+    const tool = carelessTool(async ({ beforeMutation }) => {
+      if (mutates) await beforeMutation('commit');
+      throw new DeliverFailure(failure.code, failure.message);
+    });
+    expect(await tool()).toEqual({ status, ...failure });
   }
 });
 

@@ -18,7 +18,7 @@ export type DeliverStatus =
   | 'success'
   | 'failure' // < Nothing was changed. An engine returns this only after checking.
   | 'partial' // < Some steps finished and a later one did not.
-  | 'blocked' // < The host refused. Nothing was changed.
+  | 'blocked' // < The host refused, or a condition of the action is not met. Nothing was changed.
   | 'pending' // < Work continues elsewhere, such as a merge queue.
   | 'unknown'; // < A change may have taken effect. Check before retrying.
 
@@ -29,6 +29,20 @@ export interface DeliverResult {
   /** Shown to the agent. Remove credentials from command output first. */
   message?: string;
   data?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * A failure that an engine expects, such as Git that does not answer. Its message reaches the
+ * agent, so remove credentials first. Whoever throws it need not know whether something was
+ * changed before: the seam answers `failure` or `unknown`.
+ */
+export class DeliverFailure extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 // ===============================================================
@@ -115,7 +129,7 @@ export function createDeliverTools<Scope>({
 }: {
   engine: DeliverEngine<Scope>;
   host: DeliverHost<Scope>;
-  /** Receives errors the agent only sees as a code, since they can contain credentials. */
+  /** Receives unexpected errors. The agent sees only a code, since they can contain credentials. */
   onUnexpectedError?: (error: unknown) => void;
 }): Tool[] {
   return Object.entries(engine).map(([name, action]) => ({
@@ -171,17 +185,21 @@ export function createDeliverTools<Scope>({
         return withdrawn === undefined ? result : { ...result, ...withdrawal(withdrawn, mutating) };
       } catch (error) {
         if (withdrawn !== undefined) return withdrawal(withdrawn, mutating);
+        const status = mutating ? 'unknown' : 'failure';
+        if (error instanceof DeliverFailure && !signal.aborted)
+          return { status, code: error.code, message: error.message };
         onUnexpectedError?.(error);
-        return {
-          status: mutating ? 'unknown' : 'failure',
-          code: signal.aborted ? 'CANCELLED' : 'UNEXPECTED_ERROR',
-        };
+        if (signal.aborted) return { status, code: 'CANCELLED' };
+        return { status, code: 'UNEXPECTED_ERROR', message: UNEXPECTED };
       } finally {
         finished = true;
       }
     },
   }));
 }
+
+/** What an agent reads about an error that nobody expected. */
+export const UNEXPECTED = "An unexpected error. Its details are in the server's log.";
 
 function withdrawal(reason: string, mutating: boolean): DeliverResult {
   return {

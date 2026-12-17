@@ -28,6 +28,13 @@ export interface RunResult {
   searched?: string;
 }
 
+/** Why a command was stopped before its end. */
+export class TooMuchOutput extends Error {
+  constructor(command: string) {
+    super(`${command} produced too much output.`);
+  }
+}
+
 export interface Run {
   (place: Place, command: string, args: readonly string[], options: RunOptions): Promise<RunResult>;
   /** How an agent starts `command` in a place from its own terminal. */
@@ -163,7 +170,7 @@ export function createRun(
         helpers.set(distro, (helper = createWslHelper({ distro, path, env: inherited })));
       const answer = await helper(inWsl, { signal, timeoutSeconds, input, maxOutput });
       signal.throwIfAborted();
-      if (answer?.overflow) throw new Error(`${command} produced too much output.`);
+      if (answer?.overflow) throw new TooMuchOutput(command);
       if (answer) {
         const { code, stdout, stderr } = answer;
         return { code, stdout, stderr, timedOut: ranOutOfTime(code) };
@@ -234,7 +241,7 @@ export function createRun(
       child.on('close', (code) => {
         settle();
         if (signal.aborted) reject(signal.reason);
-        else if (overflow) reject(new Error(`${command} produced too much output.`));
+        else if (overflow) reject(new TooMuchOutput(command));
         else
           resolve({
             code: code ?? 1,

@@ -8,6 +8,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
+import { UNEXPECTED } from '../deliver/seam.js';
 import type { Tool } from '../tools/tool.js';
 
 /**
@@ -80,7 +81,7 @@ export function createPantryServer({
       if (error instanceof z.ZodError)
         return { isError: true, content: [{ type: 'text', text: z.prettifyError(error) }] };
       onUnexpectedError?.(error);
-      return { isError: true, content: [{ type: 'text', text: 'The tool failed unexpectedly.' }] };
+      return { isError: true, content: [{ type: 'text', text: UNEXPECTED }] };
     }
   });
   return server;

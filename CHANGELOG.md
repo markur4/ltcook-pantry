@@ -17,6 +17,27 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.44.0] - 2026-12-17
+
+### 🛠️ Changed
+
+- **Breaking:** 💥 A failure of Git or GitHub has its own code in place of `UNEXPECTED_ERROR`: `GIT_FAILED`, `GIT_NO_ANSWER`,
+  `GITHUB_UNAVAILABLE`, `GITHUB_NO_ANSWER` or `GITHUB_ANSWER_UNKNOWN`. Programs that compare codes have to add them. `UNEXPECTED_ERROR`
+  is left for errors that nobody expected, and now has a message.
+- **Breaking:** 💥 When GitHub cannot be asked, `git_deliver_status` answers `pullRequest: null` or `comments: null`, with the reason in
+  `pullRequestProblem` or `commentsProblem`. Before, these fields held a code as text. Programs that read that text have to read the new fields.
+- Refusals of Deliver say what to do next, and a wrong `head`, `id`, `name` or `base` gets an explanation in place of a pattern.
+- `just check` and `just test` give each test 30 s, as the hosted checks do.
+
+### 🐛 Fixed
+
+- Messages no longer name a wrong cause. A damaged index, a time limit, a folder of another user, a remote that is not on GitHub and an unreadable
+  `docs/` folder are each called what they are, and Git's own words are passed on without credentials.
+- `git_deliver_merge` no longer answers `success` when a cleanup step ran out of time, and no longer calls every failed check of a
+  local merge a conflict.
+- `git_worktree_remove` no longer advises a fetch when only GitHub could tell whether a branch was merged by a squash.
+- The description of `git_deliver_commit` says that it refuses while other files are staged.
+
 ## [0.43.0] - 2026-12-17
 
 ### 🛠️ Changed

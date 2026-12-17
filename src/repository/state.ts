@@ -73,7 +73,7 @@ async function distances(checkout: Checkout): Promise<string[]> {
       ? []
       : await refresh(checkout, remote, [...new Set(compared)]).catch(() => undefined);
   const isOutdated = (name: string) =>
-    Boolean(outdated?.some((each) => name === `${remote}/${each}`));
+    Array.isArray(outdated) && outdated.some((each) => name === `${remote}/${each}`);
 
   const main = remote ? `${remote}/${target}` : target;
   const own = branch ?? 'The detached HEAD';
@@ -88,9 +88,13 @@ async function distances(checkout: Checkout): Promise<string[]> {
       : undefined,
   ]);
   const known = lines.filter((line) => line !== undefined);
+  if (known.length && outdated === 'elsewhere')
+    known.push(
+      `${remote} is not on GitHub, so it was not asked, and this is as of the last fetch. Run \`git fetch\` before you rely on it.`,
+    );
   if (known.length && !outdated)
     known.push(`${remote} could not be asked, so this is as of the last fetch.`);
-  if (known.length && outdated?.length)
+  if (known.length && Array.isArray(outdated) && outdated.length)
     known.push(
       `The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(' and ')} could not be fetched in time. Run \`git fetch\` before you rely on this checkout.`,
     );
@@ -99,7 +103,8 @@ async function distances(checkout: Checkout): Promise<string[]> {
 
 /**
  * Brings these branches of the remote up to date, and returns those that still are not.
- * Undefined means that the remote could not be asked.
+ * Undefined means that the remote could not be asked, and `elsewhere` that it is not on GitHub
+ * and was not asked.
  *
  * Nobody is asked for an approval: the GitHub CLI's login needs none, and the pull requests
  * need it anyway. An SSH key may wait for a person at every session start.
@@ -108,9 +113,9 @@ async function refresh(
   checkout: Checkout,
   remote: string,
   branches: readonly string[],
-): Promise<string[] | undefined> {
+): Promise<string[] | 'elsewhere' | undefined> {
   const github = await GitHub.of(checkout, remote);
-  if (!github) return undefined;
+  if (!github) return 'elsewhere';
   const login = await github.login(checkout, remote);
   const refs = branches.map((branch) => `refs/heads/${branch}`);
   const listed = await checkout.git([...login, 'ls-remote', '--refs', '--', remote, ...refs], {

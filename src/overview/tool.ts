@@ -133,6 +133,9 @@ function nothing(
         ? `No variable matches "${filter}".`
         : `No variables were found in an \`.envrc\` or \`.env\` file in ${where}.`;
     case 'docs':
+      // > Also next to a list, because documents are missing from it then.
+      if (docs.unreadable.length)
+        return `Not readable, so their documents are missing here: ${docs.unreadable.join(', ')}.`;
       if (documentLines(docs, 'names', wanted).length) return undefined;
       if (!docs.documents.length)
         return `No folder \`docs/\`, \`doc/\` or \`documentation/\` with documents was found in ${where}.`;

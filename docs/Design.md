@@ -302,6 +302,20 @@ place in the pantry are in the
 - **Trade-off:** A remote outside GitHub has no second route. A local merge has no
   `unsigned` input, so plain Git finishes it when the signer does not answer.
 
+### Pass on why Git or GitHub failed
+
+- **Context:** Deliver once answered most failures of Git and GitHub with only `UNEXPECTED_ERROR`, because
+  Git errors can contain credentials. Other tools guessed, and said "no commit in common" when Git only
+  ran out of time ([issue 115](https://github.com/markur4/ltcook-pantry/issues/115)).
+- **Decision:** The engine throws a `DeliverFailure` for a failure that it expects, with a code and the
+  words of Git or GitHub. `excerpt` removes credentials from them, as it already did for the worktree tools. Only
+  an error that nobody expected stays in the log.
+- **The seam chooses the status:** After an approved change, an expected failure is `unknown` and not `failure`,
+  because the engine does not know at that point whether the change took effect.
+- **One message, one cause:** A message names a cause only when that cause was tested. Everything else keeps Git's own words.
+- **Refusal kept:** `git_deliver_commit` still refuses while other files are staged. The commit could leave them out, but
+  staged files of somebody else in the same checkout are a sign that the agent should look first.
+
 ### Run Git where the repository lives
 
 - **Context:** Claude Code can run on Windows while the repositories, the signer
