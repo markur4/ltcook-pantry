@@ -11,6 +11,7 @@
   - [Repository layout](#repository-layout)
 - [Change a part](#change-a-part)
   - [Add or change a tool](#add-or-change-a-tool)
+  - [Report errors and problems](#report-errors-and-problems)
   - [Add a component](#add-a-component)
   - [Change a work term](#change-a-work-term)
   - [Built files](#built-files)
@@ -130,6 +131,7 @@ plugin/                      What a harness installs
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
+├── server/search-hint.mjs   Answers the hook after a search, built too
 ├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
 ├── server/binary-worker.mjs  Reader that `file_inspect` starts for each binary file, built too
 ├── server/web.mjs           LTCook's web program, built from src/web/ltcook/
@@ -231,6 +233,8 @@ src/
 │   └── tools.ts             `web_search`, `web_fetch`, `web_content` and `web_verify`
 └── mcp/
     ├── main.ts              Starts the server, or answers a hook
+    ├── search-hint.ts       The small program that answers the hook after a search
+    ├── hooks.ts             What both share: the hint, the input of a hook and the log
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
 .github/                     The checks that GitHub runs, and the form for new issues
@@ -273,6 +277,20 @@ does stays unused next to the built-in route the model already knows.
 
 Update [Tools and their inputs](References.md#tools-and-their-inputs) and
 [Limits](References.md#limits) in the same change.
+
+## Report errors and problems
+
+An agent acts on what a message says, and a person looks for a problem in the log. These rules keep both useful:
+
+- **Say the cause, then the next step:** "Git was not found. Install it in WSL." Name a cause only when the code tested it.
+- **Word a time limit as "within 30 seconds"**, with the number that the call really had. `inItsTime` in `src/place/run.ts` does it.
+- **Throw a `Refusal`** from `src/tools/tool.ts` when the tool cannot do what it was asked. The server then sets `isError`. Return
+  text when nothing was found, or when only one of several files could not be read. A Deliver or worktree tool returns its `status`.
+- **Let an unexpected error through.** The agent gets a general message, because the error can contain credentials. The log names
+  the tool and the error, and leaves out cancelled calls.
+- **Never fail a hook.** It ends with 0, and a problem goes to standard error. `claude --debug` shows it.
+
+[The Design](Design.md#mark-a-call-that-did-not-do-its-work-as-an-error) has the reasons.
 
 ## Add a component
 

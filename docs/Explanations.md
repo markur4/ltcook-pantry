@@ -151,13 +151,14 @@ finds the skills through the `pi` entry of `package.json`.
 - **MCP server:** A harness starts it without arguments. It speaks MCP over standard
   input and output, offers the pantry's tools, and tells the model in a few lines when
   to use each tool family. Inside WSL, the first line says so.
-- **After a search:** With `search-hint` it answers Claude Code's hook after a search or `wc` in the shell, with one line about
-  `code_trace` or `file_inspect`, or with nothing.
 - **Session start:** With `session-start` it prints the
   [repository overview](#repository-overview) and the [repository state](#repository-state),
   and ends.
 - **Worktree hooks:** With `worktree-hook create` or `worktree-hook remove` it answers
   Claude Code's two worktree hooks with the rules of the [worktree tools](#worktrees).
+
+A second program, `plugin/server/search-hint.mjs`, answers Claude Code's hook after a search or `wc` in the shell, with one
+line about `code_trace` or `file_inspect`, or with nothing. It is small, because the agent waits for it after each search.
 
 The server runs programs such as Git **where the repository lives**. For a path below
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness
@@ -365,8 +366,8 @@ LTCook wires together:
 
 Another program can bring its own host. `exports` in [`package.json`](../package.json)
 names the supported parts: the engine, the seam, `readComments`, which reads a pull
-request's comments without a checkout, `createRun`, which starts programs for them, and the
-overview tool. They are TypeScript sources, so the program bundles
+request's comments without a checkout, `createRun`, which starts programs for them, the
+overview tool, and `Refusal`, the error with which a tool declines a call. They are TypeScript sources, so the program bundles
 them. Everything else is internal, also the functions behind the worktree tools, which no
 program has needed yet. [`tests/library.test.ts`](../tests/library.test.ts) uses the
 supported parts by these names.
@@ -383,7 +384,7 @@ These rules hold for every engine and host, so a refactoring cannot lose them:
    `unknown`, because a commit or push may have taken effect.
 5. A withdrawn approval always reaches the agent, even if the engine catches it.
 6. Unexpected errors from the engine or host reach the agent only as a code, because they
-   can contain credentials. For a failure that it expects, such as Git that does not answer,
+   can contain credentials. The log gets them with the name of the tool, but no cancelled call. For a failure that it expects, such as Git that does not answer,
    the engine throws a `DeliverFailure` with a code and a message for the agent.
 
 The engine has three duties that the seam cannot check, so engine tests must:
