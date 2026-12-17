@@ -64,6 +64,7 @@ whose file names change with their content, so it needs no snapshots.
   registration as LTCook tools.
 - The program can return whole pages, and answers of newer SearXNG versions are read. A
   language can be set, and SafeSearch is then off, as in the pantry's earlier search.
+- `web.ts` ends a program that a page holds up, and says whether other calls waited for it.
 - The test calls the service directly. Its case on LTCook's tool catalog is left out, because
   the pantry has no such catalog.
 
@@ -73,8 +74,9 @@ unmodified from its official image, so the plugin contains nothing of it.
 `patches/pi-web-access@0.47.0.patch` changes how that package (MIT) completes links, and
 makes a page with fewer than 20 words from the browser an error. A page of which only its
 declared links could be read is an error too. The patch also returns the whole page when the
-main text holds too little of it, adds smaller parts that the main text lacks at its end,
-and asks the browser about a short page that runs scripts. `patches/turndown@7.2.5.patch`
+main text holds too little of it, puts a long menu behind the text of a whole page, adds
+smaller parts that the main text lacks at its end, and asks the browser about a short page
+that runs scripts. `patches/turndown@7.2.5.patch`
 replaces two searches for spaces in Turndown (MIT), so that a long run no longer slows it
 down.
 

@@ -596,7 +596,8 @@ Engines with problems: duckduckgo (blocked)
 - **`web_fetch`** reads a page, or up to five with `urls`, as Markdown without menus and
   markup. With `find`, it returns only the lines that contain the words, with two lines
   around each. `findMode: "fuzzy"` also finds words with typing errors or other accents.
-  `mode: "raw"` returns what the server sent.
+  `mode: "raw"` returns what the server sent, also of a page that is too hard to turn into
+  text.
 - **GitHub addresses** give more than the page: the files of a repository with its README,
   or the text and comments of an issue or pull request.
 - **`web_content`** reads a stored answer on from an offset, or finds words in it. For a

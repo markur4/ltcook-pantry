@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.39.1",
+  version: "0.39.2",
   private: true,
   type: "module",
   license: "MIT",
@@ -59245,22 +59245,41 @@ async function waitForSearxng(url, signal) {
   }
 }
 
+class WebProgramLost extends Error {
+  shared;
+  constructor(shared) {
+    super("The web program stopped answering.");
+    this.shared = shared;
+  }
+}
+var PATIENCE_MS = 30000;
+
 class WebToolService {
   launcher;
   configuration;
   environment;
+  patienceMs;
   agents = new Map;
   closing = false;
-  constructor(launcher, configuration, environment = process.env) {
+  constructor(launcher, configuration, environment = process.env, patienceMs = PATIENCE_MS) {
     this.launcher = launcher;
     this.configuration = configuration;
     this.environment = environment;
+    this.patienceMs = patienceMs;
   }
   async connect(signal) {
     const config = this.configuration();
     const home = await mkdtemp2(path15.join(tmpdir4(), "pantry-web-"));
+    let pid = null;
+    const kill = () => {
+      try {
+        if (pid)
+          process.kill(pid, "SIGKILL");
+      } catch {}
+    };
     const remove = () => {
       process.off("exit", remove);
+      kill();
       try {
         rmSync(home, { recursive: true, force: true });
       } catch {}
@@ -59281,12 +59300,14 @@ class WebToolService {
     const client = new Client({ name: "ltcook-web", version: "1.0.0" });
     try {
       await client.connect(transport, { signal, timeout: 15000 });
+      ({ pid } = transport);
       const closed = transport.onclose;
       transport.onclose = () => {
+        pid = null;
         closed?.();
         remove();
       };
-      return { client, searxngHealthUrl: localSearxngHealthUrl(config) };
+      return { client, searxngHealthUrl: localSearxngHealthUrl(config), kill };
     } catch (error) {
       await transport.close().catch(() => {
         return;
@@ -59310,7 +59331,7 @@ class WebToolService {
     if (!existing) {
       const controller = new AbortController;
       const pending = this.connect(controller.signal);
-      const current = { workspace, controller, pending };
+      const current = { workspace, controller, pending, calls: 0 };
       this.agents.set(agentId, current);
       const forget = () => {
         if (this.agents.get(agentId) === current)
@@ -59321,7 +59342,37 @@ class WebToolService {
       }, forget);
       existing = current;
     }
-    return existing.pending;
+    return existing;
+  }
+  async watched(agentId, session, { client, kill }, work) {
+    const settled = new AbortController;
+    let answered = false;
+    const watch = async () => {
+      do {
+        await delay(Math.min(5000, this.patienceMs), undefined, { signal: settled.signal }).catch(() => {});
+        if (answered)
+          return;
+        await client.ping({ timeout: this.patienceMs });
+      } while (!settled.signal.aborted);
+    };
+    session.calls++;
+    watch().then(() => session.calls--, () => {
+      if (this.agents.get(agentId) === session)
+        this.agents.delete(agentId);
+      kill();
+    });
+    try {
+      const answer = await work;
+      answered = true;
+      return answer;
+    } catch (error) {
+      const ended = error instanceof McpError && error.code === ErrorCode.ConnectionClosed;
+      if (ended && !session.controller.signal.aborted)
+        throw new WebProgramLost((session.lost ??= session.calls) > 1);
+      throw error;
+    } finally {
+      settled.abort();
+    }
   }
   async call(context, name, args) {
     const definition = webDefinitions.find((tool) => tool.name === name);
@@ -59329,14 +59380,15 @@ class WebToolService {
       throw new Error("Unknown web tool.");
     const { signal } = context;
     signal.throwIfAborted();
-    const { client, searxngHealthUrl } = await this.connection(context);
+    const session = await this.connection(context);
+    const connected = await session.pending;
+    const { client, searxngHealthUrl } = connected;
     if (name === "ltcook_web_search" && searxngHealthUrl)
       await waitForSearxng(searxngHealthUrl, signal);
     signal.throwIfAborted();
-    const result = await client.callTool({ name, arguments: args }, undefined, {
-      signal,
-      timeout: 120000
-    });
+    if (!client.transport && !session.controller.signal.aborted)
+      throw new WebProgramLost(true);
+    const result = await this.watched(context.agentId, session, connected, client.callTool({ name, arguments: args }, undefined, { signal, timeout: 120000 }));
     const content = (Array.isArray(result.content) ? result.content : []).flatMap((item) => item && typeof item === "object" && ("type" in item) && item.type === "text" && ("text" in item) && typeof item.text === "string" ? [item.text] : []).join(`
 `);
     const bounded = boundWebText(content);
@@ -59375,11 +59427,13 @@ function boundWebText(text) {
 }
 
 // src/web/reader.ts
+var TOO_HARD = "it held up or ended the program that turns pages into text. The mode raw returns its HTML";
 function createWebReader({
   launcher,
   browser,
   allowRanges,
-  environment = process.env
+  environment = process.env,
+  patienceMs
 }) {
   let searxngUrl = "";
   let browserAddress;
@@ -59393,7 +59447,7 @@ function createWebReader({
     const problem = problemOf(page, browser?.name);
     return problem ? { ...page, problem } : page;
   };
-  const service = new WebToolService(launcher, configuration, environment);
+  const service = new WebToolService(launcher, configuration, environment, patienceMs);
   let generation = 0;
   const running = new Map;
   async function call(workspace, signal, work) {
@@ -59418,18 +59472,69 @@ function createWebReader({
     if (!running.get(old))
       service.disposeAgent(old).catch(() => {});
   }
+  const fetchPages = (urls, mode) => ({
+    ...{ urls, fullText: true },
+    ...mode === "rendered" ? { rendered: true } : { mode }
+  });
+  const lost = (error) => {
+    if (error instanceof WebProgramLost)
+      return error;
+    throw error;
+  };
+  const failed = (url, error) => ({ url, title: "", content: "", error });
+  let alone = 0;
+  async function readAlone(url, mode, workspaceRoot, signal) {
+    const agentId = `alone-${++alone}`;
+    try {
+      const context = { agentId, workspaceRoot, signal };
+      const { pages } = await service.call(context, "ltcook_web_fetch", fetchPages([url], mode));
+      return pages?.[0] ?? failed(url, "the web program gave no answer");
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof WebProgramLost)
+        return failed(url, TOO_HARD);
+      return failed(url, error instanceof Error ? error.message : String(error));
+    } finally {
+      service.disposeAgent(agentId).catch(() => {});
+    }
+  }
+  async function readAll(urls, mode, workspace, signal, apart = false) {
+    const pages = [];
+    for (let at = 0;at < urls.length; at += 5) {
+      const group = urls.slice(at, at + 5);
+      if (!apart) {
+        const answer = await call(workspace, signal, (context) => service.call(context, "ltcook_web_fetch", fetchPages(group, mode))).catch(lost);
+        if (!(answer instanceof WebProgramLost)) {
+          pages.push(...answer.pages ?? []);
+          continue;
+        }
+        if (group.length === 1 && !answer.shared) {
+          pages.push(failed(group[0], TOO_HARD));
+          continue;
+        }
+      }
+      pages.push(...await Promise.all(group.map((url) => readAlone(url, mode, workspace, signal))));
+    }
+    return pages;
+  }
   return {
-    async search(url, { includeContent, ...options }, workspace, signal) {
+    async search(url, { includeContent = false, ...options }, workspace, signal) {
       if (url !== searxngUrl) {
         searxngUrl = url;
         renew();
       }
-      const answer = await call(workspace, signal, (context) => service.call(context, "ltcook_web_search", {
+      const ask = (withPages) => call(workspace, signal, (context) => service.call(context, "ltcook_web_search", {
         ...options,
-        includeContent: includeContent ?? false,
+        includeContent: withPages,
         fullText: true
       }));
-      return { queries: answer.queries, pages: (answer.pages ?? []).map(explained) };
+      const answer = await ask(includeContent).catch(lost);
+      if (!(answer instanceof WebProgramLost))
+        return { queries: answer.queries, pages: (answer.pages ?? []).map(explained) };
+      const { queries } = await ask(false);
+      const found = queries.flatMap((query) => ("error" in query) ? [] : query.sources.map((source) => source.url));
+      const pages = includeContent ? await readAll([...new Set(found)], "readable", workspace, signal, true) : [];
+      return { queries, pages: pages.map(explained) };
     },
     async read(urls, mode, workspace, signal) {
       if (mode === "rendered" && !browser)
@@ -59437,16 +59542,7 @@ function createWebReader({
           ...{ url, title: "", content: "" },
           problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off.`
         }));
-      const pages = [];
-      for (let at = 0;at < urls.length; at += 5) {
-        const group = urls.slice(at, at + 5);
-        const answer = await call(workspace, signal, (context) => service.call(context, "ltcook_web_fetch", {
-          ...{ urls: group, fullText: true },
-          ...mode === "rendered" ? { rendered: true } : { mode }
-        }));
-        pages.push(...answer.pages ?? []);
-      }
-      return pages.map(explained);
+      return (await readAll(urls, mode, workspace, signal)).map(explained);
     },
     async close() {
       browser?.close();
@@ -60327,7 +60423,7 @@ function createWebTools(searxng, reader, store = createWebStore()) {
           const item = keep(page);
           const size = item && `${item.text.length.toLocaleString("en-US")} characters`;
           const { problem } = page;
-          const note = item && leftOutNote(item);
+          const note = item && orderNote(item);
           return [
             page.url,
             item ? [`${item.id}, ${size}`, problem, note].filter(Boolean).join(". ") : problem
@@ -60371,7 +60467,7 @@ ${text}`;
           const item = keep(page);
           const { problem } = page;
           const text = item && (find === undefined ? pageOf(item, 0, limit) : findIn(item, list2(find), findMode));
-          const note = item && text && find === undefined ? leftOutNote(item, text) : undefined;
+          const note = item && text && find === undefined ? orderNote(item, text) : undefined;
           return [problem, note, text].filter(Boolean).join(`
 `) || `${page.url} has no readable text.`;
         }).join(`
@@ -60414,8 +60510,14 @@ var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
 var LEFT_OUT = `
 ## Left out by the reader
 `;
-function leftOutNote({ id, text }, shown = "") {
+var LINKS_BEFORE = `
+## Links before the text
+`;
+function orderNote({ id, text }, shown = "") {
+  const links = text.lastIndexOf(LINKS_BEFORE);
   const at = text.lastIndexOf(LEFT_OUT);
+  if (links > at)
+    return shown.includes(LINKS_BEFORE) ? undefined : `${id} began with many links. They follow its text from offset ${links + 1}.`;
   if (at < 0 || shown.includes(LEFT_OUT))
     return;
   const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1000);

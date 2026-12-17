@@ -4,6 +4,7 @@
  */
 import { CRAWL4AI_VARIABLE, type Browser } from './browser.js';
 import {
+  WebProgramLost,
   WebToolService,
   type QueryResult,
   type WebConfiguration,
@@ -44,13 +45,20 @@ export interface ReaderOptions {
   /** Private address ranges that pages may be read from. */
   allowRanges?: string;
   environment?: NodeJS.ProcessEnv;
+  /** How long the program may stay silent before it is ended. */
+  patienceMs?: number;
 }
+
+/** Why a page that held the program up or ended it has no text, also when it was alone. */
+const TOO_HARD =
+  'it held up or ended the program that turns pages into text. The mode raw returns its HTML';
 
 export function createWebReader({
   launcher,
   browser,
   allowRanges,
   environment = process.env,
+  patienceMs,
 }: ReaderOptions): WebReader {
   let searxngUrl = '';
   let browserAddress: { url: string; token?: string } | undefined;
@@ -64,7 +72,7 @@ export function createWebReader({
     const problem = problemOf(page, browser?.name);
     return problem ? { ...page, problem } : page;
   };
-  const service = new WebToolService(launcher, configuration, environment);
+  const service = new WebToolService(launcher, configuration, environment, patienceMs);
 
   // > A program reads its settings once. New settings get a new program under the next number,
   // > and the old one ends when its last call has returned.
@@ -95,20 +103,95 @@ export function createWebReader({
     if (!running.get(old)) void service.disposeAgent(old).catch(() => {});
   }
 
+  const fetchPages = (urls: string[], mode: ReadMode) => ({
+    ...{ urls, fullText: true },
+    ...(mode === 'rendered' ? { rendered: true } : { mode }),
+  });
+  /** Says whether a call lost its program, so that its pages can be read again. */
+  const lost = (error: unknown): WebProgramLost => {
+    if (error instanceof WebProgramLost) return error;
+    throw error;
+  };
+  const failed = (url: string, error: string): WebPage => ({ url, title: '', content: '', error });
+
+  let alone = 0;
+  /** Reads a page in a program of its own, so that it can hold up no other page. */
+  async function readAlone(
+    url: string,
+    mode: ReadMode,
+    workspaceRoot: string,
+    signal: AbortSignal,
+  ): Promise<WebPage> {
+    const agentId = `alone-${++alone}`;
+    try {
+      const context = { agentId, workspaceRoot, signal };
+      const { pages } = await service.call(context, 'ltcook_web_fetch', fetchPages([url], mode));
+      return pages?.[0] ?? failed(url, 'the web program gave no answer');
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof WebProgramLost) return failed(url, TOO_HARD);
+      return failed(url, error instanceof Error ? error.message : String(error));
+    } finally {
+      void service.disposeAgent(agentId).catch(() => {});
+    }
+  }
+
+  async function readAll(
+    urls: string[],
+    mode: ReadMode,
+    workspace: string,
+    signal: AbortSignal,
+    apart = false,
+  ): Promise<WebPage[]> {
+    const pages: WebPage[] = [];
+    for (let at = 0; at < urls.length; at += 5) {
+      const group = urls.slice(at, at + 5);
+      if (!apart) {
+        const answer = await call(workspace, signal, (context) =>
+          service.call(context, 'ltcook_web_fetch', fetchPages(group, mode)),
+        ).catch(lost);
+        if (!(answer instanceof WebProgramLost)) {
+          pages.push(...(answer.pages ?? []));
+          continue;
+        }
+        if (group.length === 1 && !answer.shared) {
+          pages.push(failed(group[0]!, TOO_HARD));
+          continue;
+        }
+      }
+      // > One of several pages held the program up. Which one it was shows when each is read alone.
+      pages.push(
+        ...(await Promise.all(group.map((url) => readAlone(url, mode, workspace, signal)))),
+      );
+    }
+    return pages;
+  }
+
   return {
-    async search(url, { includeContent, ...options }, workspace, signal) {
+    async search(url, { includeContent = false, ...options }, workspace, signal) {
       if (url !== searxngUrl) {
         searxngUrl = url;
         renew();
       }
-      const answer = await call(workspace, signal, (context) =>
-        service.call(context, 'ltcook_web_search', {
-          ...options,
-          includeContent: includeContent ?? false,
-          fullText: true,
-        }),
+      const ask = (withPages: boolean) =>
+        call(workspace, signal, (context) =>
+          service.call(context, 'ltcook_web_search', {
+            ...options,
+            includeContent: withPages,
+            fullText: true,
+          }),
+        );
+      const answer = await ask(includeContent).catch(lost);
+      if (!(answer instanceof WebProgramLost))
+        return { queries: answer.queries, pages: (answer.pages ?? []).map(explained) };
+      const { queries } = await ask(false);
+      const found = queries.flatMap((query) =>
+        'error' in query ? [] : query.sources.map((source) => source.url),
       );
-      return { queries: answer.queries, pages: (answer.pages ?? []).map(explained) };
+      const pages = includeContent
+        ? await readAll([...new Set(found)], 'readable', workspace, signal, true)
+        : [];
+      return { queries, pages: pages.map(explained) };
     },
     async read(urls, mode, workspace, signal) {
       if (mode === 'rendered' && !browser)
@@ -116,18 +199,7 @@ export function createWebReader({
           ...{ url, title: '', content: '' },
           problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off.`,
         }));
-      const pages: WebPage[] = [];
-      for (let at = 0; at < urls.length; at += 5) {
-        const group = urls.slice(at, at + 5);
-        const answer = await call(workspace, signal, (context) =>
-          service.call(context, 'ltcook_web_fetch', {
-            ...{ urls: group, fullText: true },
-            ...(mode === 'rendered' ? { rendered: true } : { mode }),
-          }),
-        );
-        pages.push(...(answer.pages ?? []));
-      }
-      return pages.map(explained);
+      return (await readAll(urls, mode, workspace, signal)).map(explained);
     },
     async close() {
       browser?.close();

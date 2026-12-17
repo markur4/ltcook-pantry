@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 
@@ -320,11 +321,25 @@ async function waitForSearxng(url: URL, signal: AbortSignal): Promise<void> {
   }
 }
 
-type WebClient = { client: Client; searxngHealthUrl?: URL };
+/** A page held the program up or ended it, so every call that waited for it has no answer. */
+export class WebProgramLost extends Error {
+  /** Whether other calls waited too, so that the page can be one of theirs. */
+  constructor(readonly shared: boolean) {
+    super('The web program stopped answering.');
+  }
+}
+
+/** A program that does not answer for this long is ended. The slowest page measured took 15 s. */
+const PATIENCE_MS = 30_000;
+
+type WebClient = { client: Client; searxngHealthUrl?: URL; kill(): void };
 type Connection = {
   workspace: string;
   controller: AbortController;
   pending: Promise<WebClient>;
+  /** How many calls wait, and how many waited when the program was lost. */
+  calls: number;
+  lost?: number;
 };
 export class WebToolService {
   private readonly agents = new Map<string, Connection>();
@@ -333,13 +348,25 @@ export class WebToolService {
     private readonly launcher: { command: string; entrypoint: string },
     private readonly configuration: () => WebConfiguration,
     private readonly environment: NodeJS.ProcessEnv = process.env,
+    private readonly patienceMs = PATIENCE_MS,
   ) {}
 
   private async connect(signal: AbortSignal): Promise<WebClient> {
     const config = this.configuration();
     const home = await mkdtemp(path.join(tmpdir(), 'pantry-web-'));
+    let pid: number | null = null;
+    const kill = () => {
+      try {
+        // > It is busy, so it would not notice a request to end.
+        if (pid) process.kill(pid, 'SIGKILL');
+      } catch {
+        // > It has ended already.
+      }
+    };
     const remove = () => {
       process.off('exit', remove);
+      // > Only when the server exits before the program: a program that is held up would run on.
+      kill();
       try {
         rmSync(home, { recursive: true, force: true });
       } catch {
@@ -363,19 +390,22 @@ export class WebToolService {
     const client = new Client({ name: 'ltcook-web', version: '1.0.0' });
     try {
       await client.connect(transport, { signal, timeout: 15000 });
+      ({ pid } = transport);
       const closed = transport.onclose;
       transport.onclose = () => {
+        // > Another process can get the number of one that has ended.
+        pid = null;
         closed?.();
         remove();
       };
-      return { client, searxngHealthUrl: localSearxngHealthUrl(config) };
+      return { client, searxngHealthUrl: localSearxngHealthUrl(config), kill };
     } catch (error) {
       await transport.close().catch(() => undefined);
       remove();
       throw error;
     }
   }
-  private async connection(context: ToolContext): Promise<WebClient> {
+  private async connection(context: ToolContext): Promise<Connection> {
     const workspace = path.resolve(context.workspaceRoot);
     const { agentId } = context;
     let existing = this.agents.get(agentId);
@@ -389,7 +419,7 @@ export class WebToolService {
     if (!existing) {
       const controller = new AbortController();
       const pending = this.connect(controller.signal);
-      const current = { workspace, controller, pending };
+      const current: Connection = { workspace, controller, pending, calls: 0 };
       this.agents.set(agentId, current);
       const forget = () => {
         if (this.agents.get(agentId) === current) this.agents.delete(agentId);
@@ -399,7 +429,53 @@ export class WebToolService {
       }, forget);
       existing = current;
     }
-    return existing.pending;
+    return existing;
+  }
+
+  /**
+   * Waits for a call, and ends the program when it stops answering, because a page can hold it up
+   * for good. After a call without an answer, such as one whose caller gave up, the program is
+   * asked once more, so that it does not run on and hold up the next call.
+   */
+  private async watched<T>(
+    agentId: string,
+    session: Connection,
+    { client, kill }: WebClient,
+    work: Promise<T>,
+  ): Promise<T> {
+    const settled = new AbortController();
+    let answered = false;
+    const watch = async () => {
+      do {
+        await delay(Math.min(5_000, this.patienceMs), undefined, { signal: settled.signal }).catch(
+          () => {},
+        );
+        if (answered) return;
+        await client.ping({ timeout: this.patienceMs });
+      } while (!settled.signal.aborted);
+    };
+    session.calls++;
+    void watch().then(
+      () => session.calls--,
+      () => {
+        // > The next call starts a new program.
+        if (this.agents.get(agentId) === session) this.agents.delete(agentId);
+        kill();
+      },
+    );
+    try {
+      const answer = await work;
+      answered = true;
+      return answer;
+    } catch (error) {
+      const ended = error instanceof McpError && error.code === ErrorCode.ConnectionClosed;
+      // > `disposeAgent` aborts the controller, so then the program was ended on purpose.
+      if (ended && !session.controller.signal.aborted)
+        throw new WebProgramLost((session.lost ??= session.calls) > 1);
+      throw error;
+    } finally {
+      settled.abort();
+    }
   }
 
   async call<Name extends WebToolName>(
@@ -411,14 +487,20 @@ export class WebToolService {
     if (!definition) throw new Error('Unknown web tool.');
     const { signal } = context;
     signal.throwIfAborted();
-    const { client, searxngHealthUrl } = await this.connection(context);
+    const session = await this.connection(context);
+    const connected = await session.pending;
+    const { client, searxngHealthUrl } = connected;
     if (name === 'ltcook_web_search' && searxngHealthUrl)
       await waitForSearxng(searxngHealthUrl, signal);
     signal.throwIfAborted();
-    const result = await client.callTool({ name, arguments: args }, undefined, {
-      signal,
-      timeout: 120000,
-    });
+    // > Another page ended the program while this call waited for SearXNG.
+    if (!client.transport && !session.controller.signal.aborted) throw new WebProgramLost(true);
+    const result = await this.watched(
+      context.agentId,
+      session,
+      connected,
+      client.callTool({ name, arguments: args }, undefined, { signal, timeout: 120000 }),
+    );
     const content = (Array.isArray(result.content) ? result.content : [])
       .flatMap((item: unknown) =>
         item &&

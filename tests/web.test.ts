@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Place, Run, RunResult } from '../src/place/run.js';
@@ -18,9 +18,17 @@ import { verifyQuote } from '../src/web/verify.js';
 
 const servers: { stop(force?: boolean): unknown }[] = [];
 const places: string[] = [];
+const programs: (() => number[])[] = [];
 const readers: WebReader[] = [];
 afterEach(async () => {
   for (const reader of readers.splice(0)) await reader.close();
+  // > A failed test must not leave a stuck program behind.
+  for (const pid of programs.splice(0).flatMap((running) => running()))
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // > It has just ended.
+    }
   for (const server of servers.splice(0)) server.stop(true);
   for (const place of places.splice(0)) rmSync(place, { recursive: true, force: true });
 });
@@ -810,6 +818,223 @@ test('a page built to take long is read in seconds', async () => {
     expect(performance.now() - started).toBeLessThan(4_000);
   }
 }, 40_000);
+
+test('a page with many brackets is read in seconds', async () => {
+  // > The reader keeps only the article, so the whole page comes back.
+  const article = `<article>${'<p>The oven was cold, so the cook went to the market and bought bread.</p>'.repeat(10)}</article>`;
+  const body = `${article}<div class="sidebar">${'[12.1,45.2],'.repeat(70_000)}</div>`;
+  const base = serve(
+    () =>
+      new Response(`<html><body>${body}</body></html>`, {
+        headers: { 'content-type': 'text/html' },
+      }),
+  );
+  const started = performance.now();
+  expect(await webTools(base)[1]!.invoke({ url: base }, context)).toContain('12.1,45.2');
+  expect(performance.now() - started).toBeLessThan(4_000);
+}, 40_000);
+
+test('a menu that would fill the first answer follows the text', async () => {
+  const menu = (count: number) =>
+    `<div class="menu">${Array.from({ length: count }, (_, at) => `<h3>Shelf ${at}</h3><ul><li><a href="/pot-${at}">Pot number ${at} with a lid and a long handle</a></li><li>${at}.1 no changes</li></ul>`).join('')}</div>`;
+  const manual = (length: number) =>
+    `<h2>Name</h2><p>stove - heats a pot</p><h2>Use</h2>${'<div><p>Put the pot on the stove, turn the knob to the right and wait until the soup boils.</p></div>'.repeat(length)}`;
+  const list = Array.from(
+    { length: 200 },
+    (_, at) => `<li><a href="/soup-${at}">Soup number ${at}</a></li>`,
+  ).join('');
+  const base = serve((request) => {
+    const page = new URL(request.url).pathname;
+    const body = {
+      ...{ '/long': menu(150) + manual(90), '/short': menu(20) + manual(3), '/list': list },
+      '/titled': `${menu(150)}<p><a href="/day">The soup of the day</a></p>${manual(90).replace(/^.*?<\/h2><div>/, '<div>')}`,
+    }[page];
+    return new Response(`<html><head><title>Stove</title></head><body>${body}</body></html>`, {
+      headers: { 'content-type': 'text/html' },
+    });
+  });
+  const tools = webTools(base);
+  const read = async (page: string) =>
+    (await tools[1]!.invoke({ url: `${base}/${page}` }, context)) as string;
+
+  const long = await read('long');
+  const offset = Number(
+    /^p1 began with many links\. They follow its text from offset (\d+)\.$/m.exec(long)?.[1],
+  );
+  expect(long).toMatch(/\n\n## Name\n\nstove - heats a pot/);
+  const links = (await tools[2]!.invoke({ id: 'p1', offset, limit: 50_000 }, context)) as string;
+  expect(links).toContain('## Links before the text\n\n### Shelf 0');
+  expect(links).toContain('Pot number 149');
+  expect(links).toContain('149.1 no changes');
+  expect(links).not.toContain('Put the pot on the stove');
+
+  // > A title that is a link stays with its text.
+  const titled = await read('titled');
+  expect(titled).toMatch(
+    /p2 began with many links\.[^]*\n\n\[The soup of the day\]\(\S+\)\n\nPut the pot on/,
+  );
+
+  // > A shorter menu leaves room for the text, and a list of links can be the content.
+  for (const page of ['short', 'list']) {
+    const answer = await read(page);
+    expect(answer).not.toContain('began with many links');
+    expect(answer).toMatch(/Pot number 0|Soup number 0/);
+  }
+});
+
+/** A web program that gets stuck, ends or takes its time when an address says so. It logs its calls. */
+function moodyProgram(healthy = () => true) {
+  const place = mkdtempSync(path.join(tmpdir(), 'pantry-test-'));
+  places.push(place);
+  const entrypoint = path.join(place, 'program.mjs');
+  const log = path.join(place, 'started');
+  const callLog = path.join(place, 'called');
+  writeFileSync(log, '');
+  writeFileSync(callLog, '');
+  writeFileSync(
+    entrypoint,
+    `import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
+const answer = (id, result) => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize')
+    answer(id, { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'kitchen', version: '1' } });
+  if (method === 'ping') answer(id, {});
+  if (method !== 'tools/call') return;
+  appendFileSync(${JSON.stringify(callLog)}, id + '\\n');
+  const { urls, includeContent } = params.arguments;
+  const found = ['https://example.org/good', 'https://example.org/stuck'];
+  const wanted = urls ?? (includeContent ? found : []);
+  if (wanted.some((url) => url.endsWith('slow'))) await new Promise((done) => setTimeout(done, 3000));
+  if (wanted.some((url) => url.endsWith('crash'))) process.exit(1);
+  while (wanted.some((url) => url.endsWith('stuck')));
+  const pages = wanted.map((url) => ({ url, title: 'Soup', content: 'The soup of ' + url }));
+  const queries = [{ query: 'soup', sources: found.map((url) => ({ title: 'Soup', url, snippet: '' })) }];
+  answer(id, { content: [], structuredContent: urls ? { pages } : { responseId: 'r1', queries, pages } });
+}).on('close', () => process.exit());`,
+  );
+  const started = () => readFileSync(log, 'utf8').trim().split('\n').map(Number);
+  const running = () =>
+    started().filter((pid) => {
+      try {
+        return pid && process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    });
+  programs.push(running);
+  const alive = () => running().length;
+  const called = () => readFileSync(callLog, 'utf8').length;
+  const tools = webTools(
+    serve(() => new Response('OK', { status: healthy() ? 200 : 503 })),
+    { launcher: { ...launcher, entrypoint }, patienceMs: 1000 },
+  );
+  return { entrypoint, tools, started, called, alive };
+}
+const held =
+  'could not be read: it held up or ended the program that turns pages into text. The mode raw returns its HTML.';
+
+test('a page that holds the web program up fails alone, and the next page is read', async () => {
+  const { tools, alive } = moodyProgram();
+  const urls = ['good', 'stuck', 'crash', 'fine'].map((page) => `https://example.org/${page}`);
+  const together = tools[1]!.invoke({ urls }, context);
+  // > A call that waits for the same program is read again too.
+  const beside = tools[1]!.invoke({ url: 'https://example.org/beside' }, context);
+  const answer = (await together) as string;
+  for (const page of ['good', 'fine'])
+    expect(answer).toContain(`The soup of https://example.org/${page}`);
+  for (const page of ['stuck', 'crash'])
+    expect(answer).toContain(`https://example.org/${page} ${held}`);
+  expect(await beside).toContain('The soup of https://example.org/beside');
+  expect(await tools[1]!.invoke({ url: 'https://example.org/next' }, context)).toContain('next');
+  for (let wait = 0; wait < 100 && alive() > 1; wait++) await Bun.sleep(100);
+  expect(alive()).toBe(1);
+}, 30_000);
+
+test('a page that was alone in the web program is not read a second time', async () => {
+  const { tools, started } = moodyProgram();
+  expect(await tools[1]!.invoke({ url: 'https://example.org/stuck' }, context)).toBe(
+    `https://example.org/stuck ${held}`,
+  );
+  expect(started()).toHaveLength(1);
+}, 30_000);
+
+test('a slow page keeps its program as long as that answers', async () => {
+  const { tools } = moodyProgram();
+  expect(await tools[1]!.invoke({ url: 'https://example.org/slow' }, context)).toContain(
+    'The soup of https://example.org/slow',
+  );
+}, 30_000);
+
+test('a search keeps its sources when one of their pages holds the program up', async () => {
+  const { tools } = moodyProgram();
+  const answer = (await tools[0]!.invoke(
+    { queries: ['soup'], includeContent: true },
+    context,
+  )) as string;
+  expect(answer).toContain('https://example.org/good');
+  expect(answer).toMatch(/Page: p\d+, 36 characters/);
+  expect(answer).toContain(`https://example.org/stuck ${held}`);
+}, 30_000);
+
+test('a search that waits while another page ends the program is asked again', async () => {
+  let healthy = true;
+  const { tools, called, alive } = moodyProgram(() => healthy);
+  // > The first search gives the program its settings, so that the next calls share it.
+  await tools[0]!.invoke({ queries: ['soup'] }, context);
+  healthy = false;
+  const before = called();
+  const stuck = tools[1]!.invoke({ url: 'https://example.org/stuck' }, context);
+  const search = tools[0]!.invoke({ queries: ['bread'] }, context);
+  while (called() === before) await Bun.sleep(20);
+  while (alive() > 0) await Bun.sleep(20);
+  healthy = true;
+  expect(await search).toContain('https://example.org/good');
+  expect(await stuck).toBe(`https://example.org/stuck ${held}`);
+}, 30_000);
+
+test('a program that is held up ends with the server', async () => {
+  const { entrypoint, called, alive } = moodyProgram();
+  const server = Bun.spawn({
+    cmd: [
+      process.execPath,
+      '-e',
+      `import { createWebReader } from ${JSON.stringify(path.join(import.meta.dir, '../src/web/reader.ts'))};
+const reader = createWebReader({ launcher: ${JSON.stringify({ ...launcher, entrypoint })}, browser: undefined });
+process.once('SIGTERM', () => process.exit(143));
+await reader.read(['https://example.org/stuck'], 'readable', '/home/cook/pantry', new AbortController().signal);`,
+    ],
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  while (!called()) await Bun.sleep(20);
+  expect(alive()).toBe(1);
+  server.kill('SIGTERM');
+  expect(await server.exited).toBe(143);
+  for (let wait = 0; wait < 100 && alive() > 0; wait++) await Bun.sleep(20);
+  expect(alive()).toBe(0);
+}, 30_000);
+
+test('a program that is held up ends after its caller gave up', async () => {
+  const { tools, called, alive } = moodyProgram();
+  const caller = new AbortController();
+  const given = tools[1]!.invoke(
+    { url: 'https://example.org/stuck' },
+    { ...context, signal: caller.signal },
+  );
+  const failure = given.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  // > Not after a fixed time, because a slow computer may not have started the program yet.
+  while (!called()) await Bun.sleep(20);
+  caller.abort();
+  expect(await failure).toBeDefined();
+  expect(alive()).toBe(1);
+  for (let wait = 0; wait < 100 && alive() > 0; wait++) await Bun.sleep(100);
+  expect(alive()).toBe(0);
+}, 30_000);
 
 test('an article comes back without the stories around it', async () => {
   const base = serve(() =>
