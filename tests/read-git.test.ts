@@ -54,8 +54,7 @@ test('settings that add a column or whole paths do not change what is read', asy
   git('config', 'grep.fullName', 'true');
   const trace = createCodeTraceTool(run, createColgrep(run, { cache: at('cache') }));
   expect(await trace.invoke({ names: ['heat'] }, { workspace: repo, signal })).toContain(
-    '
-1 | export const heat = () => 180;',
+    '1 | export const heat = () => 180;',
   );
 });
 
