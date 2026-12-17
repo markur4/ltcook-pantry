@@ -28,7 +28,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
-- `file_inspect` on a folder for secrets, such as `.aws`, no longer lists what the files in it declare. Their names are still shown.
+- `file_inspect` on a folder for secrets, such as `.aws`, no longer lists what the files in it declare. It only counts them.
 
 ## [0.44.2] - 2026-12-17
 

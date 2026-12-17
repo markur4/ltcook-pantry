@@ -39,10 +39,11 @@ command accepts any lowercase type, as `git_worktree_create` does.
 `tests/file-inspect-xml.test.ts` and `tests/inspect-matcher.ts`. Commit `b73350f` holds the
 unchanged copy, so `git diff b73350f -- src/files/inspect` shows every change since.
 The limits that the tool shares with it stand in `limits.ts`, which is new.
-`src/files/tool.ts`, and the files that were split off from it in 0.44.3, follow LTCook's `runtime/src/tools/inspect.ts`. Short paths, Markdown
-sections by heading, small files that come back whole, and the explanation of a path that
-leads nowhere come from the pantry's earlier `file_inspect`, which was new code in the
-versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect.ts`, and
+`src/files/tool.ts`, and the files that were split off from it in 0.44.3, follow LTCook's
+`runtime/src/tools/inspect.ts`. Short paths, Markdown sections by heading, small
+files that come back whole, and the explanation of a path that leads nowhere come from
+the pantry's earlier `file_inspect`, which was new code in the versions 0.11.0 to 0.18.0.
+Commit `da41d07` still holds it in `src/files/inspect.ts`, and
 `tests/file-inspect-tool.test.ts` continues its tests. JSONL is new.
 
 `src/code/` and `src/code-trace/` are new code for LTCook's Trace, Locate and outline, and for

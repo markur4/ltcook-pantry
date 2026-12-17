@@ -164,7 +164,7 @@ async function distance(
   if (!ahead) return `${name} is ${least}${plural(behind, 'commit')} behind ${toName}.`;
   if (!behind)
     return `${name} is ${plural(ahead, 'commit')} ahead of ${toName}${newer ? ' and behind it' : ''}.`;
-  return `${name} is ${plural(ahead, 'commit')} ahead of ${toName} and ${least}${behind} behind it.`;
+  return `${name} is ${plural(ahead, 'commit')} ahead of ${toName} and ${least}${behind.toLocaleString('en-US')} behind it.`;
 }
 
 // ===============================================================

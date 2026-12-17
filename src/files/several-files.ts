@@ -42,11 +42,13 @@ export async function exploreAll(
     answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
   // > What a short answer leaves over goes to the longer ones. Only those are read again.
   const lengths = answers.map(({ length }) => length);
-  for (const [at, room] of shareRoom(lengths, estimateCharacters(maxOutputTokens)).entries()) {
-    if (lengths[at]! <= room) continue;
+  for (const share of shareRoom(lengths, estimateCharacters(maxOutputTokens))) {
+    const { at, room, used } = share;
+    if (used <= room) continue;
     const request = requests[at]!;
-    const share = Math.floor((room - headOf(request).length) / estimateCharacters(1));
-    answers[at] = await read(request, Math.max(LEAST_TOKENS, share));
+    const tokens = Math.floor((room - headOf(request).length) / estimateCharacters(1));
+    answers[at] = await read(request, Math.max(LEAST_TOKENS, tokens));
+    share.used = answers[at]!.length;
   }
   return answers.join('\n\n');
 }

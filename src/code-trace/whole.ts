@@ -479,8 +479,9 @@ const isInside = ({ file, block }: Part, outer: Part) =>
   outer.block.end - outer.block.start < SHOWN_CLASS;
 
 /** Short code stays whole, and only long code gives way. */
-const shares = (sizes: readonly number[]): number[] =>
-  shareRoom(
-    sizes.map((size) => (size > HUGE ? PASSAGES : size)),
-    CODE,
-  );
+function shares(sizes: readonly number[]): number[] {
+  const given = sizes.map((size) => (size > HUGE ? PASSAGES : size));
+  for (const share of shareRoom(given, CODE))
+    given[share.at] = share.used = Math.min(share.used, share.room);
+  return given;
+}

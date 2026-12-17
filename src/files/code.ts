@@ -61,10 +61,15 @@ export function aboutCode(file: string, text: string, part: Part, most: number):
 
 /** Each part whole, or as much of it as its share of the space holds. */
 function shared(parts: readonly ((room: number) => string)[], most: number): string[] {
-  const whole = parts.map((part) => part(Infinity));
-  const lengths = whole.map((text) => text.length + 2); // < With the empty line behind it.
-  const rooms = shareRoom(lengths, most);
-  return whole.map((text, at) => (lengths[at]! > rooms[at]! ? parts[at]!(rooms[at]!) : text));
+  const texts = parts.map((part) => part(Infinity));
+  const lengthOf = (text: string) => text.length + 2; // < With the empty line behind it.
+  for (const share of shareRoom(texts.map(lengthOf), most)) {
+    const { at, room, used } = share;
+    if (used <= room) continue;
+    texts[at] = parts[at]!(room);
+    share.used = lengthOf(texts[at]!);
+  }
+  return texts;
 }
 
 /** A text with line numbers: whole, some of its lines, or its length and its beginning. */

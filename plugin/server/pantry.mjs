@@ -43029,15 +43029,14 @@ var plural = (count, noun) => `${count.toLocaleString("en-US")} ${noun}${count =
 // src/code/outline.ts
 var LONG_VALUE = 4;
 var spanOf = ({ start, end }) => start === end ? `${start}` : `${start}-${end}`;
-function shareRoom(lengths, room) {
-  const given = lengths.map(() => 0);
+function* shareRoom(lengths, room) {
   let left = room;
   const shortestFirst = lengths.map((_, at) => at).sort((a, b) => lengths[a] - lengths[b]);
-  shortestFirst.forEach((at, turn) => {
-    given[at] = Math.min(lengths[at], Math.floor(left / (lengths.length - turn)));
-    left -= given[at];
-  });
-  return given;
+  for (const [turn, at] of shortestFirst.entries()) {
+    const share = { at, room: Math.floor(left / (lengths.length - turn)), used: lengths[at] };
+    yield share;
+    left -= share.used;
+  }
 }
 var linesIn = (text) => text.split(`
 `).length - (text.endsWith(`
@@ -45071,7 +45070,12 @@ var placeOf = ({ file, block }) => `${file}:${block.start}`;
 var isFile2 = ({ file, block }) => block.name === file;
 var contains = (outer, inner) => outer.start <= inner.start && outer.end >= inner.end;
 var isInside = ({ file, block }, outer) => outer.file === file && outer.block !== block && contains(outer.block, block) && outer.block.end - outer.block.start < SHOWN_CLASS;
-var shares = (sizes) => shareRoom(sizes.map((size) => size > HUGE ? PASSAGES : size), CODE);
+function shares(sizes) {
+  const given = sizes.map((size) => size > HUGE ? PASSAGES : size);
+  for (const share of shareRoom(given, CODE))
+    given[share.at] = share.used = Math.min(share.used, share.room);
+  return given;
+}
 
 // src/code-trace/trace.ts
 var LISTS = 9000;
@@ -46809,10 +46813,16 @@ function aboutCode(file, text, part, most) {
 `);
 }
 function shared(parts, most) {
-  const whole = parts.map((part) => part(Infinity));
-  const lengths = whole.map((text) => text.length + 2);
-  const rooms = shareRoom(lengths, most);
-  return whole.map((text, at) => lengths[at] > rooms[at] ? parts[at](rooms[at]) : text);
+  const texts = parts.map((part) => part(Infinity));
+  const lengthOf = (text) => text.length + 2;
+  for (const share of shareRoom(texts.map(lengthOf), most)) {
+    const { at, room, used } = share;
+    if (used <= room)
+      continue;
+    texts[at] = parts[at](room);
+    share.used = lengthOf(texts[at]);
+  }
+  return texts;
 }
 function openText(file, text, most, lines) {
   const last = linesIn(text);
@@ -48804,12 +48814,14 @@ async function exploreAll(explorer, entries, { maxOutputTokens = SEVERAL_TOKENS,
   for (const request of requests)
     answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
   const lengths = answers.map(({ length }) => length);
-  for (const [at, room] of shareRoom(lengths, estimateCharacters(maxOutputTokens)).entries()) {
-    if (lengths[at] <= room)
+  for (const share of shareRoom(lengths, estimateCharacters(maxOutputTokens))) {
+    const { at, room, used } = share;
+    if (used <= room)
       continue;
     const request = requests[at];
-    const share = Math.floor((room - headOf(request).length) / estimateCharacters(1));
-    answers[at] = await read(request, Math.max(LEAST_TOKENS, share));
+    const tokens = Math.floor((room - headOf(request).length) / estimateCharacters(1));
+    answers[at] = await read(request, Math.max(LEAST_TOKENS, tokens));
+    share.used = answers[at].length;
   }
   return answers.join(`
 
@@ -51894,7 +51906,7 @@ async function distance(checkout, name, from, to, toName = to, newer = false) {
     return `${name} is ${least}${plural(behind, "commit")} behind ${toName}.`;
   if (!behind)
     return `${name} is ${plural(ahead, "commit")} ahead of ${toName}${newer ? " and behind it" : ""}.`;
-  return `${name} is ${plural(ahead, "commit")} ahead of ${toName} and ${least}${behind} behind it.`;
+  return `${name} is ${plural(ahead, "commit")} ahead of ${toName} and ${least}${behind.toLocaleString("en-US")} behind it.`;
 }
 async function worktreeLines(checkout, now, here) {
   const listed = (await checkout.worktrees()).filter(({ commit }) => commit !== undefined);
