@@ -1,0 +1,404 @@
+import { Database } from 'bun:sqlite';
+import { afterAll, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { createFileInspectTool } from '../src/files/tool.js';
+import {
+  jpegOf,
+  pdfOf,
+  pngOf,
+  safetensorsOf,
+  slidesOf,
+  tarOf,
+  wordOf,
+  workbookOf,
+  zipOf,
+} from './binary-files.js';
+
+const workspace = mkdtempSync(path.join(tmpdir(), 'pantry-binary-'));
+afterAll(() => rmSync(workspace, { recursive: true, force: true }));
+const tool = createFileInspectTool({ node: Bun.which('node')! });
+
+const save = (file: string, bytes: Buffer | string) =>
+  writeFileSync(path.join(workspace, file), bytes);
+/** Answers are read loosely, because their shape is what is tested. */
+const ask = (file: string | string[], request: object = {}): Promise<any> =>
+  tool.invoke({ file, ...request }, { workspace, signal: new AbortController().signal });
+
+// -- Excel
+
+const cell = (place: string, value: string | number, more = '') =>
+  typeof value === 'number'
+    ? `<c r="${place}"${more}><v>${value}</v></c>`
+    : `<c r="${place}" t="inlineStr"><is><t>${value}</t></is></c>`;
+const row = (number: number, ...cells: string[]) => `<row r="${number}">${cells.join('')}</row>`;
+
+const orders = workbookOf(
+  {
+    'Open orders': [
+      row(1, cell('A1', 'Dish'), cell('B1', 'Price'), cell('C1', 'Served'), cell('D1', 'Price')),
+      row(2, '<c r="A2" t="s"><v>0</v></c>', cell('B2', 4.5), cell('C2', 45_000, ' s="1"')),
+      row(
+        4,
+        cell('A4', 'bread'),
+        '<c r="B4"><f>B2*2</f><v>9</v></c>',
+        cell('C4', 45_000.75, ' s="3"'),
+        '<c r="D4"><f>SUM(B2:B4)</f></c>',
+      ),
+      row(5, cell('A5', 'salad'), '<c r="B5" t="b"><v>1</v></c>', cell('D5', 12, ' s="2"')),
+    ].join(''),
+    Notes: row(1, cell('A1', 7), cell('AB1', 8)),
+  },
+  ['<r><t>sou</t></r><r><t>p</t></r><rPh><t>spoken</t></rPh>'],
+);
+save('orders.xlsx', orders);
+
+test('a workbook shows its sheets and columns, and a sheet its rows', async () => {
+  const about = await ask('orders.xlsx');
+  expect(about).toContain('orders.xlsx: Excel workbook, 2 sheets');
+  expect(about).toContain('Sheet "Open orders": 3 rows, 4 columns, 2 formulas, names in row 1');
+  expect(about).toContain('  A "Dish": 3 filled, 3 different, such as soup');
+  expect(about).toContain('Sheet "Notes": 1 row, 2 columns, no row with names');
+  // > Dates are only a style in Excel, and a formula that no program has calculated has no value.
+  expect(await ask('orders.xlsx:Open orders')).toBe(
+    [
+      'orders.xlsx: Open orders: 3 rows',
+      '["_row","Dish","Price","Served","Price (D)"]',
+      '[2,"soup",4.5,"2023-03-15",null]',
+      '[4,"bread",9,"2023-03-15T18:00:00","=SUM(B2:B4)"]',
+      '[5,"salad",1,null,12]',
+    ].join('\n'),
+  );
+  expect(await ask('orders.xlsx:Notes')).toContain('["_row","A","AB"]\n[1,7,8]');
+  const headless = await ask('orders.xlsx:Open orders', { options: { header: false } });
+  expect(headless).toContain('["_row","A","B","C","D"]\n[1,"Dish"');
+});
+
+test('SQL filters and counts the rows of a sheet', async () => {
+  const [, example] = /in `paths`, such as (\[.*?\])\./.exec(await ask('orders.xlsx'))!;
+  expect(await ask('orders.xlsx', { paths: JSON.parse(example!) })).toContain('1 row\n');
+  const count =
+    'select count(*) as dishes from "open orders" where price > 4 and dish <> \'bread\'';
+  for (const [file, request] of [
+    [`orders.xlsx:${count}`, {}],
+    ['orders.xlsx', { paths: [count], mode: 'select' }],
+    ['orders.xlsx:Open orders', { paths: [count] }],
+  ] as const)
+    expect(await ask(file, request)).toBe('orders.xlsx: Result: 1 row\n["dishes"]\n[1]');
+  expect(await ask('orders.xlsx:select * from Lunch')).toContain(
+    'no such table: Lunch. Its sheets are "Open orders", "Notes"',
+  );
+  expect(await ask('orders.xlsx:select Order from Notes')).toContain('needs double quotes');
+  expect(await ask('orders.xlsx', { paths: [count], fields: ['Dish'] })).toContain(
+    'fields cannot be used here',
+  );
+});
+
+test('the modes for data work on the rows of a sheet too', async () => {
+  const answer = await ask('orders.xlsx', {
+    mode: 'select',
+    paths: ["$['Open orders'].rows[?(@.Dish == 'soup')]"],
+    fields: ['_row', 'Price'],
+  });
+  expect(answer).toMatchObject({ totalMatches: 1, entries: [{ row: [2, 4.5] }] });
+  // > The lines of the text in between mean nothing to an agent.
+  expect(JSON.stringify(answer)).not.toContain('Line');
+  const profile = { mode: 'profile', fields: ['Dish'] };
+  for (const request of [profile, { ...profile, paths: ["$['Open orders'].rows"] }])
+    expect(await ask('orders.xlsx:Open orders', request)).toMatchObject({
+      entries: [{ profile: { fields: [{ path: "$['Open orders']['rows'][*]['Dish']" }] } }],
+    });
+  expect(
+    await ask('orders.xlsx', {
+      mode: 'select',
+      paths: ["$['Open orders'].rows[?(@.Dish == 'soup' && @.Price > 1)]"],
+    }),
+  ).toContain('with SQL');
+  // > Each row is complete, so a match brings no other rows along.
+  const found = await ask('orders.xlsx?sou.|9');
+  expect(found).toContain('"Dish":"bread"');
+  expect(found).not.toContain('salad');
+});
+
+// -- SQLite
+
+test('a database shows its tables, answers a select, and is never written to', async () => {
+  const database = new Database(path.join(workspace, 'cook.sqlite'));
+  database.run('create table orders (id integer primary key, dish text, photo blob)');
+  database.run(
+    "insert into orders values (9007199254740993, 'soup', x'0102'), (2, 'bread', null), (3, 'salad', null)",
+  );
+  database.run('create view warm as select dish from orders where id > 3');
+  database.close();
+
+  expect(await ask('cook.sqlite')).toContain(
+    'table orders: 3 rows (id INTEGER key, dish TEXT, photo BLOB)',
+  );
+  expect(await ask('cook.sqlite:warm')).toBe('cook.sqlite: warm: 1 row\n["dish"]\n["soup"]');
+  const rows = await ask('cook.sqlite:select id, photo from orders order by id desc', { limit: 1 });
+  expect(rows).toContain('["id","photo"]\n[9007199254740993,"<2 bytes>"]');
+  expect(rows).toContain('there are more');
+  for (const statement of [
+    'delete from orders',
+    'with old as (select 1) delete from orders',
+    "select load_extension('x')",
+    'select nothing from orders',
+  ])
+    expect(await ask('cook.sqlite', { paths: [statement] })).toMatch(
+      /begins with select|SQLite says/,
+    );
+  expect(await ask('cook.sqlite', { match: 'soup' })).toContain('Ask with a `select` statement');
+  expect(await ask('cook.sqlite:orders')).toContain('orders: 3 rows');
+});
+
+test('rows that another program has just written are included', async () => {
+  const database = new Database(path.join(workspace, 'busy.sqlite'));
+  database.run('pragma journal_mode = wal');
+  database.run('create table dishes (name text)');
+  database.run("insert into dishes values ('stew')");
+  try {
+    expect(await ask('busy.sqlite:dishes')).toContain('["stew"]');
+  } finally {
+    database.close();
+  }
+});
+
+test('a database in the middle of a change says so', async () => {
+  const database = new Database(path.join(workspace, 'half.sqlite'));
+  database.run('pragma cache_size = 1');
+  database.run('create table dishes (name text)');
+  database.run('begin');
+  const insert = database.prepare('insert into dishes values (?)');
+  for (let count = 0; count < 2_000; count++) insert.run(`stew ${count}`.padEnd(100));
+  // > A program that was stopped here leaves both files behind.
+  for (const end of ['', '-journal'])
+    copyFileSync(
+      path.join(workspace, `half.sqlite${end}`),
+      path.join(workspace, `stopped.sqlite${end}`),
+    );
+  try {
+    expect(await ask('stopped.sqlite')).toContain('half of a change may be included');
+  } finally {
+    database.run('rollback');
+    database.close();
+  }
+  expect(await ask('half.sqlite')).not.toContain('half of a change');
+  expect(await ask('half.sqlite:dishes')).toContain('dishes: 0 rows');
+});
+
+// -- Images
+
+test('an image shows its size, its checksum and what programs wrote into it', async () => {
+  const graph = {
+    '3': { class_type: 'Oven', inputs: { heat: 180, dough: ['4', 0] } },
+    '4': { class_type: 'Bowl', inputs: { text: 'flour and water' } },
+  };
+  const png = pngOf(640, 480, { prompt: JSON.stringify(graph), Software: 'Kitchen camera' });
+  save('bread.png', png);
+  const about = await ask('bread.png');
+  expect(about).toContain('PNG image, 640 × 480 pixels');
+  expect(about).toContain(createHash('sha256').update(png).digest('hex'));
+  expect(about).toContain('flour and water');
+  expect(about).toContain('Kitchen camera');
+  expect(await ask('bread.png:text.prompt["3"].inputs.heat')).toMatchObject({
+    entries: [{ value: 180 }],
+  });
+
+  save('photo.jpg', jpegOf(300, 200, 'Pinhole'));
+  const photo = await ask('photo.jpg');
+  expect(photo).toContain('JPEG image, 300 × 200 pixels');
+  expect(photo).toContain('Pinhole');
+});
+
+// -- Word, PowerPoint and PDF
+
+const paragraph = (text: string, format = '') =>
+  `<w:p><w:pPr>${format}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+
+test('a Word document reads as Markdown', async () => {
+  const item = (level: number) =>
+    `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="1"/></w:numPr>`;
+  const body = [
+    paragraph('Soup', '<w:pStyle w:val="berschrift1"/>'),
+    paragraph('Chop', item(0)),
+    paragraph('onions', item(1)),
+    paragraph('Boil', item(0)),
+    '<w:p><w:r><w:t>Serve </w:t></w:r><w:ins><w:r><w:t>hot</w:t></w:r></w:ins>',
+    '<w:del><w:r><w:delText>cold</w:delText></w:r></w:del>',
+    '<w:r><w:footnoteReference w:id="2"/></w:r>',
+    '<w:hyperlink r:id="page"><w:r><w:t>recipe</w:t></w:r></w:hyperlink></w:p>',
+    paragraph('Bread', '<w:pStyle w:val="Kapitel"/>'),
+    `<w:tbl><w:tr><w:tc>${paragraph('Flour')}</w:tc><w:tc>${paragraph('500 g')}</w:tc></w:tr></w:tbl>`,
+    paragraph('# no heading'),
+  ].join('');
+  const comments = `<w:comment w:id="0" w:author="A cook">${paragraph('More salt?')}</w:comment>`;
+  const footnotes = `<w:footnote w:id="-1" w:type="separator"/><w:footnote w:id="2">${paragraph('With a lid')}</w:footnote>`;
+  save('recipe.docx', wordOf(body, { comments, footnotes }));
+  const text: string = await ask('recipe.docx');
+  expect(text).toContain('1 table, 0 images, 1 comment, 2 tracked changes, shown as accepted');
+  const lines = text.split('\n').map((line) => line.replace(/^\s*\d+ \| /, ''));
+  for (const line of [
+    '# Soup',
+    '1. Chop',
+    '   - onions',
+    '2. Boil',
+    'Serve hot[^2][recipe](https://example.org/soup)',
+    '# Bread',
+    '| Flour | 500 g |',
+    '\\# no heading',
+    '[^2]: With a lid',
+    '- A cook: More salt?',
+  ])
+    expect(lines).toContain(line);
+  expect(text).not.toContain('cold');
+  expect(await ask('recipe.docx#Bread')).toMatchObject({
+    entries: [{ value: expect.stringContaining('500 g') }],
+  });
+});
+
+test('a presentation reads as one section for each slide, in the order they are shown', async () => {
+  const shape = (text: string, kind = '', level = 0) =>
+    `<p:sp>${kind && `<p:nvPr><p:ph type="${kind}"/></p:nvPr>`}<a:p><a:pPr lvl="${level}"/><a:r><a:t>${text}</a:t></a:r></a:p></p:sp>`;
+  save(
+    'menu.pptx',
+    slidesOf([
+      { body: shape('Starters', 'ctrTitle') + shape('soup') + shape('1', 'sldNum') },
+      { body: shape('Mains', 'title') + shape('stew', '', 1), notes: 'Praise the stew' },
+    ]),
+  );
+  const text = await ask('menu.pptx');
+  expect(text).toMatch(
+    /2 slides.*# Slide 1: Starters.*- soup.*# Slide 2: Mains.* {3}- stew.*Notes:.*Praise the stew/s,
+  );
+  expect(text).not.toContain('- 1\n');
+});
+
+test('a PDF file reads as Markdown with a section for each page', async () => {
+  const pages = ['Soup', 'Bread'].map((title) => ({
+    title,
+    text: `How to make ${title.toLowerCase()} with a little salt and a lot of patience`,
+  }));
+  save('manual.pdf', pdfOf(pages));
+  const text = await ask('manual.pdf');
+  expect(text).toContain('PDF file, 2 pages, 0 images');
+  expect(text).toContain('title: Kitchen manual, author: A cook');
+  expect(text).toMatch(/# Page 1.*## Soup.*How to make soup.*# Page 2.*## Bread/s);
+  expect(await ask('manual.pdf:Page 2')).toMatchObject({
+    entries: [{ value: expect.stringContaining('How to make bread') }],
+  });
+  expect(await ask('manual.pdf?patience')).toContain('2 lines match');
+  expect(await ask('manual.pdf', { question: 'how do I make bread' })).toContain('Page 2 > Bread');
+
+  save('scan.pdf', pdfOf([{ title: '', text: '' }]));
+  expect(await ask('scan.pdf')).toContain('its pages are probably pictures');
+});
+
+// -- Archives and weights
+
+test('an archive works like a folder, also for a file of another kind inside', async () => {
+  const code = 'def bake(bread):\n    return bread\n\n\ndef boil(soup):\n    return soup\n';
+  const deep = `${'deep/'.repeat(25)}note.txt`;
+  const contents = {
+    'kitchen/oven.py': code,
+    'kitchen/photo.png': pngOf(8, 4),
+    'kitchen-1.0.dist-info/METADATA': 'Name: kitchen\nVersion: 1.0\n',
+    [deep]: 'salt\n',
+  };
+  for (const [file, bytes] of [
+    ['kitchen.whl', zipOf(contents)],
+    ['kitchen.tar', tarOf(contents)],
+    ['kitchen.tgz', gzipSync(tarOf(contents))],
+  ] as const) {
+    save(file, bytes);
+    const list = await ask(file);
+    expect(list).toContain('4 files');
+    expect(list).toContain(`kitchen/oven.py ${code.length}`);
+    expect(list).toContain(`${deep} 5`);
+    expect(await ask(file, { paths: ['kitchen/**'] })).not.toContain('METADATA');
+    expect(await ask(`${file}:METADATA`)).toContain('Version: 1.0');
+    const boil = await ask(`${file}:kitchen/oven.py:boil`);
+    expect(boil).toContain('def boil(soup)');
+    expect(boil).not.toContain('bake');
+    expect(await ask(`${file}?return soup`)).toContain(`${file}:kitchen/oven.py:5-6 boil`);
+    expect(await ask(`${file}:kitchen/photo.png`)).toContain('PNG image, 8 × 4 pixels');
+    expect(await ask(`${file}:menu.py`)).toContain('holds no file "menu.py"');
+    expect(await ask(file, { question: 'how does it boil soup' })).toContain('def boil(soup)');
+  }
+  save('data.zip', zipOf({ 'menu.json': '{"dishes":{"soup":4}}', 'orders.xlsx': orders }));
+  expect(await ask('data.zip:menu.json:dishes.soup')).toMatchObject({ entries: [{ value: 4 }] });
+  expect(await ask('data.zip:menu.json', { paths: ['dishes.soup'] })).toMatchObject({
+    entries: [{ value: 4 }],
+  });
+  expect(await ask('data.zip:orders.xlsx', { paths: ['Notes'] })).toContain('[1,7,8]');
+  save('notes.json.gz', gzipSync('{"salt":"sea"}'));
+  expect(await ask('notes.json.gz:salt')).toMatchObject({ entries: [{ value: 'sea' }] });
+});
+
+test('only the header of a weights file is read', async () => {
+  const tensor = (shape: number[]) => ({ dtype: 'F16', shape, data_offsets: [0, 8] });
+  save(
+    'oven.safetensors',
+    safetensorsOf({
+      __metadata__: { steps: '300' },
+      'layers.0.weight': tensor([4, 8]),
+      'layers.1.weight': tensor([4, 8]),
+      'head.bias': tensor([8]),
+    }),
+  );
+  const about = await ask('oven.safetensors');
+  expect(about).toContain('3 tensors with 72 values, F16 ×3');
+  expect(about).toContain('steps: 300');
+  expect(about).toContain('layers.*.weight F16 ×2: [4, 8]');
+  expect(about).toContain('head.bias F16 [8]');
+});
+
+// -- Files that cannot be read
+
+test('a damaged, protected or unknown file is an answer', async () => {
+  save('cut.xlsx', orders.subarray(0, 300));
+  expect(await ask('cut.xlsx')).toContain('not a complete ZIP file');
+  save('cut.png', pngOf(8, 4).subarray(0, 20));
+  expect(await ask('cut.png')).toStartWith('cut.png: ');
+  save('cut.pdf', '%PDF-1.4\nnothing');
+  expect(await ask('cut.pdf')).toStartWith('cut.pdf: ');
+  save('cut.sqlite', 'SQLite format 3\0broken');
+  expect(await ask('cut.sqlite')).toContain('SQLite says');
+  save('cut.tgz', gzipSync(tarOf({ 'a.txt': 'salt' })).subarray(0, 40));
+  expect(await ask('cut.tgz')).toContain('gzip');
+  save('locked.zip', zipOf({ 'a.txt': 'salt' }, { isEncrypted: true }));
+  expect(await ask('locked.zip:a.txt')).toContain('protected with a password');
+  save('huge.safetensors', Buffer.from([255, 255, 255, 255, 255, 0, 0, 0, 123]));
+  expect(await ask('huge.safetensors')).toContain('not a complete safetensors file');
+  save('thing.bin', Buffer.from([1, 2, 0, 3]));
+  expect(await ask('thing.bin')).toMatch(/thing\.bin is not a text file\. It has 4 bytes.*sha256/);
+});
+
+test('a file that unpacks to far more than it seems is refused', async () => {
+  const bomb = zipOf({ 'a.txt': Buffer.alloc(60 * 1024 * 1024) });
+  expect(bomb.length).toBeLessThan(1024 * 1024);
+  save('bomb.zip', bomb);
+  expect(await ask('bomb.zip:a.txt')).toContain('too large');
+  // > An entry can also state a smaller size than it has.
+  const lie = zipOf({ 'a.txt': Buffer.alloc(1_000_000) });
+  lie.writeUInt32LE(10, lie.indexOf('PK\x01\x02') + 24);
+  save('lie.zip', lie);
+  expect(await ask('lie.zip:a.txt')).toContain('not a complete ZIP file');
+});
+
+test('a table answers a question with what it holds, and many calls at once wait', async () => {
+  const question = 'which dish costs most';
+  expect(await ask('orders.xlsx', { question })).toContain('Sheet "Open orders": 3 rows');
+  const answers = await Promise.all(Array.from({ length: 9 }, () => ask('orders.xlsx:Notes')));
+  for (const answer of answers) expect(answer).toContain('[1,7,8]');
+});
+
+test('several files of different kinds are answered in one call', async () => {
+  save('a.png', pngOf(2, 2));
+  save('a.json', '{"salt":1}');
+  save('recipe.txt', 'stir\n');
+  const answer = await ask(['a.png', 'a.json', 'recipe.txt', 'orders.xlsx:Notes']);
+  expect(answer).toMatch(/2 × 2 pixels.*"salt":1.*stir.*\[1,7,8\]/s);
+});

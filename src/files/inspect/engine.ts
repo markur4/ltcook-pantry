@@ -155,6 +155,12 @@ type Match = { node: InspectNode; path: string; selector: string; document?: num
 type Work = { remaining: number; complete: boolean };
 type SummaryWork = { remaining: number; sampled: boolean; omitted: boolean; values: boolean };
 
+/** The whole path of a field that was named in the short way, such as `owner.id`. */
+function pathAfter(path: string, step: SingularStep): string {
+  if (step.kind === 'member') return inspectMemberPath(path, step.key);
+  return `${path}[${step.kind === 'index' ? step.index : '*'}]`;
+}
+
 function reusable(path: string): boolean {
   if (path.length > MAX_INSPECT_SELECTOR_LENGTH) return false;
   try {
@@ -943,7 +949,11 @@ export function inspectDocuments(
       const profilePath = csvOverview ? boundedMember(path, 'rows') : path;
       const fieldBase = rows.kind === 'array' ? profilePath + '[*]' : profilePath;
       const profiledFields = profile.fields.map((field) => {
-        const fieldPath = fieldBase + field.selector.slice(1);
+        const steps = parseInspectField(field.selector);
+        const isShort = !field.selector.startsWith('$') || field.selector === '$';
+        const fieldPath = isShort
+          ? steps.reduce(pathAfter, fieldBase)
+          : fieldBase + field.selector.slice(1);
         return { ...field, ...(reusable(fieldPath) ? { path: fieldPath } : {}) };
       });
       for (let size = profiledFields.length; size >= 0; size--) {
