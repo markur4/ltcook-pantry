@@ -332,7 +332,10 @@ export class KeptFile implements FileSource {
       );
     const bytes = Buffer.from(await (this.text ??= this.git.text(this.object)));
     // > A byte that is no UTF-8 becomes a longer sign on the way here.
-    if (bytes.length !== size) throw new Refusal(`${this.file} is not UTF-8 text.`);
+    if (bytes.length !== size)
+      throw new Refusal(
+        `${this.file} is not UTF-8 text. A binary file is read only from the disk, and not from a commit.`,
+      );
     checkText(this.file, bytes);
     return { bytes, size, stamp: id };
   }

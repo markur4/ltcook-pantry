@@ -72,7 +72,7 @@ test('a small file comes back whole, and a large one as an overview', async () =
   expect(JSON.stringify(shape)).not.toContain('"value"');
   // > A file that no parser knows opens as text, and anything else says that it is none.
   expect(await inspect('notes.txt', 'salt\n'.repeat(9_000))).toContain('give options.format');
-  expect(await inspect('picture.bin', '\0'.repeat(50))).toBe('picture.bin is not a text file.');
+  expect(await inspect('picture.bin', '\0'.repeat(50))).toContain('is not a text file.');
 });
 
 test('a short path reads one value, by key, by quoted key and by a field of a list item', async () => {

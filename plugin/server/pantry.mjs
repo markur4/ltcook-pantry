@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.40.1",
+  version: "0.41.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -29954,6 +29954,7 @@ var package_default = {
     saxes: "6.0.0",
     "toml-eslint-parser": "1.0.3",
     typebox: "1.3.27",
+    unpdf: "1.9.1",
     yaml: "2.9.1",
     zod: "4.6.7"
   },
@@ -43242,6 +43243,7 @@ function aroundLine(file, line, most) {
 var LONGEST3 = 60;
 var NEAR = 4;
 var WIDEST = 240;
+var isProse2 = (source) => source.isDocument || isDocument2(source.file);
 function linesOf2(text) {
   const lines = text.split(/\r?\n/);
   if (text.endsWith(`
@@ -43393,7 +43395,10 @@ function numbersOnly(title, files, isOnly, most) {
   ].join(`
 `);
 }
-function regionsOf({ file, code }, lines) {
+function regionsOf(source, lines) {
+  const { code } = source;
+  if (source.isRows)
+    return (line) => ({ start: line, end: line, title: "" });
   if (code) {
     const around = byIndent(lines);
     return (line) => {
@@ -43404,7 +43409,25 @@ function regionsOf({ file, code }, lines) {
       return { start, end: Math.min(end, lines.length), title: path };
     };
   }
-  return isDocument2(file) ? bySection(lines) : byIndent(lines);
+  if (!isProse2(source))
+    return byIndent(lines);
+  const regionOf = bySection(lines);
+  if (!source.isDocument)
+    return regionOf;
+  const withPage = pagesIn(lines);
+  return (line) => {
+    const region = regionOf(line);
+    return { ...region, title: withPage(region.start, region.title) };
+  };
+}
+function pagesIn(lines) {
+  const pages = lines.flatMap((text, at) => text.startsWith("# ") ? [{ line: at + 1, title: text.slice(2) }] : []);
+  return (line, title) => {
+    const page = pages.findLast((each) => each.line <= line)?.title;
+    if (!page || page === title)
+      return title;
+    return title ? `${page} > ${title}` : page;
+  };
 }
 function bySection(lines) {
   const starts = [{ line: 1, title: "" }];
@@ -43467,10 +43490,17 @@ var MOST_PARTS = 8;
 var MOST_NAMED = 12;
 var WORST = 0.5;
 var MOST_LINES = 80;
+function withPages({ isDocument }, lines, pieces) {
+  if (!isDocument)
+    return pieces;
+  const withPage = pagesIn(lines);
+  return pieces.map((piece) => ({ ...piece, name: withPage(piece.line, piece.name ?? "") }));
+}
 function partsFor(sources, question, most) {
-  const pieces = sources.flatMap(({ file, text, code }) => {
+  const pieces = sources.flatMap((source) => {
+    const { file, text, code } = source;
     const lines = linesOf2(text);
-    return code?.read === "parsed" ? piecesOfCode(file, lines, code) : piecesOf(file, lines, isDocument2(file));
+    return code?.read === "parsed" ? piecesOfCode(file, lines, code) : withPages(source, lines, piecesOf(file, lines, isProse2(source)));
   });
   const ranked = new KeywordIndex(pieces).scored(question);
   const first = new Set;
@@ -46559,28 +46589,103 @@ function merged(data, left) {
 }
 
 // src/files/tool.ts
-import { execFile } from "node:child_process";
-import { createHash as createHash2, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync as existsSync4 } from "node:fs";
+import { createHash as createHash3, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { stat as stat2 } from "node:fs/promises";
 import { totalmem } from "node:os";
-import path9 from "node:path";
+import path10 from "node:path";
+
+// src/files/binary/kinds.ts
+var isStatement = (path) => /^\s*(?:select|with)\b/i.test(path);
+var START = 512;
+function binaryKind(file, start) {
+  const text = start.toString("latin1");
+  if (text.startsWith(`PNG\r
+`) || text.startsWith("ÿØÿ"))
+    return "image";
+  if (/^GIF8[79]a/.test(text) || /^RIFF[\s\S]{4}WEBP/.test(text))
+    return "image";
+  if (text.startsWith("%PDF-"))
+    return "pdf";
+  if (text.startsWith("SQLite format 3\x00"))
+    return "sqlite";
+  if (text.startsWith("PK\x03\x04") || text.startsWith("PK\x05\x06"))
+    return "zip";
+  if (text.startsWith("\x1F"))
+    return "gzip";
+  if (text.slice(257, 262) === "ustar")
+    return "tar";
+  const isPointer = text.startsWith("version https://");
+  if (/\.safetensors$/i.test(file) && !isPointer || text[8] === "{" && text.slice(4, 8) === "\x00\x00\x00\x00")
+    return "safetensors";
+  return;
+}
+
+// src/files/binary/converted.ts
+import { createHash as createHash2 } from "node:crypto";
+var UNITS = ["KB", "MB", "GB", "TB"];
+function sizeText(bytes, isExact = true) {
+  const exact = `${bytes.toLocaleString("en-US")} bytes`;
+  if (bytes < 1000)
+    return exact;
+  const power = Math.min(UNITS.length, Math.floor(Math.log10(bytes) / 3));
+  const short = `${(bytes / 1000 ** power).toFixed(1)} ${UNITS[power - 1]}`;
+  return isExact ? `${short} (${exact})` : short;
+}
+var checksum = (bytes) => `sha256: ${createHash2("sha256").update(bytes).digest("hex")}`;
+
+// src/files/binary/safetensors.ts
+var LONGEST_HEADER = 100 * 1024 * 1024;
+
+// src/files/program.ts
+import { execFile } from "node:child_process";
+import { existsSync as existsSync4 } from "node:fs";
+import path8 from "node:path";
 import { fileURLToPath } from "node:url";
+function packagedProgram(name) {
+  return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync4(file));
+}
+function runProgram(node, program, request, bytes, { megabytes, seconds, output }, signal) {
+  return new Promise((resolve) => {
+    const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", program], {
+      cwd: path8.dirname(program),
+      env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
+      timeout: seconds * 1000,
+      maxBuffer: output,
+      killSignal: "SIGKILL",
+      windowsHide: true,
+      signal
+    }, (error, stdout) => {
+      if (error)
+        return resolve(undefined);
+      try {
+        resolve(JSON.parse(stdout));
+      } catch {
+        resolve(undefined);
+      }
+    });
+    child.stdin?.on("error", () => {
+      return;
+    });
+    child.stdin?.write(JSON.stringify(request) + `
+`);
+    child.stdin?.end(bytes);
+  });
+}
 
 // src/files/source.ts
 import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
 import { lstat, open as open2, stat } from "node:fs/promises";
-
 class Refusal2 extends Error {
 }
 var MEGABYTE = 1024 * 1024;
 function checkText(file, bytes) {
-  if (!isUtf8(bytes))
-    throw new Refusal2(`${file} is not UTF-8 text.`);
-  if (bytes.includes(0))
-    throw new Refusal2(`${file} is not a text file.`);
+  const problem = !isUtf8(bytes) ? "is not UTF-8 text." : bytes.includes(0) ? "is not a text file." : undefined;
+  if (problem)
+    throw new Refusal2(`${file} ${problem} It has ${sizeText(bytes.length)}, ${checksum(bytes)}`);
 }
+var START2 = 200;
+var SEARCHED = "Search it with Grep, or read it with Read and offset and limit.";
 
 class DiskFile {
   file;
@@ -46616,10 +46721,13 @@ class DiskFile {
     return found.size;
   }
   async start() {
+    return (await this.part(0, START2)).toString("utf8");
+  }
+  async part(from, length) {
     const handle = await open2(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
-      const { buffer, bytesRead } = await handle.read(Buffer.alloc(200), 0, 200, 0);
-      return buffer.toString("utf8", 0, bytesRead);
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, from);
+      return buffer.subarray(0, bytesRead);
     } finally {
       await handle.close();
     }
@@ -46637,6 +46745,11 @@ class DiskFile {
     return { stamp: [dev, ino, size, mtimeNs, ctimeNs].join(":"), size: Number(size) };
   }
   async read(largest) {
+    const snapshot = await this.bytes(largest, SEARCHED);
+    checkText(this.file, snapshot.bytes);
+    return snapshot;
+  }
+  async bytes(largest, hint = "") {
     const { file } = this;
     await this.size();
     let bytes;
@@ -46645,7 +46758,7 @@ class DiskFile {
       throw new Refusal2(`${file} cannot be read.`);
     const { size } = before;
     if (size > largest)
-      throw new Refusal2(`${file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Search it with Grep, or read it with Read and offset and limit.`);
+      throw new Refusal2(`${file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. ${hint}`.trim());
     try {
       const handle = await open2(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
       try {
@@ -46670,8 +46783,51 @@ class DiskFile {
     }
     if (await this.stamp() !== before.stamp || bytes.length !== size)
       throw new Refusal2(`${file} changed while it was read. Try again.`);
-    checkText(file, bytes);
     return { bytes, ...before };
+  }
+}
+
+class InnerFile {
+  outer;
+  state;
+  file;
+  name;
+  content;
+  key;
+  format;
+  isRows;
+  constructor(outer, state, file, name, content, converted = {}) {
+    this.outer = outer;
+    this.state = state;
+    this.file = file;
+    this.name = name;
+    this.content = content;
+    this.key = `${outer.key}
+${file}`;
+    if (converted.format)
+      this.format = converted.format;
+    if (converted.isRows)
+      this.isRows = true;
+  }
+  async isFolder() {
+    return false;
+  }
+  async size() {
+    return this.content.length;
+  }
+  async start() {
+    return this.content.toString("utf8", 0, START2);
+  }
+  stamp() {
+    return this.outer.stamp();
+  }
+  async read(largest) {
+    const { content, file } = this;
+    const size = content.length;
+    if (size > largest)
+      throw new Refusal2(`${file} has ${sizeText(size)}, which is too much to read here.`);
+    checkText(file, content);
+    return { bytes: content, size, stamp: this.state };
   }
 }
 
@@ -46892,7 +47048,7 @@ class KeptFile {
       throw new Refusal2(`${this.file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${most / MEGABYTE} MiB of it from Git.`);
     const bytes = Buffer.from(await (this.text ??= this.git.text(this.object)));
     if (bytes.length !== size)
-      throw new Refusal2(`${this.file} is not UTF-8 text.`);
+      throw new Refusal2(`${this.file} is not UTF-8 text. A binary file is read only from the disk, and not from a commit.`);
     checkText(this.file, bytes);
     return { bytes, size, stamp: id };
   }
@@ -47575,7 +47731,7 @@ function fitted2(files, room) {
 }
 
 // src/files/code.ts
-import path8 from "node:path";
+import path9 from "node:path";
 function aboutCode(file, text, part, most) {
   const { names = [], around, lines, match } = part;
   const source = { file, text, code: readCode(file, text) };
@@ -47617,6 +47773,28 @@ function openText(file, text, most, lines) {
   }
   const head = `${file}: ${plural(last, "line")}, ${text.length.toLocaleString("en-US")} characters.`;
   return cutLines(head, numbered(text, 1, last), 1, most);
+}
+function aboutDocument(file, facts, text, mostWhole, most) {
+  const [first, ...others] = facts;
+  const head = [`${file}: ${first}`, ...others].join(`
+`);
+  const lines = text.split(`
+`);
+  const all = numbered(text, 1, linesIn(text));
+  if (text.trim() === "")
+    return `${head}
+It holds no text.`;
+  if (head.length + all.join(`
+`).length < mostWhole)
+    return [head, "As Markdown:", ...all].join(`
+`);
+  const headings = lines.flatMap((line, at) => /^#{1,6} /.test(line) ? [`${at + 1} | ${line}`] : []);
+  const title = `${head}
+As Markdown, it has ${plural(all.length, "line")}. Read on with \`section\` and a heading, with \`lines\`, or with \`match\` and a pattern.`;
+  if (headings.length === 0)
+    return cutLines(title, all, 1, most);
+  const hint = 'Find one with `match`, such as "^#.*word".';
+  return fitted([title, "Headings with their lines:", ...headings], most - 100, "headings", hint);
 }
 function between2({ file, text }, { start, end }, most) {
   const to = Math.min(Math.max(start, end), linesIn(text));
@@ -47667,7 +47845,7 @@ class FolderReader {
     const isOpen = (file) => !holdsSecrets(`${place.directory.replaceAll("\\", "/")}/${file}`);
     const open = wanted.filter((source) => isWritten(source) && isOpen(source.file));
     const written = open.map((source) => ({
-      file: share + path8.posix.join(named, source.file),
+      file: share + path9.posix.join(named, source.file),
       text: source.text,
       code: this.reader.read(key, source)
     }));
@@ -47753,11 +47931,16 @@ function inspectResponseBudget({ budgetBytes, budgetCharacters }, reserve = 0) {
 // src/files/inspect/selectors.ts
 var MAX_INSPECT_SELECTORS = 16;
 var MAX_INSPECT_SELECTOR_LENGTH = 1024;
+function inspectMemberPath(parent, key) {
+  const escaped = JSON.stringify(key).slice(1, -1).replaceAll("\\\"", '"').replaceAll("'", "\\'");
+  return parent + "['" + escaped + "']";
+}
 
 // src/files/tool.ts
 var WHOLE2 = 4000;
 var OPENED = 12000;
 var MAX_WORKERS = 4;
+var MOST_WAITING = 32;
 var SMALL_INPUT_BYTES = 2 * 1024 * 1024;
 var MAX_RESPONSE_BYTES = 16000;
 var CURSOR_SPACE = 128;
@@ -47773,6 +47956,9 @@ var LARGEST3 = {
   markdown: 20 * MEGABYTE
 };
 var LARGEST_CODE = 20 * MEGABYTE;
+var LARGEST_BINARY = 200 * MEGABYTE;
+var LARGEST_CONVERTED = 256 * MEGABYTE;
+var KEPT2 = { files: 4, characters: 30000000 };
 var LARGEST_QUESTIONED = 2 * MEGABYTE;
 var TOKENS = 1000;
 var CODE_TOKENS = 4000;
@@ -47783,6 +47969,7 @@ var MOST_FILES3 = 12;
 var MOST_PARTS2 = 48;
 var LEAST_TOKENS = 256;
 var MOST_TOKENS = 1e4;
+var MOST_ENTRIES = 100;
 var CHANGES_TOKENS = 1e4;
 var MATCH_TOKENS = { one: 3000, several: 2000 };
 var selectors = array(string2().min(1).max(MAX_INSPECT_SELECTOR_LENGTH)).min(1).max(MAX_INSPECT_SELECTORS);
@@ -47792,26 +47979,26 @@ var names = array(string2().trim().min(1).max(200)).min(1).max(MOST_NAMES5);
 var text2 = string2().min(1).max(1024);
 var lines = strictObject({ start: line, end: line });
 var input2 = strictObject({
-  file: union([path_, array(path_).min(1).max(MOST_FILES3)]).describe(`Path of a file or folder, or up to ${MOST_FILES3} in a list. Each may name its part: ` + '`["src/order.ts:save,load", "src/cli.py:40-80", "docs/guide.md#Setup", "package.json:version", ' + '"justfile?retry|sleep"]`. After `?` stands a pattern as for `match`. What Git knows goes into the ' + "same list: `main...HEAD`, `HEAD~3..HEAD:src/`, a commit, or `changes` for what is not committed, " + "and `main:src/order.ts:save` for a file as it was there."),
+  file: union([path_, array(path_).min(1).max(MOST_FILES3)]).describe(`Path of a file or folder, or up to ${MOST_FILES3} in a list. Each may name its part: ` + '`["src/order.ts:save,load", "src/cli.py:40-80", "docs/guide.md#Setup", "package.json:version", ' + '"justfile?retry|sleep"]`. After `?` stands a pattern as for `match`. In a binary file, the ' + 'part is a sheet, a table, SQL, a heading or a file inside: `["plan.xlsx:Sheet1", ' + '"cook.sqlite:select name from cooks", "manual.pdf#Page 5", "app.whl:app/cli.py"]`. What Git ' + "knows goes into the same list: `main...HEAD`, `HEAD~3..HEAD:src/`, a commit, or `changes` for " + "what is not committed, and `main:src/order.ts:save` for a file as it was there."),
   checkout: path_.optional().describe("Absolute path of another checkout or worktree. Relative paths and the names of Git then belong to it."),
   names: names.optional().describe("Code: all functions, classes or methods to read, in one call, such as `save` or `Order.save`."),
   around: line.optional().describe("Code: a line, to read the function or class around it."),
   mode: _enum(["auto", "structure", "get", "select", "find", "profile", "aggregate"]).optional().describe("Needed only for `structure` (shape without values), `select` (rows that a filter accepts, " + "with `fields`), `profile` (missing, empty, distinct and common values, numbers) and " + "`aggregate` (count, min, max, sum, mean). Otherwise it follows from the other inputs."),
-  paths: selectors.optional().describe('What to read: `jobs.test.steps[0]`, `packages["node_modules/yaml"].version`, ' + "`package[name=pydantic].version`, with `*` for every key or item. Each line of JSONL is " + "`$[n]`, each row of CSV `$.rows[n]`. With select and aggregate also a filter, as in " + '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`. ' + "Folder: globs such as `api/**`, and `!tests/**` leaves out."),
+  paths: selectors.optional().describe('What to read: `jobs.test.steps[0]`, `packages["node_modules/yaml"].version`, ' + "`package[name=pydantic].version`, with `*` for every key or item. Each line of JSONL is " + "`$[n]`, each row of CSV `$.rows[n]`. With select and aggregate also a filter, as in " + '`$.items[?(@.price > 10)]`. XML: `/catalog/book[2]/@id`, `/catalog/book[@id="x"]/title`. ' + "Folder or archive: globs such as `api/**`, and `!tests/**` leaves out. SQLite and Excel: a " + "`select` statement, in which each sheet is a table."),
   match: text2.optional().describe("Search. Code, documents, other text and folders: a regular expression. Every line that matches comes back, with " + "the whole function or section around it while there is room. With mode `structure`, only " + "declarations. Data: a text in keys, paths and values."),
   question: string2().trim().min(1).max(2000).optional().describe("Code and documents: what you want to know about the named files or folders. Returns the functions " + "and sections that share the most words with it."),
   fields: selectors.optional().describe("The fields of each row for select and profile, such as `name` or `owner.id`."),
   section: text2.optional().describe("Markdown: the heading of the section to read."),
   lines: lines.optional().describe("Markdown and code: the lines to read."),
   depth: int().min(0).max(6).optional().describe("Levels of an overview. Defaults to 3."),
-  limit: int().min(1).max(100).optional().describe("Most entries per answer. Defaults to 20."),
+  limit: int().min(1).transform((entries) => Math.min(entries, MOST_ENTRIES)).optional().describe("Most entries per answer, up to 100. Defaults to 20, and for SQL to 100."),
   maxOutputTokens: int().min(1).transform((tokens) => Math.min(Math.max(tokens, LEAST_TOKENS), MOST_TOKENS)).optional().describe("Size of the answer, from 256 to 10000. Defaults to 1000, to 4000 for code and folders, to 8000 for `names`, and to 10000 for what changed in Git. Data stops at about 16 KB."),
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
     format: _enum(["json", "jsonl", "yaml", "toml", "xml", "csv", "markdown"]).optional().describe("For a file whose name does not tell its format."),
     document: int().min(0).optional().describe("YAML: which of several documents, from 0. Or start each path with it: `[1].name`."),
     delimiter: _enum([",", ";", "\t", "|"]).optional().describe("CSV, when not recognized."),
-    header: boolean2().optional().describe("CSV: whether the first row names the columns."),
+    header: boolean2().optional().describe("CSV and Excel: whether the first row names the columns."),
     numericColumns: selectors.optional().describe("CSV: columns that a filter compares as numbers.")
   }).optional()
 });
@@ -47832,6 +48019,32 @@ function listIn(text) {
     return text;
   }
 }
+var isBinaryDocument = (file) => /\.(?:pdf|docx|docm|dotx|pptx|pptm)$/i.test(file);
+var isArchive = (kind) => kind === "zip" || kind === "gzip" || kind === "tar";
+async function kindOf(source) {
+  if (!(source instanceof DiskFile) || languageOf(source.name) || formatOf(source.name))
+    return;
+  const isFile = await source.size().then(() => true, () => false);
+  if (!isFile)
+    return;
+  return binaryKind(source.name, await source.part(0, START).catch(() => Buffer.alloc(0)));
+}
+async function headerOf(source) {
+  const start = await source.part(0, 8);
+  const length = start.length === 8 ? Number(start.readBigUInt64LE()) : Infinity;
+  if (length > Math.min(LONGEST_HEADER, await source.size()))
+    throw new Refusal2(`${source.name} is not a complete safetensors file.`);
+  return source.part(8, length);
+}
+var isWorkbook = (file) => /\.xl[st][xm]$/i.test(file);
+function partsOfBinary(file, part, kind) {
+  const mayHoldFiles = isArchive(kind) && !isWorkbook(file) && !isStatement(part);
+  const inner = mayHoldFiles ? /^([^:?#]+)([:?#])(.+)$/.exec(part) : null;
+  if (!inner)
+    return [{ file, part }];
+  const [, member = "", mark = "", rest = ""] = inner;
+  return withPart(member, mark, rest).map((each) => ({ ...each, file, part: member }));
+}
 function withPart(file, mark, part, name = file) {
   if (mark === "?")
     return [{ file, match: part }];
@@ -47840,6 +48053,8 @@ function withPart(file, mark, part, name = file) {
   return partsOf2(file, part, name);
 }
 function partsOf2(file, part, name) {
+  if (isBinaryDocument(name) && !/^[\d\s,-]+$/.test(part))
+    return [{ file, section: part }];
   const format = languageOf(name) ? undefined : formatOf(name);
   const isData = format !== undefined && format !== "markdown";
   if (isData && !/^\d+-\d+$/.test(part))
@@ -47869,13 +48084,10 @@ function whenAborted(signal) {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
 }
-function packagedWorker() {
-  return ["./inspect-worker.mjs", "../../plugin/server/inspect-worker.mjs"].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync4(file));
-}
 function formatOf(file) {
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
     return "toml";
-  switch (path9.extname(file).toLowerCase()) {
+  switch (path10.extname(file).toLowerCase()) {
     case ".json":
       return "json";
     case ".jsonl":
@@ -47932,7 +48144,7 @@ function checkCodeInputs({ mode, paths, fields, section, cursor, options }, isFo
 function placeOf2(file, home) {
   if (/^(?:[a-z]:)?[\\/]/i.test(file))
     return locate(file, home);
-  const join = home.distro ? path9.posix.join : path9.join;
+  const join = home.distro ? path10.posix.join : path10.join;
   return { ...home, directory: join(home.directory, file) };
 }
 var sourceOf = (file, { home, kept }) => kept.get(file) ?? new DiskFile(file, hostPath(placeOf2(file, home)));
@@ -47945,8 +48157,10 @@ async function entriesOf(named, call) {
     if (isDrive && index === 1)
       continue;
     const [file, part] = [named.slice(0, index), named.slice(index + 1).trim()];
-    if (file && part && await exists(file))
-      return withPart(file, mark, part);
+    if (!file || !part || !await exists(file))
+      continue;
+    const kind = mark === ":" ? await kindOf(sourceOf(file, call)) : undefined;
+    return kind && !isBinaryDocument(file) ? partsOfBinary(file, part, kind) : withPart(file, mark, part);
   }
   const found = isDrive ? undefined : await call.git.find(named);
   if (!found)
@@ -47970,39 +48184,67 @@ function withRest({ file, ...own }, request) {
     throw new Refusal2(`${file} names its own part already. Leave out ${twice.join(", ")}.`);
   return { ...request, ...own, file };
 }
-var isSearch = ({ match, mode }) => match !== undefined && mode !== "structure";
-function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) {
-  const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL2;
-  return new Promise((resolve) => {
-    const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", worker], {
-      cwd: path9.dirname(worker),
-      env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
-      timeout: Math.min(seconds, mostSeconds) * 1000,
-      maxBuffer: MAX_RESPONSE_BYTES + 512,
-      killSignal: "SIGKILL",
-      windowsHide: true,
-      signal
-    }, (error, stdout) => {
-      if (!error) {
-        try {
-          resolve(JSON.parse(stdout));
-          return;
-        } catch {}
-      }
-      resolve({
-        diagnostic: {
-          code: "parser-unavailable",
-          message: "The file parser exceeded its time or memory, or could not complete. Search the file with Grep instead."
-        }
-      });
-    });
-    child.stdin?.on("error", () => {
-      return;
-    });
-    child.stdin?.write(JSON.stringify(request) + `
-`);
-    child.stdin?.end(bytes);
+var roomFor = (request, share) => estimateCharacters(Math.min(request.maxOutputTokens ?? (request.names ? PART_TOKENS : isSearch(request) ? MATCH_TOKENS.one : CODE_TOKENS), share));
+function headerIn(file, content) {
+  const end = content.length < 8 ? Infinity : 8 + Number(content.readBigUInt64LE());
+  if (end > content.length)
+    throw new Refusal2(`${file} is not a complete safetensors file.`);
+  return content.subarray(8, end);
+}
+var textsOf = (file, texts) => texts.map(({ file: name, text }) => ({
+  ...{ file: `${file}:${name}`, text },
+  code: readCode(name, text)
+}));
+var notUnpacked = (others) => `Not searched: ${plural(others, "file")} inside, too large for a search, not readable, or likely to hold secrets. Open one with its path after a colon.`;
+function overviewOf(file, { facts, format, text }, most) {
+  if (format === "markdown")
+    return aboutDocument(file, facts, text, Math.min(most, OPENED), most);
+  const lines = [`${file}: ${facts[0]}`, ...facts.slice(1)];
+  return fitted(lines, most, "lines", "Raise maxOutputTokens, or read a part with `paths`.");
+}
+function rowPaths(sheets, { mode = "auto", paths }, part) {
+  const joined = paths?.find((path) => /&&|\|\|/.test(path));
+  if (joined !== undefined) {
+    const sheet = sheets.find((name) => name === part || joined.includes(name)) ?? sheets[0];
+    const example = `select * from "${sheet}" where "First" = 'a' and "Second" > 5`;
+    throw new Refusal2(`A path compares only one column. Ask with SQL in its place, without mode and fields: ${JSON.stringify({ paths: [example] })}`);
+  }
+  const asked = paths ?? (part === undefined ? undefined : [part]);
+  if (!["select", "profile", "aggregate"].includes(mode))
+    return asked;
+  return (asked ?? sheets.slice(0, MAX_INSPECT_SELECTORS)).map((path) => {
+    if (!sheets.includes(path))
+      return path;
+    return `${inspectMemberPath("$", path)}.rows${mode === "profile" ? "" : "[*]"}`;
   });
+}
+function withoutLines(result) {
+  const { lines, characters, ...rest } = result;
+  return {
+    ...rest,
+    entries: rest.entries.map((entry) => ("heading" in entry) ? entry : { ...entry, span: undefined }),
+    ...rest.diagnostics && {
+      diagnostics: rest.diagnostics.map(({ span, message, ...each }) => ({
+        ...each,
+        message: message.replace(", or read its lines with Read", "")
+      }))
+    }
+  };
+}
+var isSearch = ({ match, mode }) => match !== undefined && mode !== "structure";
+async function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) {
+  const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL2;
+  const limits = {
+    ...{ megabytes, output: MAX_RESPONSE_BYTES + 512 },
+    seconds: Math.min(seconds, mostSeconds)
+  };
+  const reply = await runProgram(node, worker, request, bytes, limits, signal);
+  return reply ?? {
+    diagnostic: {
+      code: "parser-unavailable",
+      message: "The file parser exceeded its time or memory, or could not complete. Search the file with Grep instead."
+    }
+  };
 }
 function pageToken(secret, scope, offset) {
   const signature = createHmac("sha256", secret).update(scope).update(":").update(String(offset));
@@ -48021,40 +48263,192 @@ function pageOffset(secret, scope, cursor) {
 function createFileInspectTool({
   run = createRun(),
   node = process.execPath,
-  worker = packagedWorker(),
+  worker = packagedProgram("inspect-worker.mjs"),
+  binaryWorker = packagedProgram("binary-worker.mjs"),
   seconds = Infinity
 } = {}) {
   const secret = randomBytes(32);
   const folders = new FolderReader(run);
   let active = 0;
   let large = Promise.resolve();
+  const waiting = [];
+  const converted = new Map;
+  function release() {
+    const next = waiting.shift();
+    if (next)
+      next();
+    else
+      active--;
+  }
+  async function whenFree(signal) {
+    if (active < MAX_WORKERS)
+      return void active++;
+    const { promise, resolve } = Promise.withResolvers();
+    waiting.push(resolve);
+    try {
+      await Promise.race([promise, whenAborted(signal)]);
+    } catch (error) {
+      const place = waiting.indexOf(resolve);
+      if (place < 0)
+        release();
+      else
+        waiting.splice(place, 1);
+      throw error;
+    }
+  }
+  function inTurn(size, read, signal) {
+    if (size <= SMALL_INPUT_BYTES)
+      return Promise.race([read(), whenAborted(signal)]);
+    const turn = large.then(read);
+    large = turn.catch(() => {});
+    return Promise.race([turn, whenAborted(signal)]);
+  }
   async function explore(request, call, share = Infinity) {
     const { signal } = call;
-    const { file, options: { format: named, delimiter, header, numericColumns, document } = {} } = request;
+    const { file, names, around, lines, match, paths } = request;
     const source = sourceOf(file, call);
-    const { file: _, maxOutputTokens, ...query } = request;
-    const { names, around, match, lines } = query;
-    const most = estimateCharacters(Math.min(maxOutputTokens ?? (names ? PART_TOKENS : isSearch(request) ? MATCH_TOKENS.one : CODE_TOKENS), share));
-    const search = async () => {
-      const snapshot = await source.read(LARGEST_CODE);
-      const text = new TextDecoder().decode(snapshot.bytes);
-      if (text.length === 0)
-        return `${file} is empty.`;
-      return matchesIn([{ file, text, code: readCode(file, text) }], match, most);
-    };
     if (await source.isFolder()) {
       if (names || around !== undefined || lines)
         throw new Refusal2(`${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`);
       checkCodeInputs(request, true);
       const place = placeOf2(file, call.home);
-      const about = { folder: file, match, paths: query.paths, most };
+      const about = { folder: file, match, paths, most: roomFor(request, share) };
       return match !== undefined && isSearch(request) ? folders.search(place, { ...about, match }, signal) : folders.read(place, about, signal);
     }
+    const size = await source.size();
+    const kind = request.options?.format ? undefined : await kindOf(source);
+    return kind ? exploreBinary(source, size, kind, request, signal, share) : exploreText(source, request, signal, share);
+  }
+  async function contentOf(source, size, kind, { file, part, paths, match, limit, options, mode, fields }, most, signal) {
+    if (!binaryWorker)
+      throw new Error("The packaged reader for binary files is missing.");
+    const header = options?.header;
+    const program = binaryWorker;
+    const isPlain = (!mode || mode === "auto" || mode === "get") && !match && !fields;
+    const request = {
+      ...{ kind, where: source.key, name: source.name, size, most, header, limit, isPlain },
+      ...isArchive(kind) && { member: part, isSearch: match !== undefined },
+      paths: paths ?? (part === undefined ? undefined : [part])
+    };
+    const bytesOf = async () => {
+      if (source instanceof InnerFile) {
+        if (kind === "sqlite")
+          throw new Refusal2(`${file} is a database in an archive. Unpack it first.`);
+        return kind === "safetensors" ? headerIn(file, source.content) : source.content;
+      }
+      if (kind === "sqlite")
+        return Buffer.alloc(0);
+      return kind === "safetensors" ? headerOf(source) : (await source.bytes(LARGEST_BINARY)).bytes;
+    };
+    const read = async () => {
+      signal.throwIfAborted();
+      const state = await source.stamp();
+      if (state === undefined)
+        throw new Refusal2(`${file} cannot be read.`);
+      const key = JSON.stringify([source.key, state, header]);
+      const known = converted.get(key);
+      const isAsked = known?.sheets && request.paths;
+      if (known && !isAsked)
+        return { reply: { converted: known }, state };
+      const bytes = await bytesOf();
+      const limits = {
+        ...{ megabytes: LARGE.megabytes, output: LARGEST_CONVERTED },
+        seconds: Math.min(LARGE.seconds, seconds)
+      };
+      const reply = await runProgram(node, program, request, bytes, limits, signal);
+      signal.throwIfAborted();
+      if (!reply)
+        throw new Refusal2(`Reading ${file} took too much time or memory, so there is no answer.`);
+      if (await source.stamp() !== state)
+        throw new Refusal2(`${file} changed while it was read. Try again.`);
+      if ("problem" in reply)
+        throw new Refusal2(`${file}: ${reply.problem}`);
+      if ("converted" in reply)
+        keep(key, reply.converted);
+      return { reply, state };
+    };
+    return inTurn(kind === "sqlite" ? size : Infinity, read, signal);
+  }
+  function keep(key, made) {
+    converted.set(key, made);
+    let length = [...converted.values()].reduce((sum, { text }) => sum + text.length, 0);
+    for (const [oldest, { text }] of converted) {
+      if (converted.size <= KEPT2.files && length <= KEPT2.characters)
+        break;
+      converted.delete(oldest);
+      length -= text.length;
+    }
+  }
+  async function exploreBinary(source, size, kind, request, signal, share) {
+    const { file } = request;
+    const most = roomFor(request, share);
+    const { reply, state } = await contentOf(source, size, kind, request, most, signal);
+    if ("answer" in reply) {
+      const { file: _, part, paths, limit, maxOutputTokens, options, mode, ...others } = request;
+      const wrong = Object.entries(others).filter(([, value]) => value !== undefined);
+      if (mode && !["auto", "get", "select"].includes(mode))
+        wrong.push([`mode ${mode}`, mode]);
+      if (wrong.length > 0)
+        throw new Refusal2(`${wrong.map(([name]) => name).join(", ")} cannot be used here. ` + (kind === "sqlite" || part || paths?.some(isStatement) ? "Ask with a `select` statement in `paths`." : "Name a file inside after a colon."));
+      return `${file}: ${reply.answer}`;
+    }
+    if ("texts" in reply) {
+      const texts = textsOf(file, reply.texts);
+      const found = texts.length === 0 ? `${file} holds no text to search${request.paths ? " in these paths" : ""}.` : matchesIn(texts, request.match, most - 200);
+      return reply.others === 0 ? found : `${found}
+${notUnpacked(reply.others)}`;
+    }
+    if ("member" in reply) {
+      const { name, content } = reply.member;
+      const bytes = Buffer.from(content, "base64");
+      const isWhole = kind === "gzip" && name === source.name.replace(/\.gz$/i, "");
+      const inside = isWhole ? file : `${file}:${name}`;
+      const found = new InnerFile(source, state, inside, name, bytes);
+      const { part, paths, ...rest } = request;
+      const isNamed = part !== undefined;
+      const own = isWhole && isNamed ? withPart(name, ":", part) : [];
+      if (own.length > 1)
+        throw new Refusal2(`${file} is one packed file. Name one part of it in each call.`);
+      const next = isWhole ? { ...rest, ...paths && { paths }, ...own[0], file } : { ...rest, ...isNamed && paths && { paths }, file: inside };
+      const inner = binaryKind(name, bytes.subarray(0, START));
+      if (isWhole && inner === "gzip")
+        throw new Refusal2(`${file} is packed twice with gzip. Unpack it first.`);
+      return inner ? exploreBinary(found, bytes.length, inner, next, signal, share) : exploreText(found, next, signal, share);
+    }
+    const { format, text, isRows, sheets } = reply.converted;
+    const { file: _, part, maxOutputTokens, options, ...query } = request;
+    const { mode = "auto", ...others } = query;
+    const isOverview = part === undefined && (mode === "auto" || mode === "structure" && format === "markdown") && Object.values(others).every((value) => value === undefined);
+    if (isOverview)
+      return overviewOf(file, reply.converted, most);
+    const paths = sheets ? rowPaths(sheets, query, part) : query.paths ?? (part ? [part] : undefined);
+    const made = new InnerFile(source, state, file, source.name, Buffer.from(text), {
+      format,
+      isRows
+    });
+    return exploreText(made, { ...query, file, maxOutputTokens, paths }, signal, share);
+  }
+  async function exploreText(source, request, signal, share) {
+    const { options: { format: named, delimiter, header, numericColumns, document } = {} } = request;
+    const { file, maxOutputTokens, ...query } = request;
+    const { names, around, match, lines } = query;
+    const { name } = source;
+    const { format: made, isRows = false } = source instanceof InnerFile ? source : { format: undefined };
+    const most = roomFor(request, share);
+    const search = async () => {
+      const snapshot = await source.read(LARGEST_CODE);
+      const text = new TextDecoder().decode(snapshot.bytes);
+      if (text.length === 0)
+        return `${file} is empty.`;
+      const isDocument = made === "markdown";
+      const code = made ? undefined : readCode(name, text);
+      return matchesIn([{ file, text, code, isDocument, isRows }], match, most);
+    };
     const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
     const bytes = await source.size();
-    const start = named || path9.extname(source.name) ? "" : await source.start();
-    const isCode = !named && Boolean(languageOf(source.name, start));
-    const format = named ?? formatOf(source.name);
+    const format = named ?? made ?? formatOf(name);
+    const start = format || path10.extname(name) ? "" : await source.start();
+    const isCode = !named && !made && Boolean(languageOf(name, start));
     const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE2 * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
       const { bytes } = await source.read(WHOLE2 * 4);
@@ -48118,20 +48512,14 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
     const parse = async () => {
       signal.throwIfAborted();
       const snapshot = await source.read(LARGEST3[format]);
-      const content = createHash2("sha256").update(snapshot.bytes).digest("base64url");
+      const content = createHash3("sha256").update(snapshot.bytes).digest("base64url");
       const scope = JSON.stringify([source.key, snapshot.stamp, content, options, csv]);
       const offset = pageOffset(secret, scope, cursor);
       const request = { options: { ...options, offset }, csv };
       const reply = await runWorker(node, worker, snapshot, request, signal, seconds);
       return { reply, scope, stamp: snapshot.stamp };
     };
-    let turn;
-    if (bytes > SMALL_INPUT_BYTES) {
-      turn = large.then(parse);
-      large = turn.catch(() => {});
-    } else
-      turn = parse();
-    const { reply, scope, stamp } = await Promise.race([turn, whenAborted(signal)]);
+    const { reply, scope, stamp } = await inTurn(bytes, parse, signal);
     signal.throwIfAborted();
     if (await source.stamp() !== stamp)
       throw new Refusal2(`${file} changed while it was read. Try again.`);
@@ -48146,7 +48534,7 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
     if (isExpression && isAnywhere && result.totalMatches === 0 && bytes < LARGEST_CODE)
       return await search();
     const output = {
-      ...result,
+      ...made ? withoutLines(result) : result,
       ...nextOffset === undefined ? {} : { cursor: pageToken(secret, scope, nextOffset) }
     };
     if (!inspectResponseBudget(limits).accepts(output))
@@ -48210,7 +48598,9 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
         const found = await sourcesOf(file, request.paths, call);
         sources.push(...found.written);
         others += found.others;
-        if (found.written.length === 0)
+        if ("overview" in found)
+          answers.push(found.overview);
+        else if (found.written.length === 0)
           answers.push(`${file} has no text to search${request.paths ? " in these paths" : ""}.`);
       } catch (error) {
         if (!(error instanceof Refusal2))
@@ -48235,6 +48625,27 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
       if ("problem" in found)
         throw new Refusal2(found.problem);
       return found;
+    }
+    const size = await source.size();
+    const kind = await kindOf(source);
+    if (kind && source instanceof DiskFile) {
+      const most = estimateCharacters(CODE_TOKENS);
+      const asked = isArchive(kind) ? { file, paths: paths && [...paths], match: "" } : { file };
+      const { reply } = await contentOf(source, size, kind, asked, most, call.signal);
+      if ("texts" in reply) {
+        const found = { written: textsOf(file, reply.texts), others: 0 };
+        if (reply.others === 0)
+          return found;
+        return { ...found, overview: `${file}: ${notUnpacked(reply.others)}` };
+      }
+      if ("answer" in reply)
+        return { written: [], others: 0, overview: `${file}: ${reply.answer}` };
+      if ("member" in reply)
+        throw new Refusal2(`${file} is one packed file. Open it without a question.`);
+      const { format, text } = reply.converted;
+      if (format === "markdown")
+        return { written: [{ file, text, isDocument: true }], others: 0 };
+      return { written: [], others: 0, overview: overviewOf(file, reply.converted, most) };
     }
     const { bytes } = await source.read(LARGEST_QUESTIONED);
     const text = new TextDecoder().decode(bytes);
@@ -48283,15 +48694,15 @@ ${text}`);
   }
   return {
     name: "file_inspect",
-    description: "Opens and searches files and folders, and shows what changed in Git. In place of `git diff`, " + "`git log` and `git show`, name `main...HEAD`, a commit or `changes` in `file`. It returns the commits " + "with their texts, the files, and each changed line of code inside its whole function, so no second " + "call has to open the changed files. Use it as the first look at a file whose size you do not " + "know, in place of `wc -l`, `cat`, `head` or Read, and in place of `grep` in files that you can " + "name. One call takes several files, each with its own part. Code or other text under " + `${OPENED.toLocaleString("en-US")} characters comes back whole, with line numbers. Longer code ` + "comes back as its length and its classes and functions with their lines: read the ones you " + "need in one more call with `names`, or the one around a line with `around`. Longer text " + "comes back from its first line, and `lines` reads on. `match` returns every line that fits a " + "pattern, with the whole function or section around it, so no second call has to read it. " + "`question` returns the functions and sections that fit it. Mode `structure` lists the functions " + "of a short code file too. A folder of code comes back as everything that each file declares " + "or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Data and Markdown under ${WHOLE2.toLocaleString("en-US")} characters come back whole too. ` + "It never writes. To edit a file, Read it first, as editing requires.",
+    description: "Opens and searches files and folders, and shows what changed in Git. In place of `git diff`, " + "`git log` and `git show`, name `main...HEAD`, a commit or `changes` in `file`. It returns the commits " + "with their texts, the files, and each changed line of code inside its whole function, so no second " + "call has to open the changed files. Use it as the first look at a file whose size you do not " + "know, in place of `wc -l`, `cat`, `head` or Read, and in place of `grep` in files that you can " + "name. One call takes several files, each with its own part. Code or other text under " + `${OPENED.toLocaleString("en-US")} characters comes back whole, with line numbers. Longer code ` + "comes back as its length and its classes and functions with their lines: read the ones you " + "need in one more call with `names`, or the one around a line with `around`. Longer text " + "comes back from its first line, and `lines` reads on. `match` returns every line that fits a " + "pattern, with the whole function or section around it, so no second call has to read it. " + "`question` returns the functions and sections that fit it. Mode `structure` lists the functions " + "of a short code file too. A folder of code comes back as everything that each file declares " + "or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Data and Markdown under ${WHOLE2.toLocaleString("en-US")} characters come back whole too. ` + "It also reads binary files, in place of a script with openpyxl, PIL or sqlite3: Excel and " + "SQLite (tables, columns, and rows with SQL), PDF, Word and PowerPoint (as Markdown), images " + "(pixel size, sha256, embedded text, EXIF), safetensors, and ZIP or tar archives with the " + "files inside. " + "It never writes. To edit a file, Read it first, as editing requires.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
     async invoke(raw, { workspace, signal }) {
       const { file, question, checkout, ...request } = input2.parse(withFile(raw));
-      if (active >= MAX_WORKERS)
+      if (waiting.length >= MOST_WAITING)
         return "file_inspect is busy with other files. Try again.";
-      active++;
+      await whenFree(signal);
       try {
         const session = locate(workspace);
         const home = checkout === undefined ? session : placeOf2(checkout, session);
@@ -48327,7 +48738,7 @@ ${error.message}`);
           return error.message;
         throw error;
       } finally {
-        active--;
+        release();
       }
     }
   };
@@ -48338,7 +48749,7 @@ import { access as access3 } from "node:fs/promises";
 
 // src/dev-routines/list.ts
 import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
-import path10 from "node:path";
+import path11 from "node:path";
 
 // src/dev-routines/scripts.ts
 import { readdir as readdir2, readFile as readFile2, stat as stat3 } from "node:fs/promises";
@@ -48546,7 +48957,7 @@ function managerOf(files) {
   return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
 }
 async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path10.posix : path10).join(place.directory, name);
+  const join = (place, name) => (place.distro ? path11.posix : path11).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
   const title = folder ? `${folder}/${justfile}` : justfile;
   const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
@@ -48577,13 +48988,13 @@ function moduleFiles(place, folder, dump) {
     const top = moduleSchema.parse(JSON.parse(dump));
     if (!top.source)
       return files;
-    const { dirname } = place.distro ? path10.posix : path10;
+    const { dirname } = place.distro ? path11.posix : path11;
     const own = { ...place, directory: dirname(top.source) };
     const visit = ({ modules = {} }, above) => {
       for (const [name, module] of Object.entries(modules)) {
         const names = [...above, name];
         if (module.source)
-          files.set(names.join(" "), path10.posix.join(folder, relative(own, module.source)));
+          files.set(names.join(" "), path11.posix.join(folder, relative(own, module.source)));
         visit(module, names);
       }
     };
@@ -48613,7 +49024,7 @@ function parseJustList(list, folder, moduleFiles) {
       entries.push({
         ...{ kind: "module", depth },
         text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path10.posix.join(folder, ...modules)
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path11.posix.join(folder, ...modules)
       });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
@@ -50675,7 +51086,7 @@ function documentLines({ documents, more }, level, wanted) {
 
 // src/overview/programs.ts
 import { readdir as readdir5 } from "node:fs/promises";
-import path11 from "node:path";
+import path12 from "node:path";
 var common = [
   ...["git", "gh", "just", "make", "direnv"],
   ...["python3", "python", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno"],
@@ -50722,7 +51133,7 @@ async function onWindows(environment) {
   const folders = (environment.PATH ?? environment.Path ?? "").split(";").filter((folder) => folder && !/\\WindowsApps\\?$/i.test(folder));
   const listed = await Promise.all(folders.map((folder) => readdir5(folder).catch(() => [])));
   const names = listed.flat().filter((file) => /\.(?:exe|cmd|bat|com)$/i.test(file));
-  return new Map(names.map((file) => [path11.parse(file).name.toLowerCase(), file]));
+  return new Map(names.map((file) => [path12.parse(file).name.toLowerCase(), file]));
 }
 
 // src/overview/system.ts
@@ -50766,7 +51177,7 @@ async function linuxName(root) {
 
 // src/overview/variables.ts
 import { access as access2, readdir as readdir6, readFile as readFile6, stat as stat5 } from "node:fs/promises";
-import path12 from "node:path";
+import path13 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
@@ -50948,7 +51359,7 @@ function stepsIn(text) {
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
   const exists = async (given) => {
-    const target = path12.posix.join(path12.posix.dirname(file), given);
+    const target = path13.posix.join(path13.posix.dirname(file), given);
     if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
       return false;
     return access2(hostPath(root, target)).then(() => true, () => false);
@@ -51077,7 +51488,7 @@ import { stat as stat6 } from "node:fs/promises";
 // src/worktree/tools.ts
 import { lstat as lstat2, readdir as readdir7, realpath, rmdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path13 from "node:path";
+import path14 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
   base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
@@ -51202,7 +51613,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path13.join(homedir2(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path14.join(homedir2(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -51330,7 +51741,7 @@ async function isEmpty(file) {
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir7(file))
-      if (!await isEmpty(path13.join(file, name)))
+      if (!await isEmpty(path14.join(file, name)))
         return false;
     return true;
   } catch {
@@ -51383,7 +51794,7 @@ async function requireMerged(checkout, named) {
   return stop2("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
 }
 function rules(place) {
-  return place.distro ? path13.posix : path13;
+  return place.distro ? path14.posix : path14;
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
@@ -51412,10 +51823,10 @@ async function followLinks(folder) {
   const real = await realpath(folder).catch(() => {
     return;
   });
-  const above = path13.dirname(folder);
+  const above = path14.dirname(folder);
   if (real || above === folder)
     return real ?? folder;
-  return path13.join(await followLinks(above), path13.basename(folder));
+  return path14.join(await followLinks(above), path14.basename(folder));
 }
 function within3(place, directory, folder) {
   const { relative, isAbsolute, sep } = rules(place);
@@ -51436,7 +51847,7 @@ function some(files) {
 // src/repository/agents.ts
 import { readdir as readdir8, readFile as readFile7 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import path14 from "node:path";
+import path15 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -51446,8 +51857,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path14.join(homedir3(), ".claude");
-  const folders = [{ directory: path14.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path15.join(homedir3(), ".claude");
+  const folders = [{ directory: path15.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -51459,7 +51870,7 @@ async function sessionFolders(run, place, signal) {
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
     for (const user of await readdir8(users).catch(() => []))
-      folders.push({ directory: path14.join(users, user, ".claude", "sessions"), local: false });
+      folders.push({ directory: path15.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -51475,7 +51886,7 @@ async function busyIn({ directory, local }) {
   const files = (await readdir8(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile7(path14.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile7(path15.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -52189,7 +52600,7 @@ Fix that, ${instead}`
 import { rmSync } from "node:fs";
 import { mkdtemp as mkdtemp2, writeFile as writeFile2 } from "node:fs/promises";
 import { tmpdir as tmpdir4 } from "node:os";
-import path15 from "node:path";
+import path16 from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
@@ -60409,7 +60820,7 @@ class WebToolService {
   }
   async connect(signal) {
     const config = this.configuration();
-    const home = await mkdtemp2(path15.join(tmpdir4(), "pantry-web-"));
+    const home = await mkdtemp2(path16.join(tmpdir4(), "pantry-web-"));
     let pid = null;
     const kill = () => {
       try {
@@ -60425,7 +60836,7 @@ class WebToolService {
       } catch {}
     };
     process.on("exit", remove);
-    await writeFile2(path15.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
+    await writeFile2(path16.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
     const env = {
       PI_CODING_AGENT_DIR: home,
       ...{ TMPDIR: home, TEMP: home, TMP: home },
@@ -60457,7 +60868,7 @@ class WebToolService {
     }
   }
   async connection(context) {
-    const workspace = path15.resolve(context.workspaceRoot);
+    const workspace = path16.resolve(context.workspaceRoot);
     const { agentId } = context;
     let existing = this.agents.get(agentId);
     if (existing && existing.workspace !== workspace) {
@@ -60716,7 +61127,7 @@ function problemOf({ url, status, error }, browser = "The browser") {
 // src/web/searxng.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { existsSync as existsSync6 } from "node:fs";
-import path16 from "node:path";
+import path17 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
 var PORT = 8890;
@@ -60727,9 +61138,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync6(path16.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path16.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync6(path16.join(folder, name))));
+    return existsSync6(path17.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path17.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync6(path17.join(folder, name))));
 }
 function createSearxng({
   run,
@@ -61012,8 +61423,8 @@ Showing 0 of ${matches.length} matches.`;
 // src/web/pages.ts
 var PAGE = 6000;
 var FOUND = 8000;
-var KEPT2 = 200;
-function createWebStore(limit = KEPT2) {
+var KEPT3 = 200;
+function createWebStore(limit = KEPT3) {
   const items = new Map;
   let made = 0;
   return {
@@ -61617,14 +62028,14 @@ ${text}`;
     },
     {
       name: "web_content",
-      description: "Reads a stored answer of web_search or web_fetch by its id: the next part with " + "`offset` and `limit`, or the lines that hold a text with `find`, which ignores " + `\`offset\`. The pantry keeps the last ${KEPT2} answers until its server stops.`,
+      description: "Reads a stored answer of web_search or web_fetch by its id: the next part with " + "`offset` and `limit`, or the lines that hold a text with `find`, which ignores " + `\`offset\`. The pantry keeps the last ${KEPT3} answers until its server stops.`,
       inputSchema: schema7(contentInput),
       readOnly: true,
       async invoke(raw) {
         const { id, queryIndex, offset, limit, find, findMode } = contentInput.parse(raw);
         let item = store.get(id);
         if (!item)
-          return `There is no stored answer ${id}. The pantry keeps the last ${KEPT2} until its server stops.`;
+          return `There is no stored answer ${id}. The pantry keeps the last ${KEPT3} until its server stops.`;
         if (queryIndex !== undefined) {
           const text = item.parts?.[queryIndex];
           if (text === undefined)
@@ -61707,7 +62118,8 @@ var instructions = [
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",
   "- To open a file, start with file_inspect in place of `wc -l`, `cat`, `head` or Read, because you do not know its length yet. Code or other text under 12,000 characters comes back whole, with line numbers. Longer code comes back as its length and its functions with their lines, and one more call with `names` reads the functions you need. So a short file costs no extra call, and a long one does not fill your context.",
   '- To search or read several files that you can name, use one file_inspect call in place of `grep` and then `sed -n`: `file: ["justfile?retry|sleep", "src/order.ts:save", "docs/guide.md#Setup", "src/menu.ts"]`. After `?` stands a pattern, and each match comes back with the whole function or section around it. When you have no pattern, add your `question` in place of the parts.',
-  "- To see what a folder of code declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole."
+  "- To see what a folder of code declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole.",
+  "- For an Excel, SQLite, PDF, Word, PowerPoint, image, safetensors, ZIP or tar file, call file_inspect before you write a script with openpyxl, PIL, sqlite3 or zipfile. It shows what is inside and how to read the parts."
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.";

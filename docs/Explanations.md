@@ -125,11 +125,13 @@ icons and the license texts. Everything outside that folder, this page included,
 in the repository. A skill therefore links only to files inside `plugin/`, and text
 that agents need has to be built into it.
 
-The build writes four files of the plugin from sources elsewhere in the repository:
+The build writes these files of the plugin from sources elsewhere in the repository:
 
 | Built file | Source |
 | --- | --- |
 | `plugin/server/pantry.mjs` | `src/` and the packages it uses |
+| `plugin/server/inspect-worker.mjs` | `src/files/inspect/` and the packages it uses |
+| `plugin/server/binary-worker.mjs` | `src/files/binary/` and the packages it uses |
 | `plugin/server/web.mjs` | `src/web/ltcook/` and the packages it uses |
 | `plugin/skills/glossary/SKILL.md` | [Domain terminology](#domain-terminology) on this page |
 | `plugin/THIRD_PARTY_NOTICES.md` | The licenses of the packages inside the server |
@@ -419,7 +421,7 @@ The Design lists [every case in which a removal is refused](Design.md#create-and
 ## File inspection
 
 `file_inspect` answers questions about a structured file without putting the file into the
-context. It reads JSON, JSONL, YAML, TOML, XML, CSV and Markdown. JSON, JSONL and CSV files may
+context. It reads JSON, JSONL, YAML, TOML, XML, CSV and Markdown, and also [binary files](#binary-files). JSON, JSONL and CSV files may
 have several hundred megabytes, and the [other limits](References.md#limits) are lower.
 
 An agent first has to learn how a file is built, so a call with only the file name gives an
@@ -463,6 +465,27 @@ may hold secrets and deleted files are listed without their lines, each with the
 
 `main:src/order.ts` is a file as it was on `main`, with the same parts as a file on the disk. A file that really has
 such a name is opened instead. The tool runs Git only to read. The [Design](Design.md#show-what-changed-in-git-with-file_inspect) says why this belongs here.
+
+### Binary files
+
+An agent cannot read an Excel workbook or a database as text, so it writes a script for it. `file_inspect` turns such a file into
+something that it can already show, search and filter:
+
+| File | What it becomes |
+| --- | --- |
+| Excel workbook | Its sheets as tables. The overview names the columns, with their values and how often each occurs. SQL reads the rows. |
+| SQLite database | Its tables and views with their columns. SQL reads the rows. |
+| PDF, Word and PowerPoint file | Markdown with headings, lists and tables. A PDF file has a section for each page, and a presentation one for each slide, with the notes of the speaker. |
+| Image | The size in pixels, the color format, a sha256 checksum, the camera and the date, and texts that programs wrote into it, such as the settings with which it was generated |
+| Weights in safetensors | The names, types and shapes of the tensors, with similar names in one line. Only the header of the file is read. |
+| ZIP, tar and gzip archive, Python wheel | A folder. A file inside opens like any other one, also when it is a workbook or an image. |
+
+The tool looks at how a file begins, so a missing or wrong ending does not matter. A file that is neither text nor one of these is
+answered with its size and its checksum. Line numbers of a converted file help to read on, but they exist only in the answers.
+
+A file can be damaged, or made to do harm. A program of its own therefore reads it, with limits for time, memory and what an archive
+may unpack to. The program never writes, and it opens a database only for reading. The
+[Design](Design.md#read-binary-files-with-file_inspect) has the reasons, and what is not read.
 
 ### Search
 

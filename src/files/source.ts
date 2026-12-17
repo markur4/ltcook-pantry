@@ -2,6 +2,8 @@
 import { isUtf8 } from 'node:buffer';
 import { constants } from 'node:fs';
 import { lstat, open, stat } from 'node:fs/promises';
+import { checksum, sizeText } from './binary/converted.js';
+import type { InspectFormat } from './inspect/adapters.js';
 
 /** Something that the agent can correct. Its message is the answer. */
 export class Refusal extends Error {}
@@ -15,7 +17,7 @@ export interface Snapshot {
   stamp: string;
 }
 
-/** A file on the disk, or one that Git keeps in a commit. */
+/** A file on the disk, one that Git keeps in a commit, or one inside a binary file. */
 export interface FileSource {
   /** Its path without a revision. The ending tells the format. */
   readonly name: string;
@@ -30,11 +32,23 @@ export interface FileSource {
   read(largest: number): Promise<Snapshot>;
 }
 
-/** Both checks work on the bytes, because the text of a large file would double the memory. */
+/**
+ * A file that is no text is refused, with what can be said about it anyway. Both checks work on the
+ * bytes, because the text of a large file would double the memory.
+ */
 export function checkText(file: string, bytes: Buffer): void {
-  if (!isUtf8(bytes)) throw new Refusal(`${file} is not UTF-8 text.`);
-  if (bytes.includes(0)) throw new Refusal(`${file} is not a text file.`);
+  const problem = !isUtf8(bytes)
+    ? 'is not UTF-8 text.'
+    : bytes.includes(0)
+      ? 'is not a text file.'
+      : undefined;
+  if (problem)
+    throw new Refusal(`${file} ${problem} It has ${sizeText(bytes.length)}, ${checksum(bytes)}`);
 }
+
+/** The first characters are enough for the line in which a script names its language. */
+const START = 200;
+const SEARCHED = 'Search it with Grep, or read it with Read and offset and limit.';
 
 export class DiskFile implements FileSource {
   readonly name: string;
@@ -71,10 +85,15 @@ export class DiskFile implements FileSource {
   }
 
   async start(): Promise<string> {
+    return (await this.part(0, START)).toString('utf8');
+  }
+
+  /** Some bytes of the file, or fewer where it ends. */
+  async part(from: number, length: number): Promise<Buffer> {
     const handle = await open(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
-      const { buffer, bytesRead } = await handle.read(Buffer.alloc(200), 0, 200, 0);
-      return buffer.toString('utf8', 0, bytesRead);
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, from);
+      return buffer.subarray(0, bytesRead);
     } finally {
       await handle.close();
     }
@@ -93,6 +112,13 @@ export class DiskFile implements FileSource {
   }
 
   async read(largest: number): Promise<Snapshot> {
+    const snapshot = await this.bytes(largest, SEARCHED);
+    checkText(this.file, snapshot.bytes);
+    return snapshot;
+  }
+
+  /** The whole file, whatever it holds. @param hint What else can be done with a larger one. */
+  async bytes(largest: number, hint = ''): Promise<Snapshot> {
     const { file } = this;
     await this.size();
     let bytes: Buffer;
@@ -101,7 +127,7 @@ export class DiskFile implements FileSource {
     const { size } = before;
     if (size > largest)
       throw new Refusal(
-        `${file} has ${size.toLocaleString('en-US')} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Search it with Grep, or read it with Read and offset and limit.`,
+        `${file} has ${size.toLocaleString('en-US')} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. ${hint}`.trim(),
       );
     try {
       // > Without O_NONBLOCK, a pipe swapped in after the check would block the open for ever.
@@ -126,7 +152,54 @@ export class DiskFile implements FileSource {
     }
     if ((await this.stamp()) !== before.stamp || bytes.length !== size)
       throw new Refusal(`${file} changed while it was read. Try again.`);
-    checkText(file, bytes);
     return { bytes, ...before };
+  }
+}
+
+/** A file in an archive, or the text that a binary file was turned into. It changes when that file does. */
+export class InnerFile implements FileSource {
+  readonly key: string;
+  /** For a converted file, whose own name tells another format. */
+  readonly format?: InspectFormat;
+  /** Each line of a converted file is a complete row. */
+  readonly isRows?: boolean;
+
+  /** @param file How the agent names it. @param state The stamp of the outer file when it was read. */
+  constructor(
+    private readonly outer: FileSource,
+    private readonly state: string,
+    readonly file: string,
+    readonly name: string,
+    readonly content: Buffer,
+    converted: { format?: InspectFormat; isRows?: boolean | undefined } = {},
+  ) {
+    this.key = `${outer.key}\n${file}`;
+    if (converted.format) this.format = converted.format;
+    if (converted.isRows) this.isRows = true;
+  }
+
+  async isFolder(): Promise<boolean> {
+    return false;
+  }
+
+  async size(): Promise<number> {
+    return this.content.length;
+  }
+
+  async start(): Promise<string> {
+    return this.content.toString('utf8', 0, START);
+  }
+
+  stamp(): Promise<string | undefined> {
+    return this.outer.stamp();
+  }
+
+  async read(largest: number): Promise<Snapshot> {
+    const { content, file } = this;
+    const size = content.length;
+    if (size > largest)
+      throw new Refusal(`${file} has ${sizeText(size)}, which is too much to read here.`);
+    checkText(file, content);
+    return { bytes: content, size, stamp: this.state };
   }
 }

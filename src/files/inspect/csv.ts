@@ -1,5 +1,6 @@
 import { parse } from 'csv-parse/sync';
-import { InspectParseError, type InspectNode, type InspectSpan } from './adapters.js';
+import { type InspectNode, type InspectSpan } from './adapters.js';
+import { InspectParseError } from './parse-error.js';
 
 const DELIMITERS = [',', ';', '\t', '|'] as const;
 const MAX_COLUMNS = 512;
@@ -41,7 +42,7 @@ function detectDelimiter(input: Buffer): NonNullable<InspectCsvOptions['delimite
 }
 
 /** Treat a textual first record as labels and expose an override for textual data rows. */
-function looksLikeHeader(cells: string[]): boolean {
+export function looksLikeHeader(cells: string[]): boolean {
   const labels = cells.map((cell) => cell.trim()).filter(Boolean);
   return (
     labels.length > 0 &&

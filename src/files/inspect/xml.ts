@@ -1,5 +1,6 @@
 import { SaxesParser } from 'saxes';
-import { InspectParseError, type InspectSpan } from './adapters.js';
+import { type InspectSpan } from './adapters.js';
+import { InspectParseError } from './parse-error.js';
 import {
   InspectQueryError,
   MAX_QUERY_OPERATIONS,

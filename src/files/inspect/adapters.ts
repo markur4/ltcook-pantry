@@ -10,6 +10,7 @@ import {
   visit,
   type Node as YamlNode,
 } from 'yaml';
+import { InspectParseError } from './parse-error.js';
 
 export type InspectFormat = 'json' | 'jsonl' | 'toml' | 'yaml' | 'xml' | 'csv' | 'markdown';
 export type InspectSpan = { startLine: number; endLine: number };
@@ -35,15 +36,6 @@ const MAX_NODES = 50_000_000;
 /** A few nested aliases can stand for billions of values, so what they expand to is counted. */
 const MAX_ALIASED_NODES = 2_000_000;
 const TOML_DUPLICATE_MESSAGE = new TomlError('dupe-keys', 0, 1, 0).message;
-
-export class InspectParseError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 function at(line?: number) {
   return line === undefined ? '' : ` The parser stopped in line ${line}.`;

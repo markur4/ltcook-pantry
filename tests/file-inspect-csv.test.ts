@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { InspectParseError, type InspectNode } from '../src/files/inspect/adapters.js';
+import type { InspectNode } from '../src/files/inspect/adapters.js';
 import { parseInspectCsv, type InspectCsvOptions } from '../src/files/inspect/csv.js';
+import { InspectParseError } from '../src/files/inspect/parse-error.js';
 
 function member(node: InspectNode, key: string): InspectNode {
   if (node.kind !== 'object') throw new Error('Expected an Inspect object.');
