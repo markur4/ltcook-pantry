@@ -544,21 +544,21 @@ To see who uses what changed: code_trace {"names":["Oven.warm"]}
 
 Ask who calls a function, what breaks when you change it, or where a flow starts. The agent
 calls `code_trace`. This is the answer for `{ "names": ["blockAt"] }` in the pantry, with the
-code of the definition, four of the callers and the lines of this guide left out:
+code of the definition, five of the callers, the line about tests and the lines of this guide left out:
 
 ```text
-blockAt: 11 lines in 5 files. Also 1 line in 1 file with another spelling or a longer name.
+blockAt: 19 lines in 7 files. Also 2 lines in 2 files with another spelling or a longer name.
 defined in
   src/code/code.ts:127-138 | export function blockAt( { blocks }: Code, line: number, …
 called by
   src/code-trace/places.ts: insideOf
-    436: blockAt(code, line, ({ kind }) => kind === 'test') ??
-    437: blockAt(code, line, ({ kind }) => kind !== 'field');
-imported in 4 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
+    495: blockAt(code, line, ({ kind }) => kind === 'test') ??
+    496: blockAt(code, line, ({ kind }) => kind !== 'field');
+imported in 5 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
 prose, 1 line
-  src/code-trace/pieces.ts:42: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
+  src/code-trace/pieces.ts:104: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
 calls: size src/code/code.ts:140
-in generated files or data: plugin/server/pantry.mjs 6 lines
+in generated files or data: plugin/server/pantry.mjs 7 lines
 ```
 
 A term works like a name of the code. Before you rename one, ask for it: the answer sorts its places into
@@ -585,6 +585,7 @@ links to headings, 4 lines
 | By which calls one function reaches another | `names: ["main"]` and `to: "save"` |
 | The code of the callers too | `names` and `code: "callers"` |
 | How several functions work together | `question`, `names` with all that you know, and [`code: "whole"`](#understand-how-several-functions-work-together) |
+| Which tests run a function | `names: ["callsOfWsl"]`, then [check the way](#see-which-tests-run-a-function) |
 | Which files import a file | `names: ["src/code/code.ts"]` |
 | Code whose name you do not know | `question: "Where are old worktrees cleaned up?"`, then `names` with [one from the answer](#find-code-whose-name-you-do-not-know) |
 | Places that belong to a name under other words, before you rename it | `names` and `question` |
@@ -603,6 +604,28 @@ links to headings, 4 lines
   the answer says so.
 - **Permission:** It only reads, so you can allow it with
   `mcp__plugin_pantry_pantry__code_trace`.
+
+### See which tests run a function
+
+Ask which tests to run or to change before you edit a function. `code_trace` names the tests that call it, and
+also those that only call one of its callers. This is a part of the answer for `{ "names": ["callsOfWsl"] }` in the pantry:
+
+```text
+called by
+  src/tools/ran.ts: whatRan
+    52: const calls = platform === 'win32' ? callsOfWsl(text) : [];
+tests of its callers. Each runs it only if that caller gets to it. Other tests may run it through …
+  through whatRan: tests/code-trace.test.ts: "from Windows, the commands are those that run inside WSL"
+  through whatRan < readHint: tests/file-inspect-code.test.ts: "a command over several files gets one line …"
+  3 tests further away. Most do not run it.
+```
+
+- **`through whatRan < readHint`** means that the test calls `readHint`, which calls `whatRan`, which calls the function.
+- **Read the calls on the way** before you rely on one test. About a third of these tests stop before they reach the function.
+- **The list is never complete.** A test that starts a command or uses a fixture does not show up, so run the whole suite
+  before you deliver.
+- **For the tests further away**, ask for one of the callers by its name.
+- **Without tests:** `paths: ["!tests/**"]` leaves them out, also those of the callers.
 
 ### Understand how several functions work together
 

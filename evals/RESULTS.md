@@ -2,6 +2,92 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Tests that run a function, 2026-12-17
+
+**Since version 0.42.0, `code_trace` names a test that really runs the function for 70 % of the tested functions of one code base and 88 % of another,
+in place of 32 % and 36 %. Haiku 5.5 found the tests of a function in 21 % fewer turns, and its lists were slightly less accurate.**
+
+### The tests named, against a record
+
+A pytest plugin recorded which functions each test ran, in a Python library with 1,521 functions and in the Python part of an application with 317. In them, 1,216 and
+232 functions ran in a test. The script compared the answers with this record.
+
+| Question | Library | Application |
+| --- | --- | --- |
+| A right test among those that call the function | 32 % | 36 % |
+| A right test, with the tests of its callers | 70 % | 88 % |
+| Every test that ran it, with the tests of its callers | 25 % | 64 % |
+| Functions to which no call from a test leads | 475 | 83 |
+| Of these, functions that a test had run | 276 | 24 |
+
+| Calls from the test to the function | Library: tests, share that ran it | Application: tests, share that ran it |
+| --- | --- | --- |
+| 1, so the test calls it | 1,962, 92 % | 198, 96 % |
+| 2 | 5,237, 75 % | 580, 75 % |
+| 3 | 8,218, 59 % | 537, 47 % |
+| 4 | 9,876, 42 % | 330, 29 % |
+| 5 | 9,293, 28 % | 256, 12 % |
+| 6 | 8,524, 18 % | 324, 6 % |
+| 7 | 6,523, 15 % | 339, 0 % |
+| 8 | 4,356, 11 % | 206, 0 % |
+
+- **Three calls are the limit for names.** After that, most of the tests did not run the function.
+- **Tests behind an uncertain call** were right nearly as often in the library: 68 % in place of 78 % with one caller between, and 57 % in place of 59 % with
+  two. The application has too few to tell.
+
+### With agents
+
+Haiku 5.5 was asked which tests run one function, and had to name them without running them. The record said which were right.
+Both versions had the same task, the same files and two runs for each function. No function was used in two rounds.
+
+| Round | Functions | Accuracy before, after | Turns before, after | Characters read before, after | Cents per run before, after |
+| --- | --- | --- | --- | --- | --- |
+| 1. Draft with a plain list of the tests | 12 | 0.85, 0.69 | 10.2, 8.8 | 36,800, 33,500 | – |
+| 2. Draft with the way to each test | 12 | 0.89, 0.87 | 11.4, 8.9 | 36,200, 25,200 | 1.22, 1.03 |
+| 3. Finished code, first wording | 12 | 0.94, 0.84 | 9.9, 7.9 | 39,900, 33,100 | 1.15, 1.05 |
+| 4. **Version 0.42.0** | 16 | 0.87, 0.84 | 10.6, 8.4 | 40,500, 32,100 | 1.23, 1.04 |
+
+Accuracy is the F1 score: 1 means all right tests and no wrong one.
+
+- **The rule was set before rounds 3 and 4:** at most 0.05 less accuracy per function and at least 10 % fewer turns. Round 3 failed with 0.09 less. Round 4 passed with
+  0.04 less (p = 0.10) and 25 % fewer turns per function (p = 0.04).
+- **What went wrong in round 3:** For one function, 12 tests ran it through a command line. The answer named other tests and did not say that some may be missing.
+  The agents took the list for complete, and their accuracy was 0.11 in place of 0.94. The final wording says that other tests may run it unseen. With it, four more runs for this function
+  reached 0.91.
+- **The loss may be real.** The new answer was less accurate in all four rounds. In round 4, the agents found almost as many right tests as before (0.93 in place of 0.95), but named more wrong ones:
+  0.83 of the named tests were right in place of 0.89. Some agents did not read the calls on the way.
+
+### Length, time and lost places
+
+For each function and class of three repositories, a script compared the answer of version 0.40.1 with the new one.
+
+| Measure | Library | Application | Pantry |
+| --- | --- | --- | --- |
+| Names | 1,679 | 3,586 | 3,509 |
+| Answers with tests of callers | 1,119 | 2,520 | 1,055 |
+| Answers with a group for evals and examples | 75 | 481 | 273 |
+| More characters, median | 457 | 393 | 0 |
+| More characters, the longest tenth | 1,768 | 1,636 | 504 |
+| Answers that give up more details than before | 1 | 3 | 0 |
+
+- **No caller is lost, but 13 answers no longer name a file that the old one named:**
+  - In six, several definitions share the name, and the answer lists the calls of another one. As before, it lists them for one definition only, but that
+    of the code now comes before one in an eval. A new sentence says for how many definitions the calls are missing.
+  - In four, an uncertain place is counted in place of named. For one of them, `ready`, the list of calls is new and takes the room.
+  - In one, the line of an eval stands there without its text.
+  - In two, both for the frequent name `now`, 15 files with mentions in prose are only counted. The group for evals needs 150 characters more, and the
+    mentions [give up their lines first](../docs/Explanations.md#code-tracing).
+- **In four answers, the callers or tests show less than before,** because the new lines take room. All four are for frequent names such as `save` and `load`, and
+  each answer says that it was shortened.
+- **Time:** Once the files are read, the median answer takes 4.0 ms in place of 3.9 in the library, 12.8 in place of 8.3 in the application, and 14.4 in place of 14.6 in the
+  pantry. The first call for a common name in the application takes 1.1 to 1.4 seconds in place of 0.4 to 0.8, because up to 150 functions are
+  followed. With 10 definitions of the name, 0.25 seconds of it are for the list of calls.
+- **Limits:** One small model, two Python repositories and two runs for each function. The recording plugin sees only the process of the tests, so a test that starts a command in another process counts
+  as not running the function. A function that only a fixture of the test starts counts as run by it. Three of 1,340 tests of the library failed while they were recorded.
+- **Cost:** 2.41 US dollars for 212 runs.
+- **How:** The first part is [a script in this folder](README.md#compare-the-tests-that-code_trace-names-with-those-that-ran). The agents ran in a copy of the repository,
+  each with a plugin folder of one version, and a script compared the names in their answers with the record.
+
 ## Binary files with `file_inspect`, 2026-12-17
 
 **Haiku 5.5 answered five questions about five binary files with a third of the output and less than half of the cost once `file_inspect` could

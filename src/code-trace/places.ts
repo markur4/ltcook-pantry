@@ -3,6 +3,7 @@ import { posix } from 'node:path';
 import { blockAt, languageOf, lineCounter, type Block, type Code } from '../code/code.js';
 import {
   holdsSecrets,
+  isExample,
   isGenerated,
   isTest,
   type CodeReader,
@@ -93,6 +94,21 @@ export class Places {
     return this.byFile.get(file)?.text ?? '';
   }
 
+  isTest(file: string): boolean {
+    return isTest(file, this.textOf(file));
+  }
+
+  isExample(file: string): boolean {
+    return isExample(file, this.textOf(file));
+  }
+
+  /** The test files in the language of a file. */
+  testsBeside(file: string): string[] {
+    return this.written
+      .filter((each) => language(each.file) === language(file) && this.isTest(each.file))
+      .map((each) => each.file);
+  }
+
   /** The file with this path, or the only one whose path ends like it. */
   fileNamed(name: string): string | undefined {
     const own = name.replace(/^\.\//, '');
@@ -152,7 +168,8 @@ export class Places {
         .map((block) => ({ file, block }));
     });
     // > The code that people look for comes before its stand-ins in tests and descriptions.
-    const rank = ({ file }: Target) => (isTest(file) ? 2 : /\.(?:d\.ts|pyi)$/.test(file) ? 1 : 0);
+    const rank = ({ file }: Target) =>
+      this.isTest(file) ? 3 : this.isExample(file) ? 2 : /\.(?:d\.ts|pyi)$/.test(file) ? 1 : 0;
     const sorted = definitions.toSorted((a, b) => rank(a) - rank(b));
     this.defined.set(name, sorted);
     return sorted;
@@ -288,7 +305,7 @@ export class Places {
   /** The one function that an open place can mean. Nothing when there are several. */
   private keeper(name: string, dotted: boolean): Definition | undefined {
     const all = this.definitionsOf(name).filter(
-      (each) => each.block.kind !== 'field' && !isTest(each.file) && !this.isPromise(each),
+      (each) => each.block.kind !== 'field' && !this.isTest(each.file) && !this.isPromise(each),
     );
     // > `x.save` means a method before it means a function that some object got.
     const own = all.filter(({ block }) => block.path.includes('.') === dotted);
@@ -378,8 +395,8 @@ export class Places {
 
   // -- Links between functions
 
-  /** What calls or uses a declaration, outside of tests. */
-  usersOf(declared: Definition): Link[] {
+  /** What calls or uses a declaration, in tests only when that is asked for. */
+  usersOf(declared: Definition, { withTests = false } = {}): Link[] {
     const target = this.classOf(declared) ?? declared;
     const found = this.find(target.block.name);
     const own = found.definitions.findIndex((each) => sameTarget(each, target));
@@ -388,7 +405,7 @@ export class Places {
       more.length === 0 ? single : this.keeper(target.block.name, dotted);
     const links = new Map<string, Link>();
     for (const { file, line, kind, inside, of, sets, dotted = false } of found.places) {
-      if ((kind !== 'call' && kind !== 'use') || isTest(file)) continue;
+      if ((kind !== 'call' && kind !== 'use') || (!withTests && this.isTest(file))) continue;
       if (sets && target.block.kind !== 'field') continue;
       // > `set` in a shell script is no call of a method in Python.
       if (language(file) !== language(target.file)) continue;

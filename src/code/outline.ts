@@ -129,9 +129,9 @@ export function treeOf(
   others?: readonly string[],
 ): string {
   const head = filesOf(folder, files, others);
-  const tests = files.filter(({ file }) => isTest(file));
+  const tests = files.filter(({ file, text }) => isTest(file, text));
   const folded = tests.length < files.length && tests.length > 0;
-  const written = folded ? files.filter(({ file }) => !isTest(file)) : files;
+  const written = folded ? files.filter(({ file, text }) => !isTest(file, text)) : files;
   const guessed = files.filter(({ code }) => code.read === 'lines').length;
   const guess =
     guessed > 0 ? ` ${plural(guessed, 'file')} had no parser and may declare more.` : '';
