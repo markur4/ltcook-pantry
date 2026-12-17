@@ -1,6 +1,15 @@
 /** What Git knows in `file_inspect`: changes, commits and files as they were. */
 import { afterEach, expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -130,7 +139,7 @@ test('changes shows what is not committed, also in new files, but no secrets', a
   expect(await ask('changes:src/pan.py')).toContain('1 file, +2 -0.');
 });
 
-test('no way around leads to the lines of a secret file', async () => {
+test('a rename, a link or its own name does not show the lines of a secret file', async () => {
   const { git, commit, ask, write, repo } = inspected();
   commit('cook', { '.env': 'ONE=hidden\nTWO=hidden\nTHREE=hidden\n' });
   git('mv', '.env', 'settings.txt');
@@ -246,6 +255,11 @@ test('a file is read as it was in a commit, with every part that a file can have
   expect(await ask('v1:src/pot.ts:boil')).toBe(
     'There is no file at v1:src/pot.ts:boil: v1 has no src/pot.ts.',
   );
+  git('update-index', '--add', '--cacheinfo', `160000,${'12'.repeat(20)},sauces`);
+  git('commit', '--quiet', '-m', 'sauces');
+  expect(await ask('HEAD:sauces')).toBe(
+    'HEAD:sauces is a submodule. Name its folder with `checkout`.',
+  );
   // > The old and the new state beside each other.
   write('src/oven.ts', oven('to * 2'));
   const both = await ask(['v1:src/oven.ts:warm', 'src/oven.ts:warm', 'changes:src/']);
@@ -338,7 +352,7 @@ test('a long answer names all that it leaves out, and the next call reads on', a
 });
 
 test('the settings of the cook change nothing in the answer', async () => {
-  const { git, commit, ask, script } = inspected();
+  const { git, commit, ask, script, at } = inspected();
   commit('cook', { 'src/oven.ts': oven('to', '\nconst salt = 1;\n') });
   commit('hotter', { 'src/oven.ts': oven('to * 2', '\nconst salt = 1;\n') });
   const plain = await ask('HEAD');
@@ -350,10 +364,94 @@ test('the settings of the cook change nothing in the answer', async () => {
     'diff.suppressBlankEmpty': 'true',
     'diff.context': '0',
     'diff.renames': 'false',
+    'diff.algorithm': 'patience',
+    'diff.interHunkContext': '50',
+    'diff.autoRefreshIndex': 'true',
+    'i18n.logOutputEncoding': 'latin1',
+    'log.follow': 'true',
+    'core.abbrev': '20',
+    'core.fsmonitor': script('monitor', 'touch "$0.ran"'),
     'log.showSignature': 'true',
     'status.showUntrackedFiles': 'no',
     'status.branch': 'false',
   }))
     git('config', name, value);
   expect(await ask('HEAD')).toBe(plain);
+  expect(existsSync(at('monitor.ran'))).toBe(false);
+});
+
+test('looking at the changes writes nothing, and a file that was only written again is none', async () => {
+  const { commit, ask, repo } = inspected();
+  commit('cook', { 'src/oven.ts': oven('to') });
+  writeFileSync(`${repo}/photo.bin`, Buffer.from([0, 1, 2]));
+  commit('a photo');
+  for (const file of ['src/oven.ts', 'photo.bin']) utimesSync(`${repo}/${file}`, 1, 1);
+  const index = readFileSync(`${repo}/.git/index`);
+  expect(await ask('changes')).toEndWith('Nothing changed.');
+  expect(readFileSync(`${repo}/.git/index`).equals(index)).toBe(true);
+});
+
+test('one of many new files is read when the call names it', async () => {
+  const { ask, write } = inspected();
+  for (let at = 100; at < 220; at++) write(`new/pie${at}.md`, `pie ${at}\n`);
+  const all = await ask('changes');
+  expect(all).not.toContain('is complete');
+  expect(await ask('changes:new/pie219.md')).toContain('1 + pie 219');
+});
+
+test('many lines that are gone in one place do not stop the reader', async () => {
+  const { git, commit, ask } = inspected();
+  const pie = (count: number, word: string) =>
+    Array.from({ length: count }, (_, at) => `${word} number ${at}\n`).join('');
+  commit('bake', { 'pies.txt': `first\n${pie(3_000, 'old')}last\n` });
+  const before = git('rev-parse', '--short=9', 'HEAD');
+  commit('tidy', { 'pies.txt': `first\n${pie(3_000, 'new')}last\n` });
+  let next = 'HEAD -- pies.txt';
+  const seen = new Set<string>();
+  for (let calls = 0; next && calls < 12; calls++) {
+    const answer = await ask(next);
+    expect(answer).not.toContain('is complete');
+    for (const [line] of answer.matchAll(/^\d+ \+ new number \d+$/gm)) seen.add(line);
+    const gone = /gone here\. Read the old version with "([^"]+)"/.exec(answer)?.[1];
+    if (calls === 0) {
+      expect(gone).toMatch(new RegExp(`^${before}:pies\\.txt:\\d+-3001$`));
+      const from = Number(/:(\d+)-3001$/.exec(gone!)![1]);
+      expect(answer).toContain(`- old number ${from - 3}\n`);
+      expect(await ask(gone!)).toContain(`${from} | old number ${from - 2}\n`);
+    }
+    next = /Read on with "([^"]+)"/.exec(answer)?.[1] ?? '';
+  }
+  expect(next).toBe('');
+  expect(seen.size).toBe(3_000);
+});
+
+test('a line of any length, a changed line end and an odd name are told apart', async () => {
+  const { git, commit, ask, repo } = inspected();
+  const odd = 'odd\u0001,name.md';
+  commit('cook', { 'a.txt': 'one\r\ntwo\r\n', 'b.txt': 'one', [odd]: 'x\n', 'c.md': 'c\n' });
+  symlinkSync('c.md', `${repo}/link.md`);
+  commit('link');
+  rmSync(`${repo}/link.md`);
+  const wide = `${'x'.repeat(50_000)}\n`;
+  const marks = '-- a/fake\n++ b/fake\n@@ -1 +1 @@\ndiff --git a/x b/x\n';
+  commit('tidy', {
+    'a.txt': 'one\ntwo\n',
+    'b.txt': 'one\n',
+    [odd]: 'y\n',
+    'c.md': `${marks}\rdiff --git a/y b/y\n`,
+    'link.md': 'a file\n',
+    'wide.md': `${'short\n'.repeat(300)}${wide}`,
+  });
+  const answer = await ask('HEAD');
+  expect(answer).toContain('a.txt +2 -2 (changed lines no longer end with CRLF)');
+  expect(answer).toContain('b.txt +1 -1 (now ends with a line break)');
+  expect(answer).toContain('- x\n1 + y');
+  expect(answer).toContain('3 + @@ -1 +1 @@\n4 + diff --git a/x b/x\n5 + ');
+  expect(answer).toContain('- c.md');
+  expect(answer).toContain('1 + a file');
+  expect(answer).toContain(`${'x'.repeat(2_000)} [cut]`);
+  expect(answer).not.toContain('x'.repeat(2_001));
+  expect(answer).not.toContain('is complete');
+  expect(await ask('HEAD -- odd\u0001?name.md')).toContain('- x\n1 + y');
+  expect(git('status', '--porcelain')).toBe('');
 });

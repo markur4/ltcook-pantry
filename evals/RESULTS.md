@@ -39,7 +39,26 @@ auto mode, with the text about the shell. A good answer was written as ten facts
 removed lines with Git. In the 562 complete answers it also compared the changed lines of each file and the text of every numbered line. It found no difference. The answer had 0.96, 1.07 and 1.18 times as many characters as `git diff` in the median,
 and came after 24 to 31 ms. The other 338 answers named what they left out.
 
-- **Limits:** Two tasks on one repository, and few runs. The final wording was not tried with Opus. The earlier draft took the functions from
+### What agents read in the shell
+
+Before the trial, a script went through the logs of 18 sessions on one computer, with 3,148 shell calls. It called no model.
+
+| Question | Count |
+| --- | --- |
+| Shell calls that only read | 1,092 |
+| Of these, `file_inspect` 0.39.2 could have answered | about 50 % |
+| Also with files of a commit | 70 % |
+| Also with changes, commits and the state of the checkout | 96 % |
+| Diffs with changed lines, after which the agent opened a changed file within its next 8 reading calls | 68 of 122 |
+| Calls of `git diff` and `git show` that asked for whole functions with `-W` | 0 of 435 |
+| Share of what agents read that was in their context already | 5 to 7 % |
+| Shell calls whose output was too large | 28 of 3,148 |
+
+The percentages come from rules about the commands, not from reading each case. For the branch with 9 files, `git diff` printed
+21,895 characters, `git diff -W` 120,498 and `file_inspect` 26,798.
+
+- **Limits:** Two tasks on one repository, and few runs. The final wording was not tried with Opus. The review afterwards corrected
+  rare cases, such as very long lines and files that were only touched. The agents had the build before that. The earlier draft took the functions from
   `git diff -W`, and an earlier round of it, with 9 runs, is left out of the table. All 47 runs together cost about 7 dollars at
   list prices. Whether agents choose it in real sessions [is not counted yet](https://github.com/markur4/ltcook-pantry/issues/86).
 

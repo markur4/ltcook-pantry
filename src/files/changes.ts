@@ -3,7 +3,7 @@ import { languageOf, readCode } from '../code/code.js';
 import { plural, spanOf } from '../code/outline.js';
 import { holdsSecrets, isGenerated, isTest, pathFilter } from '../code/repository.js';
 import { isDocument } from '../code-trace/pieces.js';
-import { withPaths, type Comparison, type GitReader } from './revision.js';
+import { asGlob, withPaths, type Comparison, type GitReader } from './revision.js';
 import { regionsOf, type Region } from './search.js';
 import { MEGABYTE, Refusal } from './source.js';
 
@@ -12,12 +12,16 @@ const LARGEST = 512 * 1024;
 /** All lines of so many files are read. The others are only listed. */
 const MOST_FILES = 100;
 const MOST_COMMITS = 300;
+/** The commits are looked up by so many paths. With more, Git would need too long. */
+const MOST_PATHS = 500;
 /** So many unchanged lines around a change. */
 const NEAR = 3;
 /** A longer function is shown only near its changes. */
 const WHOLE = 6_000;
 /** An unchanged line is cut here. */
 const WIDEST = 300;
+/** A changed line is cut here, so that one minified line cannot fill the answer. */
+const WIDEST_CHANGE = 2_000;
 /** A file that gets less room than this is only named. */
 const LEAST = 600;
 const MOST_NAMES = 12;
@@ -31,6 +35,10 @@ interface Row {
   mark: '|' | '+' | '-';
   text: string;
   line: number;
+  /** Where it stood in the old version, or which line came next there. */
+  old: number;
+  /** Its end, when that is not a plain line break. */
+  end?: 'CRLF' | 'none';
   /** Whether lines are missing before it. */
   isFirst: boolean;
 }
@@ -44,9 +52,11 @@ interface Listed {
   /** What the numbers do not say, such as `new`. */
   notes: string[];
   /** Why its lines are not shown. */
-  closed?: 'deleted' | 'binary' | 'secret' | 'generated' | 'more';
+  closed?: 'deleted' | 'binary' | 'secret' | 'generated' | 'more' | 'unread';
   /** The object in Git of the new version. Empty for a file that Git has not stored. */
   id: string;
+  /** The object of the old version. Empty for a new file. */
+  oldId: string;
   /** The lines of a file that Git does not know. */
   rows?: Row[];
 }
@@ -69,19 +79,27 @@ export async function readChanges(
 ): Promise<string> {
   const { name, from, to, lines } = comparison;
   const allows = [pathFilter(comparison.paths), pathFilter(paths)];
+  const isWanted = (path: string) => allows.every((allow) => allow(path));
   const states = to === undefined ? [from] : [from, to];
-  const [all, state] = await Promise.all([listed(git, states), stateOf(git, to)]);
+  const [raw, state] = await Promise.all([listed(git, states), stateOf(git, to)]);
+  let all = raw;
+  let count = raw.length;
   if (to === undefined) {
-    all.push(...(await newFiles(git, state.untracked)));
-    for (const file of all)
-      if (state.conflicts.includes(file.path)) file.notes.push('in a merge conflict');
+    // > `git diff` also lists a file that was only written again. `git status` has compared it.
+    const changed = new Set(state.uncommitted);
+    const conflicts = new Set(state.conflicts);
+    const known = raw.filter(({ path }) => changed.has(path));
+    // > Only so many new files are read, so they are chosen first.
+    all = [...known, ...(await newFiles(git, state.untracked.filter(isWanted)))];
+    count = known.length + state.untracked.length;
+    for (const file of all) if (conflicts.has(file.path)) file.notes.push('in a merge conflict');
   }
   const files = all
     .filter(({ path, from }) =>
       allows.every((allow) => allow(path) || (from !== undefined && allow(from))),
     )
     .sort((a, b) => rankOf(a.path) - rankOf(b.path));
-  const isFiltered = files.length < all.length;
+  const isFiltered = files.length < count;
 
   const own = comparison.paths.map((path) => path + (lines ? `:${spanOf(lines)}` : ''));
   const which = [...own, ...(paths ?? [])].join(', ');
@@ -89,39 +107,52 @@ export async function readChanges(
   const title = `${name}${which && ` in ${which}`}, checkout ${directory} (${state.branch}): ${comparison.about}.`;
   const notes = notesOn(comparison, state);
   if (files.length === 0)
-    return [title, `Nothing changed${isFiltered ? ' in these paths' : ''}.`, ...notes].join('\n');
+    return [
+      title,
+      isFiltered
+        ? 'Nothing changed in these paths. They are counted from the folder of the checkout.'
+        : 'Nothing changed.',
+      ...notes,
+    ].join('\n');
 
-  const commits = await commitsOf(git, comparison, isFiltered ? files : undefined);
+  const { commits, isCut } = await commitsOf(git, comparison, isFiltered ? files : undefined);
   const changed = await read(git, comparison, files);
   const sum = (of: 'added' | 'removed') => files.reduce((all, file) => all + file[of], 0);
   const counts = [
-    ...(to === undefined ? [] : [plural(commits.length, 'commit')]),
+    ...(to === undefined ? [] : [(isCut ? 'at least ' : '') + plural(commits.length, 'commit')]),
     ...[plural(files.length, 'file'), `+${sum('added')} -${sum('removed')}`],
   ].join(', ');
-  const log = commitText(commits, Math.floor(most / 4));
+  const log = commitText(commits, isCut, Math.floor(most / 4));
   const list = fileList(files, isShape ? changed : new Map(), Math.floor(most / 4));
   const head = [
     [`${title} ${counts}.`, ...notes].join('\n'),
     ...(log.text ? [`Commits, the newest first\n${log.text}`] : []),
     `Files\n${list.text}`,
   ];
-  const named = (path: string) => JSON.stringify(withPaths(comparison, path));
+  const named = (path: string, range = '') =>
+    JSON.stringify(withPaths(comparison, asGlob(path) + range));
   if (isShape) {
-    const hint = `Leave out the mode to see the changed lines, or name one file, as in ${named(files[0]!.path)}.`;
+    const open = files.find(({ closed }) => !closed) ?? files[0]!;
+    const hint = `Leave out the mode to see the changed lines, or name one file, as in ${named(open.path)}.`;
     return [...head, hint].join('\n\n');
   }
 
   const closed = closedText(files, named, from);
   const shown = linesOf(
     [...changed.values()],
-    named,
-    most - [...head, ...closed].join('\n\n').length - ROOM_FOR_HINTS,
+    {
+      named,
+      several: (paths) => JSON.stringify(withPaths(comparison, paths.map(asGlob).join(','))),
+    },
+    most - [...head, ...closed].join('\n\n').length - Math.min(ROOM_FOR_HINTS, most / 4),
   );
   const isComplete =
     [log, list, shown].every(({ isWhole }) => isWhole) &&
     lines === undefined &&
-    !files.some(({ closed }) => closed === 'more');
-  const but = closed.length > 0 ? 'Apart from the files that are only listed, this' : 'This';
+    !files.some(({ closed }) => closed === 'more' || closed === 'unread');
+  const but = files.some(({ closed }) => closed)
+    ? 'Apart from the files that are only listed, this'
+    : 'This';
   const others = to === undefined ? '`git status` and `git diff`' : '`git log` and `git diff`';
   const names = [...changed.values()].flatMap((file) => file.declared());
   const trace = { names: [...new Set(names)].slice(0, 8), ...(checkout ? { checkout } : {}) };
@@ -151,17 +182,24 @@ function notesOn({ to, note }: Comparison, { uncommitted }: State): string[] {
 /** The changed lines of the files, as far as there is room. */
 function linesOf(
   files: readonly ChangedFile[],
-  named: (path: string) => string,
+  {
+    named,
+    several,
+  }: {
+    named: (path: string, range?: string) => string;
+    several: (paths: string[]) => string;
+  },
   room: number,
 ): { parts: string[]; isWhole: boolean } {
   const { shown, left } = fitted(files, room);
   let isWhole = left.length === 0;
   const parts = shown.map(({ file, limit }) => {
-    const { text, rest } = file.text(limit);
+    const { text, rest, isCut } = file.text(limit);
     const head = `--- ${titleOf(file.about)}\n${text}`;
+    if (isCut) isWhole = false;
     if (rest === undefined) return head;
     isWhole = false;
-    const next = named(`${file.about.path}:${rest}-${file.last}`);
+    const next = named(file.about.path, `:${rest}-${Math.max(rest, file.last)}`);
     return `${head}\nThe rest, from line ${rest} on, is not shown. Read on with ${next}.`;
   });
   if (parts.length > 0)
@@ -170,9 +208,13 @@ function linesOf(
     );
   if (left.length > 0) {
     const next = left.slice(0, MOST_NAMES);
+    const why =
+      room < LEAST
+        ? 'Not shown, because the answer has too little room. One more call for them alone, with a larger maxOutputTokens, reads them'
+        : 'Not shown, because the answer is full. One more call reads them';
     parts.push(
       [
-        `Not shown, because the answer is full. One more call reads them: ${named(next.map(({ about }) => about.path).join(','))}`,
+        `${why}: ${several(next.map(({ about }) => about.path))}`,
         ...next.map((file) => titleOf(file.about, file.names(), 4)),
         ...(left.length > next.length ? [`${left.length - next.length} more`] : []),
       ].join('\n'),
@@ -195,7 +237,9 @@ const firstOf = (names: readonly string[], most: number) =>
 
 const diff = (...args: string[]) => [
   ...['diff', '-M', '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative'],
-  ...['--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', ...args],
+  // > Each of these wins over a setting of the user.
+  ...['--diff-algorithm=default', '--indent-heuristic', '--inter-hunk-context=0', '-l1000'],
+  ...['-O/dev/null', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', ...args],
 ];
 
 /** Every file that differs, with the numbers of its lines. */
@@ -205,9 +249,12 @@ async function listed(git: GitReader, states: readonly string[]): Promise<Listed
   });
   const fields = output.split('\0');
   const files = new Map<string, Listed>();
+  /** Files on the disk with a new date. Git counts no lines when their text is the same. */
+  const uncounted = new Set<string>();
+  const idOf = (id: string) => (/^0+$/.test(id) ? '' : id);
   let at = 0;
   while (fields[at]?.startsWith(':')) {
-    const [oldMode, mode, , id, status] = fields[at++]!.slice(1).split(' ') as string[];
+    const [oldMode, mode, oldId, id, status] = fields[at++]!.slice(1).split(' ') as string[];
     const first = fields[at++]!;
     const isMoved = /^[RC]/.test(status!);
     const path = isMoved ? fields[at++]! : first;
@@ -220,10 +267,12 @@ async function listed(git: GitReader, states: readonly string[]): Promise<Listed
       ...([oldMode, mode].includes('160000') ? ['submodule'] : []),
     ];
     files.set(path, {
-      ...{ path, added: 0, removed: 0, notes, id: /^0+$/.test(id!) ? '' : id! },
+      ...{ path, added: 0, removed: 0, notes, id: idOf(id!), oldId: idOf(oldId!) },
       ...(isMoved ? { from: first } : {}),
       ...(status === 'D' ? { closed: 'deleted' as const } : {}),
     });
+    if (!known && status === 'M' && oldMode === mode && mode !== '160000' && !idOf(id!))
+      uncounted.add(path);
   }
   while (fields[at]) {
     const [added, removed, ...rest] = fields[at++]!.split('\t');
@@ -231,6 +280,7 @@ async function listed(git: GitReader, states: readonly string[]): Promise<Listed
     const moved = path ? undefined : [fields[at++], fields[at++]];
     const file = files.get(moved?.[1] ?? path);
     if (!file) continue;
+    uncounted.delete(file.path);
     if (added === '-') {
       file.notes.push('binary');
       file.closed ??= 'binary';
@@ -239,7 +289,7 @@ async function listed(git: GitReader, states: readonly string[]): Promise<Listed
       file.removed = Number(removed);
     }
   }
-  return [...files.values()];
+  return [...files.values()].filter(({ path }) => !uncounted.has(path));
 }
 
 function modeNote(before: string, after: string): string[] {
@@ -283,14 +333,17 @@ async function stateOf(git: GitReader, to: string | undefined): Promise<State> {
 
 /** Files that Git does not know yet. `git diff` leaves them out, but they are a part of the work. */
 async function newFiles(git: GitReader, paths: readonly string[]): Promise<Listed[]> {
+  const { directory } = (await git.root())!;
   return Promise.all(
     paths.map(async (path, at): Promise<Listed> => {
-      const file = { path, added: 0, removed: 0, notes: ['new, not added to Git'], id: '' };
+      const notes = ['new, not added to Git'];
+      const file = { path, added: 0, removed: 0, notes, id: '', oldId: '' };
+      const uncounted = { ...file, notes: [...notes, 'lines not counted'] };
       // > Git lists every new file, except in a folder that is a repository of its own.
       if (path.endsWith('/'))
         return { ...file, notes: ['a Git repository of its own, not added'], closed: 'binary' };
-      if (at >= MOST_FILES) return { ...file, closed: 'more' };
-      if (holdsSecrets(path)) return { ...file, closed: 'secret' };
+      if (isSecret(directory, path)) return { ...uncounted, closed: 'secret' };
+      if (at >= MOST_FILES) return { ...uncounted, closed: 'more' };
       const rows = await newRows(git, path);
       if (typeof rows === 'string')
         return { ...file, notes: [...file.notes, rows], closed: 'binary' };
@@ -298,6 +351,10 @@ async function newFiles(git: GitReader, paths: readonly string[]): Promise<Liste
     }),
   );
 }
+
+/** A checkout can lie below `.aws` itself, so the whole path decides, as it does in a folder. */
+const isSecret = (directory: string, path: string) =>
+  holdsSecrets(`${directory.replaceAll('\\', '/')}/${path}`);
 
 /** Every line of a file that Git does not know, or why its lines are not shown. */
 async function newRows(git: GitReader, path: string): Promise<Row[] | string> {
@@ -309,7 +366,9 @@ async function newRows(git: GitReader, path: string): Promise<Row[] | string> {
     const { bytes } = await file.read(LARGEST);
     const lines = bytes.toString('utf8').split(/\r?\n/);
     if (lines.at(-1) === '') lines.pop();
-    return lines.map((text, at) => ({ mark: '+', text, line: at + 1, isFirst: at === 0 }));
+    return lines.map((text, at) => {
+      return { mark: '+', text, line: at + 1, old: 1, isFirst: at === 0 };
+    });
   } catch (error) {
     if (error instanceof Refusal) return 'no text';
     throw error;
@@ -321,30 +380,38 @@ interface Commit {
   body: string;
 }
 
-/** The commits of a comparison, or of some of its files. */
+/** The commits of a comparison, or of some of its files. `isCut` says that there can be more. */
 async function commitsOf(
   git: GitReader,
   { commits }: Comparison,
   files: readonly Listed[] | undefined,
-): Promise<Commit[]> {
-  if (commits.length === 0) return [];
-  const paths = files?.flatMap(({ path, from }) => [path, ...(from ? [from] : [])]).slice(0, 500);
-  if (paths?.length === 0) return [];
-  const output = await git.git([
-    ...['log', '-z', `--max-count=${MOST_COMMITS}`, '--no-show-signature', '--no-color'],
-    ...['--format=%h %as %an: %s%n%b', ...commits, '--', ...(paths ?? [])],
-  ]);
-  return output
+): Promise<{ commits: Commit[]; isCut: boolean }> {
+  const paths = files?.flatMap(({ path, from }) => [path, ...(from ? [from] : [])]);
+  if (commits.length === 0 || paths?.length === 0) return { commits: [], isCut: false };
+  const args = [
+    ...['log', '--stdin', '-z', `--max-count=${MOST_COMMITS + 1}`, '--no-show-signature'],
+    ...['--no-color', '--no-follow', '--encoding=UTF-8', '--format=%h %as %an: %s%n%b'],
+  ];
+  // > So many paths can be too long for a command line on Windows.
+  const input = [...commits, '--', ...(paths ?? []).slice(0, MOST_PATHS)];
+  const output = await git.git(args, { input: input.map((text) => `${text}\n`).join('') });
+  const found = output
     .split('\0')
     .filter(Boolean)
     .map((text) => {
       const [title = '', ...body] = text.trimEnd().split('\n');
       return { title, body: body.join('\n').trim() };
     });
+  const isCut = found.length > MOST_COMMITS || (paths?.length ?? 0) > MOST_PATHS;
+  return { commits: found.slice(0, MOST_COMMITS), isCut };
 }
 
 /** Every commit with its text, as far as there is room. The texts give way before the titles do. */
-function commitText(commits: readonly Commit[], most: number): { text: string; isWhole: boolean } {
+function commitText(
+  commits: readonly Commit[],
+  isCut: boolean,
+  most: number,
+): { text: string; isWhole: boolean } {
   let left = most;
   const fits = (text: string) => {
     if (text.length + 1 > left) return false;
@@ -365,7 +432,8 @@ function commitText(commits: readonly Commit[], most: number): { text: string; i
     );
   const more = commits.length - kept.length;
   if (more > 0) lines.push(`${plural(more, 'older commit')} left out.`);
-  const isWhole = without === 0 && more === 0 && commits.length < MOST_COMMITS;
+  if (isCut) lines.push('There can be more commits. Name a shorter range or fewer files.');
+  const isWhole = without === 0 && more === 0 && !isCut;
   return { text: lines.join('\n'), isWhole };
 }
 
@@ -404,11 +472,12 @@ function closedText(
 ): string[] {
   const of = (kind: Listed['closed']) =>
     files.filter(({ closed }) => closed === kind).map(({ path }) => path);
-  const [deleted, generated, secret, more] = [
+  const [deleted, generated, secret, more, unread] = [
     of('deleted'),
     of('generated'),
     of('secret'),
     of('more'),
+    of('unread'),
   ];
   return [
     ...(deleted.length > 0
@@ -429,6 +498,11 @@ function closedText(
           `Only listed, because there are so many: ${firstOf(more, 10)}. To see the lines of one, name it, as in ${part(more[0]!)}.`,
         ]
       : []),
+    ...(unread.length > 0
+      ? [
+          `Their lines could not be read, perhaps because they changed in the meantime: ${firstOf(unread, 10)}.`,
+        ]
+      : []),
   ];
 }
 
@@ -439,9 +513,11 @@ async function read(
   files: readonly Listed[],
 ): Promise<Map<string, ChangedFile>> {
   const states = to === undefined ? [from] : [from, to];
-  const isAsked = ({ path }: Listed) => paths.includes(path);
+  const { directory } = (await git.root())!;
+  const isAsked = ({ path }: Listed) => paths.includes(path) || paths.includes(asGlob(path));
   const open = files.filter((file) => {
-    if (holdsSecrets(file.path) || (file.from && holdsSecrets(file.from))) file.closed = 'secret';
+    const { path, from: old } = file;
+    if (isSecret(directory, path) || (old && isSecret(directory, old))) file.closed = 'secret';
     else if (!file.closed && !isAsked(file) && isGenerated({ file: file.path, text: '' }))
       file.closed = 'generated';
     return !file.closed;
@@ -465,66 +541,113 @@ async function read(
   const changed = new Map<string, ChangedFile>();
   for (const file of open) {
     const own = file.rows ?? rows.get(file.path);
-    if (file.closed || !own?.length) continue;
+    if (file.closed) continue;
+    if (!own?.length) {
+      if (file.added + file.removed > 0) file.closed = 'unread';
+      continue;
+    }
+    if (!file.rows) file.notes.push(...endingNotes(own));
     const text = own.flatMap(({ mark, text }) => (mark === '-' ? [] : [text])).join('\n');
     if (!isAsked(file) && isGenerated({ file: file.path, text })) file.closed = 'generated';
     else
       changed.set(
         file.path,
-        new ChangedFile(file, own, few.includes(file) ? undefined : text, lines),
+        new ChangedFile(file, own, few.includes(file) ? undefined : text, lines, from.slice(0, 9)),
       );
   }
   return changed;
 }
 
-/** The sizes of the new versions, without reading them. */
+/** The size of the larger version of each file, without reading it. */
 async function sizesOf(git: GitReader, files: readonly Listed[]): Promise<Map<Listed, number>> {
-  const stored = files.filter(({ id }) => id);
-  const objects = await git.objects(stored.map(({ id }) => id));
-  const sizes = new Map(stored.map((file, at) => [file, objects[at]?.size ?? 0]));
-  for (const file of files)
-    if (!file.id) sizes.set(file, await (await git.onDisk(file.path)).size().catch(() => 0));
+  const ids = files.flatMap(({ id, oldId }) => [id, oldId]).filter(Boolean);
+  const objects = await git.objects(ids);
+  const known = new Map(ids.map((id, at) => [id, objects[at]?.size ?? 0]));
+  const sizes = new Map<Listed, number>();
+  for (const file of files) {
+    const { id, oldId, path } = file;
+    const size = id ? known.get(id)! : await (await git.onDisk(path)).size().catch(() => 0);
+    sizes.set(file, Math.max(size, known.get(oldId) ?? 0));
+  }
   return sizes;
 }
 
-/** Reads the output of `git diff`: the lines of each file, by its path. */
-function* rowsIn(output: string): Generator<[path: string, rows: Row[]]> {
-  for (const piece of output.split(/^(?=diff --git )/m)) {
-    const start = piece.search(/^@@ /m);
-    if (start < 0) continue;
-    const name = (of: string) =>
-      new RegExp(`^${of} (.+?)\\t?$`, 'm').exec(piece.slice(0, start))?.[1];
-    const named = name('\\+\\+\\+')!;
-    const path = unquoted(named === '/dev/null' ? name('---')! : named).slice(2);
-    const rows: Row[] = [];
-    let line = 1;
-    let isFirst = true;
-    for (const text of piece.slice(start).split('\n')) {
-      const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(text);
-      if (hunk) {
-        // > A hunk without new lines names the line before it.
-        line = Number(hunk[1]) + (hunk[2] === '0' ? 1 : 0);
-        isFirst = true;
-        continue;
-      }
-      const mark = text[0] === ' ' ? '|' : text[0];
-      if (mark !== '|' && mark !== '+' && mark !== '-') continue;
-      rows.push({ mark, text: text.slice(1).replace(/\r$/, ''), line, isFirst });
-      isFirst = false;
-      if (mark !== '-') line++;
+/**
+ * Reads the output of `git diff`: the lines of each file, by its path. The numbers of a hunk say where
+ * it ends, so no line of a file is taken for one of Git.
+ */
+function rowsIn(output: string): Map<string, Row[]> {
+  const files = new Map<string, Row[]>();
+  let names = { old: '', new: '' };
+  let rows: Row[] = [];
+  let [line, old, linesLeft, oldLeft] = [1, 1, 0, 0];
+  let isFirst = true;
+  for (const text of output.split('\n')) {
+    if (text[0] === '\\') {
+      const last = rows.at(-1);
+      if (last) last.end = 'none';
+      continue;
     }
-    yield [path, rows];
+    if (linesLeft > 0 || oldLeft > 0) {
+      const sign = text[0];
+      const mark: Row['mark'] = sign === '+' || sign === '-' ? sign : '|';
+      const isWindows = text.endsWith('\r');
+      rows.push({
+        ...{ mark, text: text.slice(1, isWindows ? -1 : undefined), line, old, isFirst },
+        ...(isWindows ? { end: 'CRLF' as const } : {}),
+      });
+      isFirst = false;
+      if (mark !== '-') [line, linesLeft] = [line + 1, linesLeft - 1];
+      if (mark !== '+') [old, oldLeft] = [old + 1, oldLeft - 1];
+      continue;
+    }
+    if (text.startsWith('diff --git ')) names = { old: '', new: '' };
+    else if (text.startsWith('--- ')) names.old = unquoted(text.slice(4));
+    else if (text.startsWith('+++ ')) names.new = unquoted(text.slice(4));
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    if (!hunk) continue;
+    [oldLeft, linesLeft] = [Number(hunk[2] ?? 1), Number(hunk[4] ?? 1)];
+    // > A hunk without lines of a version names the line before it.
+    old = Number(hunk[1]) + (oldLeft === 0 ? 1 : 0);
+    line = Number(hunk[3]) + (linesLeft === 0 ? 1 : 0);
+    isFirst = true;
+    const path = (names.new === '/dev/null' ? names.old : names.new).slice(2);
+    // > A link that became a file comes as two files with the same name.
+    rows = files.get(path) ?? [];
+    files.set(path, rows);
   }
+  return files;
 }
 
-/** Git puts a name with a quote or a control character in quotes. */
+const escapes: Readonly<Record<string, string>> = {
+  ...{ a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' },
+};
+
+/** Git ends a name with a space in it with a tab, and puts one with a control character in quotes. */
 function unquoted(name: string): string {
-  if (!name.startsWith('"')) return name;
-  try {
-    return JSON.parse(name) as string;
-  } catch {
-    return name.slice(1, -1);
-  }
+  const own = name.replace(/\t$/, '');
+  if (!own.startsWith('"')) return own;
+  return own
+    .slice(1, -1)
+    .replace(/\\([0-7]{3}|.)/g, (_, sign: string) =>
+      sign.length === 3 ? String.fromCharCode(parseInt(sign, 8)) : (escapes[sign] ?? sign),
+    );
+}
+
+/** Without these, a line whose end alone changed would look the same before and after. */
+function endingNotes(rows: readonly Row[]): string[] {
+  const of = (mark: Row['mark']) => rows.filter((row) => row.mark === mark);
+  const [gone, added] = [of('-'), of('+')];
+  if (gone.length === 0 || added.length === 0) return [];
+  const has = (some: readonly Row[], end: Row['end']) => some.some((row) => row.end === end);
+  const [wasWindows, isWindows] = [has(gone, 'CRLF'), has(added, 'CRLF')];
+  const [wasOpen, isOpen] = [has(gone, 'none'), has(added, 'none')];
+  return [
+    ...(wasWindows === isWindows
+      ? []
+      : [`changed lines ${isWindows ? 'now' : 'no longer'} end with CRLF`]),
+    ...(wasOpen === isOpen ? [] : [`${isOpen ? 'no longer' : 'now'} ends with a line break`]),
+  ];
 }
 
 /** Lines that changed together, with the functions or sections that hold them. */
@@ -543,12 +666,13 @@ class ChangedFile {
   private readonly places = new Map<number, number>();
   private readonly isCode: boolean = false;
 
-  /** @param text The whole new version, if it was read. */
+  /** @param text The whole new version, if it was read. @param from The commit of the old one. */
   constructor(
     readonly about: Listed,
     private readonly rows: readonly Row[],
     text: string | undefined,
-    lines: Comparison['lines'],
+    private readonly lines: Comparison['lines'],
+    private readonly from: string,
   ) {
     const isChanged = ({ mark, line }: Row) =>
       mark !== '|' && (!lines || (line >= lines.start && line <= lines.end));
@@ -606,11 +730,13 @@ class ChangedFile {
     if (rankOf(this.about.path) !== 0) return room;
     const costOf = (places: readonly number[]) =>
       places.reduce((sum, at) => sum + this.lineAt(at).length + 1, 0);
-    const regions = this.changes
-      .flatMap((change) => change.regions)
+    // > Many changes can share one long function, which is looked at only once.
+    const all = this.changes.flatMap((change) => change.regions);
+    const { start: first, end: last } = this.lines ?? { start: 1, end: Infinity };
+    const regions = [...new Map(all.map((each) => [spanOf(each), each])).values()]
       .map(({ start, end }) => {
         const places: number[] = [];
-        for (let line = start; line <= end; line++) {
+        for (let line = Math.max(start, first); line <= Math.min(end, last); line++) {
           const at = this.places.get(line);
           if (at !== undefined) places.push(at);
         }
@@ -631,18 +757,32 @@ class ChangedFile {
 
   private lineAt(at: number): string {
     const { mark, text, line } = this.rows[at]!;
-    if (mark === '-') return `- ${text}`;
-    const isCut = mark === '|' && text.length > WIDEST;
-    return `${line} ${mark} ${isCut ? `${text.slice(0, WIDEST)} [cut]` : text}`;
+    const widest = mark === '|' ? WIDEST : WIDEST_CHANGE;
+    const shown = text.length > widest ? `${text.slice(0, widest)} [cut]` : text;
+    return mark === '-' ? `- ${shown}` : `${line} ${mark} ${shown}`;
   }
 
-  /** `rest` is the line from which on there was no more room. */
-  text(most = Infinity): { text: string; rest?: number } {
+  /** Stands for lines that are gone and do not fit. Their numbers are those of the old version. */
+  private goneText(start: number, end: number): string {
+    const path = this.about.from ?? this.about.path;
+    // > A data file has no parts by lines.
+    const isData = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i.test(path);
+    const name = `${this.from}:${path}${isData ? '' : `:${start}-${end}`}`;
+    return `... ${plural(end - start + 1, 'more line')} gone here. Read the old version with ${JSON.stringify(name)}.`;
+  }
+
+  /** `rest` is the line from which on there was no more room. `isCut` says that a change is not whole. */
+  text(most = Infinity): { text: string; rest?: number; isCut: boolean } {
     const lines: string[] = [];
+    const places = [...this.shown].sort((a, b) => a - b);
     let length = 0;
     let last = -1;
     let title = '';
-    for (const at of [...this.shown].sort((a, b) => a - b)) {
+    let isCut = false;
+    let hasChange = false;
+    let gone = 0;
+    for (let next = 0; next < places.length; next++) {
+      const at = places[next]!;
       const row = this.rows[at]!;
       const isNext = at > 0 && at === last + 1 && !row.isFirst;
       const head = isNext ? undefined : this.headAt(at);
@@ -651,12 +791,37 @@ class ChangedFile {
         head === undefined || (at === 0 && !head) ? [] : [head && head !== title ? head : '...'];
       title = head || title;
       const added = [...heads, this.lineAt(at)];
-      length += added.reduce((sum, line) => sum + line.length + 1, 0);
-      if (length > most && lines.length > 0) return { text: lines.join('\n'), rest: row.line };
+      const cost = added.reduce((sum, line) => sum + line.length + 1, 0);
+      // > Lines that are gone all stand before the same line, so reading on from it would begin with
+      // > them again. They get half of the room, and the next call gets beyond them.
+      const before = row.mark === '-' && isNext ? gone : 0;
+      gone = row.mark === '-' ? before + cost : 0;
+      if (before > 0 && gone > most / 2) {
+        while (places[next + 1] === places[next]! + 1 && this.isGoneNext(places[next + 1]!)) next++;
+        last = places[next]!;
+        const hint = this.goneText(row.old, this.rows[last]!.old);
+        lines.push(hint);
+        length += hint.length + 1;
+        [gone, isCut] = [0, true];
+        continue;
+      }
+      // > One change is always shown, so that each call gets further.
+      if (length + cost > most && hasChange)
+        return { text: lines.join('\n'), rest: row.line, isCut };
       lines.push(...added);
+      length += cost;
       last = at;
+      if (row.mark !== '|') {
+        hasChange = true;
+        isCut ||= row.text.length > WIDEST_CHANGE;
+      }
     }
-    return { text: lines.join('\n') };
+    return { text: lines.join('\n'), isCut };
+  }
+
+  private isGoneNext(at: number): boolean {
+    const { mark, isFirst } = this.rows[at]!;
+    return mark === '-' && !isFirst;
   }
 
   /** What the lines from here on belong to, if it has a name. */

@@ -48,6 +48,15 @@ const ONE = new RegExp(`^(${COMMIT})(?:(\\s+--\\s+|\\s+)(.+))?$`);
 const FILE = new RegExp(`^(${COMMIT}):(.+)$`);
 const CHANGES = /^changes(?:(:|\s+--\s+|\s+)(.+))?$/;
 
+/** The settings of a user must neither change what is read here, nor start a program or write. */
+const FIXED = [
+  'core.quotePath=false',
+  'core.abbrev=auto',
+  'core.fsmonitor=false', // < It can name a program, which `git status` would start.
+  'diff.suppressBlankEmpty=false',
+  'diff.autoRefreshIndex=false', // < `git diff` writes the index for it, also without optional locks.
+];
+
 /** Git hands a file over as one text, so the larger limits for data do not apply. */
 const LARGEST_KEPT = 20 * MEGABYTE;
 
@@ -80,14 +89,13 @@ export class GitReader {
     { input, maxOutput = 8 * MEGABYTE }: { input?: string; maxOutput?: number } = {},
   ): Promise<string> {
     const place = (await this.root()) ?? this.home;
-    // > The settings of a user must not change what is read here.
-    const fixed = ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.quotePath=false'];
-    const own = ['-c', 'diff.suppressBlankEmpty=false', ...args];
-    const options = { signal: this.signal, timeoutSeconds: 30, maxOutput };
+    const own = [...FIXED.flatMap((setting) => ['-c', setting]), ...args];
+    const env = { GIT_DIFF_OPTS: '' }; // < It would win over `--unified`.
+    const options = { signal: this.signal, timeoutSeconds: 30, maxOutput, env };
     const result = await this.run(
       place,
       'git',
-      [...fixed, ...own],
+      ['--no-optional-locks', '--literal-pathspecs', ...own],
       input === undefined ? options : { ...options, input },
     ).catch((error: unknown) => {
       if (this.signal.aborted) throw error;
@@ -233,6 +241,12 @@ export class GitReader {
     const at = found.findIndex(Boolean);
     const path = paths[at];
     const object = found[at];
+    // > A submodule is the number of a commit, which mostly lies in another repository.
+    const isSubmodule = object
+      ? object.type === 'commit'
+      : (await this.git(['ls-tree', known.id, '--', ...paths])).startsWith('160000 ');
+    if (isSubmodule)
+      throw new Refusal(`${named} is a submodule. Name its folder with \`checkout\`.`);
     if (!path || !object)
       throw new Refusal(
         `There is no file at ${named}: ${commit} has no ${paths[1] ?? path ?? rest}.`,
@@ -264,6 +278,9 @@ function partsOf(mark = '', text = ''): Pick<Comparison, 'paths' | 'lines'> {
   const [start, end] = [Number(range[2]), Number(range[3])];
   return { paths, lines: { start, end: Math.max(start, end) } };
 }
+
+/** A path as a comparison takes it. `?` fits any sign, in place of one that has a meaning there. */
+export const asGlob = (path: string) => path.replace(/^!|,/g, '?');
 
 /** How a call names some paths of a comparison, such as `src/,docs/` or `src/order.ts:40-90`. */
 export function withPaths({ name, isOne }: Comparison, paths: string): string {

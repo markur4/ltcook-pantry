@@ -779,7 +779,11 @@ export function createFileInspectTool({
       );
       return answers.join('\n\n');
     }
-    const unused = Object.entries({ question, ...others })
+    const unused = Object.entries({
+      question,
+      mode: isShape || mode === 'auto' ? undefined : mode,
+      ...others,
+    })
       .filter(([, value]) => value !== undefined)
       .map(([name]) => name);
     if (unused.length > 0)

@@ -105,6 +105,7 @@ test('counts what changed in Git only since the version that shows it', () => {
   for (const file of [
     'src/pie.ts:bake',
     '../pies/menu.md',
+    'C:/pies/menu.md',
     'changes.md',
     'src/../menu.md',
     'Headings',

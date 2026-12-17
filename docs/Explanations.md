@@ -457,8 +457,8 @@ A name from Git can stand wherever a path can. `main...HEAD` is what a branch ch
 and `changes` what is not committed yet. The answer holds the commits with their texts, the files, and the changed lines.
 
 `git diff` prints three lines around a change, which often do not show what the function does. So an agent opens the changed files next.
-`file_inspect` reads each file in both versions with the same parser as above, and shows the innermost function around a change whole.
-A long function is shown near its changes only. Code comes first, then documents and data, then tests. Files that a program wrote, files that
+`file_inspect` reads the new version of each file with the same parser as above, and shows the innermost function around a change whole.
+A long function is shown near its changes only, and so are tests, documents and data. Code comes first, then documents and data, then tests. Files that a program wrote, files that
 may hold secrets and deleted files are listed without their lines, each with the reason.
 
 `main:src/order.ts` is a file as it was on `main`, with the same parts as a file on the disk. A file that really has

@@ -53,7 +53,7 @@ interface Job {
 
 /** What a name in `file` looks like when only Git knows it, such as `main...HEAD` or `main:src/order.ts`. */
 const inGit =
-  /^\.{2,3}[^./\\]|[^./\\]\.{2,3}|^changes(?![\w./-])|^(?:HEAD|[0-9a-f]{7,40})(?![\w.-])|^[\w-]+[~^]|^[\w-]+:[^:]*[./]/;
+  /^\.{2,3}[^./\\]|[^./\\]\.{2,3}|^changes(?![\w./-])|^(?:HEAD|[0-9a-f]{7,40})(?![\w.-])|^[\w-]+[~^]|^[\w-]{2,}:[^:]*[./]/; // < One letter is a drive of Windows.
 const filesOf = ({ input }: Call) => [input.file].flat().map(textOf);
 
 const jobs: Job[] = [

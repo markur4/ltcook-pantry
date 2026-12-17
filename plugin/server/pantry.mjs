@@ -46543,6 +46543,13 @@ var RANGE = new RegExp(`^(${COMMIT})?(\\.{2,3})(${COMMIT})?(?:(:|\\s+--\\s+|\\s+
 var ONE = new RegExp(`^(${COMMIT})(?:(\\s+--\\s+|\\s+)(.+))?$`);
 var FILE = new RegExp(`^(${COMMIT}):(.+)$`);
 var CHANGES = /^changes(?:(:|\s+--\s+|\s+)(.+))?$/;
+var FIXED = [
+  "core.quotePath=false",
+  "core.abbrev=auto",
+  "core.fsmonitor=false",
+  "diff.suppressBlankEmpty=false",
+  "diff.autoRefreshIndex=false"
+];
 var LARGEST_KEPT = 20 * MEGABYTE;
 var short = (commit) => commit.slice(0, 9);
 
@@ -46561,10 +46568,10 @@ class GitReader {
   }
   async git(args, { input, maxOutput = 8 * MEGABYTE } = {}) {
     const place = await this.root() ?? this.home;
-    const fixed = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.quotePath=false"];
-    const own = ["-c", "diff.suppressBlankEmpty=false", ...args];
-    const options = { signal: this.signal, timeoutSeconds: 30, maxOutput };
-    const result = await this.run(place, "git", [...fixed, ...own], input === undefined ? options : { ...options, input }).catch((error) => {
+    const own = [...FIXED.flatMap((setting) => ["-c", setting]), ...args];
+    const env = { GIT_DIFF_OPTS: "" };
+    const options = { signal: this.signal, timeoutSeconds: 30, maxOutput, env };
+    const result = await this.run(place, "git", ["--no-optional-locks", "--literal-pathspecs", ...own], input === undefined ? options : { ...options, input }).catch((error) => {
       if (this.signal.aborted)
         throw error;
       throw new Refusal2(`Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`);
@@ -46678,6 +46685,9 @@ class GitReader {
     const at = found.findIndex(Boolean);
     const path = paths[at];
     const object = found[at];
+    const isSubmodule = object ? object.type === "commit" : (await this.git(["ls-tree", known.id, "--", ...paths])).startsWith("160000 ");
+    if (isSubmodule)
+      throw new Refusal2(`${named} is a submodule. Name its folder with \`checkout\`.`);
     if (!path || !object)
       throw new Refusal2(`There is no file at ${named}: ${commit} has no ${paths[1] ?? path ?? rest}.`);
     if (object.type === "tree") {
@@ -46702,6 +46712,7 @@ function partsOf(mark = "", text = "") {
   const [start, end] = [Number(range[2]), Number(range[3])];
   return { paths, lines: { start, end: Math.max(start, end) } };
 }
+var asGlob = (path) => path.replace(/^!|,/g, "?");
 function withPaths({ name, isOne }, paths) {
   if (!isOne)
     return `${name}:${paths}`;
@@ -46753,9 +46764,11 @@ class KeptFile {
 var LARGEST2 = 512 * 1024;
 var MOST_FILES2 = 100;
 var MOST_COMMITS = 300;
+var MOST_PATHS = 500;
 var NEAR2 = 3;
 var WHOLE = 6000;
 var WIDEST2 = 300;
+var WIDEST_CHANGE = 2000;
 var LEAST = 600;
 var MOST_NAMES4 = 12;
 var ROOM_FOR_HINTS = 2000;
@@ -46763,32 +46776,43 @@ var ALL_LINES = 1e8;
 async function readChanges(git, comparison, { most, paths, isShape = false, checkout }) {
   const { name, from, to, lines } = comparison;
   const allows = [pathFilter(comparison.paths), pathFilter(paths)];
+  const isWanted = (path) => allows.every((allow) => allow(path));
   const states = to === undefined ? [from] : [from, to];
-  const [all, state] = await Promise.all([listed2(git, states), stateOf(git, to)]);
+  const [raw, state] = await Promise.all([listed2(git, states), stateOf(git, to)]);
+  let all = raw;
+  let count = raw.length;
   if (to === undefined) {
-    all.push(...await newFiles(git, state.untracked));
+    const changed = new Set(state.uncommitted);
+    const conflicts = new Set(state.conflicts);
+    const known = raw.filter(({ path }) => changed.has(path));
+    all = [...known, ...await newFiles(git, state.untracked.filter(isWanted))];
+    count = known.length + state.untracked.length;
     for (const file of all)
-      if (state.conflicts.includes(file.path))
+      if (conflicts.has(file.path))
         file.notes.push("in a merge conflict");
   }
   const files = all.filter(({ path, from }) => allows.every((allow) => allow(path) || from !== undefined && allow(from))).sort((a, b) => rankOf(a.path) - rankOf(b.path));
-  const isFiltered = files.length < all.length;
+  const isFiltered = files.length < count;
   const own = comparison.paths.map((path) => path + (lines ? `:${spanOf(lines)}` : ""));
   const which = [...own, ...paths ?? []].join(", ");
   const { directory } = await git.root();
   const title = `${name}${which && ` in ${which}`}, checkout ${directory} (${state.branch}): ${comparison.about}.`;
   const notes = notesOn(comparison, state);
   if (files.length === 0)
-    return [title, `Nothing changed${isFiltered ? " in these paths" : ""}.`, ...notes].join(`
+    return [
+      title,
+      isFiltered ? "Nothing changed in these paths. They are counted from the folder of the checkout." : "Nothing changed.",
+      ...notes
+    ].join(`
 `);
-  const commits = await commitsOf(git, comparison, isFiltered ? files : undefined);
+  const { commits, isCut } = await commitsOf(git, comparison, isFiltered ? files : undefined);
   const changed = await read(git, comparison, files);
   const sum = (of) => files.reduce((all, file) => all + file[of], 0);
   const counts = [
-    ...to === undefined ? [] : [plural(commits.length, "commit")],
+    ...to === undefined ? [] : [(isCut ? "at least " : "") + plural(commits.length, "commit")],
     ...[plural(files.length, "file"), `+${sum("added")} -${sum("removed")}`]
   ].join(", ");
-  const log = commitText(commits, Math.floor(most / 4));
+  const log = commitText(commits, isCut, Math.floor(most / 4));
   const list = fileList(files, isShape ? changed : new Map, Math.floor(most / 4));
   const head = [
     [`${title} ${counts}.`, ...notes].join(`
@@ -46798,19 +46822,23 @@ ${log.text}`] : [],
     `Files
 ${list.text}`
   ];
-  const named = (path) => JSON.stringify(withPaths(comparison, path));
+  const named = (path, range = "") => JSON.stringify(withPaths(comparison, asGlob(path) + range));
   if (isShape) {
-    const hint = `Leave out the mode to see the changed lines, or name one file, as in ${named(files[0].path)}.`;
+    const open = files.find(({ closed }) => !closed) ?? files[0];
+    const hint = `Leave out the mode to see the changed lines, or name one file, as in ${named(open.path)}.`;
     return [...head, hint].join(`
 
 `);
   }
   const closed = closedText(files, named, from);
-  const shown = linesOf3([...changed.values()], named, most - [...head, ...closed].join(`
+  const shown = linesOf3([...changed.values()], {
+    named,
+    several: (paths) => JSON.stringify(withPaths(comparison, paths.map(asGlob).join(",")))
+  }, most - [...head, ...closed].join(`
 
-`).length - ROOM_FOR_HINTS);
-  const isComplete = [log, list, shown].every(({ isWhole }) => isWhole) && lines === undefined && !files.some(({ closed }) => closed === "more");
-  const but = closed.length > 0 ? "Apart from the files that are only listed, this" : "This";
+`).length - Math.min(ROOM_FOR_HINTS, most / 4));
+  const isComplete = [log, list, shown].every(({ isWhole }) => isWhole) && lines === undefined && !files.some(({ closed }) => closed === "more" || closed === "unread");
+  const but = files.some(({ closed }) => closed) ? "Apart from the files that are only listed, this" : "This";
   const others = to === undefined ? "`git status` and `git diff`" : "`git log` and `git diff`";
   const names = [...changed.values()].flatMap((file) => file.declared());
   const trace = { names: [...new Set(names)].slice(0, 8), ...checkout ? { checkout } : {} };
@@ -46833,17 +46861,22 @@ function notesOn({ to, note }, { uncommitted }) {
     ...isOpen ? [`Not part of this: ${which}. Name "changes" for them.`] : []
   ];
 }
-function linesOf3(files, named, room) {
+function linesOf3(files, {
+  named,
+  several
+}, room) {
   const { shown, left } = fitted2(files, room);
   let isWhole = left.length === 0;
   const parts = shown.map(({ file, limit }) => {
-    const { text, rest } = file.text(limit);
+    const { text, rest, isCut } = file.text(limit);
     const head = `--- ${titleOf2(file.about)}
 ${text}`;
+    if (isCut)
+      isWhole = false;
     if (rest === undefined)
       return head;
     isWhole = false;
-    const next = named(`${file.about.path}:${rest}-${file.last}`);
+    const next = named(file.about.path, `:${rest}-${Math.max(rest, file.last)}`);
     return `${head}
 The rest, from line ${rest} on, is not shown. Read on with ${next}.`;
   });
@@ -46851,8 +46884,9 @@ The rest, from line ${rest} on, is not shown. Read on with ${next}.`;
     parts.unshift("A line with + is new, and one with - is gone. The numbers are those of the new version.");
   if (left.length > 0) {
     const next = left.slice(0, MOST_NAMES4);
+    const why = room < LEAST ? "Not shown, because the answer has too little room. One more call for them alone, with a larger maxOutputTokens, reads them" : "Not shown, because the answer is full. One more call reads them";
     parts.push([
-      `Not shown, because the answer is full. One more call reads them: ${named(next.map(({ about }) => about.path).join(","))}`,
+      `${why}: ${several(next.map(({ about }) => about.path))}`,
       ...next.map((file) => titleOf2(file.about, file.names(), 4)),
       ...left.length > next.length ? [`${left.length - next.length} more`] : []
     ].join(`
@@ -46869,7 +46903,8 @@ function rankOf(path) {
 var firstOf2 = (names, most) => names.slice(0, most).join(", ") + (names.length > most ? ` and ${names.length - most} more` : "");
 var diff = (...args) => [
   ...["diff", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative"],
-  ...["--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", ...args]
+  ...["--diff-algorithm=default", "--indent-heuristic", "--inter-hunk-context=0", "-l1000"],
+  ...["-O/dev/null", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", ...args]
 ];
 async function listed2(git, states) {
   const output = await git.git(diff("--raw", "--numstat", "-z", "--no-abbrev", ...states, "--"), {
@@ -46877,9 +46912,11 @@ async function listed2(git, states) {
   });
   const fields = output.split("\x00");
   const files = new Map;
+  const uncounted = new Set;
+  const idOf = (id) => /^0+$/.test(id) ? "" : id;
   let at = 0;
   while (fields[at]?.startsWith(":")) {
-    const [oldMode, mode, , id, status] = fields[at++].slice(1).split(" ");
+    const [oldMode, mode, oldId, id, status] = fields[at++].slice(1).split(" ");
     const first = fields[at++];
     const isMoved = /^[RC]/.test(status);
     const path = isMoved ? fields[at++] : first;
@@ -46892,10 +46929,12 @@ async function listed2(git, states) {
       ...[oldMode, mode].includes("160000") ? ["submodule"] : []
     ];
     files.set(path, {
-      ...{ path, added: 0, removed: 0, notes, id: /^0+$/.test(id) ? "" : id },
+      ...{ path, added: 0, removed: 0, notes, id: idOf(id), oldId: idOf(oldId) },
       ...isMoved ? { from: first } : {},
       ...status === "D" ? { closed: "deleted" } : {}
     });
+    if (!known && status === "M" && oldMode === mode && mode !== "160000" && !idOf(id))
+      uncounted.add(path);
   }
   while (fields[at]) {
     const [added, removed, ...rest] = fields[at++].split("\t");
@@ -46904,6 +46943,7 @@ async function listed2(git, states) {
     const file = files.get(moved?.[1] ?? path);
     if (!file)
       continue;
+    uncounted.delete(file.path);
     if (added === "-") {
       file.notes.push("binary");
       file.closed ??= "binary";
@@ -46912,7 +46952,7 @@ async function listed2(git, states) {
       file.removed = Number(removed);
     }
   }
-  return [...files.values()];
+  return [...files.values()].filter(({ path }) => !uncounted.has(path));
 }
 function modeNote(before, after) {
   const isFile = (mode) => /^100/.test(mode);
@@ -46939,20 +46979,24 @@ async function stateOf(git, to) {
   };
 }
 async function newFiles(git, paths) {
+  const { directory } = await git.root();
   return Promise.all(paths.map(async (path, at) => {
-    const file = { path, added: 0, removed: 0, notes: ["new, not added to Git"], id: "" };
+    const notes = ["new, not added to Git"];
+    const file = { path, added: 0, removed: 0, notes, id: "", oldId: "" };
+    const uncounted = { ...file, notes: [...notes, "lines not counted"] };
     if (path.endsWith("/"))
       return { ...file, notes: ["a Git repository of its own, not added"], closed: "binary" };
+    if (isSecret(directory, path))
+      return { ...uncounted, closed: "secret" };
     if (at >= MOST_FILES2)
-      return { ...file, closed: "more" };
-    if (holdsSecrets(path))
-      return { ...file, closed: "secret" };
+      return { ...uncounted, closed: "more" };
     const rows = await newRows(git, path);
     if (typeof rows === "string")
       return { ...file, notes: [...file.notes, rows], closed: "binary" };
     return { ...file, added: rows.length, rows };
   }));
 }
+var isSecret = (directory, path) => holdsSecrets(`${directory.replaceAll("\\", "/")}/${path}`);
 async function newRows(git, path) {
   const file = await git.onDisk(path);
   if (await file.isLink())
@@ -46964,7 +47008,9 @@ async function newRows(git, path) {
     const lines = bytes.toString("utf8").split(/\r?\n/);
     if (lines.at(-1) === "")
       lines.pop();
-    return lines.map((text, at) => ({ mark: "+", text, line: at + 1, isFirst: at === 0 }));
+    return lines.map((text, at) => {
+      return { mark: "+", text, line: at + 1, old: 1, isFirst: at === 0 };
+    });
   } catch (error) {
     if (error instanceof Refusal2)
       return "no text";
@@ -46972,23 +47018,26 @@ async function newRows(git, path) {
   }
 }
 async function commitsOf(git, { commits }, files) {
-  if (commits.length === 0)
-    return [];
-  const paths = files?.flatMap(({ path, from }) => [path, ...from ? [from] : []]).slice(0, 500);
-  if (paths?.length === 0)
-    return [];
-  const output = await git.git([
-    ...["log", "-z", `--max-count=${MOST_COMMITS}`, "--no-show-signature", "--no-color"],
-    ...["--format=%h %as %an: %s%n%b", ...commits, "--", ...paths ?? []]
-  ]);
-  return output.split("\x00").filter(Boolean).map((text) => {
+  const paths = files?.flatMap(({ path, from }) => [path, ...from ? [from] : []]);
+  if (commits.length === 0 || paths?.length === 0)
+    return { commits: [], isCut: false };
+  const args = [
+    ...["log", "--stdin", "-z", `--max-count=${MOST_COMMITS + 1}`, "--no-show-signature"],
+    ...["--no-color", "--no-follow", "--encoding=UTF-8", "--format=%h %as %an: %s%n%b"]
+  ];
+  const input = [...commits, "--", ...(paths ?? []).slice(0, MOST_PATHS)];
+  const output = await git.git(args, { input: input.map((text) => `${text}
+`).join("") });
+  const found = output.split("\x00").filter(Boolean).map((text) => {
     const [title = "", ...body] = text.trimEnd().split(`
 `);
     return { title, body: body.join(`
 `).trim() };
   });
+  const isCut = found.length > MOST_COMMITS || (paths?.length ?? 0) > MOST_PATHS;
+  return { commits: found.slice(0, MOST_COMMITS), isCut };
 }
-function commitText(commits, most) {
+function commitText(commits, isCut, most) {
   let left = most;
   const fits = (text) => {
     if (text.length + 1 > left)
@@ -47010,7 +47059,9 @@ ${text}` : undefined;
   const more = commits.length - kept.length;
   if (more > 0)
     lines.push(`${plural(more, "older commit")} left out.`);
-  const isWhole = without === 0 && more === 0 && commits.length < MOST_COMMITS;
+  if (isCut)
+    lines.push("There can be more commits. Name a shorter range or fewer files.");
+  const isWhole = without === 0 && more === 0 && !isCut;
   return { text: lines.join(`
 `), isWhole };
 }
@@ -47036,11 +47087,12 @@ function fileList(files, changed, most) {
 }
 function closedText(files, part, from) {
   const of = (kind) => files.filter(({ closed }) => closed === kind).map(({ path }) => path);
-  const [deleted, generated, secret, more] = [
+  const [deleted, generated, secret, more, unread] = [
     of("deleted"),
     of("generated"),
     of("secret"),
-    of("more")
+    of("more"),
+    of("unread")
   ];
   return [
     ...deleted.length > 0 ? [
@@ -47052,14 +47104,19 @@ function closedText(files, part, from) {
     ...secret.length > 0 ? [`Only listed, because they may hold secrets: ${firstOf2(secret, 10)}.`] : [],
     ...more.length > 0 ? [
       `Only listed, because there are so many: ${firstOf2(more, 10)}. To see the lines of one, name it, as in ${part(more[0])}.`
+    ] : [],
+    ...unread.length > 0 ? [
+      `Their lines could not be read, perhaps because they changed in the meantime: ${firstOf2(unread, 10)}.`
     ] : []
   ];
 }
 async function read(git, { from, to, paths, lines }, files) {
   const states = to === undefined ? [from] : [from, to];
-  const isAsked = ({ path }) => paths.includes(path);
+  const { directory } = await git.root();
+  const isAsked = ({ path }) => paths.includes(path) || paths.includes(asGlob(path));
   const open = files.filter((file) => {
-    if (holdsSecrets(file.path) || file.from && holdsSecrets(file.from))
+    const { path, from: old } = file;
+    if (isSecret(directory, path) || old && isSecret(directory, old))
       file.closed = "secret";
     else if (!file.closed && !isAsked(file) && isGenerated({ file: file.path, text: "" }))
       file.closed = "generated";
@@ -47088,76 +47145,122 @@ async function read(git, { from, to, paths, lines }, files) {
   const changed = new Map;
   for (const file of open) {
     const own = file.rows ?? rows.get(file.path);
-    if (file.closed || !own?.length)
+    if (file.closed)
       continue;
+    if (!own?.length) {
+      if (file.added + file.removed > 0)
+        file.closed = "unread";
+      continue;
+    }
+    if (!file.rows)
+      file.notes.push(...endingNotes(own));
     const text = own.flatMap(({ mark, text }) => mark === "-" ? [] : [text]).join(`
 `);
     if (!isAsked(file) && isGenerated({ file: file.path, text }))
       file.closed = "generated";
     else
-      changed.set(file.path, new ChangedFile(file, own, few.includes(file) ? undefined : text, lines));
+      changed.set(file.path, new ChangedFile(file, own, few.includes(file) ? undefined : text, lines, from.slice(0, 9)));
   }
   return changed;
 }
 async function sizesOf(git, files) {
-  const stored = files.filter(({ id }) => id);
-  const objects = await git.objects(stored.map(({ id }) => id));
-  const sizes = new Map(stored.map((file, at) => [file, objects[at]?.size ?? 0]));
-  for (const file of files)
-    if (!file.id)
-      sizes.set(file, await (await git.onDisk(file.path)).size().catch(() => 0));
+  const ids = files.flatMap(({ id, oldId }) => [id, oldId]).filter(Boolean);
+  const objects = await git.objects(ids);
+  const known = new Map(ids.map((id, at) => [id, objects[at]?.size ?? 0]));
+  const sizes = new Map;
+  for (const file of files) {
+    const { id, oldId, path } = file;
+    const size = id ? known.get(id) : await (await git.onDisk(path)).size().catch(() => 0);
+    sizes.set(file, Math.max(size, known.get(oldId) ?? 0));
+  }
   return sizes;
 }
-function* rowsIn(output) {
-  for (const piece of output.split(/^(?=diff --git )/m)) {
-    const start = piece.search(/^@@ /m);
-    if (start < 0)
-      continue;
-    const name = (of) => new RegExp(`^${of} (.+?)\\t?$`, "m").exec(piece.slice(0, start))?.[1];
-    const named = name("\\+\\+\\+");
-    const path = unquoted(named === "/dev/null" ? name("---") : named).slice(2);
-    const rows = [];
-    let line = 1;
-    let isFirst = true;
-    for (const text of piece.slice(start).split(`
+function rowsIn(output) {
+  const files = new Map;
+  let names = { old: "", new: "" };
+  let rows = [];
+  let [line, old, linesLeft, oldLeft] = [1, 1, 0, 0];
+  let isFirst = true;
+  for (const text of output.split(`
 `)) {
-      const hunk = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(text);
-      if (hunk) {
-        line = Number(hunk[1]) + (hunk[2] === "0" ? 1 : 0);
-        isFirst = true;
-        continue;
-      }
-      const mark = text[0] === " " ? "|" : text[0];
-      if (mark !== "|" && mark !== "+" && mark !== "-")
-        continue;
-      rows.push({ mark, text: text.slice(1).replace(/\r$/, ""), line, isFirst });
+    if (text[0] === "\\") {
+      const last = rows.at(-1);
+      if (last)
+        last.end = "none";
+      continue;
+    }
+    if (linesLeft > 0 || oldLeft > 0) {
+      const sign = text[0];
+      const mark = sign === "+" || sign === "-" ? sign : "|";
+      const isWindows = text.endsWith("\r");
+      rows.push({
+        ...{ mark, text: text.slice(1, isWindows ? -1 : undefined), line, old, isFirst },
+        ...isWindows ? { end: "CRLF" } : {}
+      });
       isFirst = false;
       if (mark !== "-")
-        line++;
+        [line, linesLeft] = [line + 1, linesLeft - 1];
+      if (mark !== "+")
+        [old, oldLeft] = [old + 1, oldLeft - 1];
+      continue;
     }
-    yield [path, rows];
+    if (text.startsWith("diff --git "))
+      names = { old: "", new: "" };
+    else if (text.startsWith("--- "))
+      names.old = unquoted(text.slice(4));
+    else if (text.startsWith("+++ "))
+      names.new = unquoted(text.slice(4));
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    if (!hunk)
+      continue;
+    [oldLeft, linesLeft] = [Number(hunk[2] ?? 1), Number(hunk[4] ?? 1)];
+    old = Number(hunk[1]) + (oldLeft === 0 ? 1 : 0);
+    line = Number(hunk[3]) + (linesLeft === 0 ? 1 : 0);
+    isFirst = true;
+    const path = (names.new === "/dev/null" ? names.old : names.new).slice(2);
+    rows = files.get(path) ?? [];
+    files.set(path, rows);
   }
+  return files;
 }
+var escapes = {
+  ...{ a: "\x07", b: "\b", t: "\t", n: `
+`, v: "\v", f: "\f", r: "\r" }
+};
 function unquoted(name) {
-  if (!name.startsWith('"'))
-    return name;
-  try {
-    return JSON.parse(name);
-  } catch {
-    return name.slice(1, -1);
-  }
+  const own = name.replace(/\t$/, "");
+  if (!own.startsWith('"'))
+    return own;
+  return own.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, sign) => sign.length === 3 ? String.fromCharCode(parseInt(sign, 8)) : escapes[sign] ?? sign);
+}
+function endingNotes(rows) {
+  const of = (mark) => rows.filter((row) => row.mark === mark);
+  const [gone, added] = [of("-"), of("+")];
+  if (gone.length === 0 || added.length === 0)
+    return [];
+  const has = (some, end) => some.some((row) => row.end === end);
+  const [wasWindows, isWindows] = [has(gone, "CRLF"), has(added, "CRLF")];
+  const [wasOpen, isOpen] = [has(gone, "none"), has(added, "none")];
+  return [
+    ...wasWindows === isWindows ? [] : [`changed lines ${isWindows ? "now" : "no longer"} end with CRLF`],
+    ...wasOpen === isOpen ? [] : [`${isOpen ? "no longer" : "now"} ends with a line break`]
+  ];
 }
 
 class ChangedFile {
   about;
   rows;
+  lines;
+  from;
   changes = [];
   shown = new Set;
   places = new Map;
   isCode = false;
-  constructor(about, rows, text, lines) {
+  constructor(about, rows, text, lines, from) {
     this.about = about;
     this.rows = rows;
+    this.lines = lines;
+    this.from = from;
     const isChanged = ({ mark, line }) => mark !== "|" && (!lines || line >= lines.start && line <= lines.end);
     rows.forEach((row, at) => {
       if (row.mark !== "-")
@@ -47209,9 +47312,11 @@ class ChangedFile {
     if (rankOf(this.about.path) !== 0)
       return room;
     const costOf = (places) => places.reduce((sum, at) => sum + this.lineAt(at).length + 1, 0);
-    const regions = this.changes.flatMap((change) => change.regions).map(({ start, end }) => {
+    const all = this.changes.flatMap((change) => change.regions);
+    const { start: first, end: last } = this.lines ?? { start: 1, end: Infinity };
+    const regions = [...new Map(all.map((each) => [spanOf(each), each])).values()].map(({ start, end }) => {
       const places = [];
-      for (let line = start;line <= end; line++) {
+      for (let line = Math.max(start, first);line <= Math.min(end, last); line++) {
         const at = this.places.get(line);
         if (at !== undefined)
           places.push(at);
@@ -47232,32 +47337,63 @@ class ChangedFile {
   }
   lineAt(at) {
     const { mark, text, line } = this.rows[at];
-    if (mark === "-")
-      return `- ${text}`;
-    const isCut = mark === "|" && text.length > WIDEST2;
-    return `${line} ${mark} ${isCut ? `${text.slice(0, WIDEST2)} [cut]` : text}`;
+    const widest = mark === "|" ? WIDEST2 : WIDEST_CHANGE;
+    const shown = text.length > widest ? `${text.slice(0, widest)} [cut]` : text;
+    return mark === "-" ? `- ${shown}` : `${line} ${mark} ${shown}`;
+  }
+  goneText(start, end) {
+    const path = this.about.from ?? this.about.path;
+    const isData = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i.test(path);
+    const name = `${this.from}:${path}${isData ? "" : `:${start}-${end}`}`;
+    return `... ${plural(end - start + 1, "more line")} gone here. Read the old version with ${JSON.stringify(name)}.`;
   }
   text(most = Infinity) {
     const lines = [];
+    const places = [...this.shown].sort((a, b) => a - b);
     let length = 0;
     let last = -1;
     let title = "";
-    for (const at of [...this.shown].sort((a, b) => a - b)) {
+    let isCut = false;
+    let hasChange = false;
+    let gone = 0;
+    for (let next = 0;next < places.length; next++) {
+      const at = places[next];
       const row = this.rows[at];
       const isNext = at > 0 && at === last + 1 && !row.isFirst;
       const head = isNext ? undefined : this.headAt(at);
       const heads = head === undefined || at === 0 && !head ? [] : [head && head !== title ? head : "..."];
       title = head || title;
       const added = [...heads, this.lineAt(at)];
-      length += added.reduce((sum, line) => sum + line.length + 1, 0);
-      if (length > most && lines.length > 0)
+      const cost = added.reduce((sum, line) => sum + line.length + 1, 0);
+      const before = row.mark === "-" && isNext ? gone : 0;
+      gone = row.mark === "-" ? before + cost : 0;
+      if (before > 0 && gone > most / 2) {
+        while (places[next + 1] === places[next] + 1 && this.isGoneNext(places[next + 1]))
+          next++;
+        last = places[next];
+        const hint = this.goneText(row.old, this.rows[last].old);
+        lines.push(hint);
+        length += hint.length + 1;
+        [gone, isCut] = [0, true];
+        continue;
+      }
+      if (length + cost > most && hasChange)
         return { text: lines.join(`
-`), rest: row.line };
+`), rest: row.line, isCut };
       lines.push(...added);
+      length += cost;
       last = at;
+      if (row.mark !== "|") {
+        hasChange = true;
+        isCut ||= row.text.length > WIDEST_CHANGE;
+      }
     }
     return { text: lines.join(`
-`) };
+`), isCut };
+  }
+  isGoneNext(at) {
+    const { mark, isFirst } = this.rows[at];
+    return mark === "-" && !isFirst;
   }
   headAt(at) {
     const region = this.changes.find(({ end }) => end >= at)?.regions[0];
@@ -47996,7 +48132,11 @@ ${text}`);
 
 `);
     }
-    const unused = Object.entries({ question, ...others }).filter(([, value]) => value !== undefined).map(([name]) => name);
+    const unused = Object.entries({
+      question,
+      mode: isShape || mode === "auto" ? undefined : mode,
+      ...others
+    }).filter(([, value]) => value !== undefined).map(([name]) => name);
     if (unused.length > 0)
       answers.push(`Without effect here: ${unused.join(", ")}. To search a file too, name it beside the changes, as in ["${comparisons[0].name}", "src/order.ts?retry|sleep"].`);
     return answers.join(`
