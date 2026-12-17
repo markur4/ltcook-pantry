@@ -627,8 +627,8 @@ browser that the server runs with podman or Docker.
 2. Later pages take two to five seconds. Nothing keeps running between them.
 3. A page with scripts and fewer than 2,000 letters is read by both. You get the browser's text
    when it is clearly longer.
-4. When a page still misses a part of its text, fetch it with `mode: "rendered"`. That asks the
-   browser at once. Plain HTTP cannot always tell that something is missing.
+4. When a script adds a part to a longer page, fetch the page with `mode: "rendered"`. That asks
+   the browser at once. Plain HTTP cannot tell that such a part is missing.
 
 A few sites let only people in, for example `observablehq.com`. The answer says so, and another
 source from the search helps. For such sites you can name your own

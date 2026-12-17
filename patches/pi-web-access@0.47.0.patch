@@ -13,16 +13,20 @@ index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed
  	} catch (err) {
  		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
-index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b1582526b3e5ce 100644
+index c958782dd414f0eb4176e27587ba9b14f389da74..a8e3f46c4de3efc8e98113e59029c31b3200f4ef 100644
 --- a/extract.ts
 +++ b/extract.ts
-@@ -344,6 +344,49 @@ function getTurndown(): Promise<TurndownService> {
+@@ -344,6 +344,113 @@ function getTurndown(): Promise<TurndownService> {
  
  const fetchLimit = pLimit(CONCURRENT_LIMIT);
  
 +// ltcook-pantry: the readers look for one article, and drop most of a list, a manual or a status page
 +// without an error. Below this share of the page's letters, the whole page is returned instead.
 +const KEPT_SHARE = 0.75;
++// ltcook-pantry: a smaller loss can matter as much, such as the state on a status page. It follows
++// the text under this heading, and the first line of the text shows how it starts.
++const LEFT_OUT = "Left out by the reader";
++const LEFT_OUT_START = 160;
 +// ltcook-pantry: a page with scripts and fewer letters than this is also read by Crawl4AI.
 +const SHORT_PAGE_LETTERS = 2000;
 +// ltcook-pantry: Crawl4AI also returns menus, so its text counts only when it is this much longer.
@@ -42,6 +46,66 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
 +/** ltcook-pantry: the letters and digits that a reader sees, without the targets of links. */
 +function countLetters(markdown: string): number {
 +	return markdown.replace(/\]\([^)]{0,2000}\)/g, "]").match(/[\p{L}\p{N}]/gu)?.length ?? 0;
++}
++
++/** ltcook-pantry: the words of a text, without the targets of links and the languages of code blocks. */
++function wordsOf(markdown: string): string[] {
++	return markdown.replace(/\]\([^)]{0,2000}\)/g, "]").replace(/^[^\S\n]*`{3,}.*$/gm, "").match(/[\p{L}\p{N}]+/gu) ?? [];
++}
++
++/** ltcook-pantry: the paragraphs, lists and code blocks of a text. */
++function blocksOf(markdown: string): string[] {
++	const blocks: string[][] = [[]];
++	let inCode = false;
++	for (const line of markdown.split("\n")) {
++		if (/^\s*`{3,}/.test(line)) inCode = !inCode;
++		if (inCode || line.trim()) blocks.at(-1)!.push(line);
++		else if (blocks.at(-1)!.length > 0) blocks.push([]);
++	}
++	return blocks.map((lines) => lines.join("\n")).filter(Boolean);
++}
++
++/** ltcook-pantry: every run of so many words, joined. */
++function runsOf(words: string[], size: number): string[] {
++	return words.slice(size - 1).map((_, at) => words.slice(at, at + size).join(" "));
++}
++
++/** ltcook-pantry: a block without its links. Each step takes time in line with its length. */
++function withoutLinks(block: string): string {
++	const link = /!?\[[^[\]]*\]\([^)]{0,2000}\)/g;
++	// > The second time removes links around an image.
++	return block.replace(/\\[[\]]/g, "").replace(link, " ").replace(link, " ");
++}
++
++/**
++ * ltcook-pantry: the blocks of the whole page that a reader dropped. Blocks that are mostly links
++ * stay out, because they are menus and other stories.
++ */
++function findLeftOut(whole: string, found: string): string[] {
++	const words = wordsOf(found);
++	const lines = new Set(found.split("\n").map((line) => wordsOf(line).join(" ")));
++	const runs = { 3: new Set(runsOf(words, 3)), 5: new Set(runsOf(words, 5)) };
++	const seen = new Set<string>();
++	return blocksOf(whole).filter((block) => {
++		const own = wordsOf(block);
++		const line = own.join(" ");
++		if (!line || seen.has(line)) return false;
++		if (countLetters(withoutLinks(block)) * 2 < countLetters(block)) return false;
++		// > A list number or a changed word does not make a long block new, so most of its runs decide.
++		const size = own.length < 5 ? 3 : 5;
++		const ownRuns = runsOf(own, size);
++		const isThere = own.length < 3 ? lines.has(line)
++			: ownRuns.filter((run) => runs[size].has(run)).length > 0.6 * ownRuns.length;
++		if (!isThere) seen.add(line);
++		return !isThere;
++	});
++}
++
++/** ltcook-pantry: the text that a reader found, then what it dropped. The first line says so. */
++function withLeftOut(found: string, leftOut: string[]): string {
++	if (leftOut.length === 0) return found;
++	const start = leftOut.flatMap(wordsOf).join(" ").slice(0, LEFT_OUT_START);
++	return `> ${LEFT_OUT}, at the end of this text: ${start} …\n\n${found}\n\n## ${LEFT_OUT}\n\n${leftOut.join("\n\n")}`;
 +}
 +
 +/** ltcook-pantry: the page without its menus, as Markdown, and whether it runs scripts. */
@@ -66,7 +130,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  export interface VideoFrame {
  	data: string;
  	mimeType: string;
-@@ -365,7 +408,11 @@ export interface ExtractedContent {
+@@ -365,7 +472,11 @@ export interface ExtractedContent {
  	status?: number;
  }
  
@@ -79,7 +143,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  
  export interface ExtractOptions {
  	timeoutMs?: number;
-@@ -853,12 +900,28 @@ export async function extractContent(
+@@ -853,12 +964,28 @@ export async function extractContent(
  	const parseErrorResult = (message: string): ExtractedContent => httpResult
  		? { ...httpResult, error: message }
  		: { url, title: "", content: "", error: message };
@@ -110,7 +174,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  		if (isNonRecoverableHttpError(httpResult.error) || httpResult.error === options?.rejectDirectImages) {
  			return httpResult;
  		}
-@@ -1127,7 +1190,7 @@ export async function extractContent(
+@@ -1127,7 +1254,7 @@ export async function extractContent(
  
  	if (signal?.aborted) return abortedResult(url);
  	const finalHttpResult = httpResult as ExtractedContent | null;
@@ -119,7 +183,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  
  	// A definitive 404/410 from the origin means no extraction provider can
  	// retrieve the page, so the provider-configuration checklist below would
-@@ -1522,12 +1585,33 @@ async function extractViaHttp(
+@@ -1522,12 +1649,34 @@ async function extractViaHttp(
  
  		const { parseHTML } = await import("linkedom");
  		const { document } = parseHTML(text);
@@ -140,7 +204,8 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
 +		const readPage = async (title: string, found: string): Promise<HttpExtractedContent> => {
 +			const { markdown: whole, runsScripts } = await readWholePage(text, baseAddress)
 +				.catch(() => ({ markdown: "", runsScripts: false }));
-+			const content = countLetters(found) < KEPT_SHARE * countLetters(whole) ? whole : found;
++			const content = countLetters(found) < KEPT_SHARE * countLetters(whole) ? whole
++				: withLeftOut(found, findLeftOut(whole, `${title}\n${found}`));
 +			return {
 +				url,
 +				title,
@@ -153,7 +218,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  		const { Readability } = await import("@mozilla/readability");
  		const reader = new Readability(document as unknown as Document);
  		const article = reader.parse();
-@@ -1536,26 +1620,14 @@ async function extractViaHttp(
+@@ -1536,26 +1685,14 @@ async function extractViaHttp(
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
  				activityMonitor.logComplete(activityId, response.status);
@@ -182,7 +247,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  			}
  
  			activityMonitor.logComplete(activityId, response.status);
-@@ -1582,25 +1654,13 @@ async function extractViaHttp(
+@@ -1582,25 +1719,13 @@ async function extractViaHttp(
  		if (markdown.length < MIN_USEFUL_CONTENT) {
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
@@ -210,7 +275,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  			}
  			let error: string | null = "Page appears to be JavaScript-rendered (content loads dynamically)";
  			if (!isLikelyJSRendered(text)) {
-@@ -1619,6 +1679,7 @@ async function extractViaHttp(
+@@ -1619,6 +1744,7 @@ async function extractViaHttp(
  				else if (hasExecutableScript) error = `Extracted content appears incomplete: the page has only ${visibleChars} characters of visible text and runs scripts, so content may load dynamically`;
  				else error = extractedChars > 0 ? null : counts;
  			}
@@ -218,7 +283,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b15825
  			return {
  				url,
  				title: article.title || documentTitle,
-@@ -1628,13 +1689,7 @@ async function extractViaHttp(
+@@ -1628,13 +1754,7 @@ async function extractViaHttp(
  			};
  		}
  

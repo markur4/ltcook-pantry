@@ -1111,15 +1111,28 @@ place in the pantry are in the
   `git rebase` began in the middle of the options, and GitHub's status page came back without
   the line "All Systems Operational". An agent that looked for such a text was told that it is
   not there.
-- **Decision:** `patches/pi-web-access@0.47.0.patch` adds two checks:
+- **Decision:** `patches/pi-web-access@0.47.0.patch` adds three checks:
   1. The text is compared with the whole page without menus, footers and reader comments. When
      it holds fewer than 75 % of the letters, the whole page is returned.
-  2. A page with scripts and fewer than 2,000 letters is read by the browser too. The browser's
+  2. Otherwise, everything else that the reader dropped follows the text under "Left out by the
+     reader". The first line of the answer shows how that part begins. Blocks that consist
+     mostly of links stay out, because they are menus and other stories.
+  3. A page with scripts and fewer than 2,000 letters is read by the browser too. The browser's
      text is taken when it has at least 1.5 times as many letters. The page waits up to 15
      seconds for it.
-- **Why 75 %:** on 2026-12-17, 63 public pages that plain HTTP could read were compared. Of the
-  pages that lost text, the reader kept at most 74 %, and of articles at least 80 %. Counting
-  letters in place of words also works for languages without spaces.
+- **Why the dropped text follows:** version 0.38.2 had only the first and the third check. About
+  an hour after the measurement, GitHub's status page listed other incidents. The reader then kept
+  91 % of the page and dropped "All Systems Operational". A share cannot tell how much a small
+  part matters. PostgreSQL's manual of `SELECT` had lost its syntax, and RFC 9110 what a proxy
+  is. Both are 13 % of the page or less.
+- **Why 75 % for the whole page:** when much is missing, the original order is easier to read.
+  On 2026-12-17, 63 public pages that plain HTTP could read were compared. Of the pages that
+  lost much, the reader kept at most 74 %, and of articles at least 80 %. Counting letters in
+  place of words also works for languages without spaces.
+- **Why runs of words decide what is missing:** the same list or code block can differ in its
+  numbers or its marks between both texts. A block counts as there when more than 60 % of its
+  runs of five words are. This takes time in line with the length of the page: 0.4 seconds for
+  800,000 words.
 - **Why 2,000 letters and 1.5 times:** the news of the WHO come from a script, and the page had
   1,647 letters without them. Of eight short pages, four got text from a script, and the browser
   returned 1.8 to 3.4 times as many letters. The other four were complete, and it returned at
@@ -1134,19 +1147,19 @@ place in the pantry are in the
   person is there, for example with Anubis. The second check does not send such a page to the
   browser, so the answer holds the site's own words, as before.
 - **Measured with the finished tool:** 114 public pages, read by 0.36.0 and by the changed
-  version. 40 of them were chosen after the limits. Of the 105 pages with text, 34 returned more
-  text and none returned less. The manual of `git rebase` grew from 12,870 to 44,669 letters,
-  and a tutorial of DigitalOcean from 795 to 22,702. The browser was asked about 15 more pages.
-  Four of them were complete and took 1 to 9 seconds longer. The median time of a page rose from
-  0.52 to 0.57 seconds in the first 74 pages. Stack Overflow is not counted, because it refuses
-  the browser only now and then.
+  version. 40 of them were chosen after the limits. Of the 105 pages with text, 33 came back
+  whole or from the browser, and 45 more got the part that the reader had dropped. None returned
+  less. Those 45 grew by 3.7 % in the median. The manual of `git rebase` grew from 12,870 to
+  44,669 letters. The browser was asked about 15 more pages. Four of them were complete and took
+  2 to 9 seconds longer. The median time of a page rose from 0.47 to 0.60 seconds in the first
+  74 pages. Stack Overflow is not counted, because it refuses the browser only now and then.
 - **Rejected:** Defuddle, the second reader of the package, for pages that lost text. It kept
-  9 % of a Packagist page and 39 % of GitHub's releases.
+  9 % of a Packagist page and 39 % of GitHub's releases. Also rejected: always returning the whole
+  page, because an article would then begin with menus and teasers.
 - **Limits:** a whole page can begin with a menu that no element marks as one, and it costs more
-  tokens: half of the 34 pages became more than four times as long. One article, of The Verge,
-  came back whole because it is short and stands among many teasers. A lost part below 25 %
-  stays unnoticed, and so does a script that adds a part to a long page. Then `mode: "rendered"`
-  helps.
+  tokens: half of the pages that came back whole became more than four times as long. The part
+  at the end often holds only an advert, a survey or the name of the author. A script that adds
+  a part to a long page stays unnoticed. Then `mode: "rendered"` helps.
 
 ### Answer research questions with a subagent that checks its quotes
 

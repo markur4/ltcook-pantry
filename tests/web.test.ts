@@ -637,6 +637,42 @@ test('a page that the reader cuts to one part comes back whole, without its menu
   );
 });
 
+test('a small part that the reader drops follows the text, and the first line names it', async () => {
+  const code =
+    '<pre><code class="language-sh">stove --light\n\nstove --check all burners now</code></pre>';
+  const base = serve(() =>
+    page(
+      `${menus}<div class="state"><h2>All stoves operational</h2><span>Oven ? Operational</span></div>` +
+        `<article><h1>Kitchen</h1>${paragraphs('The oven was cold, and the cook lit it again.', 12)}${code}</article>` +
+        `<div class="related"><a href="/1">More about bread</a></div>${footer}`,
+    ),
+  );
+  const [, read, content] = webTools(base);
+  const status = (await read!.invoke({ url: base }, context)) as string;
+  const [before, after] = status.split('## Left out by the reader');
+  expect(before).toMatch(
+    /> Left out by the reader, at the end of this text: All stoves operational/,
+  );
+  expect(before).toContain('The oven was cold');
+  expect(before).toContain('stove --check all burners now');
+  expect(after).toContain('Oven ? Operational');
+  expect(after).not.toMatch(/Every menu|More about|Imprint|The oven was cold|stove --|# Kitchen/);
+  expect(await content!.invoke({ id: 'p1', find: ['Oven ? Operational'] }, context)).toContain(
+    '"Oven ? Operational" in 1 line',
+  );
+});
+
+test('brackets around many links do not hold the reader up', async () => {
+  const sources = `<p>[${'<a href="/1">1</a>, '.repeat(60)}and the recipes of the cook]</p>`;
+  const base = serve(() =>
+    page(
+      `<div>${sources}</div><article>${paragraphs('The cook stirs the soup and adds salt.', 12)}</article>`,
+    ),
+  );
+  const [, read] = webTools(base);
+  expect(await read!.invoke({ url: base }, context)).toContain('and the recipes of the cook');
+});
+
 test('an article comes back without the stories around it', async () => {
   const base = serve(() =>
     page(
