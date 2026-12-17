@@ -75,7 +75,8 @@ makes a page with fewer than 20 words from the browser an error. A page of which
 declared links could be read is an error too. The patch also returns the whole page when the
 main text holds too little of it, adds smaller parts that the main text lacks at its end,
 and asks the browser about a short page that runs scripts. `patches/turndown@7.2.5.patch`
-changes one line of Turndown (MIT), so that a long run of spaces no longer slows it down.
+replaces two searches for spaces in Turndown (MIT), so that a long run no longer slows it
+down.
 
 `src/web/public-code/client.ts` is a copy from `@nicknisi/pi-codesearch` 0.3.4 (MIT), which
 LTCook used. Its licenses lie beside it. `tests/web-public-code.test.ts` is the package's

@@ -13,10 +13,10 @@ index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed
  	} catch (err) {
  		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
-index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee1279301991cb62d7 100644
+index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f85651888fb3f00a 100644
 --- a/extract.ts
 +++ b/extract.ts
-@@ -344,6 +344,217 @@ function getTurndown(): Promise<TurndownService> {
+@@ -344,6 +344,219 @@ function getTurndown(): Promise<TurndownService> {
  
  const fetchLimit = pLimit(CONCURRENT_LIMIT);
  
@@ -118,7 +118,8 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
 +				const tag = child.tagName.toUpperCase();
 +				const inside: Place = {
 +					link: place.link || tag === "A",
-+					button: place.button || tag === "BUTTON",
++					// > Code that a button copies is text of the page.
++					button: tag === "PRE" ? false : place.button || tag === "BUTTON",
 +					row: tag === "TR" || (place.row && tag !== "TABLE"),
 +					// > The lines of a code block and the cells of a short table row belong together.
 +					unit: place.unit ?? (tag === "PRE" ? "code" : tag === "TR" && !place.row && isShortRow(child) ? "row" : undefined),
@@ -170,7 +171,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
 +		line === heading || (words.length > 2 && ` ${heading} `.includes(` ${line} `));
 +	const isShort = (words: string[]) => words.length < 5;
 +	const times = new Map<string, number>();
-+	for (const { words } of blocks) times.set(words.join(" "), (times.get(words.join(" ")) ?? 0) + 1);
++	for (const { words, inButton } of blocks) if (inButton) times.set(words.join(" "), (times.get(words.join(" ")) ?? 0) + 1);
 +	const isNew = blocks.map(({ words, inButton }) => {
 +		const line = words.join(" ");
 +		if (isTitle(line, words)) return false;
@@ -202,13 +203,14 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
 +	}
 +}
 +
-+/** ltcook-pantry: without very long runs of spaces, which tell nothing. The indent of the next line stays. */
++/** ltcook-pantry: without very long runs of spaces, which tell nothing. Lines and paragraphs stay apart. */
 +function shortenSpaces(markdown: string): string {
 +	const longest = 200;
 +	return markdown.replace(/\s+/g, (run) => {
 +		if (run.length < longest) return run;
-+		const indent = run.slice(run.lastIndexOf("\n") + 1);
-+		return run.includes("\n") ? `\n${indent.length < longest ? indent : ""}` : " ";
++		const breaks = run.split("\n");
++		const indent = breaks.at(-1)!;
++		return breaks.length === 1 ? " " : `${breaks.length > 2 ? "\n\n" : "\n"}${indent.length < longest ? indent : ""}`;
 +	});
 +}
 +
@@ -234,7 +236,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  export interface VideoFrame {
  	data: string;
  	mimeType: string;
-@@ -365,7 +576,11 @@ export interface ExtractedContent {
+@@ -365,7 +578,11 @@ export interface ExtractedContent {
  	status?: number;
  }
  
@@ -247,7 +249,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  
  export interface ExtractOptions {
  	timeoutMs?: number;
-@@ -853,12 +1068,28 @@ export async function extractContent(
+@@ -853,12 +1070,28 @@ export async function extractContent(
  	const parseErrorResult = (message: string): ExtractedContent => httpResult
  		? { ...httpResult, error: message }
  		: { url, title: "", content: "", error: message };
@@ -278,7 +280,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  		if (isNonRecoverableHttpError(httpResult.error) || httpResult.error === options?.rejectDirectImages) {
  			return httpResult;
  		}
-@@ -1127,7 +1358,7 @@ export async function extractContent(
+@@ -1127,7 +1360,7 @@ export async function extractContent(
  
  	if (signal?.aborted) return abortedResult(url);
  	const finalHttpResult = httpResult as ExtractedContent | null;
@@ -287,7 +289,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  
  	// A definitive 404/410 from the origin means no extraction provider can
  	// retrieve the page, so the provider-configuration checklist below would
-@@ -1522,12 +1753,45 @@ async function extractViaHttp(
+@@ -1522,12 +1755,45 @@ async function extractViaHttp(
  
  		const { parseHTML } = await import("linkedom");
  		const { document } = parseHTML(text);
@@ -333,7 +335,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  		const { Readability } = await import("@mozilla/readability");
  		const reader = new Readability(document as unknown as Document);
  		const article = reader.parse();
-@@ -1536,26 +1800,14 @@ async function extractViaHttp(
+@@ -1536,26 +1802,14 @@ async function extractViaHttp(
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
  				activityMonitor.logComplete(activityId, response.status);
@@ -362,7 +364,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  			}
  
  			activityMonitor.logComplete(activityId, response.status);
-@@ -1582,25 +1834,13 @@ async function extractViaHttp(
+@@ -1582,25 +1836,13 @@ async function extractViaHttp(
  		if (markdown.length < MIN_USEFUL_CONTENT) {
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
@@ -390,7 +392,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  			}
  			let error: string | null = "Page appears to be JavaScript-rendered (content loads dynamically)";
  			if (!isLikelyJSRendered(text)) {
-@@ -1619,6 +1859,7 @@ async function extractViaHttp(
+@@ -1619,6 +1861,7 @@ async function extractViaHttp(
  				else if (hasExecutableScript) error = `Extracted content appears incomplete: the page has only ${visibleChars} characters of visible text and runs scripts, so content may load dynamically`;
  				else error = extractedChars > 0 ? null : counts;
  			}
@@ -398,7 +400,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee12793019
  			return {
  				url,
  				title: article.title || documentTitle,
-@@ -1628,13 +1869,7 @@ async function extractViaHttp(
+@@ -1628,13 +1871,7 @@ async function extractViaHttp(
  			};
  		}
  

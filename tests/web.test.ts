@@ -740,19 +740,25 @@ test('buttons to copy known code do not bring it back', async () => {
     `<h3>Use ${stove}</h3><div><button>Copy</button><pre><button>Copy</button><code>stove light ${stove} --heat low --time 10</code></pre></div>`;
   const { before, after } = await leftOut(
     '<h3><button>Is gas cheaper?</button></h3>',
-    code('one') + code('two') + code('three'),
+    `${code('one') + code('two') + code('three')}<div><a href="#gas">Is gas cheaper?</a></div>`,
   );
   expect(before).toContain('stove light two');
   expect(after.trim()).toBe('### Is gas cheaper?');
+  const copied = await leftOut(
+    '<button><pre><code>bun add the-soup-kitchen --exact --dev</code></pre></button>',
+  );
+  expect(copied.after).toContain('bun add the-soup-kitchen --exact --dev');
 });
 
 test('very long gaps shrink, and the lines of code stay apart', async () => {
   const gap = `${' '.repeat(150)}</span>\n${' '.repeat(60)}<span>`;
   const { after } = await leftOut(
-    `<pre><span>left pot of soup${gap}right pot of soup</span></pre><p>a${'&nbsp;'.repeat(5_000)}b</p>`,
+    `<pre><span>left pot of soup${gap}right pot of soup</span></pre><p>a${'&nbsp;'.repeat(5_000)}b</p>
+     <pre>one pot of soup\n\n${' '.repeat(300)}\n\ntwo pots of soup</pre>`,
   );
   expect(after).toMatch(/left pot of soup\n {60}right pot of soup/);
   expect(after).toContain('a b');
+  expect(after).toContain('one pot of soup\n\ntwo pots of soup');
 });
 
 test('code in a list or with a fence of its own hides nothing that the reader dropped', async () => {
@@ -789,6 +795,7 @@ test('a page built to take long is read in seconds', async () => {
     `<pre>a${'\n\u00a0'.repeat(200_000)}b</pre>`,
     `<p>a${`${'\u00a0'.repeat(199)}<!---->`.repeat(2_000)}b</p>`,
     `<p>a${`${'\u00a0'.repeat(199)}<i></i>`.repeat(2_000)}b</p>`,
+    `<pre>a<b>x${' '.repeat(400_000)}\u00a0</b>b</pre>`,
     `<p>a${`${'\u00a0'.repeat(199)}<script>x</script>`.repeat(2_000)}b</p>`,
     `<p>a${`${'\u00a0'.repeat(199)}<b hidden>x</b>`.repeat(2_000)}b</p>`,
     `<table>${`${'\u00a0'.repeat(199)}<tr><td>.</td></tr>`.repeat(2_000)}</table>`,

@@ -1147,10 +1147,11 @@ place in the pantry are in the
   authors and a paragraph of the BBC. Hardly any block lay between 90 and 97 %. Two exceptions
   keep the name of a state: a table row with words outside its links, and a link of fewer than
   five words directly before a short line.
-- **Why Turndown has a patch:** Turndown writes the Markdown, and its search for spaces at the
-  end took time that grew with the square of the longest run. In version 0.38.2, a page with
-  400,000 spaces took longer than 15 seconds. `patches/turndown@7.2.5.patch` replaces that one
-  search with `trimEnd()`, which gives the same result. Shortening the runs before Turndown was
+- **Why Turndown has a patch:** Turndown writes the Markdown, and two of its searches for spaces
+  took time that grew with the square of the longest run. In version 0.38.2, a page with 400,000
+  spaces took longer than 15 seconds. `patches/turndown@7.2.5.patch` replaces both searches. The
+  new ones gave the same result for 630,000 short texts. After that, none of 5,700 crafted texts
+  of 40,000 characters took longer than 25 milliseconds. Shortening the runs before Turndown was
   tried first. The review found a way around it three times, for example with a hidden element
   between the spaces.
 - **Why 2,000 letters and 1.5 times:** the news of the WHO come from a script, and the page had
@@ -1182,10 +1183,10 @@ place in the pantry are in the
   at the end often holds only an advert, a survey or the name of the author. An image that the
   reader dropped is not named, and neither is a sentence that differs from a kept one only in a
   sign, such as a minus. A state outside a table can lose its name when that is a link of five
-  or more words. A script that adds a part to a long page stays unnoticed. Then `mode:
-  "rendered"` helps. A page nested tens of thousands of levels deep comes back as before,
-  without the comparison. A crafted page of 5 MB takes up to 15 seconds, twice as long as in
-  0.36.0.
+  or more words, or stands after the state. A script that adds a part to a long page stays
+  unnoticed. Then `mode: "rendered"` helps. A page nested tens of thousands of levels deep comes
+  back as before, without the comparison. The slowest crafted page of 5 MB took 15 seconds,
+  twice as long as in 0.36.0, and no time limit ends the conversion of a page.
 
 ### Answer research questions with a subagent that checks its quotes
 
