@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Place, Run, RunResult } from '../src/place/run.js';
@@ -810,6 +810,153 @@ test('a page built to take long is read in seconds', async () => {
     expect(performance.now() - started).toBeLessThan(4_000);
   }
 }, 40_000);
+
+test('a menu that would fill the first answer follows the text', async () => {
+  const menu = (count: number) =>
+    `<div class="menu">${Array.from({ length: count }, (_, at) => `<h3>Shelf ${at}</h3><ul><li><a href="/pot-${at}">Pot number ${at} with a lid and a long handle</a></li><li>${at}.1 no changes</li></ul>`).join('')}</div>`;
+  const manual = (length: number) =>
+    `<h2>Name</h2><p>stove - heats a pot</p><h2>Use</h2>${'<div><p>Put the pot on the stove, turn the knob to the right and wait until the soup boils.</p></div>'.repeat(length)}`;
+  const list = Array.from(
+    { length: 200 },
+    (_, at) => `<li><a href="/soup-${at}">Soup number ${at}</a></li>`,
+  ).join('');
+  const base = serve((request) => {
+    const page = new URL(request.url).pathname;
+    const body = {
+      ...{ '/long': menu(150) + manual(90), '/short': menu(20) + manual(3), '/list': list },
+    }[page];
+    return new Response(`<html><head><title>Stove</title></head><body>${body}</body></html>`, {
+      headers: { 'content-type': 'text/html' },
+    });
+  });
+  const tools = webTools(base);
+  const read = async (page: string) =>
+    (await tools[1]!.invoke({ url: `${base}/${page}` }, context)) as string;
+
+  const long = await read('long');
+  const offset = Number(
+    /^p1 began with many links\. They follow its text from offset (\d+)\.$/m.exec(long)?.[1],
+  );
+  expect(long).toMatch(/\n\n## Name\n\nstove - heats a pot/);
+  const links = (await tools[2]!.invoke({ id: 'p1', offset, limit: 50_000 }, context)) as string;
+  expect(links).toContain('## Links before the text\n\n### Shelf 0');
+  expect(links).toContain('Pot number 149');
+  expect(links).toContain('149.1 no changes');
+  expect(links).not.toContain('Put the pot on the stove');
+
+  // > A shorter menu leaves room for the text, and a list of links can be the content.
+  for (const page of ['short', 'list']) {
+    const answer = await read(page);
+    expect(answer).not.toContain('began with many links');
+    expect(answer).toMatch(/Pot number 0|Soup number 0/);
+  }
+});
+
+/** A web program that gets stuck, ends or takes its time when an address says so. */
+function moodyProgram() {
+  const place = mkdtempSync(path.join(tmpdir(), 'pantry-test-'));
+  places.push(place);
+  const entrypoint = path.join(place, 'program.mjs');
+  const log = path.join(place, 'started');
+  writeFileSync(log, '');
+  writeFileSync(
+    entrypoint,
+    `import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
+const answer = (id, result) => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize')
+    answer(id, { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'kitchen', version: '1' } });
+  if (method === 'ping') answer(id, {});
+  if (method !== 'tools/call') return;
+  const { urls, includeContent } = params.arguments;
+  const found = ['https://example.org/good', 'https://example.org/stuck'];
+  const wanted = urls ?? (includeContent ? found : []);
+  if (wanted.some((url) => url.endsWith('slow'))) await new Promise((done) => setTimeout(done, 1500));
+  if (wanted.some((url) => url.endsWith('crash'))) process.exit(1);
+  while (wanted.some((url) => url.endsWith('stuck')));
+  const pages = wanted.map((url) => ({ url, title: 'Soup', content: 'The soup of ' + url }));
+  const queries = [{ query: 'soup', sources: found.map((url) => ({ title: 'Soup', url, snippet: '' })) }];
+  answer(id, { content: [], structuredContent: urls ? { pages } : { responseId: 'r1', queries, pages } });
+}).on('close', () => process.exit());`,
+  );
+  const started = () => readFileSync(log, 'utf8').trim().split('\n').map(Number);
+  const alive = () =>
+    started().filter((pid) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    }).length;
+  const tools = webTools(
+    serve(() => Response.json({ results: [] })),
+    { launcher: { ...launcher, entrypoint }, patienceMs: 400 },
+  );
+  return { tools, started, alive };
+}
+const held =
+  'could not be read: it held up or ended the program that turns pages into text. The mode raw returns its HTML.';
+
+test('a page that holds the web program up fails alone, and the next page is read', async () => {
+  const { tools, alive } = moodyProgram();
+  const urls = ['good', 'stuck', 'crash', 'fine'].map((page) => `https://example.org/${page}`);
+  const together = tools[1]!.invoke({ urls }, context);
+  // > A call that waits for the same program is read again too.
+  const beside = tools[1]!.invoke({ url: 'https://example.org/beside' }, context);
+  const answer = (await together) as string;
+  for (const page of ['good', 'fine'])
+    expect(answer).toContain(`The soup of https://example.org/${page}`);
+  for (const page of ['stuck', 'crash'])
+    expect(answer).toContain(`https://example.org/${page} ${held}`);
+  expect(await beside).toContain('The soup of https://example.org/beside');
+  expect(await tools[1]!.invoke({ url: 'https://example.org/next' }, context)).toContain('next');
+  for (let wait = 0; wait < 50 && alive() > 1; wait++) await Bun.sleep(100);
+  expect(alive()).toBe(1);
+});
+
+test('a page that was alone in the web program is not read a second time', async () => {
+  const { tools, started } = moodyProgram();
+  expect(await tools[1]!.invoke({ url: 'https://example.org/stuck' }, context)).toBe(
+    `https://example.org/stuck ${held}`,
+  );
+  expect(started()).toHaveLength(1);
+});
+
+test('a slow page keeps its program as long as that answers', async () => {
+  const { tools } = moodyProgram();
+  expect(await tools[1]!.invoke({ url: 'https://example.org/slow' }, context)).toContain(
+    'The soup of https://example.org/slow',
+  );
+});
+
+test('a search keeps its sources when one of their pages holds the program up', async () => {
+  const { tools } = moodyProgram();
+  const answer = (await tools[0]!.invoke(
+    { queries: ['soup'], includeContent: true },
+    context,
+  )) as string;
+  expect(answer).toContain('https://example.org/good');
+  expect(answer).toMatch(/Page: p\d+, 36 characters/);
+  expect(answer).toContain(`https://example.org/stuck ${held}`);
+});
+
+test('a program that is held up ends after its caller gave up', async () => {
+  const { tools, alive } = moodyProgram();
+  const caller = new AbortController();
+  const given = tools[1]!.invoke(
+    { url: 'https://example.org/stuck' },
+    { ...context, signal: caller.signal },
+  );
+  setTimeout(() => caller.abort(), 600);
+  expect(given).rejects.toThrow();
+  await given.catch(() => {});
+  expect(alive()).toBe(1);
+  for (let wait = 0; wait < 50 && alive() > 0; wait++) await Bun.sleep(100);
+  expect(alive()).toBe(0);
+});
 
 test('an article comes back without the stories around it', async () => {
   const base = serve(() =>

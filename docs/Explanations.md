@@ -543,6 +543,7 @@ Six tools work together on one store of answers inside the server:
    comes back without the menus and stories around it. When that would leave out
    [a large part of the page](Design.md#return-the-whole-page-when-the-reader-drops-a-part),
    the whole page comes back. Smaller parts follow the text under "Left out by the reader".
+   When a whole page would begin with a long menu, its links follow the text too.
 3. `web_content` reads a stored answer on from an offset, or finds words in it.
 4. `web_verify` checks quotes word for word against the stored pages.
 5. `web_code_search` finds code in public repositories through [grep.app](https://grep.app),

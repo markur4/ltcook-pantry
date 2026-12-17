@@ -177,7 +177,7 @@ export function createWebTools(
             const item = keep(page);
             const size = item && `${item.text.length.toLocaleString('en-US')} characters`;
             const { problem } = page;
-            const note = item && leftOutNote(item);
+            const note = item && orderNote(item);
             return [
               page.url,
               item ? [`${item.id}, ${size}`, problem, note].filter(Boolean).join('. ') : problem,
@@ -229,7 +229,7 @@ export function createWebTools(
             const text =
               item &&
               (find === undefined ? pageOf(item, 0, limit) : findIn(item, list(find), findMode));
-            const note = item && text && find === undefined ? leftOutNote(item, text) : undefined;
+            const note = item && text && find === undefined ? orderNote(item, text) : undefined;
             return (
               [problem, note, text].filter(Boolean).join('\n') ||
               `${page.url} has no readable text.`
@@ -283,11 +283,17 @@ export function createWebTools(
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** The heading that the patch of pi-web-access sets before what the reader dropped. */
+/** The headings that the patch of pi-web-access sets: before what the reader dropped, and before a menu. */
 const LEFT_OUT = '\n## Left out by the reader\n';
+const LINKS_BEFORE = '\n## Links before the text\n';
 
-/** Where a stored page holds what the reader dropped, unless the answer already shows it. */
-function leftOutNote({ id, text }: Stored, shown = ''): string | undefined {
+/** Where a stored page holds a part that is not in its place, unless the answer already shows it. */
+function orderNote({ id, text }: Stored, shown = ''): string | undefined {
+  const links = text.lastIndexOf(LINKS_BEFORE);
+  if (links >= 0)
+    return shown.includes(LINKS_BEFORE)
+      ? undefined
+      : `${id} began with many links. They follow its text from offset ${links + 1}.`;
   const at = text.lastIndexOf(LEFT_OUT);
   if (at < 0 || shown.includes(LEFT_OUT)) return undefined;
   const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1_000);

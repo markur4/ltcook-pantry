@@ -17,6 +17,17 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.39.2] - 2026-12-17
+
+### 🐛 Fixed
+
+- A page that comes back whole no longer begins with a menu that fills the first answer. The menu follows the text under
+  "Links before the text", and the answer names the place. The manual of `git rebase` now begins with its name. Before,
+  its text stood behind 37,000 characters of links.
+- A page that holds up the program that turns pages into text now returns an error after about 35 seconds, or 70 when
+  other pages were read at the same time. The other pages of the call still come back. Before, such a page ended its call
+  after 120 seconds, and every later call failed too, until the session ended.
+
 ## [0.39.1] - 2026-12-17
 
 ### 🐛 Fixed

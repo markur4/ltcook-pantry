@@ -13,10 +13,10 @@ index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed
  	} catch (err) {
  		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
-index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f85651888fb3f00a 100644
+index c958782dd414f0eb4176e27587ba9b14f389da74..ff2df92ae52b66c6512f1e63519fa8d95a62e68e 100644
 --- a/extract.ts
 +++ b/extract.ts
-@@ -344,6 +344,219 @@ function getTurndown(): Promise<TurndownService> {
+@@ -344,6 +344,266 @@ function getTurndown(): Promise<TurndownService> {
  
  const fetchLimit = pLimit(CONCURRENT_LIMIT);
  
@@ -214,6 +214,53 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
 +	});
 +}
 +
++// ltcook-pantry: the links that stood before the text follow it under this heading, which web_fetch looks for.
++const LINKS_BEFORE = "## Links before the text";
++// ltcook-pantry: web_fetch shows this many characters at once.
++const FIRST_ANSWER = 6000;
++
++/** ltcook-pantry: how many letters a line of Markdown shows, and how many of them are links. */
++function lettersOfLine(line: string): { all: number; linked: number } {
++	const count = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
++	// > No part can run over the next bracket, so that the time grows with the length only.
++	const target = String.raw`\((?:\\.|[^()\\])*\)`;
++	const label = String.raw`\[((?:\\.|[^\[\]\\])*)\]`;
++	let linked = 0;
++	const shown = line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "").replace(new RegExp(`!${label}${target}`, "g"), "")
++		.replace(new RegExp(label + target, "g"), (_, text: string) => {
++			linked += count(text);
++			return text;
++		});
++	return { all: count(shown), linked };
++}
++
++/**
++ * ltcook-pantry: puts the links of a menu that no element marks behind the text, when they would
++ * fill the first answer of web_fetch. Nothing is lost, because a list of links can be the content.
++ */
++function textFirst(markdown: string): string {
++	const lines = markdown.split("\n");
++	// > The title of a link tells nothing here, and it can run over several lines.
++	const letters = markdown.replace(/(\]\((?:\\.|[^()\\\s"])*)\s+"((?:\\.|[^"\\])*)"\)/g,
++		(_, link: string, title: string) => `${link})${title.replace(/[^\n]+/g, "")}`).split("\n").map(lettersOfLine);
++	const isLink = (at: number) => letters[at]!.linked > LINK_SHARE * letters[at]!.all;
++	const text = letters.findIndex(({ all, linked }) => all - linked >= 60);
++	if (text < 0) return markdown;
++	let cut = text;
++	// > Short lines such as a heading belong to the text. So does a title that is a link.
++	while (cut > 0 && (!isLink(cut - 1) || lines[cut - 1]!.startsWith("#"))) cut--;
++	// > A list or a table stays in one piece: with the links, or with the text when that stands in it.
++	let end = cut;
++	while (end < text && lines[end]!.trim()) end++;
++	if (end < text && cut > 0 && lines[cut - 1]!.trim()) cut = end;
++	else while (cut > 0 && lines[cut]!.trim() && lines[cut - 1]!.trim()) cut--;
++	const before = lines.slice(0, cut).join("\n").trim();
++	const sum = letters.slice(0, cut).reduce((so, { all, linked }) => ({ all: so.all + all, linked: so.linked + linked }), { all: 0, linked: 0 });
++	const splitsCode = lines.slice(0, cut).filter((line) => /^\s*(?:```|~~~)/.test(line)).length % 2 === 1;
++	if (before.length < FIRST_ANSWER || sum.linked < sum.all / 2 || splitsCode) return markdown;
++	return `${lines.slice(cut).join("\n").trim()}\n\n${LINKS_BEFORE}\n\n${before}`;
++}
++
 +/** ltcook-pantry: the page without its menus, and whether it runs scripts. */
 +async function readWholePage(html: string, baseAddress: string): Promise<{ page: Element; runsScripts: boolean }> {
 +	const { parseHTML } = await import("linkedom");
@@ -236,7 +283,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  export interface VideoFrame {
  	data: string;
  	mimeType: string;
-@@ -365,7 +578,11 @@ export interface ExtractedContent {
+@@ -365,7 +625,11 @@ export interface ExtractedContent {
  	status?: number;
  }
  
@@ -249,7 +296,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  
  export interface ExtractOptions {
  	timeoutMs?: number;
-@@ -853,12 +1070,28 @@ export async function extractContent(
+@@ -853,12 +1117,28 @@ export async function extractContent(
  	const parseErrorResult = (message: string): ExtractedContent => httpResult
  		? { ...httpResult, error: message }
  		: { url, title: "", content: "", error: message };
@@ -280,7 +327,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  		if (isNonRecoverableHttpError(httpResult.error) || httpResult.error === options?.rejectDirectImages) {
  			return httpResult;
  		}
-@@ -1127,7 +1360,7 @@ export async function extractContent(
+@@ -1127,7 +1407,7 @@ export async function extractContent(
  
  	if (signal?.aborted) return abortedResult(url);
  	const finalHttpResult = httpResult as ExtractedContent | null;
@@ -289,7 +336,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  
  	// A definitive 404/410 from the origin means no extraction provider can
  	// retrieve the page, so the provider-configuration checklist below would
-@@ -1522,12 +1755,45 @@ async function extractViaHttp(
+@@ -1522,12 +1802,45 @@ async function extractViaHttp(
  
  		const { parseHTML } = await import("linkedom");
  		const { document } = parseHTML(text);
@@ -318,7 +365,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
 +				const isWhole = lettersOf(kept) < KEPT_SHARE * lettersOf(blocks.map((block) => block.words));
 +				if (!isWhole) keepLeftOut(page, blocks, title, kept);
 +				const rest = shortenSpaces((await getTurndown()).turndown(page.innerHTML).trim());
-+				if (isWhole) content = rest;
++				if (isWhole) content = textFirst(rest);
 +				else if (rest) content = `${found}\n\n${LEFT_OUT}\n\n${rest}`;
 +			} catch {
 +				// > The text that the reader found is still worth returning.
@@ -335,7 +382,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  		const { Readability } = await import("@mozilla/readability");
  		const reader = new Readability(document as unknown as Document);
  		const article = reader.parse();
-@@ -1536,26 +1802,14 @@ async function extractViaHttp(
+@@ -1536,26 +1849,14 @@ async function extractViaHttp(
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
  				activityMonitor.logComplete(activityId, response.status);
@@ -364,7 +411,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  			}
  
  			activityMonitor.logComplete(activityId, response.status);
-@@ -1582,25 +1836,13 @@ async function extractViaHttp(
+@@ -1582,25 +1883,13 @@ async function extractViaHttp(
  		if (markdown.length < MIN_USEFUL_CONTENT) {
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
@@ -392,7 +439,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  			}
  			let error: string | null = "Page appears to be JavaScript-rendered (content loads dynamically)";
  			if (!isLikelyJSRendered(text)) {
-@@ -1619,6 +1861,7 @@ async function extractViaHttp(
+@@ -1619,6 +1908,7 @@ async function extractViaHttp(
  				else if (hasExecutableScript) error = `Extracted content appears incomplete: the page has only ${visibleChars} characters of visible text and runs scripts, so content may load dynamically`;
  				else error = extractedChars > 0 ? null : counts;
  			}
@@ -400,7 +447,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..256dcdc01b7fb5f9ebff2604f8565188
  			return {
  				url,
  				title: article.title || documentTitle,
-@@ -1628,13 +1871,7 @@ async function extractViaHttp(
+@@ -1628,13 +1918,7 @@ async function extractViaHttp(
  			};
  		}
  

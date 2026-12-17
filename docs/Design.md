@@ -1178,15 +1178,58 @@ place in the pantry are in the
 - **Rejected:** Defuddle, the second reader of the package, for pages that lost text. It kept
   9 % of a Packagist page and 39 % of GitHub's releases. Also rejected: always returning the whole
   page, because an article would then begin with menus and teasers.
-- **Limits:** a whole page can begin with a menu that no element marks as one, and it costs more
-  tokens: half of the pages that came back whole became more than four times as long. The part
+- **Limits:** a whole page costs more tokens: half of the pages that came back whole became more
+  than four times as long. It can begin with a menu, which
+  [moves behind the text](#put-a-long-menu-behind-the-text) only when it is long. The part
   at the end often holds only an advert, a survey or the name of the author. An image that the
   reader dropped is not named, and neither is a sentence that differs from a kept one only in a
   sign, such as a minus. A state outside a table can lose its name when that is a link of five
   or more words, or stands after the state. A script that adds a part to a long page stays
   unnoticed. Then `mode: "rendered"` helps. A page nested tens of thousands of levels deep comes
   back as before, without the comparison. The slowest crafted page of 5 MB took 15 seconds,
-  twice as long as in 0.36.0, and no time limit ends the conversion of a page.
+  twice as long as in 0.36.0. A page that takes much longer
+  [is ended](#end-the-web-program-when-a-page-holds-it-up).
+
+### Put a long menu behind the text
+
+- **Context:** a page that comes back whole keeps the menus that no element marks as one. The
+  manual of `git rebase` began with a list of all other commands and versions. Its first
+  sentence stood at character 37,000, so the first seven answers of `web_fetch` held only links.
+- **Decision:** when such a page begins with at least 6,000 characters in which half of the
+  letters or more are links, they follow the text under "Links before the text". The answer of
+  `web_fetch` names the place. The text begins at the first line with 60 letters outside of
+  links, together with the headings and short lines above it. A list or a table is not split.
+- **Why the links are kept:** links can be the content, such as the dependencies on a page of
+  Packagist. No rule on the saved pages told such a list from a menu in every case, so nothing is
+  deleted.
+- **Why 6,000 characters:** this is what `web_fetch` shows at once. A shorter menu leaves room
+  for text in the first answer. With a limit of 5,000, the first half of the dependencies on
+  Packagist moved too, away from the rest of the list.
+- **Measured:** of the same 114 pages, only the manual of `git rebase` changed. It begins with
+  its name now and holds the same letters as before.
+- **Limits:** a shorter menu stays where it is, and a page that consists only of links is not
+  changed. Text that comes from the browser keeps its order. On GitLab, the list of files stands
+  before the README.
+
+### End the web program when a page holds it up
+
+- **Context:** one program turns all pages into text, one after the other. While it works on a
+  page, it answers nothing else. With the program of version 0.38.2 and a page that it could not
+  finish, the call ended after 120 seconds, but the program worked on. Each later call, also for
+  other pages, failed after 120 seconds too. This lasted until the server stopped.
+- **Decision:** while a call waits, the server asks the program every 5 seconds whether it still
+  answers. When it stays silent for 30 seconds, the server ends it, and the next call starts a
+  new one. The same holds when the program ends by itself. When several pages waited, each is read
+  again in a program of its own, so that only the bad page fails. A search asks for its sources
+  again without the pages, and then reads them in the same way.
+- **Why silence and not the time of the call:** a slow site or the browser can take long while
+  the program still answers. Only a page in work keeps it from answering.
+- **Why 30 seconds:** the slowest page that was still finished took 15 seconds.
+- **Measured:** with the same program and page, the bad page fails after 35 seconds when it was
+  alone, and after 70 when others waited with it. A good page that was asked for at the same time
+  arrives after 34, and the next one after 0.3.
+- **Rejected:** a program for each page from the start. Starting one takes about 0.3 seconds, and
+  a median page takes 0.6.
 
 ### Answer research questions with a subagent that checks its quotes
 
