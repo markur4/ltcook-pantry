@@ -72,7 +72,8 @@ The pinned SearXNG image comes from LTCook's `containers/compose.yaml`.
 unmodified from its official image, so the plugin contains nothing of it.
 `patches/pi-web-access@0.47.0.patch` changes how that package (MIT) completes links, and
 makes a page with fewer than 20 words from the browser an error. A page of which only its
-declared links could be read is an error too.
+declared links could be read is an error too. The patch also returns the whole page when the
+main text holds too little of it, and asks the browser about a short page that runs scripts.
 
 `src/web/public-code/client.ts` is a copy from `@nicknisi/pi-codesearch` 0.3.4 (MIT), which
 LTCook used. Its licenses lie beside it. `tests/web-public-code.test.ts` is the package's

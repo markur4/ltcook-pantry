@@ -239,6 +239,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Stored web answers | The newest 200, until the server stops |
 | A quote for `web_verify` | At least three words |
 | SearXNG container | Named `pantry-searxng`, answers on `127.0.0.1:8890`. After the start, the first search waits up to 60 seconds for it to answer. A start that downloads the image takes longer. A SearXNG on `127.0.0.1` that you named gets 10 seconds to become ready. It keeps its container across updates of the pantry, so `podman rm -f pantry-searxng` makes the next search start one from the pinned image. |
+| Text that `web_fetch` keeps of a page | The main text when it holds at least 75 % of the page's letters, else the whole page. Menus, footers, side columns and lists of comments do not count and are left out. A page with scripts and fewer than 2,000 letters is read by the browser too, and its text is taken when it has at least 1.5 times as many letters and arrives within 15 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
 

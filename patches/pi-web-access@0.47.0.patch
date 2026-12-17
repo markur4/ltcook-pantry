@@ -13,10 +13,104 @@ index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed
  	} catch (err) {
  		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
-index c958782dd414f0eb4176e27587ba9b14f389da74..d1de21bf4fc62f26c3234f66da6578ef931c97af 100644
+index c958782dd414f0eb4176e27587ba9b14f389da74..9cb02f1ae92ee5629e5b9813c3b1582526b3e5ce 100644
 --- a/extract.ts
 +++ b/extract.ts
-@@ -1127,7 +1127,7 @@ export async function extractContent(
+@@ -344,6 +344,49 @@ function getTurndown(): Promise<TurndownService> {
+ 
+ const fetchLimit = pLimit(CONCURRENT_LIMIT);
+ 
++// ltcook-pantry: the readers look for one article, and drop most of a list, a manual or a status page
++// without an error. Below this share of the page's letters, the whole page is returned instead.
++const KEPT_SHARE = 0.75;
++// ltcook-pantry: a page with scripts and fewer letters than this is also read by Crawl4AI.
++const SHORT_PAGE_LETTERS = 2000;
++// ltcook-pantry: Crawl4AI also returns menus, so its text counts only when it is this much longer.
++const BROWSER_GAIN = 1.5;
++// ltcook-pantry: the page was read already, so it does not wait long for Crawl4AI.
++const SHORT_PAGE_PATIENCE_MS = 15_000;
++// ltcook-pantry: a site that checks for people does not want its check run by a program.
++const CHECKS_FOR_PEOPLE = /\b(?:automated (?:traffic|scraper|access|requests?)|not a (?:ro)?bot|(?:you are|you['’]re|visitors are) (?:a )?(?:human|people))\b/i;
++
++// ltcook-pantry: what stands around the text of a page.
++const AROUND_THE_TEXT = [
++	"head, script, style, noscript, template, svg, iframe, dialog, [hidden], [aria-hidden='true']",
++	"nav, aside, footer, body > header, #comments, #respond, .comments-area, .commentlist, .comment-list",
++	"[role='navigation'], [role='banner'], [role='contentinfo'], [role='dialog'], [role='menu']",
++].join(", ");
++
++/** ltcook-pantry: the letters and digits that a reader sees, without the targets of links. */
++function countLetters(markdown: string): number {
++	return markdown.replace(/\]\([^)]{0,2000}\)/g, "]").match(/[\p{L}\p{N}]/gu)?.length ?? 0;
++}
++
++/** ltcook-pantry: the page without its menus, as Markdown, and whether it runs scripts. */
++async function readWholePage(html: string, baseAddress: string): Promise<{ markdown: string; runsScripts: boolean }> {
++	const { parseHTML } = await import("linkedom");
++	const { document } = parseHTML(html);
++	const runsScripts = [...document.querySelectorAll("script")]
++		.some((script) => isExecutableScriptType(script.getAttribute("type")));
++	for (const node of document.querySelectorAll(AROUND_THE_TEXT)) node.remove();
++	for (const [selector, name] of [["a[href]", "href"], ["img[src]", "src"]] as const) {
++		for (const node of document.querySelectorAll(selector)) {
++			const target = node.getAttribute(name)?.trim() ?? "";
++			if (target.startsWith("#")) continue;
++			const address = target ? URL.parse(target, baseAddress) : null;
++			if (address && !/^(?:data|blob|javascript):$/.test(address.protocol)) node.setAttribute(name, address.href);
++			else node.removeAttribute(name);
++		}
++	}
++	return { markdown: (await getTurndown()).turndown(document.documentElement?.innerHTML ?? ""), runsScripts };
++}
++
+ export interface VideoFrame {
+ 	data: string;
+ 	mimeType: string;
+@@ -365,7 +408,11 @@ export interface ExtractedContent {
+ 	status?: number;
+ }
+ 
+-type HttpExtractedContent = ExtractedContent & { declaredLinks?: DeclaredWebLink[] };
++type HttpExtractedContent = ExtractedContent & {
++	declaredLinks?: DeclaredWebLink[];
++	/** ltcook-pantry: so little text that the scripts of the page may add more. */
++	short?: boolean;
++};
+ 
+ export interface ExtractOptions {
+ 	timeoutMs?: number;
+@@ -853,12 +900,28 @@ export async function extractContent(
+ 	const parseErrorResult = (message: string): ExtractedContent => httpResult
+ 		? { ...httpResult, error: message }
+ 		: { url, title: "", content: "", error: message };
++	// ltcook-pantry: a short page is complete or waits for its scripts, which only a browser can tell.
++	const readShortPageInBrowser = async (plain: ExtractedContent): Promise<ExtractedContent> => {
++		if (redirectPolicy || !providerOrder.includes("crawl4ai") || !isCrawl4aiAvailable()) return plain;
++		try {
++			const inBrowser = await extractWithCrawl4ai(url, signal, {
++				timeoutMs: Math.min(options?.timeoutMs ?? SHORT_PAGE_PATIENCE_MS, SHORT_PAGE_PATIENCE_MS),
++				...(options?.lookup ? { lookup: options.lookup } : {}),
++				ssrf: loadSsrfConfig(),
++			});
++			const longer = inBrowser && countLetters(inBrowser.content) >= BROWSER_GAIN * countLetters(plain.content);
++			return longer ? withDeclaredLinks(inBrowser) : plain;
++		} catch {
++			// The page was read, so a browser that fails or takes too long takes nothing away from it.
++			return signal?.aborted ? abortedResult(url) : plain;
++		}
++	};
+ 	const runHttpProvider = async (): Promise<ExtractedContent | null> => {
+-		const { declaredLinks: discoveredLinks = [], ...result } = await extractViaHttp(url, fetchTimeoutMs, signal, options);
++		const { declaredLinks: discoveredLinks = [], short, ...result } = await extractViaHttp(url, fetchTimeoutMs, signal, options);
+ 		httpResult = result;
+ 		declaredLinks = discoveredLinks;
+ 		if (signal?.aborted) return abortedResult(url);
+-		if (!httpResult.error) return httpResult;
++		if (!httpResult.error) return short ? readShortPageInBrowser(httpResult) : httpResult;
+ 		if (isNonRecoverableHttpError(httpResult.error) || httpResult.error === options?.rejectDirectImages) {
+ 			return httpResult;
+ 		}
+@@ -1127,7 +1190,7 @@ export async function extractContent(
  
  	if (signal?.aborted) return abortedResult(url);
  	const finalHttpResult = httpResult as ExtractedContent | null;
@@ -25,7 +119,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..d1de21bf4fc62f26c3234f66da6578ef
  
  	// A definitive 404/410 from the origin means no extraction provider can
  	// retrieve the page, so the provider-configuration checklist below would
-@@ -1522,6 +1522,12 @@ async function extractViaHttp(
+@@ -1522,12 +1585,33 @@ async function extractViaHttp(
  
  		const { parseHTML } = await import("linkedom");
  		const { document } = parseHTML(text);
@@ -38,3 +132,104 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..d1de21bf4fc62f26c3234f66da6578ef
  		const documentTitle = document.title?.trim() ?? "";
  		const declaredLinks = discoverDeclaredWebLinks(
  			document as unknown as Document,
+ 			response.headers.get("link"),
+ 			response.url || url,
+ 		);
++		// ltcook-pantry: every text that a reader found is compared with the whole page.
++		const baseAddress = base.getAttribute("href") ?? pageAddress;
++		const readPage = async (title: string, found: string): Promise<HttpExtractedContent> => {
++			const { markdown: whole, runsScripts } = await readWholePage(text, baseAddress)
++				.catch(() => ({ markdown: "", runsScripts: false }));
++			const content = countLetters(found) < KEPT_SHARE * countLetters(whole) ? whole : found;
++			return {
++				url,
++				title,
++				content: appendDeclaredWebLinks(content, declaredLinks),
++				error: null,
++				declaredLinks,
++				short: runsScripts && countLetters(content) < SHORT_PAGE_LETTERS && !CHECKS_FOR_PEOPLE.test(`${found}\n${whole}`),
++			};
++		};
+ 		const { Readability } = await import("@mozilla/readability");
+ 		const reader = new Readability(document as unknown as Document);
+ 		const article = reader.parse();
+@@ -1536,26 +1620,14 @@ async function extractViaHttp(
+ 			const rscResult = extractRSCContent(text);
+ 			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
+ 				activityMonitor.logComplete(activityId, response.status);
+-				return {
+-					url,
+-					title: rscResult.title,
+-					content: appendDeclaredWebLinks(rscResult.content, declaredLinks),
+-					error: null,
+-					declaredLinks,
+-				};
++				return readPage(rscResult.title, rscResult.content);
+ 			}
+ 			controller.signal.throwIfAborted();
+ 			const defuddleResult = await extractWithDefuddle(text, response.url || url);
+ 			controller.signal.throwIfAborted();
+ 			if (defuddleResult && defuddleResult.content.length >= MIN_USEFUL_CONTENT) {
+ 				activityMonitor.logComplete(activityId, response.status);
+-				return {
+-					url,
+-					title: documentTitle || defuddleResult.title,
+-					content: appendDeclaredWebLinks(defuddleResult.content, declaredLinks),
+-					error: null,
+-					declaredLinks,
+-				};
++				return readPage(documentTitle || defuddleResult.title, defuddleResult.content);
+ 			}
+ 
+ 			activityMonitor.logComplete(activityId, response.status);
+@@ -1582,25 +1654,13 @@ async function extractViaHttp(
+ 		if (markdown.length < MIN_USEFUL_CONTENT) {
+ 			const rscResult = extractRSCContent(text);
+ 			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
+-				return {
+-					url,
+-					title: rscResult.title,
+-					content: appendDeclaredWebLinks(rscResult.content, declaredLinks),
+-					error: null,
+-					declaredLinks,
+-				};
++				return readPage(rscResult.title, rscResult.content);
+ 			}
+ 			controller.signal.throwIfAborted();
+ 			const defuddleResult = await extractWithDefuddle(text, response.url || url);
+ 			controller.signal.throwIfAborted();
+ 			if (defuddleResult && defuddleResult.content.length >= MIN_USEFUL_CONTENT) {
+-				return {
+-					url,
+-					title: article.title || documentTitle || defuddleResult.title,
+-					content: appendDeclaredWebLinks(defuddleResult.content, declaredLinks),
+-					error: null,
+-					declaredLinks,
+-				};
++				return readPage(article.title || documentTitle || defuddleResult.title, defuddleResult.content);
+ 			}
+ 			let error: string | null = "Page appears to be JavaScript-rendered (content loads dynamically)";
+ 			if (!isLikelyJSRendered(text)) {
+@@ -1619,6 +1679,7 @@ async function extractViaHttp(
+ 				else if (hasExecutableScript) error = `Extracted content appears incomplete: the page has only ${visibleChars} characters of visible text and runs scripts, so content may load dynamically`;
+ 				else error = extractedChars > 0 ? null : counts;
+ 			}
++			if (error === null) return readPage(article.title || documentTitle, markdown);
+ 			return {
+ 				url,
+ 				title: article.title || documentTitle,
+@@ -1628,13 +1689,7 @@ async function extractViaHttp(
+ 			};
+ 		}
+ 
+-		return {
+-			url,
+-			title: article.title || documentTitle,
+-			content: appendDeclaredWebLinks(markdown, declaredLinks),
+-			error: null,
+-			declaredLinks,
+-		};
++		return readPage(article.title || documentTitle, markdown);
+ 	} catch (err) {
+ 		const message = err instanceof Error ? err.message : String(err);
+ 		if (message.toLowerCase().includes("abort")) {
