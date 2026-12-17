@@ -8,7 +8,11 @@ export const event = z.object({
   session_id: z.string().regex(/^[\w-]+$/),
   transcript_path: z.string().optional(),
   tool_name: z.string(),
-  tool_input: z.object({ pattern: z.string().optional(), command: z.string().optional() }),
+  tool_input: z.object({
+    pattern: z.string().optional(),
+    path: z.string().optional(),
+    command: z.string().optional(),
+  }),
 });
 
 /** !! The record also holds the description of every tool, so only a call counts. */

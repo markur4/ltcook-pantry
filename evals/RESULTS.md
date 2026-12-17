@@ -2,6 +2,34 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Hints for searches through WSL, 2026-12-17
+
+**The hint about `code_trace` now reaches 10 of 22 recorded sessions, and in all 10 the two or more names belong to
+the repository that the agent searched.** Version 0.38.2 reached 7 sessions. In at least 4 of those 7 it looked in the
+wrong repository, in one it looked in the right one, and all 7 of its hints named everyday words such as `file` or `text`.
+
+The sessions come from one Windows computer, whose repositories lie inside WSL. In two days, 755 of their 818 shell calls
+with a search went through `wsl`, and most searched another repository than the one in which the session was opened.
+A script gave every recorded command of 2026-12-15 to 2026-12-17 to both hints, in the order of each session. It called no model.
+
+| Sessions with a hint, of 22 | 0.38.2 | 0.39.0 |
+| --- | --- | --- |
+| About `code_trace` | 7 | 10 |
+| About `file_inspect` | 12 | 17 |
+
+With the new version, finding the names took 0.03 to 0.24 seconds, without the start of the hook.
+
+- **Limits:** Worktrees that are gone were replaced by the main checkout of today. The old hint was given every
+  command, although its hook does not start for each of them. One model read the hints. Whether agents follow them there, and
+  whether that saves work, is not measured.
+
+### What agents chose in the same sessions
+
+`just tool-choice` counted the sessions on Windows from 2026-12-16 on. Agents chose `git_deliver_push` in 82 of 82 cases and
+`git_deliver_merge` in 34 of 34, but `git_deliver_status` in 24 of 86 and `file_inspect` in 6 of 340. They called `code_trace`
+twice. **This says little about the tools of today:** no log names a version newer than 0.31.0 as the one with which its session
+started, and a session keeps its version until it is restarted.
+
 ## `file_inspect` for several files, 2026-12-17
 
 **Opus 5.5 used `file_inspect` in all 5 runs once it could search and read several files in one call, and needed

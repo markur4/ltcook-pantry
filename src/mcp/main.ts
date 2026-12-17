@@ -168,7 +168,7 @@ async function printSearchHint(): Promise<void> {
     let input = '';
     for await (const text of process.stdin.setEncoding('utf8')) input += text;
     const additionalContext =
-      (await searchHint(run, input, { signal: AbortSignal.timeout(3_500) })) ??
+      (await searchHint(run, input, { signal: AbortSignal.timeout(3_500), workspace })) ??
       readHint(input, { workspace });
     if (additionalContext)
       console.log(

@@ -55,6 +55,37 @@ test('counts a tool and the same job by hand only while the agent has the tool',
   ).toEqual(['Commit: hand, no tool', 'Commit: hand', 'Commit: pantry, own', 'Commit: pantry']);
 });
 
+test('counts a search for a name as the job of code_trace', () => {
+  const name = 'Search for a name such as `saveOrder`';
+  const there = connected('file_inspect');
+  const inWsl = `wsl -d fedora -- zsh -ic 'cd /home/cook/pies && grep -rn "bakePie" src'`;
+  for (const searched of [
+    ...[bash('cd src && rg "bakePie|cutPie"'), bash('git grep bakePie'), bash(inWsl)],
+    call('Grep', { pattern: 'function bakePie' }),
+  ])
+    expect(chosen([there, searched])).toEqual([`${name}: hand`]);
+  for (const other of [
+    'grep -rn salt src',
+    'git log | grep bakePie',
+    'echo "grep -rn bakePie src"',
+  ])
+    expect(chosen([there, bash(other)])).toEqual([]);
+  expect(chosen([there, call(pantry('code_trace'), {})])).toEqual([`${name}: pantry`]);
+});
+
+test('names the version with which a session started', () => {
+  const root = mkdtempSync(path.join(folder, 'logs-'));
+  const at = (version: string) => ({
+    content: `/plugins/cache/ltcook-pantry/pantry/${version}/skills`,
+  });
+  const entries = [at('0.9.0'), connected('file_inspect'), bash('cat menu.md'), at('0.10.0')];
+  writeFileSync(
+    path.join(root, 'a.jsonl'),
+    entries.map((entry) => JSON.stringify(entry)).join('\n'),
+  );
+  expect(report(readCalls([root]))).toContain('| 0.9.0 | 1 | 0 of 1 | – | – |');
+});
+
 test('stops counting the tool once the session removes it', () => {
   expect(
     chosen([

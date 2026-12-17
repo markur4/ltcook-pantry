@@ -2,7 +2,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { hostPath, locate } from '../place/run.js';
 import { event, hasCalled, setMark } from '../tools/once.js';
+import { whatRan, type Ran } from '../tools/ran.js';
 import { withAlternatives } from './search.js';
 
 /** So many files the example names. */
@@ -14,9 +16,6 @@ const SEARCHES = /^(?:git\s+grep|grep|rg)\s/;
 const READS = /^(?:cat|head|sed\s+-n|wc)\s/;
 /** `file_inspect` reads such a file by its paths, and not by its lines. */
 const DATA = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
-/** The text after `<<` is written somewhere, and is no command. */
-const HERE_TEXT = /<<-?\s*['"\\]?\w/;
-
 /**
  * The line for a command that searches a file, or reads two or more, with the call that does the same.
  * A session gets it at most once, and never after the agent has called `file_inspect`.
@@ -27,12 +26,12 @@ export function readHint(
   input: string,
   { marks = tmpdir(), workspace }: { marks?: string; workspace?: string } = {},
 ): string | undefined {
-  const { cwd, session_id, transcript_path, tool_name, tool_input } = event.parse(
+  const { session_id, transcript_path, tool_name, tool_input, ...sent } = event.parse(
     JSON.parse(input),
   );
   if (tool_name !== 'Bash') return undefined;
-  const [command = ''] = (tool_input.command ?? '').split(HERE_TEXT);
-  const files = filesOf(command, cwd);
+  const { cwd, commands } = whatRan(tool_input.command ?? '', sent.cwd);
+  const files = filesOf(commands, cwd);
   const isSearch = files.some(({ part }) => part.startsWith('?'));
   if (!isSearch && new Set(files.map(({ file }) => file)).size < 2) return undefined;
   const mark = path.join(marks, `pantry-read-hint-${session_id}`);
@@ -44,7 +43,7 @@ export function readHint(
   if (!setMark(mark)) return undefined;
   const named = files
     .filter(({ file, part }) => part || !files.some((each) => each.file === file && each.part))
-    .map(({ file, part }) => seenFrom(workspace ?? cwd, cwd, file) + part);
+    .map(({ file, part }) => seenFrom(workspace ?? sent.cwd, cwd, file) + part);
   const file = [...new Set(named)].slice(0, MOST_FILES);
   const call = isSearch ? { file } : { file, question: 'what you want to know about them' };
   return (
@@ -58,23 +57,27 @@ export function readHint(
 
 /** How a file of the command is named in another folder. */
 function seenFrom(workspace: string, cwd: string, file: string): string {
-  if (file.startsWith('/')) return file;
   const whole = path.resolve(cwd, file);
+  // > `file_inspect` knows a Linux path only from a folder of the same distribution.
+  if (file.startsWith('/')) return locate(workspace).distro === locate(cwd).distro ? file : whole;
   const near = path.relative(workspace, whole);
   return near.startsWith('..') || path.isAbsolute(near) ? whole : near.split(path.sep).join('/');
 }
 
+/** Whether a search takes the old kind of expressions, in which only `\\(` opens a group. */
+const isBasic = (command: string) =>
+  /^(?:git\s+)?grep\s/.test(command) && !/\s(?:-\w*[EPF]|--(?:extended|perl|fixed))/.test(command);
+
+/** `^(fail)` looks for the brackets themselves there, and `^\(fail\)` for a group. */
+const fromBasic = (pattern: string) =>
+  pattern.replace(/\\([(){}+?])|[(){}+?]/g, (all, escaped?: string) => escaped ?? `\\${all}`);
+
 /** The files that a command names, each with the part it looks for, as `file_inspect` takes them. */
-function filesOf(command: string, cwd: string): { file: string; part: string }[] {
+function filesOf(commands: Ran[], cwd: string): { file: string; part: string }[] {
   const found: { file: string; part: string }[] = [];
-  let folder = '';
-  for (const words of commandsIn(command)) {
+  for (const { words, folder } of commands) {
+    if (folder === undefined) continue;
     const own = words.map(({ text }) => text).join(' ');
-    if (words[0]?.text === 'cd' && words[1]) {
-      folder = path.posix.join(folder, words[1].text);
-      if (words[1].text.startsWith('/')) folder = words[1].text;
-      continue;
-    }
     const isSearch = SEARCHES.test(own);
     if (!isSearch && !READS.test(own)) continue;
     // > A command that changes a file, such as `cat > menu.md`, reads nothing.
@@ -94,36 +97,17 @@ function filesOf(command: string, cwd: string): { file: string; part: string }[]
       !pattern || !isShort
         ? ''
         : typeof pattern === 'string'
-          ? `?${withAlternatives(pattern)}`
+          ? `?${withAlternatives(isBasic(own) ? fromBasic(pattern) : pattern)}`
           : `:${pattern[1]}-${pattern[2]}`;
     for (const { text, isQuoted } of words.slice(1)) {
       if (text === pattern || text.startsWith('-') || (isQuoted && !/[./]/.test(text))) continue;
       const file = text.startsWith('/') ? text : path.posix.join(folder, text);
       const isLinesOfData = part.startsWith(':') && DATA.test(file);
-      if (isFile(path.resolve(cwd, file))) found.push({ file, part: isLinesOfData ? '' : part });
+      if (isFile(hostPath(locate(path.resolve(cwd, file)))))
+        found.push({ file, part: isLinesOfData ? '' : part });
     }
   }
   return found;
-}
-
-interface Word {
-  text: string;
-  isQuoted: boolean;
-}
-
-/** The words of each command in a line of shell. It knows quotes, and no other rule of a shell. */
-function commandsIn(line: string): Word[][] {
-  const commands: Word[][] = [[]];
-  for (const [, single, double, end, word] of line.matchAll(
-    /'([^']*)'|"((?:[^"\\]|\\.)*)"|(&&|\|\||[;|\n()])|((?:[^\s'";|&()\\]|\\.|&(?!&))+)/g,
-  )) {
-    if (end) commands.push([]);
-    else {
-      const text = single ?? double ?? word!;
-      commands.at(-1)!.push({ text, isQuoted: word === undefined });
-    }
-  }
-  return commands.filter((words) => words.length > 0);
 }
 
 const isFile = (file: string) => {

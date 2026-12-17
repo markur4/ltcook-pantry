@@ -17,7 +17,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
-## [0.38.3] - 2026-12-17
+## [0.39.1] - 2026-12-17
 
 ### 🐛 Fixed
 
@@ -27,6 +27,24 @@ Notable changes to LTCook Pantry, with the newest version first. The
   Of 105 public pages with text, 46 return such a part, and the median of them grew by 2.8 %.
 - A page with a very long run of spaces no longer holds `web_fetch` up. Version 0.38.2 needed more than 15 seconds for
   400,000 of them.
+
+## [0.39.0] - 2026-12-17
+
+### ✨ Added
+
+- The hints after a search work from a Windows session that reaches its repository through `wsl`. They read the command that
+  runs inside WSL, also from a script.
+- `just tool-choice` counts searches for a name as the job of `code_trace`, shows the choice by the version with which a
+  session started, and from WSL also reads the logs on Windows. Without a named folder, it leaves out test runs in `/tmp`.
+
+### 🐛 Fixed
+
+- The hint about `code_trace` looks in the repository in which the search ran, and gives it as `checkout` when the session was
+  opened in another one. Before, it named functions of the wrong repository.
+- The hint about `code_trace` needs two compound names such as `saveOrder`, and leaves out everyday words.
+- The hint about `code_trace` ignores `grep -v`, quoted text outside of a search, and folders that only the shell knows,
+  such as `cd ~/menu`. With several folders, the first one with enough names counts.
+- The hint about `file_inspect` reads the brackets of a plain `grep` pattern as `grep` does.
 
 ## [0.38.2] - 2026-12-17
 
