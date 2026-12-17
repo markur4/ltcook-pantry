@@ -957,6 +957,9 @@ place in the pantry are in the
     [a higher limit](#make-file_inspect-the-first-look-at-a-file).
   - A path may be short, as in `packages["node_modules/yaml"].version` or
     `package[name=pydantic].version`. `section` reads a Markdown section by its heading.
+  - A range of lines in Markdown that goes past the end stops at the last line and names it, as for
+    code. LTCook refused it, which cost agents a call, because they often guess the end. A range that begins
+    after the end is still refused.
   - A path that leads nowhere is answered with the place where it stopped and what is there.
     A file that cannot be parsed is answered with the line. An overview shows short values
     and the size of the file.

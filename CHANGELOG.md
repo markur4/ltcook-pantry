@@ -17,6 +17,14 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.40.1] - 2026-12-17
+
+### 🐛 Fixed
+
+- `file_inspect` ends a range of lines in Markdown at the last line of the file and names that line, as it already did for code.
+  Before, it refused `docs/guide.md:1-400` for a shorter file. A range that begins after the end is still refused, and
+  the answer now names the last line.
+
 ## [0.40.0] - 2026-12-17
 
 ### ✨ Added
