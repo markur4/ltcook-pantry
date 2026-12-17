@@ -1333,9 +1333,13 @@ test('from Windows, the commands are those that run inside WSL', () => {
     ['cd src &&', 'src'],
     ["cat > note.md <<'E'\ncd /c/gone\nE\ncd src\n", 'src'],
     ['cd ~ &&', undefined],
+    ['cd src && (cd /d/other) &&', 'src'],
+    ['pushd /d/other &&', undefined],
+    ['x=$((1<<2)); cd /d/other &&', undefined],
     ["cd '//wsl.localhost/debian/srv' &&", undefined],
   ])
     expect(ran(`${before} wsl -d fedora -- ls`)).toEqual([home, [folder, 'ls']]);
+  expect(ran('cd ~ && wsl --cd menu -- ls')[1]).toEqual([undefined, 'ls']);
   expect(ran('cd menu && wsl -d fedora -- ls', 'C:\\srv')[1]).toEqual(['/mnt/c/srv/menu', 'ls']);
   expect(ran('/c/Windows/System32/wsl.exe --shell-type login -- ls')[1]).toEqual(['', 'ls']);
   // > Here nothing runs inside WSL, because the command only writes the text.

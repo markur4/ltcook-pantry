@@ -34954,10 +34954,12 @@ function whatRan(command, cwd, platform = process.platform) {
     return { cwd, commands: [] };
   return {
     cwd: home === distro ? cwd : `\\\\wsl.localhost\\${distro}\\`,
-    commands: calls.filter((call) => (call.distro ?? home) === distro).flatMap((call) => commandsOf(call.command, call.folder ?? startOf(call.before, cwd, distro)))
+    commands: calls.filter((call) => (call.distro ?? home) === distro).flatMap((call) => commandsOf(call.command, call.folder === undefined ? startOf(call.before, cwd, distro) : absolute(call.folder)))
   };
 }
 function startOf(before, cwd, distro) {
+  if (HERE_TEXT.test(before))
+    return;
   const folder = commandsOf(`${before}
 :`, "").at(-1).folder;
   if (folder === undefined)
@@ -34972,8 +34974,11 @@ function startOf(before, cwd, distro) {
     return;
   return isAbsolute ? share.directory : folder;
 }
+var absolute = (folder) => /^(?:\/|[a-z]:)/i.test(folder) ? folder : undefined;
 function callsOfWsl(text) {
   const calls = [];
+  if (text.search(WSL) < 0)
+    return calls;
   const written = hereTexts(text);
   let end = 0;
   for (const found of text.matchAll(WSL)) {
@@ -35003,27 +35008,27 @@ function callsOfWsl(text) {
     ONE_COMMAND.lastIndex = end;
     const [line = ""] = ONE_COMMAND.exec(text) ?? [];
     end += line.length;
-    call.command = shellTextOf(line, text, end);
+    call.command = shellTextOf(line, written, end);
     calls.push(call);
   }
   return calls;
 }
-function shellTextOf(line, whole, end) {
+function shellTextOf(line, written, end) {
   const [, single, double] = new RegExp(`${SHELL}-\\w*c\\s+(?:'((?:[^']|'\\\\'')*)'|"((?:[^"\\\\]|\\\\.)*)")`).exec(line) ?? [];
   const inner = single?.replaceAll("'\\''", "'") ?? double?.replace(/\\(["\\$`])/g, "$1") ?? line.trim();
   const script = new RegExp(`${SHELL}["']?([^\\s'"]+\\.(?:sh|zsh|bash))(?=["'\\s]|$)`).exec(inner);
   if (script)
-    return withVariables(scriptOf(script[1], whole));
+    return withVariables(scriptOf(script[1], written));
   if (new RegExp(`${SHELL.slice(0, -String.raw`\s+(?:-\w+\s+)*`.length)}\\b`).test(inner)) {
-    const here = hereTexts(whole).find(({ start }) => start >= end - line.length && start <= end);
+    const here = written.find(({ start }) => start >= end - line.length && start <= end);
     if (here)
       return here.body;
   }
   return withVariables(inner);
 }
-function scriptOf(file, whole) {
+function scriptOf(file, texts) {
   const name = file.slice(file.lastIndexOf("/") + 1);
-  const written = hereTexts(whole).find(({ line }) => line.split(/[\s"'/\\>]+/).includes(name));
+  const written = texts.find(({ line }) => line.split(/[\s"'/\\>]+/).includes(name));
   if (written)
     return written.body;
   try {
@@ -35033,16 +35038,39 @@ function scriptOf(file, whole) {
     return "";
   }
 }
-var hereTexts = (text) => [
-  ...text.matchAll(/^(.*)<<-?[ \t]*(['"\\]?)(\w+)\2(.*)\r?\n([\s\S]*?)\r?\n[ \t]*\3[ \t]*$/gm)
-].map((found) => ({
-  line: `${found[1]} ${found[4]}`,
-  start: found.index + found[1].length,
-  from: found.index + found[0].indexOf(`
-`),
-  to: found.index + found[0].length,
-  body: found[5]
-}));
+function hereTexts(text) {
+  const found = [];
+  const lines = text.split(`
+`);
+  const endsAt = new Map;
+  lines.forEach((line, at) => {
+    const name = line.trim();
+    if (/^\w+$/.test(name))
+      endsAt.set(name, [...endsAt.get(name) ?? [], at]);
+  });
+  let place = 0;
+  let skipTo = 0;
+  lines.forEach((line, at) => {
+    const start = place;
+    place += line.length + 1;
+    const here = at < skipTo ? undefined : /<<-?[ \t]*(['"\\]?)(\w+)\1/.exec(line);
+    const last = here ? endsAt.get(here[2])?.find((end) => end > at) : undefined;
+    if (!here || last === undefined)
+      return;
+    skipTo = last + 1;
+    const body = lines.slice(at + 1, last).join(`
+`);
+    const from = start + line.length;
+    found.push({
+      line: `${line.slice(0, here.index)} ${line.slice(here.index + here[0].length)}`,
+      body,
+      start: start + here.index,
+      from,
+      to: from + (last > at + 1 ? body.length + 1 : 0) + lines[last].length + 1
+    });
+  });
+  return found;
+}
 function withVariables(command) {
   let text = command;
   for (const [, name, folder] of command.matchAll(/(?:^|[\s;&])(\w+)=["']?(\/[^\s"';&]*)/g))
@@ -35060,9 +35088,17 @@ function commandsOf(command, start) {
     return folder === undefined ? undefined : path3.posix.join(folder, to);
   };
   let folder = start === "" ? "" : after("", start ?? "~");
+  const outside = [];
   for (const words of commandsIn(text)) {
-    if (words[0]?.text === "cd")
+    const [{ text: program, isQuoted }] = words;
+    if (program === "(" && !isQuoted)
+      outside.push(folder);
+    else if (program === ")" && !isQuoted)
+      folder = outside.length > 0 ? outside.pop() : folder;
+    else if (program === "cd")
       folder = after(folder, words[1]?.text ?? "~");
+    else if (/^(?:pushd|popd|eval|builtin)$/.test(program))
+      folder = undefined;
     else
       found.push({ words, folder });
   }
@@ -35071,7 +35107,9 @@ function commandsOf(command, start) {
 function commandsIn(line) {
   const commands = [[]];
   for (const [, single, double, end, word] of line.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(&&|\|\||[;|\n()])|((?:[^\s'";|&()\\]|\\.|&(?!&))+)/g)) {
-    if (end)
+    if (end === "(" || end === ")")
+      commands.push([{ text: end, isQuoted: false }], []);
+    else if (end)
       commands.push([]);
     else {
       const text = single ?? double ?? word;

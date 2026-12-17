@@ -57,7 +57,10 @@ export function whatRan(
     commands: calls
       .filter((call) => (call.distro ?? home) === distro)
       .flatMap((call) =>
-        commandsOf(call.command, call.folder ?? startOf(call.before, cwd, distro)),
+        commandsOf(
+          call.command,
+          call.folder === undefined ? startOf(call.before, cwd, distro) : absolute(call.folder),
+        ),
       ),
   };
 }
@@ -67,6 +70,8 @@ export function whatRan(
  * Windows below `/mnt`. An empty answer means the folder of the session, and none means unknown.
  */
 function startOf(before: string, cwd: string, distro: string): string | undefined {
+  // > After a `<<` that writes nothing, such as in `$((1 << 2))`, the rest would not be read.
+  if (HERE_TEXT.test(before)) return undefined;
   const folder = commandsOf(`${before}\n:`, '').at(-1)!.folder;
   if (folder === undefined) return undefined;
   const isAbsolute = /^(?:\/|[a-z]:)/i.test(folder);
@@ -82,6 +87,9 @@ function startOf(before: string, cwd: string, distro: string): string | undefine
   return isAbsolute ? share.directory : folder;
 }
 
+/** `wsl --cd` takes a whole path. */
+const absolute = (folder: string) => (/^(?:\/|[a-z]:)/i.test(folder) ? folder : undefined);
+
 interface WslCall {
   /** The shell text that runs inside. */
   command: string;
@@ -93,6 +101,7 @@ interface WslCall {
 
 function callsOfWsl(text: string): WslCall[] {
   const calls: WslCall[] = [];
+  if (text.search(WSL) < 0) return calls;
   const written = hereTexts(text);
   let end = 0;
   for (const found of text.matchAll(WSL)) {
@@ -121,32 +130,32 @@ function callsOfWsl(text: string): WslCall[] {
     ONE_COMMAND.lastIndex = end;
     const [line = ''] = ONE_COMMAND.exec(text) ?? [];
     end += line.length;
-    call.command = shellTextOf(line, text, end);
+    call.command = shellTextOf(line, written, end);
     calls.push(call);
   }
   return calls;
 }
 
 /** What a shell in this command runs: the text after `-c`, a script, or the text after `<<`. */
-function shellTextOf(line: string, whole: string, end: number): string {
+function shellTextOf(line: string, written: HereText[], end: number): string {
   const [, single, double] =
     new RegExp(`${SHELL}-\\w*c\\s+(?:'((?:[^']|'\\\\'')*)'|"((?:[^"\\\\]|\\\\.)*)")`).exec(line) ??
     [];
   const inner =
     single?.replaceAll("'\\''", "'") ?? double?.replace(/\\(["\\$`])/g, '$1') ?? line.trim();
   const script = new RegExp(`${SHELL}["']?([^\\s'"]+\\.(?:sh|zsh|bash))(?=["'\\s]|$)`).exec(inner);
-  if (script) return withVariables(scriptOf(script[1]!, whole));
+  if (script) return withVariables(scriptOf(script[1]!, written));
   if (new RegExp(`${SHELL.slice(0, -String.raw`\s+(?:-\w+\s+)*`.length)}\\b`).test(inner)) {
-    const here = hereTexts(whole).find(({ start }) => start >= end - line.length && start <= end);
+    const here = written.find(({ start }) => start >= end - line.length && start <= end);
     if (here) return here.body;
   }
   return withVariables(inner);
 }
 
 /** The text of a script, which the same command has often just written. */
-function scriptOf(file: string, whole: string): string {
+function scriptOf(file: string, texts: HereText[]): string {
   const name = file.slice(file.lastIndexOf('/') + 1);
-  const written = hereTexts(whole).find(({ line }) => line.split(/[\s"'/\\>]+/).includes(name));
+  const written = texts.find(({ line }) => line.split(/[\s"'/\\>]+/).includes(name));
   if (written) return written.body;
   try {
     const here = process.platform === 'win32' ? windowsDrive(file) : file;
@@ -156,17 +165,46 @@ function scriptOf(file: string, whole: string): string {
   }
 }
 
-/** The texts after `<<`, each with its line and the place of the `<<`. */
-const hereTexts = (text: string) =>
-  [
-    ...text.matchAll(/^(.*)<<-?[ \t]*(['"\\]?)(\w+)\2(.*)\r?\n([\s\S]*?)\r?\n[ \t]*\3[ \t]*$/gm),
-  ].map((found) => ({
-    line: `${found[1]} ${found[4]}`,
-    start: found.index + found[1]!.length,
-    from: found.index + found[0].indexOf('\n'),
-    to: found.index + found[0].length,
-    body: found[5]!,
-  }));
+interface HereText {
+  /** The line with the `<<`, without the `<<` and the name after it. */
+  line: string;
+  body: string;
+  /** Where the `<<` stands, and where the lines after it begin and end. */
+  start: number;
+  from: number;
+  to: number;
+}
+
+/** The texts after `<<`. One without its last line is none, such as `1 << 2`. */
+function hereTexts(text: string): HereText[] {
+  const found: HereText[] = [];
+  const lines = text.split('\n');
+  const endsAt = new Map<string, number[]>();
+  lines.forEach((line, at) => {
+    const name = line.trim();
+    if (/^\w+$/.test(name)) endsAt.set(name, [...(endsAt.get(name) ?? []), at]);
+  });
+  let place = 0;
+  let skipTo = 0;
+  lines.forEach((line, at) => {
+    const start = place;
+    place += line.length + 1;
+    const here = at < skipTo ? undefined : /<<-?[ \t]*(['"\\]?)(\w+)\1/.exec(line);
+    const last = here ? endsAt.get(here[2]!)?.find((end) => end > at) : undefined;
+    if (!here || last === undefined) return;
+    skipTo = last + 1;
+    const body = lines.slice(at + 1, last).join('\n');
+    const from = start + line.length;
+    found.push({
+      line: `${line.slice(0, here.index)} ${line.slice(here.index + here[0].length)}`,
+      body,
+      start: start + here.index,
+      from,
+      to: from + (last > at + 1 ? body.length + 1 : 0) + lines[last]!.length + 1,
+    });
+  });
+  return found;
+}
 
 /** Puts in the folders that the command names first, as in `W=/home/cook/menu; cd $W`. */
 function withVariables(command: string): string {
@@ -186,20 +224,27 @@ function commandsOf(command: string, start: string | undefined): Ran[] {
     return folder === undefined ? undefined : path.posix.join(folder, to);
   };
   let folder = start === '' ? '' : after('', start ?? '~');
+  const outside: (string | undefined)[] = [];
   for (const words of commandsIn(text)) {
-    if (words[0]?.text === 'cd') folder = after(folder, words[1]?.text ?? '~');
+    const [{ text: program, isQuoted }] = words as [Word];
+    // > A `cd` between brackets ends with them.
+    if (program === '(' && !isQuoted) outside.push(folder);
+    else if (program === ')' && !isQuoted) folder = outside.length > 0 ? outside.pop() : folder;
+    else if (program === 'cd') folder = after(folder, words[1]?.text ?? '~');
+    else if (/^(?:pushd|popd|eval|builtin)$/.test(program)) folder = undefined;
     else found.push({ words, folder });
   }
   return found;
 }
 
-/** The words of each command in a line of shell. It knows quotes, and no other rule of a shell. */
+/** The words of each command in a line of shell, with a bracket as a command of its own. It knows quotes, and no other rule of a shell. */
 function commandsIn(line: string): Word[][] {
   const commands: Word[][] = [[]];
   for (const [, single, double, end, word] of line.matchAll(
     /'([^']*)'|"((?:[^"\\]|\\.)*)"|(&&|\|\||[;|\n()])|((?:[^\s'";|&()\\]|\\.|&(?!&))+)/g,
   )) {
-    if (end) commands.push([]);
+    if (end === '(' || end === ')') commands.push([{ text: end, isQuoted: false }], []);
+    else if (end) commands.push([]);
     else {
       const text = single ?? double ?? word!;
       commands.at(-1)!.push({ text, isQuoted: word === undefined });
