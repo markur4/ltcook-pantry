@@ -29987,6 +29987,7 @@ var FIXED = [
   "core.fsmonitor=false",
   "diff.suppressBlankEmpty=false",
   "diff.autoRefreshIndex=false",
+  "log.showSignature=false",
   "grep.column=false",
   "grep.fullName=false"
 ].flatMap((setting) => ["-c", setting]);
@@ -44102,7 +44103,7 @@ function listed(found, spellings, others, byKind, view, level, { deep, routeLine
     ...routeLines,
     ...imports.length > 0 ? [importedIn(imports, view, level, byKind !== undefined)] : [],
     ...group("in strings", places.filter(({ file, kind }) => kind === "string" && !view.places.isTest(file))),
-    ...byKind ?? mentions(found, places.filter(isMention(view)), view, level),
+    ...byKind ?? mentionsInText(found, places.filter(isInText(view)), view, level),
     ...deep.length > 0 && !upwards ? deep : calls(found, view),
     ...spellings && !byKind ? spelled(spellings, view, isWord(name) ? 2 : level) : [],
     ...others.places.length > 0 && !byKind ? ["  Too many to show every line. Name a part with paths to see where they stand."] : [],
@@ -44122,7 +44123,7 @@ function sizeOf2(lines, files, { places }) {
     return `${more} in ${within}, all with another spelling or a longer name.`;
   return `${plural(lines, "line")} in ${plural(files, "file")}. Also ${more} in ${within} with another spelling or a longer name.`;
 }
-var isMention = ({ places }) => ({ file, kind }) => kind === "text" || kind === "string" && places.isTest(file);
+var isInText = ({ places }) => ({ file, kind }) => kind === "text" || kind === "string" && places.isTest(file);
 var UNSEEN = "Other tests may run it through a command, a fixture or a framework, which is not seen here, so search for those too.";
 var MANY = "Many functions lead to it, so not all were followed. More tests may reach it.";
 var EXAMPLES = "evals and examples";
@@ -44270,7 +44271,7 @@ function mayUse(places, view, level) {
   ];
 }
 var byLines = (files, view) => sorted(files, view).map(([file, own]) => `${file}:${spans(own)}`).join("; ");
-function mentions(found, all, view, level) {
+function mentionsInText(found, all, view, level) {
   const { name, definitions } = found;
   const lineOf = ({ file, line }) => view.places.textOf(file).split(`
 `, line).at(-1);
@@ -44309,7 +44310,7 @@ var kinds = [
 function byKind(found, spellings, others, view, most) {
   const { name, definitions } = found;
   const own = found.places.filter(({ file, line }) => view.allows(file, line));
-  const mentioned = own.filter(isMention(view));
+  const mentioned = own.filter(isInText(view));
   const guarded = ({ file }) => isWord(name) && holdsSecrets(file);
   const places = [...mentioned, ...others.places.filter((place) => !guarded(place))].sort((a, b) => Number(a.file > b.file) - Number(a.file < b.file) || a.line - b.line);
   if (places.length > MOST_BY_KIND)
@@ -46099,7 +46100,10 @@ class Checkout {
     const { commit, result } = await attempt([]);
     if (commit)
       return describe(commit);
-    const signs = await this.find(["config", "--type=bool", "commit.gpgsign"]) === "true";
+    const signing = this.find(["config", "--type=bool", "commit.gpgsign"]).catch(() => {
+      return;
+    });
+    const signs = await signing === "true";
     const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
     if (result.timedOut || !signs || !notSigned)
       return rejected(result);
@@ -46657,8 +46661,18 @@ ${excerpt(preview)}`);
     const { data } = success(recorded, addedByHooks);
     return finish({ ...data, target: into });
   }
-  if (await undo())
+  const undone = await undo().catch(() => {
+    return;
+  });
+  if (undone)
     return { status: "failure", ...recorded };
+  if (undone === undefined)
+    return {
+      status: "unknown",
+      code: "MERGE_LEFT_OPEN",
+      message: `${place.place.directory} may still be on ${into} with an uncommitted merge, because Git did not confirm that it was undone.
+${recorded.message}`
+    };
   return {
     status: "partial",
     code: "MERGE_LEFT_OPEN",
@@ -46680,7 +46694,7 @@ async function checkoutFor(checkout, into, start, beforeMutation) {
   const switched = await checkout.git(["switch", "--quiet", "--no-overwrite-ignore", ...args]);
   if (switched.code !== 0) {
     const reason = gitReason(switched);
-    if (switched.timedOut || await checkout.branch() === into)
+    if (switched.timedOut || await checkout.branch().catch(() => into) === into)
       throw new DeliverFailure("SWITCH_FAILED", `${checkout.place.directory} may be on ${into} now. ${reason}`);
     stop2("failure", "SWITCH_FAILED", reason);
   }

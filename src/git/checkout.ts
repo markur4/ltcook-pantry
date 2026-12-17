@@ -344,7 +344,9 @@ export class Checkout {
     await beforeMutation('commit');
     const { commit, result } = await attempt([]);
     if (commit) return describe(commit);
-    const signs = (await this.find(['config', '--type=bool', 'commit.gpgsign'])) === 'true';
+    // > Without an answer here, the reason that Git gave for the refused commit still counts.
+    const signing = this.find(['config', '--type=bool', 'commit.gpgsign']).catch(() => undefined);
+    const signs = (await signing) === 'true';
     // > Git signs after its hooks ran, and reports a failed signature with one of these.
     const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
     if (result.timedOut || !signs || !notSigned) return rejected(result);

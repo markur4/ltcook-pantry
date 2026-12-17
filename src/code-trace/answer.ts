@@ -305,7 +305,7 @@ function listed(
       'in strings',
       places.filter(({ file, kind }) => kind === 'string' && !view.places.isTest(file)),
     ),
-    ...(byKind ?? mentions(found, places.filter(isMention(view)), view, level)),
+    ...(byKind ?? mentionsInText(found, places.filter(isInText(view)), view, level)),
     ...(deep.length > 0 && !upwards ? deep : calls(found, view)),
     ...(spellings && !byKind ? spelled(spellings, view, isWord(name) ? 2 : level) : []),
     ...(others.places.length > 0 && !byKind
@@ -330,8 +330,8 @@ function sizeOf(lines: number, files: number, { places }: Others): string {
   return `${plural(lines, 'line')} in ${plural(files, 'file')}. Also ${more} in ${within} with another spelling or a longer name.`;
 }
 
-/** What a name in a text of the code or of a document is, and not a place that uses it. */
-const isMention =
+/** Whether the name only stands in a text of the code or of a document, where nothing uses it. */
+const isInText =
   ({ places }: View) =>
   ({ file, kind }: Mention) =>
     kind === 'text' || (kind === 'string' && places.isTest(file));
@@ -565,7 +565,7 @@ const byLines = (files: Map<string, Mention[]>, view: View) =>
     .map(([file, own]) => `${file}:${spans(own)}`)
     .join('; ');
 
-function mentions(found: Found, all: readonly Mention[], view: View, level: Level): string[] {
+function mentionsInText(found: Found, all: readonly Mention[], view: View, level: Level): string[] {
   const { name, definitions } = found;
   const lineOf = ({ file, line }: Mention) => view.places.textOf(file).split('\n', line).at(-1)!;
   // > `open` is a function and a word. Only `open` in backticks or with a parenthesis counts.
@@ -628,7 +628,7 @@ function byKind(
 ): { full?: string[]; short?: string[] } {
   const { name, definitions } = found;
   const own = found.places.filter(({ file, line }) => view.allows(file, line));
-  const mentioned = own.filter(isMention(view));
+  const mentioned = own.filter(isInText(view));
   // > Where a file with secrets has another form of an everyday word is not said, only how often.
   const guarded = ({ file }: { file: string }) => isWord(name) && holdsSecrets(file);
   const places = [...mentioned, ...others.places.filter((place) => !guarded(place))].sort(

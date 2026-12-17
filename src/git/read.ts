@@ -11,6 +11,7 @@ const FIXED = [
   'core.fsmonitor=false', // < It can name a program, which a look at changed files would start.
   'diff.suppressBlankEmpty=false',
   'diff.autoRefreshIndex=false', // < `git diff` writes the index for it, also without optional locks.
+  'log.showSignature=false', // < `git log` would start the program in `gpg.program`.
   'grep.column=false',
   'grep.fullName=false',
 ].flatMap((setting) => ['-c', setting]);

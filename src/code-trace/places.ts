@@ -18,6 +18,7 @@ export interface Definition extends Target {
   block: Block;
 }
 
+/** A line that has the name, in code or in text. */
 export interface Mention {
   file: string;
   line: number;

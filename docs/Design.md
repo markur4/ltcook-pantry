@@ -325,7 +325,8 @@ place in the pantry are in the
   the output. Commands that change something keep the user's settings, because hooks and signing belong to them.
 - **Cost:** A very large repository that uses `fsmonitor` for speed is read more slowly.
 - **What can still start a program:** The state of a repository asks its remote, so Git may run the SSH command or the credential helper that
-  the settings name. Git also runs the `clean` filter of a changed file when the settings define one. There is no single option against that.
+  the settings name. Git also runs the `clean` filter of a changed file when the settings define one. In a partial clone, Git fetches an
+  object that is missing, and the settings name the programs for that too. There is no single option against all of this.
 
 ### Keep general Git code apart from Deliver
 

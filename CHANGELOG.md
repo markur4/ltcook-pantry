@@ -32,7 +32,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
-- Tools that only read no longer start the program that a repository names in `core.fsmonitor`.
+- Tools that only read no longer start the program that a repository names in `core.fsmonitor`, or in `gpg.program` together with
+  `log.showSignature`.
 
 ## [0.44.1] - 2026-12-17
 

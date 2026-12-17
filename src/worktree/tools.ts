@@ -89,8 +89,8 @@ export function createWorktreeTools({
 }
 
 /**
- * Answers with an expected failure, as Deliver's seam does. Both tools catch
- * what goes wrong when they ask Git about their own change, so a failure comes from before the first change.
+ * Answers with an expected failure, as Deliver's seam does. Both tools catch what goes wrong when
+ * they ask Git about their own change, so a failure comes from before the first change.
  */
 function reported(work: Promise<DeliverResult>): Promise<DeliverResult> {
   return work.catch((error: unknown) => {
