@@ -1114,25 +1114,33 @@ place in the pantry are in the
 - **Decision:** `patches/pi-web-access@0.47.0.patch` adds three checks:
   1. The text is compared with the whole page without menus, footers and reader comments. When
      it holds fewer than 75 % of the letters, the whole page is returned.
-  2. Otherwise, everything else that the reader dropped follows the text under "Left out by the
-     reader". The first line of the answer shows how that part begins. Blocks that consist
-     mostly of links stay out, because they are menus and other stories.
+  2. Otherwise, what the reader dropped follows the text under "Left out by the reader". The
+     answer of `web_fetch` names the place and shows how that part begins. This note is not part
+     of the stored page, so `web_verify` does not take it for a quote. Blocks with more than 90 %
+     of their letters in links stay out, because they are menus and other stories.
   3. A page with scripts and fewer than 2,000 letters is read by the browser too. The browser's
      text is taken when it has at least 1.5 times as many letters. The page waits up to 15
      seconds for it.
 - **Why the dropped text follows:** version 0.38.2 had only the first and the third check. About
-  an hour after the measurement, GitHub's status page listed other incidents. The reader then kept
-  91 % of the page and dropped "All Systems Operational". A share cannot tell how much a small
-  part matters. PostgreSQL's manual of `SELECT` had lost its syntax, and RFC 9110 what a proxy
-  is. Both are 13 % of the page or less.
+  an hour after the measurement, GitHub's status page listed other incidents. The reader then
+  kept 91 % of the page and dropped "All Systems Operational". A share cannot tell how much a
+  small part matters. PostgreSQL's manual of `SELECT` had lost its syntax, and RFC 9110 what a
+  proxy is. Both are 13 % of the page or less.
 - **Why 75 % for the whole page:** when much is missing, the original order is easier to read.
   On 2026-12-17, 63 public pages that plain HTTP could read were compared. Of the pages that
   lost much, the reader kept at most 74 %, and of articles at least 80 %. Counting letters in
   place of words also works for languages without spaces.
-- **Why runs of words decide what is missing:** the same list or code block can differ in its
-  numbers or its marks between both texts. A block counts as there when more than 60 % of its
-  runs of five words are. This takes time in line with the length of the page: 0.4 seconds for
-  800,000 words.
+- **Why the comparison works on the HTML:** a first version compared the finished Markdown. The
+  review found that code in a list hid the text after it, that a new row in a known table got
+  lost, and that a crafted page took minutes. In the HTML, each paragraph, list item, table row
+  and code block is compared on its own. It counts as dropped when one run of five words is
+  missing, or the line when it is shorter. A state such as "Operational" stays beside its name.
+- **Why 90 % for links:** in the 65 pages that were compared, blocks above 97 % were menus.
+  Between 50 and 90 % stood the signatures of functions, the names of authors and a paragraph of
+  the BBC. Hardly any block lay between 90 and 97 %.
+- **Why long runs of spaces are shortened:** Turndown, which writes the Markdown, needs time
+  that grows with their square. In version 0.38.2, a page with 400,000 of them took longer than
+  15 seconds. It takes less than one second now.
 - **Why 2,000 letters and 1.5 times:** the news of the WHO come from a script, and the page had
   1,647 letters without them. Of eight short pages, four got text from a script, and the browser
   returned 1.8 to 3.4 times as many letters. The other four were complete, and it returned at
@@ -1140,26 +1148,28 @@ place in the pantry are in the
 - **Why 15 seconds:** the slowest of the measured pages took 9 seconds. Without a limit of its
   own, a page that was read already waited 60 seconds for a browser that never answered. During
   the first download of Lightpanda, a short page can therefore come back without the browser.
-- **Why the second check needs the browser:** the HTML of a page does not tell whether a script
+- **Why the third check needs the browser:** the HTML of a page does not tell whether a script
   will add text. Most short pages are complete, and the browser also returns menus and notices,
   so only a clearly longer text counts. When the browser fails, the text from plain HTTP stays.
 - **Why a check for people is left alone:** some sites first ask the browser to show that a
-  person is there, for example with Anubis. The second check does not send such a page to the
+  person is there, for example with Anubis. The third check does not send such a page to the
   browser, so the answer holds the site's own words, as before.
 - **Measured with the finished tool:** 114 public pages, read by 0.36.0 and by the changed
   version. 40 of them were chosen after the limits. Of the 105 pages with text, 33 came back
-  whole or from the browser, and 45 more got the part that the reader had dropped. None returned
-  less. Those 45 grew by 3.7 % in the median. The manual of `git rebase` grew from 12,870 to
-  44,669 letters. The browser was asked about 15 more pages. Four of them were complete and took
-  2 to 9 seconds longer. The median time of a page rose from 0.47 to 0.60 seconds in the first
-  74 pages. Stack Overflow is not counted, because it refuses the browser only now and then.
+  whole or from the browser, and 47 more got the part that the reader had dropped. None returned
+  less. Those 47 grew by 2.9 % in the median and by 22 % at most. The manual of `git rebase`
+  grew from 12,870 to 44,669 letters. The browser was asked about 16 more pages. Four of them
+  were complete and took 1 to 9 seconds longer. The median time of a page rose from 0.51 to 0.61
+  seconds in the first 74 pages. Stack Overflow is not counted, because it refuses the browser
+  only now and then.
 - **Rejected:** Defuddle, the second reader of the package, for pages that lost text. It kept
   9 % of a Packagist page and 39 % of GitHub's releases. Also rejected: always returning the whole
   page, because an article would then begin with menus and teasers.
 - **Limits:** a whole page can begin with a menu that no element marks as one, and it costs more
   tokens: half of the pages that came back whole became more than four times as long. The part
-  at the end often holds only an advert, a survey or the name of the author. A script that adds
-  a part to a long page stays unnoticed. Then `mode: "rendered"` helps.
+  at the end often holds only an advert, a survey or the name of the author. An image that the
+  reader dropped is not named. A script that adds a part to a long page stays unnoticed. Then
+  `mode: "rendered"` helps.
 
 ### Answer research questions with a subagent that checks its quotes
 

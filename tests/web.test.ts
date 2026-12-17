@@ -637,41 +637,126 @@ test('a page that the reader cuts to one part comes back whole, without its menu
   );
 });
 
-test('a small part that the reader drops follows the text, and the first line names it', async () => {
-  const code =
-    '<pre><code class="language-sh">stove --light\n\nstove --check all burners now</code></pre>';
+/** The answer for a page with an article, and what follows it as left out by the reader. */
+async function leftOut(around: string, inArticle = '') {
   const base = serve(() =>
     page(
-      `${menus}<div class="state"><h2>All stoves operational</h2><span>Oven ? Operational</span></div>` +
-        `<article><h1>Kitchen</h1>${paragraphs('The oven was cold, and the cook lit it again.', 12)}${code}</article>` +
-        `<div class="related"><a href="/1">More about bread</a></div>${footer}`,
+      `${menus}${around}<article><h1>Kitchen</h1>${paragraphs('The oven was cold, and the cook lit it again.', 12)}${inArticle}</article>${footer}`,
     ),
   );
-  const [, read, content] = webTools(base);
-  const status = (await read!.invoke({ url: base }, context)) as string;
-  const [before, after] = status.split('## Left out by the reader');
-  expect(before).toMatch(
-    /> Left out by the reader, at the end of this text: All stoves operational/,
-  );
+  const tools = webTools(base);
+  const answer = (await tools[1]!.invoke({ url: base }, context)) as string;
+  const [before, after = ''] = answer.split('## Left out by the reader\n');
   expect(before).toContain('The oven was cold');
+  return { before: before!, after: after.trim(), tools };
+}
+
+test('a small part that the reader drops follows the text', async () => {
+  const code =
+    '<pre><code class="language-sh">stove --light\n\nstove --check all burners now</code></pre>';
+  const { before, after, tools } = await leftOut(
+    '<div class="state"><h2>All stoves operational</h2><span>Oven ? Operational ✅</span></div>' +
+      '<div class="code"><h4>fn <a href="/stir">stirTheSoup</a>(<a href="/pot">Pot</a>)</h4></div>' +
+      '<div class="related"><a href="/1">More about bread</a><a href="/2"><h3>Ten cakes</h3><p>Our baker shows them all.</p></a></div>',
+    code,
+  );
   expect(before).toContain('stove --check all burners now');
-  expect(after).toContain('Oven ? Operational');
-  expect(after).not.toMatch(/Every menu|More about|Imprint|The oven was cold|stove --|# Kitchen/);
-  expect(await content!.invoke({ id: 'p1', find: ['Oven ? Operational'] }, context)).toContain(
+  expect(after).toMatch(
+    /^## All stoves operational\n\nOven \? Operational ✅\n\n#### fn \[stirTheSoup\]\S+\[Pot\]\S+$/,
+  );
+  expect(await tools[2]!.invoke({ id: 'p1', find: ['Oven ? Operational'] }, context)).toContain(
     '"Oven ? Operational" in 1 line',
   );
 });
 
-test('brackets around many links do not hold the reader up', async () => {
-  const sources = `<p>[${'<a href="/1">1</a>, '.repeat(60)}and the recipes of the cook]</p>`;
+test('a long page names the part that the reader dropped, outside the stored text', async () => {
+  const { before, after, tools } = await leftOut(
+    '<div class="state"><h2>All stoves operational</h2></div>',
+    paragraphs('The soup was warm, and the cook tasted it with a spoon.', 20),
+  );
+  expect(after).toBe('');
+  const offset = Number(
+    /^The reader left out parts of p1\. They follow the text from offset (\d+): ## All stoves operational …\np1: /.exec(
+      before,
+    )?.[1],
+  );
+  expect(await tools[2]!.invoke({ id: 'p1', offset }, context)).toContain(
+    '\n\n## Left out by the reader\n\n## All stoves operational',
+  );
+  const quotes = [
+    { id: 'p1', quote: 'All stoves operational' },
+    { id: 'p1', quote: 'They follow the text from offset' },
+  ];
+  expect(await tools[3]!.invoke({ quotes }, context)).toMatch(
+    /1\. Found in p1[\s\S]*2\. Not found in p1/,
+  );
+});
+
+test('only what is new in a list, a table or a sentence counts as left out', async () => {
+  const items = '<li>Stir the soup for ten minutes</li><li>Add the salt and the pepper last</li>';
+  const row = (stove: string, state: string) => `<tr><td>${stove}</td><td>${state}</td></tr>`;
+  const { after } = await leftOut(
+    `<div class="side"><ul>${items}<li>Recall: do not eat the cheese</li></ul>` +
+      '<p>On Monday the cook never lit the big oven in the kitchen of the old house again.</p></div>' +
+      `<div class="side"><table>${row('Left stove', 'Operational')}${row('Right stove', 'Major outage')}</table></div>`,
+    `<ul>${items}</ul><p>On Monday the cook lit the big oven in the kitchen of the old house again.</p><p>Right stove</p>`,
+  );
+  expect(after).toContain('do not eat the cheese');
+  expect(after).toContain('the cook never lit the big oven');
+  expect(after).toMatch(/Right stove[^\n]*\n*[^\n]*Major outage/);
+  expect(after).not.toMatch(/Stir the soup|Add the salt/);
+});
+
+test('a state that repeats keeps its place in the part that the reader dropped', async () => {
+  const states = ['API', 'Operational', 'Web', 'Major outage', 'Database', 'Operational'];
+  const { after } = await leftOut(
+    `<div class="state">${states.map((state) => `<div>${state}</div>`).join('')}</div>`,
+    '<p>Operational</p>',
+  );
+  expect(after.split(/\n+/)).toEqual(states);
+});
+
+test('code in a list or with a fence of its own hides nothing that the reader dropped', async () => {
+  for (const code of [
+    '<ul><li><pre><code>stove --light</code></pre></li></ul>',
+    '<pre><code>```sh\nstove --light</code></pre>',
+  ])
+    expect(
+      (await leftOut(`<div>${code}</div><div><p>All stoves are operational since noon</p></div>`))
+        .after,
+    ).toContain('All stoves are operational since noon');
+});
+
+test('an article in one table cell does not come back twice', async () => {
+  const lines = Array.from({ length: 60 }, (_, line) => `Line ${line} says that the soup is warm.`);
   const base = serve(() =>
-    page(
-      `<div>${sources}</div><article>${paragraphs('The cook stirs the soup and adds salt.', 12)}</article>`,
-    ),
+    page(`<table><tr><td>Kitchen news of today<br><br>${lines.join('<br><br>')}</td></tr></table>`),
   );
   const [, read] = webTools(base);
-  expect(await read!.invoke({ url: base }, context)).toContain('and the recipes of the cook');
+  expect(
+    ((await read!.invoke({ url: base }, context)) as string).split('Line 7 says'),
+  ).toHaveLength(2);
 });
+
+test('a page built to take long is read in seconds', async () => {
+  const links = `<p>[${'<a href="/1">1</a>, '.repeat(60)}and the recipes of the cook]</p>`;
+  for (const around of [
+    `<div>${links}</div>`,
+    `<p>a${'\u2028'.repeat(400_000)}b</p>`,
+    `<p>a${'&nbsp;'.repeat(400_000)}b</p>`,
+    `<pre>${'\u00a0'.repeat(400_000)}b</pre>`,
+    `<p>a${'<b>&nbsp;</b>'.repeat(50_000)}b</p>`,
+    `<pre>${'\n'.repeat(400_000)}b</pre>`,
+    `${'<div>'.repeat(2_000)}The deepest pot${'</div>'.repeat(2_000)}`,
+    '<table><tr><td>'.repeat(400),
+    '<p>pot</p>'.repeat(200),
+  ]) {
+    const started = performance.now();
+    const { after } = await leftOut(`<div class="side">${around}</div>`);
+    expect(after.length).toBeGreaterThanOrEqual(0);
+    expect(performance.now() - started).toBeLessThan(4_000);
+  }
+}, 40_000);
 
 test('an article comes back without the stories around it', async () => {
   const base = serve(() =>

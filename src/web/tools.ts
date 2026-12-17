@@ -2,7 +2,7 @@
 import * as z from 'zod';
 import type { Tool } from '../tools/tool.js';
 import type { QueryResult, WebPage } from './ltcook/web.js';
-import { createWebStore, findIn, KEPT, PAGE, pageOf, type WebStore } from './pages.js';
+import { createWebStore, findIn, KEPT, PAGE, pageOf, type Stored, type WebStore } from './pages.js';
 import type { WebReader } from './reader.js';
 import { ADDRESS_VARIABLE, type Searxng } from './searxng.js';
 import { formatChecks, MIN_WORDS } from './verify.js';
@@ -228,8 +228,10 @@ export function createWebTools(
             const text =
               item &&
               (find === undefined ? pageOf(item, 0, limit) : findIn(item, list(find), findMode));
+            const note = item && text && find === undefined ? leftOutNote(item, text) : undefined;
             return (
-              [problem, text].filter(Boolean).join('\n') || `${page.url} has no readable text.`
+              [problem, note, text].filter(Boolean).join('\n') ||
+              `${page.url} has no readable text.`
             );
           })
           .join('\n\n');
@@ -279,6 +281,22 @@ export function createWebTools(
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** The heading that the patch of pi-web-access sets before what the reader dropped. */
+const LEFT_OUT = '\n## Left out by the reader\n';
+
+/** Where a stored page holds what the reader dropped, unless the answer already shows it. */
+function leftOutNote({ id, text }: Stored, shown: string): string | undefined {
+  const at = text.lastIndexOf(LEFT_OUT);
+  if (at < 0 || shown.includes(LEFT_OUT)) return undefined;
+  const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1_000);
+  const words = oneLine(part.replace(/\]\([^)]{0,500}\)/g, ']')).split(' ');
+  let start = '';
+  for (const word of words)
+    if (start.length + word.length < 160) start += `${word} `;
+    else break;
+  return `The reader left out parts of ${id}. They follow the text from offset ${at + 1}: ${start}…`;
+}
 
 /** The answer to each query as text: sources with title, address, snippet and stored page. */
 function formatSearch(

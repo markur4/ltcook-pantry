@@ -60155,7 +60155,8 @@ ${text}`;
           const item = keep(page);
           const { problem } = page;
           const text = item && (find === undefined ? pageOf(item, 0, limit) : findIn(item, list2(find), findMode));
-          return [problem, text].filter(Boolean).join(`
+          const note = item && text && find === undefined ? leftOutNote(item, text) : undefined;
+          return [problem, note, text].filter(Boolean).join(`
 `) || `${page.url} has no readable text.`;
         }).join(`
 
@@ -60194,6 +60195,23 @@ ${text}`;
   ];
 }
 var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
+var LEFT_OUT = `
+## Left out by the reader
+`;
+function leftOutNote({ id, text }, shown) {
+  const at = text.lastIndexOf(LEFT_OUT);
+  if (at < 0 || shown.includes(LEFT_OUT))
+    return;
+  const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1000);
+  const words = oneLine3(part.replace(/\]\([^)]{0,500}\)/g, "]")).split(" ");
+  let start = "";
+  for (const word of words)
+    if (start.length + word.length < 160)
+      start += `${word} `;
+    else
+      break;
+  return `The reader left out parts of ${id}. They follow the text from offset ${at + 1}: ${start}…`;
+}
 function formatSearch(all, address, read) {
   return all.map((result) => {
     const lines = [`## ${result.query}`];
