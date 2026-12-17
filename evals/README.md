@@ -82,7 +82,7 @@ the names that were left out. Run it after a change to `src/overview/variables.t
 ## Count what agents choose
 
 ```shell
-just tool-choice                                    # this computer's logs in ~/.claude/projects
+just tool-choice                                    # this computer's logs, from WSL also those on Windows
 just tool-choice --since 2026-12-15 <folder> ...    # only newer calls, from the named folders
 ```
 
@@ -96,6 +96,12 @@ blocks, and before and after a change to a tool's description.
 - **Only the same job counts.** Left out is what the tools do not offer, such as amended
   commits, forced pushes, pushes to `main`, squash merges, label changes and detached
   worktrees. Repositories that a command creates for a test do not count either.
+- **A session keeps the version with which it started,** also after an update. A table sorts the
+  choice by that version, as far as a log names the plugin's folder. Look there before you judge a
+  new version.
+- **For `code_trace`, searches for a name count,** such as `saveOrder`, with Grep or in a shell. A
+  search through several files for something else does not.
+- **Test runs do not count.** Without named folders, sessions that started in `/tmp` are left out.
 - **Two cases look alike.** A commit that concludes a merge counts as a commit by hand,
   although the tool cannot do it. So does work by hand after a pantry tool refused.
 - **It prints no command, path, title or message from a log.** Session logs hold private

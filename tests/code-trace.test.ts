@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { readCode } from '../src/code/code.js';
 import { createColgrep } from '../src/code-trace/colgrep.js';
 import { searchHint } from '../src/code-trace/hint.js';
+import { whatRan } from '../src/tools/ran.js';
 import { KeywordIndex } from '../src/code-trace/keywords.js';
 import { piecesOf, piecesOfCode } from '../src/code-trace/pieces.js';
 import { createCodeTraceTool } from '../src/code-trace/tool.js';
@@ -1249,10 +1251,60 @@ test('a search for several names that are declared gets one hint in a session', 
   expect(await after('Bash', { command }, 'two')).toStartWith('takeOrder, heatPan are declared');
 });
 
+test('a search in another checkout gets a hint that names it', async () => {
+  const { after, repo } = searched();
+  const other = `${repo}/../kitchen`;
+  mkdirSync(`${other}/src`, { recursive: true });
+  writeFileSync(
+    `${other}/src/pan.ts`,
+    'export function fryFish() {}\nexport function dryPan() {}\n',
+  );
+  spawnSync('git', ['init', '--quiet'], { cwd: other });
+  const root = path.resolve(other);
+  const command = `K=${root}; cd $K/src && grep -n "fryFish\\|dryPan\\|next" pan.ts | grep -v "takeOrder|cookOrder"`;
+  expect(await after('Bash', { command })).toContain(
+    `names: ["fryFish","dryPan"], code: "whole", checkout: ${JSON.stringify(root)}`,
+  );
+  const grep = { pattern: 'fryFish|dryPan', path: `${root}/src/pan.ts` };
+  expect(await after('Grep', grep, 'three')).toContain(`checkout: ${JSON.stringify(root)}`);
+  // > What a command writes somewhere is no search.
+  const written = { command: "cat > run.sh <<'E'\ngrep 'takeOrder|cookOrder' src\nE" };
+  expect(await after('Bash', written, 'two')).toBeUndefined();
+});
+
+test('from Windows, the commands are those that run inside WSL', () => {
+  const home = '\\\\wsl.localhost\\fedora\\home\\cook\\menu';
+  const ran = (command: string, cwd = home) => {
+    const { commands, ...from } = whatRan(command, cwd, 'win32');
+    return [
+      from.cwd,
+      ...commands.map(({ words, folder }) => [folder, ...words.map(({ text }) => text)]),
+    ];
+  };
+  const search = ['/srv/menu', 'grep', '-n', 'salt|oil', 'a.ts'];
+  for (const command of [
+    `wsl -d fedora -- zsh -ic 'cd /srv/menu && grep -n "salt|oil" a.ts'`,
+    `W="/srv/menu"; X=1 wsl.exe -d fedora -- bash -lc "cd $W && grep -n 'salt|oil' a.ts" 2>&1`,
+    `cat > "$S/x.sh" <<'E'\ncd /srv/menu\ngrep -n 'salt|oil' a.ts\nE\nwsl -d fedora -- zsh -i /mnt/c/x.sh`,
+    `wsl -d fedora -- bash -s <<'EOF'\ncd "/srv/menu"; grep -n 'salt|oil' a.ts\nEOF`,
+  ])
+    expect(ran(command)).toEqual([home, search]);
+  expect(ran('wsl -d fedora -- grep -n salt /srv/a.ts')).toEqual([
+    home,
+    ['', 'grep', '-n', 'salt', '/srv/a.ts'],
+  ]);
+  // > Another distribution, and one that nothing names.
+  expect(ran('wsl -d debian -- ls', 'C:\\menu')[0]).toBe('\\\\wsl.localhost\\debian\\');
+  expect(ran(`wsl bash -c 'ls'`)).toEqual([home, ['', 'ls']]);
+  expect(ran('wsl -- ls')).toEqual([home, ['', 'ls']]);
+  expect(ran('wsl -- ls', 'C:\\menu')).toEqual(['C:\\menu']);
+  expect(ran('grep wsl a.ts')).toEqual([home, ['', 'grep', 'wsl', 'a.ts']]);
+});
+
 test('other searches get no hint, and neither does who has called code_trace', async () => {
   const { after, record, write } = searched();
   write('src/door.ts', 'export function open() {}\nexport function next() {}\n');
-  const plain = ['import|function', 'order|dish', 'open|next|noSuchName'];
+  const plain = ['import|function', 'order|dish', 'open|next|noSuchName', 'open|next|takeOrder'];
   for (const pattern of ['takeOrder', 'takeOrder|noSuchName', ...plain])
     expect(await after('Grep', { pattern })).toBeUndefined();
   const printed = { command: `git commit -m "join takeOrder and cookOrder"` };

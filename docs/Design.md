@@ -771,11 +771,16 @@ place in the pantry are in the
   never saw it, because they asked for whole code at once.
 - **Ranked by words alone**, without ColGREP, so that the answer needs no index and no model.
 - **A hint after a search:** After Grep, or after `grep`, `rg` or `git grep` in a shell, a hook of Claude Code
-  looks whether the pattern has two or more names that the repository declares, one of them compound, such as
-  `saveOrder`. In a shell command, only quoted text counts. If it finds them, it adds one line that shows
+  looks whether the pattern has two or more compound names, such as `saveOrder`, that the repository declares.
+  Everyday words such as `open` do not count and are not named. In a shell command, only quoted text counts. If it finds them, it adds one line that shows
   the call. In the test, all 5 agents that saw the line called the tool next. It comes once in a session,
   and never after a call of `code_trace`, because an agent that passed it by once would only lose room with a
   second one.
+- **The hint follows the command:** It looks in the repository in which the search ran, also after a `cd`, and names it
+  as `checkout` when the session was opened in another one. From Windows it reads what `wsl` runs inside: the text
+  after `-c`, a script, or the words after `--`. In two days of recorded sessions on one Windows computer, 755 of 818 shell
+  calls with a search went through `wsl`. In a
+  [replay](../evals/RESULTS.md#hints-for-searches-through-wsl-2026-12-17), the hint before this change looked in the wrong repository in at least 4 of 7 sessions.
 - **Limits:** The search waits for the hook: 0.1 seconds without two names to look up. With them it took 0.4 to
   0.7 seconds in WSL, and 1.1 from Windows for a checkout in WSL
   ([measured](../evals/RESULTS.md#speed-of-whole-code-and-of-the-hint)). The hook gives up after

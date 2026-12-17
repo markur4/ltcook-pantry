@@ -568,6 +568,9 @@ test('a command over several files gets one line with the call that does the sam
   expect(after('wc -l docs/b.md src/a.py', 'five')).toContain(
     '{"file":["docs/b.md","src/a.py"],"question":',
   );
+  expect(after('grep -n "^(salt)\\|pepper" justfile', 'eight')).toContain(
+    '{"file":["justfile?^\\\\(salt\\\\)|pepper"]}',
+  );
   for (const other of [
     ...['grep -rn salt src', 'cat justfile > docs/b.md', 'git add justfile src/a.py'],
     ...['echo "cat justfile src/a.py"', 'cat gone.md justfile'],
