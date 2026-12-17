@@ -66,13 +66,17 @@ For each function and class of three repositories, a script compared the answer 
 | Names | 1,679 | 3,586 | 3,509 |
 | Answers with tests of callers | 1,119 | 2,520 | 1,055 |
 | Answers with a group for evals and examples | 75 | 481 | 273 |
-| More characters, median | 457 | 391 | 0 |
-| More characters, the longest tenth | 1,753 | 1,636 | 495 |
+| More characters, median | 457 | 392 | 0 |
+| More characters, the longest tenth | 1,768 | 1,636 | 495 |
 | Answers that give up more details than before | 1 | 1 | 0 |
 
-- **No caller is lost, but 13 answers no longer name a file that the old one named.** In seven, the list of what a name calls now belongs to another definition, because the definition of
-  the code comes before one in an eval. In three, an uncertain place is counted in place of named. In one, the line of an eval stands there without its text. In two, both for the frequent name `now`, 15 files with mentions in prose are
-  only counted, because the group for evals needs 150 characters more and the mentions [give up their lines first](../docs/Explanations.md#code-tracing).
+- **No caller is lost, but 13 answers no longer name a file that the old one named:**
+  - In seven, several definitions share the name, and the answer lists the calls of another one. As before, it lists them for one definition only, but that
+    of the code now comes before one in an eval. A new sentence says for how many definitions the calls are missing.
+  - In three, an uncertain place is counted in place of named.
+  - In one, the line of an eval stands there without its text.
+  - In two, both for the frequent name `now`, 15 files with mentions in prose are only counted. The group for evals needs 150 characters more, and the
+    mentions [give up their lines first](../docs/Explanations.md#code-tracing).
 - **Time:** Once the files are read, the median answer takes 4.0 ms in place of 3.9 in the library, 12.8 in place of 8.3 in the application, and 14.4 in place of 14.6 in the
   pantry. The first call for a common name in the application takes 1.1 to 1.4 seconds in place of 0.5 to 0.8, because up to 150 functions are followed.
 - **Limits:** One small model, two Python repositories and two runs for each function. The recording plugin sees only the process of the tests, so a test that starts a command in another process counts

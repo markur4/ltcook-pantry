@@ -428,9 +428,16 @@ test('evals and examples have a group of their own, unless one of them declares 
 
 test('what the code declares comes before what an eval declares under the same name', async () => {
   const { write, ask } = traced({ colgrep: false });
-  write('evals/run.ts', 'export function run() {\n  return 1;\n}\n');
-  write('src/run.ts', 'export function run() {\n  return 2;\n}\n');
-  expect(await ask({ names: ['run'], code: 'none' })).toContain('  (1) src/run.ts:1-3 | export');
+  write('src/soup.ts', 'export const heat = () => 1;\nexport const stir = () => 2;\n');
+  const runs = (does: string) =>
+    `import { ${does} } from '../src/soup.js';\nexport function run() {\n  return ${does}();\n}\n`;
+  write('evals/run.ts', runs('heat'));
+  write('src/run.ts', runs('stir'));
+  const answer = await ask({ names: ['run'], code: 'none' });
+  expect(answer).toContain('  (1) src/run.ts:2-4 | export');
+  expect(answer).toContain(
+    'calls (1): stir src/soup.ts:2. The calls of 1 other definition are not listed.',
+  );
 });
 
 test('a Python file whose name ends like a test counts as one only when it has a test', async () => {
@@ -465,6 +472,8 @@ test('a search that stops after many functions says so, also when it finds no te
     'tests of its callers: none found. Many functions lead to it, so not all were followed. More tests may reach it.',
   );
   expect(answer).not.toContain('tests: no call leads to one');
+  const filtered = await ask({ names: ['root'], code: 'none', paths: ['src/**'] });
+  expect(filtered).not.toContain('tests of its callers');
 });
 
 test('a setting is found in every language, with the function around each place', async () => {

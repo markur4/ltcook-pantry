@@ -44184,7 +44184,7 @@ function routesOf(found, view, room) {
   const { places, allows, limit } = view;
   const { routes, further, cut } = testRoutes(found, places, allows);
   if (routes.length === 0 && further === 0)
-    return cut ? [`tests of its callers: none found. ${MANY}`] : noTestCall(found, view);
+    return noTestCall(found, view, cut);
   const countOf = (all) => all.reduce((sum, { tests }) => sum + tests.length, 0);
   const shown = routes.slice(0, Math.min(ROUTES, limit));
   const left = routes.slice(shown.length);
@@ -44222,13 +44222,15 @@ function routeText({ of, callers, tests }, view, withNames) {
   const more = files.length - ROUTE_FILES;
   return `  through ${callers.map(named).join(" < ")}${of ? ` (${of + 1})` : ""}: ${texts.join("; ")}` + (more > 0 ? `; and ${plural(more, "more file")}` : "");
 }
-function noTestCall({ definitions, places: found }, { places, allows }) {
+function noTestCall({ definitions, places: found }, { places, allows }, cut) {
   const own = definitions.filter(({ file, block }) => !places.isTest(file) && (block.kind === "function" || block.kind === "class"));
   const isTested = found.some(({ file, kind }) => places.isTest(file) && (kind === "call" || kind === "use"));
   const areSought = own.some(({ file }) => places.testsBeside(file).some((test) => allows(test, 0)));
-  if (isTested || !areSought)
+  if (!areSought)
     return [];
-  return [`tests: no call leads to one. ${UNSEEN}`];
+  if (cut)
+    return [`tests of its callers: none found. ${MANY}`];
+  return isTested ? [] : [`tests: no call leads to one. ${UNSEEN}`];
 }
 function mayUse(places, view, level) {
   if (places.length === 0)
@@ -44354,7 +44356,9 @@ function calls({ definitions }, view) {
   const most = Math.min(CALLS, view.limit);
   const rest = links.length - most;
   const more = rest > 0 ? `, and ${rest} more` : "";
-  return [`calls${which}: ${links.slice(0, most).map(calledText).join(", ")}${more}`];
+  const others = own.length - 1;
+  const note = others > 0 ? `. The calls of ${plural(others, "other definition")} are not listed.` : "";
+  return [`calls${which}: ${links.slice(0, most).map(calledText).join(", ")}${more}${note}`];
 }
 var calledText = ({ file, block, sure }) => `${block?.path}${sure ? "" : "?"} ${file}:${block?.start}`;
 function tree({ definitions }, view) {

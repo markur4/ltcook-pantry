@@ -478,8 +478,7 @@ function importedIn(imports: readonly Place[], view: View, level: Level, each: b
 function routesOf(found: Found, view: View, room: number): string[] {
   const { places, allows, limit } = view;
   const { routes, further, cut } = testRoutes(found, places, allows);
-  if (routes.length === 0 && further === 0)
-    return cut ? [`tests of its callers: none found. ${MANY}`] : noTestCall(found, view);
+  if (routes.length === 0 && further === 0) return noTestCall(found, view, cut);
   const countOf = (all: readonly TestRoute[]) =>
     all.reduce((sum, { tests }) => sum + tests.length, 0);
   const shown = routes.slice(0, Math.min(ROUTES, limit));
@@ -532,7 +531,11 @@ function routeText({ of, callers, tests }: TestRoute, view: View, withNames: boo
 }
 
 /** Without this line, an answer without tests reads as if no test ran the function. */
-function noTestCall({ definitions, places: found }: Found, { places, allows }: View): string[] {
+function noTestCall(
+  { definitions, places: found }: Found,
+  { places, allows }: View,
+  cut: boolean,
+): string[] {
   const own = definitions.filter(
     ({ file, block }) =>
       !places.isTest(file) && (block.kind === 'function' || block.kind === 'class'),
@@ -543,8 +546,9 @@ function noTestCall({ definitions, places: found }: Found, { places, allows }: V
   const areSought = own.some(({ file }) =>
     places.testsBeside(file).some((test) => allows(test, 0)),
   );
-  if (isTested || !areSought) return [];
-  return [`tests: no call leads to one. ${UNSEEN}`];
+  if (!areSought) return [];
+  if (cut) return [`tests of its callers: none found. ${MANY}`];
+  return isTested ? [] : [`tests: no call leads to one. ${UNSEEN}`];
 }
 
 /** Reading a part of an unknown object says little, so these places get no function. */
@@ -747,7 +751,10 @@ function calls({ definitions }: Found, view: View): string[] {
   const most = Math.min(CALLS, view.limit);
   const rest = links.length - most;
   const more = rest > 0 ? `, and ${rest} more` : '';
-  return [`calls${which}: ${links.slice(0, most).map(calledText).join(', ')}${more}`];
+  const others = own.length - 1;
+  const note =
+    others > 0 ? `. The calls of ${plural(others, 'other definition')} are not listed.` : '';
+  return [`calls${which}: ${links.slice(0, most).map(calledText).join(', ')}${more}${note}`];
 }
 
 const calledText = ({ file, block, sure }: Link) =>
