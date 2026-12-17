@@ -836,9 +836,10 @@ work and let the agent choose it:
 
 Calling `design` or `plan` does not start an implementation. A Plan needs your approval first.
 `goal` is different: your request to pursue an objective is the approval, and the agent shows
-its Plan and starts. It asks again only before steps such as changing the objective, deleting
-your data, spending money or publishing. To see the Plan first, ask for a draft of the Goal. To
-limit the work, name the limit, such as "at most five attempts".
+its Plan and starts. It asks again only before steps such as changing the objective, removing a
+feature, deleting your data, spending money or publishing. To see the Plan first, ask for a
+draft of the Goal. To limit the work, name the limit, such as "at most five attempts" or
+"leave the menu as it is".
 
 The working documents `DESIGN.md`, `PLAN.md` and `GOAL.md` go where your repository prescribes
 it. When it prescribes nothing, the agent chooses a place and tells you.

@@ -109,7 +109,9 @@ on it. Take the first route that applies:
 4. **Ask the user.** Ask when different answers would materially change the
    Design and only the user can supply the missing preference, approval or
    evidence. Say what you checked, why the question is still open, which options
-   exist, and which one you recommend.
+   exist, and which one you recommend. Inside a
+   [Goal](../goal/SKILL.md#work-without-asking-for-approval), decide it yourself and
+   report it, unless the goal skill lists it among the questions that need an answer.
 5. **Defer it to Planning.** Defer a question only when no answer would change
    what the Design decides. It usually concerns how or when to build something.
 

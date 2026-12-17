@@ -1657,10 +1657,12 @@ place in the pantry are in the
   3. Leave it to each user to say "you need no approvals". The user in the case above did that, and
      the limit still stood in the Goal's files afterwards.
 - **Unchanged:** A Plan outside a Goal needs approval as before, and so does the removal of a feature.
-- **Evidence:** Claude Haiku 5.5 read the old or the new text and eight invented situations, five times
-  each, and said whether it goes on or asks. In the four where work should go on, the old text stopped
-  it 20 of 20 times and the new one never. In the four where it should ask, such as before it
-  deletes data or at a limit of the user, it asked 20 of 20 times with the new text and 19 with the old.
+- **Evidence:** Claude Haiku 5.5 read the old or the new text and eleven invented situations, five
+  times each, and said whether it goes on or asks. In the five where work should go on, the old text
+  stopped it 25 of 25 times and the new one never. In the six where it should ask, such as before it
+  deletes data or at a limit of the user, it asked 30 of 30 times with both texts. A draft still
+  stopped it in 2 of 5 runs when the user had approved a Plan before the Goal. The exception was then
+  moved to the main rule, and that situation was worded more clearly.
 - **Limits:** One small model described its next step. Nobody has measured a whole Goal yet.
 - **Trade-offs:** An agent can work longer in a wrong direction before the user notices. It
   therefore reports each change, and it stops when different approaches bring no improvement. A
@@ -1776,7 +1778,8 @@ place in the pantry are in the
   with its source while the user decides. The Plan would then change right after it was
   approved. Without them, the user approves exactly the text that stays.
 - **Trade-off:** An approved Plan can change. Its revision number rises, the approved
-  revision stays retrievable, and a material change needs a new approval.
+  revision stays retrievable, and a material change needs a new approval, except
+  [in a Goal](#let-a-goal-run-without-approvals).
 - **Evidence:** Not measured with an eval. The two documents above are the only case.
 
 ### List every lost feature before a port

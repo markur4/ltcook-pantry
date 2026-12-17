@@ -23,12 +23,14 @@ revision of both.
   waiting for an answer. Wait only when the user asked for a draft.
 - **Change the approach yourself.** Each result teaches you something that the Plan
   could not know. When the evidence calls for it, change the strategy, the Design, or
-  the Plan with its change scope. Update the documents, say in your next message what
-  changed and why, and continue.
+  the Plan with its change scope. This also holds for a Plan that the user approved
+  before the Goal. Update the documents, say in your next message what changed and why,
+  and continue.
 - **Let only the user's limits bind you.** A number of attempts, a time or a budget is
-  a limit when the user named it. It covers the work for which they named it, so
-  later feedback on a result asks for new work. A number that you chose yourself is
-  a checkpoint: report the results there and continue.
+  a limit when the user named it. So is anything that they told you to leave
+  unchanged. A number, time or budget covers the work for which they named it. When
+  their later feedback asks for more, that is new work. A number that you chose
+  yourself is a checkpoint: report the results there and continue.
 - **Write a new permission down at once.** When the user widens what you may do, change
   every sentence in `GOAL.md` and `PLAN.md` that says otherwise. A summary of a long
   conversation can lose the permission, and the old sentence would stop you again.
@@ -45,8 +47,9 @@ Ask the user before you:
 - do anything else for which the user's or the repository's instructions require
   permission
 
-Other changes need no question. While a question waits, continue with all work that
-does not depend on the answer.
+Writing such a step into the Plan does not authorize it. Other changes need no
+question. While a question waits, continue with all work that does not depend on
+the answer.
 
 ## Pursue the Goal
 
@@ -62,8 +65,7 @@ does not depend on the answer.
    Track progress in the harness's task list when it has one, otherwise in `TODO.md`.
    Preserve historical documents as evidence.
 3. Show the Goal and the Plan, then start. At the user's request, attach a
-   compatible Plan that they already approved. Its change scope is then a limit
-   that the user set.
+   compatible Plan that they already approved.
 4. Advance eligible work through the existing workflow. A completed
    model turn can make an agent available. A Task awaiting its report remains
    unresolved. Record the missing evidence and the condition for recovery.
