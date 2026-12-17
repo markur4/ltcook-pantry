@@ -1,9 +1,9 @@
 /** What an agent reads when Git or GitHub fails: the real reason, the same in every tool. */
 import { afterEach, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
-import { createTurns } from '../src/deliver/checkout.js';
+import { createTurns } from '../src/git/turns.js';
 import { createDeliverEngine } from '../src/deliver/engine.js';
-import { unreachable } from '../src/deliver/remote.js';
+import { unreachable } from '../src/git/remote.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 import type { RunResult } from '../src/place/run.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';

@@ -1,41 +1,11 @@
-/** One Git checkout, and the local facts and commits Deliver needs from it. */
+/** One Git checkout, with its local facts, and commits in it. */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { excerpt, hostPath, type Place, type Run, type RunResult } from '../place/run.js';
-import { DeliverFailure, type DeliverResult } from './seam.js';
-
-/** Ends an action with a result the agent should see. */
-export class Stop extends Error {
-  constructor(readonly result: DeliverResult) {
-    super(result.code);
-  }
-}
-
-export function stop(status: DeliverResult['status'], code: string, message: string): never {
-  throw new Stop({ status, code, message });
-}
-
-/**
- * Runs one action after another and turns a `Stop` into its result. Agents call tools in
- * parallel, and two changes in one repository would mix.
- */
-export function createTurns() {
-  let previous: Promise<unknown> = Promise.resolve();
-  return (signal: AbortSignal, work: () => Promise<DeliverResult>): Promise<DeliverResult> => {
-    const current = previous.then(async () => {
-      signal.throwIfAborted();
-      try {
-        return await work();
-      } catch (error) {
-        if (error instanceof Stop) return error.result;
-        throw error;
-      }
-    });
-    previous = current.catch(() => {});
-    return current;
-  };
-}
+import { DeliverFailure } from '../deliver/seam.js';
+import { readGit } from './read.js';
+import { stop } from './turns.js';
 
 /** `signingFailure` says why a commit has no signature although Git should sign. */
 export type Committed =
@@ -49,6 +19,20 @@ const brokenSigner =
 export function gitReason(result: RunResult): string {
   if (result.timedOut) return 'Git did not finish in time.';
   return excerpt(result) || `exit status ${result.code}`;
+}
+
+const nameOf = (args: readonly string[]) => `git ${args.find((arg) => !arg.startsWith('-'))}`;
+
+function inTime(args: readonly string[], result: RunResult): RunResult {
+  if (result.timedOut)
+    throw new DeliverFailure('GIT_NO_ANSWER', `${nameOf(args)} did not finish within 30 seconds.`);
+  return result;
+}
+
+function outputOf(args: readonly string[], result: RunResult): string {
+  if (inTime(args, result).code !== 0)
+    throw new DeliverFailure('GIT_FAILED', `${nameOf(args)} failed: ${gitReason(result)}`);
+  return result.stdout.replace(/\r?\n$/, '');
 }
 
 /** A program that Git started, as its trace describes it. */
@@ -110,7 +94,7 @@ export class Checkout {
   ) {}
 
   static async open(run: Run, place: Place, signal: AbortSignal): Promise<Checkout> {
-    const found = await run(place, 'git', ['rev-parse', '--show-toplevel'], {
+    const found = await readGit(run, place, ['rev-parse', '--show-toplevel'], {
       signal,
       timeoutSeconds: 30,
     });
@@ -146,6 +130,13 @@ export class Checkout {
 
   // -- Git access
 
+  /** A command that only reads, whatever the settings of the repository say. */
+  ask(args: readonly string[], options: GitOptions = {}): Promise<RunResult> {
+    const { timeoutSeconds = 30, ...rest } = options;
+    return readGit(this.run, this.place, args, { signal: this.signal, timeoutSeconds, ...rest });
+  }
+
+  /** A command that changes something or reaches a remote, with the user's own settings. */
   git(args: readonly string[], options: GitOptions = {}): Promise<RunResult> {
     const { timeoutSeconds = 30, ...rest } = options;
     return this.run(this.place, 'git', args, { signal: this.signal, timeoutSeconds, ...rest });
@@ -174,20 +165,19 @@ export class Checkout {
     }
   }
 
-  /** Output of a command that must succeed. */
+  /** Output of a question that Git must be able to answer. */
   async read(args: readonly string[]): Promise<string> {
-    const result = await this.git(args);
-    const command = `git ${args.find((arg) => !arg.startsWith('-'))}`;
-    if (result.timedOut)
-      throw new DeliverFailure('GIT_NO_ANSWER', `${command} did not finish within 30 seconds.`);
-    if (result.code !== 0)
-      throw new DeliverFailure('GIT_FAILED', `${command} failed: ${gitReason(result)}`);
-    return result.stdout.replace(/\r?\n$/, '');
+    return outputOf(args, await this.ask(args));
   }
 
-  /** Output of a lookup, or undefined when Git finds nothing. */
+  /** A change that must succeed. */
+  async change(args: readonly string[]): Promise<void> {
+    outputOf(args, await this.git(args));
+  }
+
+  /** Output of a lookup, or undefined when Git finds nothing. No answer in time is an error. */
   async find(args: readonly string[]): Promise<string | undefined> {
-    const result = await this.git(args);
+    const result = inTime(args, await this.ask(args));
     return result.code === 0 ? result.stdout.replace(/\r?\n$/, '') || undefined : undefined;
   }
 
@@ -214,7 +204,8 @@ export class Checkout {
   }
 
   async isAncestor(ancestor: string, descendant: string): Promise<boolean> {
-    return (await this.git(['merge-base', '--is-ancestor', ancestor, descendant])).code === 0;
+    const args = ['merge-base', '--is-ancestor', ancestor, descendant];
+    return inTime(args, await this.ask(args)).code === 0;
   }
 
   /** How many commits each side has that the other lacks, or undefined when one is missing. */
@@ -250,7 +241,7 @@ export class Checkout {
 
   /** Changed files as Git's two-letter state and path. */
   async changes(): Promise<{ state: string; path: string }[]> {
-    const args = ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--no-renames'];
+    const args = ['status', '--porcelain=v1', '-z', '--no-renames'];
     const listed = await this.read(args);
     return listed
       .split('\0')

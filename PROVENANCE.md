@@ -21,7 +21,7 @@ Copied from [LTCook](https://github.com/markur4/LTCook-classic) (MIT) at revisio
 an agent comes from LTCook's `runtime/src/repository/providers/workflows.ts`. No
 code is copied: LTCook parses the files, and the pantry formats `just --list`.
 
-`src/deliver/` is new code that follows rules from LTCook's `deliver-service.ts`,
+`src/deliver/` and `src/git/` are new code that follows rules from LTCook's `deliver-service.ts`,
 `deliver-git.ts` and `deliver-remote.ts` in `runtime/src/operations/`: authorizing
 each mutation, confirming remote results, merging only the verified commit, and
 deleting a remote branch only while it still ends there.
@@ -34,7 +34,7 @@ remote does not answer. The script accepted only the author's own branch types. 
 command accepts any lowercase type, as `git_worktree_create` does.
 
 `src/files/inspect/` is copied from LTCook's `runtime/src/repository/inspect/` at the tag
-`classic-final`, together with the tests `tests/file-inspect.test.ts`,
+`classic-final`, together with the tests `tests/file-inspect-engine.test.ts`,
 `tests/file-inspect-csv.test.ts`, `tests/file-inspect-markdown.test.ts`,
 `tests/file-inspect-xml.test.ts` and `tests/inspect-matcher.ts`. Commit `b73350f` holds the
 unchanged copy, so `git diff b73350f -- src/files/inspect` shows every change since.
@@ -42,7 +42,7 @@ unchanged copy, so `git diff b73350f -- src/files/inspect` shows every change si
 sections by heading, small files that come back whole, and the explanation of a path that
 leads nowhere come from the pantry's earlier `file_inspect`, which was new code in the
 versions 0.11.0 to 0.18.0. Commit `da41d07` still holds it in `src/files/inspect.ts`, and
-`tests/file-inspect-pantry.test.ts` continues its tests. JSONL is new.
+`tests/file-inspect-tool.test.ts` continues its tests. JSONL is new.
 
 `src/code/` and `src/code-trace/` are new code for LTCook's Trace, Locate and outline, and for
 the pantry's `code_search`, which was never released. From LTCook's `runtime/src/repository/`

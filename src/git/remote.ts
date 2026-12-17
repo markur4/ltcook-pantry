@@ -1,6 +1,7 @@
 /** How Git reaches a remote, and what to say when it does not answer. */
 import * as z from 'zod';
-import { type Checkout, stop } from './checkout.js';
+import { type Checkout } from './checkout.js';
+import { stop } from './turns.js';
 import { GitHub } from './github.js';
 import { excerpt, type RunResult } from '../place/run.js';
 

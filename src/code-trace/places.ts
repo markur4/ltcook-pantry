@@ -8,7 +8,7 @@ import {
   isTest,
   type CodeReader,
   type Source,
-} from '../code/repository.js';
+} from '../code/sources.js';
 import { Kinds } from './kinds.js';
 import { Packages } from './packages.js';
 import { Resolver, sameTarget, type Target } from './resolve.js';
@@ -18,7 +18,7 @@ export interface Definition extends Target {
   block: Block;
 }
 
-export interface Place {
+export interface Mention {
   file: string;
   line: number;
   /** `string` is a text in code that contains the name of something declared, `text` any other. */
@@ -39,9 +39,9 @@ export interface Found {
   name: string;
   definitions: Definition[];
   /** Places that mean the name, or may mean it. */
-  places: Place[];
+  places: Mention[];
   /** Places of something else with the same name. */
-  elsewhere: Place[];
+  elsewhere: Mention[];
   /** Files that a program wrote, with how many of their lines have the name. */
   generated: Map<string, number>;
 }
@@ -92,7 +92,7 @@ export class Places {
     return this.found.size > KEPT_NAMES || this.defined.size > KEPT_NAMES;
   }
 
-  private linesOf(source: Source): (index: number) => number {
+  private lineCounterOf(source: Source): (index: number) => number {
     const known = this.lines.get(source) ?? lineCounter(source.text);
     this.lines.set(source, known);
     return known;
@@ -145,7 +145,7 @@ export class Places {
   /** Every line that a search of its own found, with the function around it. */
   matching(linesIn: (file: string) => readonly number[]): Pick<Found, 'places' | 'generated'> {
     const generated = new Map<string, number>();
-    const places: Place[] = [];
+    const places: Mention[] = [];
     const written = new Set(this.written);
     for (const source of this.sources) {
       const { file } = source;
@@ -214,20 +214,20 @@ export class Places {
     // > Only an object that got it under its name makes `x.save` mean the function `save`.
     const members = found.definitions.some(({ block }) => block.path.includes('.'));
     const parsed = found.definitions.every(({ file }) => this.code(file)?.read === 'parsed');
-    const loose = new Set<Place>();
+    const loose = new Set<Mention>();
     let held = members || !parsed || found.definitions.length === 0;
     const written = new Set(this.written);
     for (const source of this.sources) {
       const { file, text } = source;
       if (!text.includes(own)) continue;
-      const lineAt = this.linesOf(source);
+      const lineAt = this.lineCounterOf(source);
       if (!written.has(source)) {
         const lines = new Set([...text.matchAll(pattern)].map(({ index }) => lineAt(index)));
         if (lines.size > 0) found.generated.set(file, lines.size);
         continue;
       }
       const code = this.code(file);
-      const inLine = new Map<number, Place>();
+      const inLine = new Map<number, Mention>();
       for (const { index } of text.matchAll(pattern)) {
         const line = lineAt(index);
         const place = this.placeAt(found, { file, text, code, index, line });
@@ -241,9 +241,9 @@ export class Places {
         const use = code?.uses.get(index);
         if (use?.held && place.of !== undefined) held = true;
         if (other && weight(place) <= weight(other)) continue;
-        inLine.set(line, place as Place);
+        inLine.set(line, place as Mention);
         if (use?.of !== undefined && place.of === undefined && code?.read === 'parsed')
-          loose.add(place as Place);
+          loose.add(place as Mention);
       }
       found.places.push(...inLine.values());
     }
@@ -256,7 +256,7 @@ export class Places {
   private placeAt(
     { definitions }: Found,
     at: { file: string; text: string; code: Code | undefined; index: number; line: number },
-  ): (Omit<Place, 'kind'> & { kind: Place['kind'] | 'elsewhere' }) | undefined {
+  ): (Omit<Mention, 'kind'> & { kind: Mention['kind'] | 'elsewhere' }) | undefined {
     const { file, text, code, index, line } = at;
     if (!code) return { file, line, kind: 'text' };
     const place = { file, line, inside: insideOf(code, line) };

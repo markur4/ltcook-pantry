@@ -1,7 +1,7 @@
 /** Tells what a name is at the place where it stands, such as a symbol in backticks or a word of prose. */
 import { posix } from 'node:path';
 import type { Code } from '../code/code.js';
-import type { Source } from '../code/repository.js';
+import type { Source } from '../code/sources.js';
 
 /** `heading` is a link to a heading of a document, `address` one to the web. */
 export type Kind = 'symbol' | 'prose' | 'path' | 'heading' | 'address';

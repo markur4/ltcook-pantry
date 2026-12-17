@@ -7,9 +7,10 @@ import {
   type PullRequestComment,
   readComments,
 } from './comments.js';
-import { Checkout, type Committed, createTurns, gitReason, some, Stop, stop } from './checkout.js';
-import { GitHub, type PullRequest, reasonOf } from './github.js';
-import { remoteHead, routeTo, unreachable, via } from './remote.js';
+import { Checkout, type Committed, gitReason, some } from '../git/checkout.js';
+import { createTurns, Stop, stop } from '../git/turns.js';
+import { GitHub, type PullRequest, reasonOf } from '../git/github.js';
+import { remoteHead, routeTo, unreachable, via } from '../git/remote.js';
 import { excerpt, locate, type Run, type RunResult } from '../place/run.js';
 import {
   defineDeliverAction,
@@ -834,10 +835,10 @@ async function mergeLocally(
     const own = place.detached();
     if (await own.commit('MERGE_HEAD')) {
       if (!(await isExpected(own))) return false;
-      await own.read(['merge', '--abort']);
+      await own.change(['merge', '--abort']);
     }
     if (place === checkout && (await own.commit('HEAD')) === tip)
-      await own.read(['switch', '--quiet', branch]);
+      await own.change(['switch', '--quiet', branch]);
     return true;
   };
 

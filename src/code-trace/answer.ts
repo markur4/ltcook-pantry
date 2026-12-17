@@ -1,9 +1,9 @@
 /** Writes what is known about a name as text. A long answer gives up details, and counts them. */
 import { oneLine, type Block } from '../code/code.js';
 import { blockText, lengthOf, linesIn, plural, spanOf } from '../code/outline.js';
-import { holdsSecrets, isLockFile, type Source } from '../code/repository.js';
+import { holdsSecrets, isLockFile, type Source } from '../code/sources.js';
 import type { Kind } from './kinds.js';
-import type { Definition, Found, Link, Place, Places } from './places.js';
+import type { Definition, Found, Link, Mention, Places } from './places.js';
 import { patternOf, type Spellings } from './spelling.js';
 import { testRoutes, type TestRoute } from './test-routes.js';
 
@@ -222,7 +222,7 @@ function listed(
   { deep, routeLines }: { deep: readonly string[]; routeLines: readonly string[] },
 ): string[] {
   const { name, definitions } = found;
-  const allowed = ({ file, line }: Place) => view.allows(file, line);
+  const allowed = ({ file, line }: Mention) => view.allows(file, line);
   const places = found.places.filter(allowed);
   const elsewhere = found.elsewhere.filter(allowed);
   const left =
@@ -236,10 +236,10 @@ function listed(
   const tests = used.filter(({ file }) => view.places.isTest(file));
   const examples = used.filter(({ file }) => isApart(file, found, view));
   const code = used.filter(({ file }) => !view.places.isTest(file) && !isApart(file, found, view));
-  const of = (kind: Place['kind'], open: boolean) =>
+  const of = (kind: Mention['kind'], open: boolean) =>
     code.filter((place) => place.kind === kind && isOpen(place, found) === open);
   const imports = places.filter(({ kind }) => kind === 'import');
-  const group = (title: string, own: readonly Place[], at: Level = level) =>
+  const group = (title: string, own: readonly Mention[], at: Level = level) =>
     own.length > 0
       ? [entitled(title, own, view), ...byFile(firstOf(own, view), found, view, at)]
       : [];
@@ -253,18 +253,18 @@ function listed(
         .flatMap(({ file, lines }) => lines.map((line) => `${file}:${line}`)),
     ),
   );
-  const unlinked = ({ file, line }: Place) => !linked.has(`${file}:${line}`);
+  const unlinked = ({ file, line }: Mention) => !linked.has(`${file}:${line}`);
   const callsInExamples = examples.filter(({ kind }) => kind === 'call');
   const listedCalls = [called, mayCall, callsInExamples].flatMap((own) =>
     firstOf(own, view),
   ).length;
   const few = level === 0 && listedCalls <= WITH_CALL;
-  const callers = (title: string, own: readonly Place[]) =>
+  const callers = (title: string, own: readonly Mention[]) =>
     few
       ? withCalls(entitled(title, own, view), firstOf(own, view), found, view)
       : group(title, own);
 
-  const inExamples = (all: readonly Place[]) => {
+  const inExamples = (all: readonly Mention[]) => {
     const vague = all.filter((place) => place.kind === 'use' && isOpen(place, found));
     const own = all.filter((place) => !vague.includes(place));
     const isCalled = own.every(({ kind }) => kind === 'call');
@@ -333,7 +333,7 @@ function sizeOf(lines: number, files: number, { places }: Others): string {
 /** What a name in a text of the code or of a document is, and not a place that uses it. */
 const isMention =
   ({ places }: View) =>
-  ({ file, kind }: Place) =>
+  ({ file, kind }: Mention) =>
     kind === 'text' || (kind === 'string' && places.isTest(file));
 
 /** An agent that takes the listed tests for all of them misses those that start a command. */
@@ -369,7 +369,7 @@ function generatedIn({ generated }: Pick<Found, 'generated'>, view: View): strin
 const isWord = (name: string) => /^\p{Lu}?\p{Ll}+$/u.test(name);
 
 /** Whether nothing shows that the place means one of the declarations. */
-const isOpen = ({ kind, of }: Place, { definitions }: Found) =>
+const isOpen = ({ kind, of }: Mention, { definitions }: Found) =>
   (kind === 'call' || kind === 'use') && of === undefined && definitions.length > 0;
 
 function declared(definitions: readonly Definition[], { limit }: View): string[] {
@@ -404,7 +404,7 @@ const nameOf = (block: Block | undefined) => {
 };
 
 /** The places of each file, named by the function around them. */
-function byFile(places: readonly Place[], found: Found, view: View, level: Level): string[] {
+function byFile(places: readonly Mention[], found: Found, view: View, level: Level): string[] {
   const files = sorted(
     groupBy(places, ({ file }) => file),
     view,
@@ -423,7 +423,7 @@ function byFile(places: readonly Place[], found: Found, view: View, level: Level
 }
 
 /** The callers with the line of each call, which says what they pass and what they do with it. */
-function withCalls(title: string, places: readonly Place[], found: Found, view: View): string[] {
+function withCalls(title: string, places: readonly Mention[], found: Found, view: View): string[] {
   if (places.length === 0) return [];
   const files = sorted(
     groupBy(places, ({ file }) => file),
@@ -443,7 +443,7 @@ function withCalls(title: string, places: readonly Place[], found: Found, view: 
 }
 
 /** `40` for a sure place, `40?` for an open one, and `40 (2)` where several things have the name. */
-function marked(place: Place, found: Found, view: View): string {
+function marked(place: Mention, found: Found, view: View): string {
   const { file, line, of, as } = place;
   const number = of ? ` (${of + 1})` : '';
   // > The other lists name an open place in their title.
@@ -459,7 +459,7 @@ function sorted<T>(files: Map<string, T[]>, { changed }: View): [string, T[]][] 
   return [...files].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)));
 }
 
-function importedIn(imports: readonly Place[], view: View, level: Level, each: boolean): string {
+function importedIn(imports: readonly Mention[], view: View, level: Level, each: boolean): string {
   const files = sorted(
     groupBy(imports, ({ file }) => file),
     view,
@@ -552,7 +552,7 @@ function noTestCall(
 }
 
 /** Reading a part of an unknown object says little, so these places get no function. */
-function mayUse(places: readonly Place[], view: View, level: Level): string[] {
+function mayUse(places: readonly Mention[], view: View, level: Level): string[] {
   if (places.length === 0) return [];
   const files = groupBy(level > 1 ? places : firstOf(places, view), ({ file }) => file);
   return [
@@ -560,14 +560,14 @@ function mayUse(places: readonly Place[], view: View, level: Level): string[] {
   ];
 }
 
-const byLines = (files: Map<string, Place[]>, view: View) =>
+const byLines = (files: Map<string, Mention[]>, view: View) =>
   sorted(files, view)
     .map(([file, own]) => `${file}:${spans(own)}`)
     .join('; ');
 
-function mentions(found: Found, all: readonly Place[], view: View, level: Level): string[] {
+function mentions(found: Found, all: readonly Mention[], view: View, level: Level): string[] {
   const { name, definitions } = found;
-  const lineOf = ({ file, line }: Place) => view.places.textOf(file).split('\n', line).at(-1)!;
+  const lineOf = ({ file, line }: Mention) => view.places.textOf(file).split('\n', line).at(-1)!;
   // > `open` is a function and a word. Only `open` in backticks or with a parenthesis counts.
   const own = name.split('.').at(-1)!;
   const common = definitions.length > 0 && (isWord(own) || own !== name) && all.length > WITH_TEXT;
@@ -863,7 +863,7 @@ function namedLike({ files }: Spellings, view: View): string[] {
 
 // -- Short forms
 
-function brief(places: readonly Place[], level: Level): string {
+function brief(places: readonly Mention[], level: Level): string {
   const files = groupBy(places, ({ file }) => file);
   if (level > 1 || files.size > 12) return `in ${plural(files.size, 'file')}`;
   return [...files].map(([file, own]) => `${file}:${spans(own)}`).join(', ');

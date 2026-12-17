@@ -1,10 +1,10 @@
 /** Finds places by what they do: a ranking by shared words, joined with ColGREP's by meaning. */
 import type { Code } from '../code/code.js';
-import { isExample, isTest, isWritten, sameSources, type Source } from '../code/repository.js';
+import { isExample, isTest, isWritten, sameSources, type Source } from '../code/sources.js';
 import type { Place } from '../place/run.js';
 import type { Colgrep, Similar as ByMeaning } from './colgrep.js';
-import { KeywordIndex } from './keywords.js';
-import { isDocument, piecesOf, piecesOfCode, type Piece } from './pieces.js';
+import { KeywordIndex } from '../code/keywords.js';
+import { isDocument, piecesOf, piecesOfCode, type Piece } from '../code/pieces.js';
 
 /** ColGREP's answer starts with places that have the name, so this asks for many more. */
 const ASKED = 1_000;

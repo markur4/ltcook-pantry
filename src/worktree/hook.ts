@@ -5,7 +5,8 @@
  * everybody. Settings that want the pantry's rules name this command.
  */
 import * as z from 'zod';
-import { Checkout, Stop } from '../deliver/checkout.js';
+import { Checkout } from '../git/checkout.js';
+import { Stop } from '../git/turns.js';
 import type { DeliverResult } from '../deliver/seam.js';
 import { locate, type Run } from '../place/run.js';
 import { create, newestTarget, remove, type Start } from './tools.js';

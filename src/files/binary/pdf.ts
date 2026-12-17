@@ -37,7 +37,7 @@ export async function readPdf(bytes: Buffer): Promise<Converted> {
   for (let number = 1; number <= document.numPages; number++)
     try {
       const page = await document.getPage(number);
-      pages.push(linesOf((await page.getTextContent()).items));
+      pages.push(textLines((await page.getTextContent()).items));
       page.cleanup();
     } catch {
       pages.push([]);
@@ -110,7 +110,7 @@ type Item = Awaited<
   ReturnType<Awaited<ReturnType<Document['getPage']>>['getTextContent']>
 >['items'][number];
 
-function linesOf(items: readonly Item[]): Line[] {
+function textLines(items: readonly Item[]): Line[] {
   const lines: Line[] = [];
   let parts: { text: string; size: number }[] = [];
   let top: number | undefined;

@@ -17,7 +17,7 @@ import {
   type RunOptions,
   type RunResult,
 } from '../place/run.js';
-import type { Piece } from './pieces.js';
+import type { Piece } from '../code/pieces.js';
 
 /** A question waits this long for new pieces. Indexing goes on afterwards, and words rank until then. */
 const PATIENCE = 3;

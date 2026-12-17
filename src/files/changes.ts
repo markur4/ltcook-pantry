@@ -1,8 +1,8 @@
 /** Shows what differs between two states in Git. A change in code comes with its whole function. */
 import { languageOf, readCode } from '../code/code.js';
 import { plural, spanOf } from '../code/outline.js';
-import { holdsSecrets, isGenerated, isTest, pathFilter } from '../code/repository.js';
-import { isDocument } from '../code-trace/pieces.js';
+import { holdsSecrets, isGenerated, isTest, pathFilter } from '../code/sources.js';
+import { isDocument } from '../code/pieces.js';
 import { asGlob, withPaths, type Comparison, type GitReader } from './revision.js';
 import { regionsOf, type Region } from './search.js';
 import { MEGABYTE, Refusal } from './source.js';
@@ -138,7 +138,7 @@ export async function readChanges(
   }
 
   const closed = closedText(files, named, from);
-  const shown = linesOf(
+  const shown = shownLines(
     [...changed.values()],
     {
       named,
@@ -180,7 +180,7 @@ function notesOn({ to, note }: Comparison, { uncommitted }: State): string[] {
 }
 
 /** The changed lines of the files, as far as there is room. */
-function linesOf(
+function shownLines(
   files: readonly ChangedFile[],
   {
     named,

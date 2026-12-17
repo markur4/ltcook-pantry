@@ -22,7 +22,8 @@ import {
   pathFilter,
   readSources,
   type Problem,
-} from '../code/repository.js';
+} from '../code/sources.js';
+import { readGit } from '../git/read.js';
 import type { Place, Run } from '../place/run.js';
 import { matchesIn, type Searched } from './search.js';
 
@@ -168,7 +169,7 @@ export class FolderReader {
     const kinds = ['--cached', '--others', '--exclude-standard'];
     const [known, deleted] = await Promise.all(
       [kinds, ['--deleted']].map((which) =>
-        this.run(place, 'git', ['ls-files', '-z', ...which], {
+        readGit(this.run, place, ['ls-files', '-z', ...which], {
           signal,
           timeoutSeconds: 60,
           maxOutput: 50 * 1024 * 1024,

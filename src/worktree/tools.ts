@@ -3,11 +3,14 @@ import { lstat, readdir, realpath, rmdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
-import { Checkout, type createTurns, some, Stop, stop } from '../deliver/checkout.js';
-import { GitHub } from '../deliver/github.js';
-import { routeTo, unreachable, via } from '../deliver/remote.js';
+import { Checkout, gitReason, some } from '../git/checkout.js';
+import { type createTurns, Stop, stop } from '../git/turns.js';
+import { GitHub } from '../git/github.js';
+import { readGit } from '../git/read.js';
+import { routeTo, unreachable, via } from '../git/remote.js';
 import { DeliverFailure, type DeliverResult } from '../deliver/seam.js';
-import { excerpt, hostPath, locate, type Place, type Run, windowsDrive } from '../place/run.js';
+import { rules, samePlace, windowsPath, within } from '../place/paths.js';
+import { excerpt, hostPath, locate, type Place, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 
 const creation = z.strictObject({
@@ -86,8 +89,8 @@ export function createWorktreeTools({
 }
 
 /**
- * Answers with an expected failure, as Deliver's seam does. Both tools ask Git about what they
- * changed in ways that do not throw, so a failure comes from before the first change.
+ * Answers with an expected failure, as Deliver's seam does. Both tools catch
+ * what goes wrong when they ask Git about their own change, so a failure comes from before the first change.
  */
 function reported(work: Promise<DeliverResult>): Promise<DeliverResult> {
   return work.catch((error: unknown) => {
@@ -164,10 +167,13 @@ export async function create(
   }
   if (!listed) {
     // > Git makes the branch first, and keeps it when the worktree fails.
-    if ((await checkout.commit(`refs/heads/${branch}`)) === commit)
+    // > Something may be left, so no answer must not end this as a plain failure.
+    const tip = () => checkout.commit(`refs/heads/${branch}`).catch(() => 'unknown' as const);
+    if ((await tip()) === commit)
       await checkout.git(['branch', '--delete', '--force', '--', branch]);
+    const kept = await tip();
     const left = [
-      ...((await checkout.commit(`refs/heads/${branch}`)) ? [`the branch ${branch}`] : []),
+      ...(kept ? [`${kept === 'unknown' ? 'perhaps ' : ''}the branch ${branch}`] : []),
       ...((await onDisk()) ? [`the folder ${directory}`] : []),
     ];
     const reason = problem || 'Git gave no reason.';
@@ -267,9 +273,10 @@ export async function remove(
   const checkout = await Checkout.open(run, place, signal);
   const { directory } = checkout.place;
   // > Git answers for every folder inside a checkout. A removal needs the exact one.
-  const below = await run(place, 'git', ['rev-parse', '--show-prefix'], {
+  const below = await readGit(run, place, ['rev-parse', '--show-prefix'], {
     ...{ signal, timeoutSeconds: 30 },
   });
+  if (below.timedOut) stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${directory}.`);
   if (below.code !== 0 || below.stdout.trim())
     stop('blocked', 'NOT_A_WORKTREE', `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
@@ -350,10 +357,11 @@ export async function remove(
   };
   const success: DeliverResult = { status: 'success', ...(message && { message }), data };
   if (!branch || branch === into) return success;
-  const unmoved = (await home.commit(`refs/heads/${branch}`)) === head;
-  const deleted = unmoved && (await home.git(['branch', '--delete', '--force', '--', branch]));
+  // > The worktree is gone, so the answer must say that also when Git does not answer now.
+  const tip = await home.commit(`refs/heads/${branch}`).catch(() => 'unknown' as const);
+  const deleted = tip === head && (await home.git(['branch', '--delete', '--force', '--', branch]));
   if (deleted && deleted.code === 0) return success;
-  const kept = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? excerpt(deleted) : 'It moved in the meantime.'}`;
+  const kept = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? gitReason(deleted) : tip === 'unknown' ? 'Git did not say in time where it ends.' : 'It moved in the meantime.'}`;
   return {
     ...{ status: 'partial', code: 'BRANCH_LEFT', data },
     message: [kept, message].filter(Boolean).join(' '),
@@ -412,13 +420,13 @@ async function isEmpty(file: string): Promise<boolean> {
  */
 async function unsaved(checkout: Checkout) {
   const list = async (args: string[]) => {
-    const result = await checkout.git(args, { timeoutSeconds: 120 });
+    const result = await checkout.ask(args, { timeoutSeconds: 120 });
     if (result.code !== 0)
       stop('failure', 'STATUS_FAILED', excerpt(result) || 'Git did not list the files in time.');
     return result.stdout.split('\0').filter(Boolean);
   };
   const entries = await list([
-    ...['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--no-renames'],
+    ...['status', '--porcelain=v1', '-z', '--no-renames'],
     // > Named here, because the user's settings may hide untracked files.
     ...['--untracked-files=normal', '--ignored=matching', '--ignore-submodules=none'],
   ]);
@@ -476,16 +484,6 @@ async function requireMerged(checkout: Checkout, named: string | undefined) {
 // ===============================================================
 // == Paths
 
-/** The path rules of the place, which may be a Linux distribution below this Windows. */
-function rules(place: Place) {
-  return place.distro ? path.posix : path;
-}
-
-/** Whether two folders belong to the same system. Windows ignores the case of a distribution. */
-function samePlace(one: Place, other: Place): boolean {
-  return one.distro?.toLowerCase() === other.distro?.toLowerCase();
-}
-
 /**
  * The same folders as they are called without links, which is how Git calls a checkout. Only the
  * part below the deepest folder that can be entered stays as it is, such as a folder that does
@@ -521,18 +519,4 @@ async function followLinks(folder: string): Promise<string> {
   const above = path.dirname(folder);
   if (real || above === folder) return real ?? folder;
   return path.join(await followLinks(above), path.basename(folder));
-}
-
-/** Whether `directory` is `folder` or lies inside it. Both need the same spelling. */
-export function within(place: Place, directory: string, folder: string): boolean {
-  const { relative, isAbsolute, sep } = rules(place);
-  const way = relative(folder, directory);
-  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
-}
-
-/** How a Windows session opens the files of a repository in WSL. */
-function windowsPath({ distro, directory }: Place) {
-  if (!distro) return {};
-  const share = `\\\\wsl.localhost\\${distro}${directory.replaceAll('/', '\\')}`;
-  return { windowsPath: windowsDrive(directory) ?? share };
 }

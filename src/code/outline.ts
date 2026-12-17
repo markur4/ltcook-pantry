@@ -1,6 +1,6 @@
 /** Shows code in short: the declarations of a file or a folder, or one of them with its lines. */
 import { blockAt, oneLine, type Block, type Code } from './code.js';
-import { isTest } from './repository.js';
+import { isTest } from './sources.js';
 
 /** A value of fewer lines is no landmark in an outline. */
 const LONG_VALUE = 4;

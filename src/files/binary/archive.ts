@@ -1,7 +1,7 @@
 /** Lists an archive and gives the files inside it. */
 import { gunzipSync } from 'node:zlib';
 import { InspectParseError } from '../inspect/parse-error.js';
-import { holdsSecrets, pathFilter } from '../../code/repository.js';
+import { holdsSecrets, pathFilter } from '../../code/sources.js';
 import { fitted, plural } from '../../code/outline.js';
 import { invalid, sizeText } from './converted.js';
 import type { ZipEntry } from './zip.js';
