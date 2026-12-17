@@ -17,6 +17,27 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.41.0] - 2026-12-17
+
+### ✨ Added
+
+- `file_inspect` reads binary files: Excel, SQLite, PDF, Word (`.docx`), PowerPoint (`.pptx`), images, safetensors, and ZIP, tar and gzip
+  archives with the files inside. An overview shows the sheets and columns, the tables, the pages, or the size, checksum and embedded texts of
+  an image. `match`, `question` and parts such as `manual.pdf#Page 5` and `menu.whl:menu/oven.py` work on them too
+  ([guide](docs/How-To-User-Guides.md#look-into-excel-sqlite-pdf-and-other-binary-files)). In a small trial with five files,
+  Haiku 5.5 needed 12 seconds in place of 37 and half of the cost ([results](evals/RESULTS.md#binary-files-with-file_inspect-2026-12-17))
+- `paths` takes a `select` statement for a SQLite database and for a workbook, in which each sheet is a table. Nothing is ever written.
+
+### 🛠️ Changed
+
+- A call of `file_inspect` waits while four others are running. Before, it was refused as busy.
+- A file that is no text is answered with its size and its sha256 checksum, and not only refused.
+- A `limit` above 100 counts as 100. Before, `file_inspect` refused the call.
+
+### 🐛 Fixed
+
+- With mode `profile` and a name in `fields`, the answer named a path that had lost the beginning of that name.
+
 ## [0.40.0] - 2026-12-17
 
 ### ✨ Added

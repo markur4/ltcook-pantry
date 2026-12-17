@@ -891,6 +891,35 @@ place in the pantry are in the
   A `clean` filter in a repository's own settings still runs, as in every `git status`, because Git LFS needs it.
 - **Decided by the owner** on 2026-12-17, when only the earlier draft had been tried and had saved nothing.
 
+### Read binary files with `file_inspect`
+
+- **Context:** The owner asked for a tool that looks into images, Office files, PDF files and other odd formats. In 520 recorded sessions,
+  agents wrote a script for such a file in about 1 % of their calls, mostly for Excel and images. Such a script had about 1,100 characters
+  for a workbook in the median, and 8 % of them failed ([counts](../evals/RESULTS.md#how-often-agents-open-binary-files)).
+- **Decision:** `file_inspect` reads Excel, SQLite, PDF, Word, PowerPoint, images, safetensors and archives. Each becomes text,
+  rows or Markdown, so `match`, `question`, `paths`, sections and lines work as they do for other files.
+- **No tool of its own.** An agent that meets an unknown file calls the tool that opens files, and every further tool costs room in each
+  session. The description of this one grew by about 150 tokens.
+- **SQL reads rows.** In the first trial, agents wrote `select` for SQLite at once, and failed with the paths for JSON on a
+  workbook. So the sheets that a statement names are loaded into a database in memory.
+- **A program of its own** reads each file, as with the [parser for data](#explore-structured-files-with-ltcooks-file-explorer). It gets
+  the bytes and no path, except for SQLite. It sees none of the user's variables. A file that says it is small and unpacks to
+  something large is stopped.
+- **A database is never changed.** SQLite opens it for reading only, and only `select` and `with` are accepted. A normal reader can still create files beside a
+  database that uses a write-ahead log. So such a database is opened as a file that does not change, unless
+  another program has it open. When that hides something, the answer says so.
+- **What is new code, and what is a library:** PDF files are read by [`unpdf`](https://github.com/unjs/unpdf), which holds Mozilla's pdf.js and
+  was already installed for the web tools. SQLite is part of Node. The other formats are ZIP files with XML, or short headers, and are read by
+  about 1,900 lines of the pantry. Libraries for the Office formats were not compared.
+- **Trade-off:** The built reader adds 2.3 MB to the plugin, most of it for PDF files.
+- **Also changed:** A fifth call at the same time waits. Before, it was refused, and agents do open five files at once.
+- **Evidence:** With the same task about five such files, Haiku 5.5 stopped writing scripts, and needed a third of the output tokens and half of the
+  cost. Opus 5.5 chose the tool too ([results](../evals/RESULTS.md#binary-files-with-file_inspect-2026-12-17)).
+- **What is not read:** OpenDocument files, the old formats `.doc`, `.xls` and `.ppt`, and `.xlsb`. No recorded session had one.
+  Pages that are pictures, because that needs text recognition. Charts. A binary file in a commit, because the way to Git carries only text.
+  A database inside an archive, because SQLite needs a file.
+- **Asked for by the owner** on 2026-12-17, with PDF and Word although agents had nearly no such files so far.
+
 ### Search and read several files with one call of `file_inspect`
 
 - **Context:** Agents that know which files matter search them with one `grep` pattern for each and then read around the matches with

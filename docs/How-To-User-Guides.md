@@ -18,6 +18,7 @@
 - [Find and read](#find-and-read)
   - [See the overview of a repository](#see-the-overview-of-a-repository)
   - [Explore a large structured file](#explore-a-large-structured-file)
+  - [Look into Excel, SQLite, PDF and other binary files](#look-into-excel-sqlite-pdf-and-other-binary-files)
   - [Read code in parts](#read-code-in-parts)
   - [See what changed in Git](#see-what-changed-in-git)
   - [Find who uses a function](#find-who-uses-a-function)
@@ -411,6 +412,50 @@ names. It calls `file_inspect`, which reads JSON, JSONL, YAML, TOML, XML, CSV an
   `mcp__plugin_pantry_pantry__file_inspect`.
 - **Size:** The [limits](References.md#limits) depend on the format. A file above them, or one
   that needs too much memory, gets an answer that says so.
+
+## Look into Excel, SQLite, PDF and other binary files
+
+Ask the agent what a workbook holds, how many rows of a table meet a condition, or what a PDF file says about something. It
+calls `file_inspect` with the file. This is the answer for a workbook with invented orders, shortened:
+
+```text
+orders.xlsx: Excel workbook, 2 sheets
+Sheet "Orders": 640 rows, 6 columns, names in row 1
+  A "Order": 640 filled, 640 different: 5000 to 5639
+  B "Dish": 640 filled, 5 different: soup ×139, stew ×130, pie ×127, salad ×125, bread ×119
+  D "Price": 640 filled, 576 different: 4.05 to 33.98
+  E "Status": 640 filled, 3 different: served ×382, returned ×132, open ×126
+Read a sheet with its name, such as `<file>:Guests`. Filter, count or sort its rows with SQL in `paths`, …
+```
+
+Each sheet is a table for SQL, and `_row` is the number of the row in Excel. The answer for
+`{ "file": "orders.xlsx", "paths": ["select Status, count(*) as orders from Orders where Dish = 'soup' group by Status"] }` is:
+
+```text
+orders.xlsx: Result: 3 rows
+["Status","orders"]
+["open",29]
+["returned",32]
+["served",78]
+```
+
+| You want | Inputs |
+| --- | --- |
+| The first 20 rows of a sheet or a table | `file: "orders.xlsx:Orders"` or `file: "cook.sqlite:cooks"`, and `limit` for up to 100 |
+| Rows by a condition, counts and sums | `paths: ["select name from cooks where hours > 8"]`, for Excel and SQLite |
+| A sheet whose first row holds no names | `options: { "header": false }`. The columns are then called `A`, `B` and so on. |
+| One page of a PDF file, or a slide | `file: "manual.pdf#Page 5"` or `file: "menu.pptx#Slide 2"` |
+| A word in a PDF, Word or PowerPoint file | `file: "manual.pdf?rye\|wheat"`. The answer names the page. |
+| The parts of a document that fit a question | `question: "How long does rye bread rest?"` |
+| Size, checksum and settings of a picture | `file: "loaf.png"`. To look at the picture itself, the agent opens it with Read. |
+| One value from a picture | `paths: ["text.prompt[\"3\"].inputs.seed"]`, as the overview names it |
+| A file inside an archive | `file: "menu.whl:menu/oven.py"`, and also one function of it with `menu.whl:menu/oven.py:bake` |
+| A text anywhere in an archive | `file: "menu.whl?retry"` |
+
+- **Names with a space, or that are also words of SQL,** need double quotes: `select "Order" from "Open orders"`.
+- **A database that another program uses** can be read at the same time. When the newest changes cannot be included, the answer says so.
+- **Not read:** pages of a PDF file that are only pictures, charts, OpenDocument files, `.doc`, `.xls`, `.ppt` and `.xlsb`, and binary
+  files as they were in a commit.
 
 ## Read code in parts
 

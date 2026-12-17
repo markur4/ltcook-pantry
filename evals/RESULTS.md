@@ -2,6 +2,51 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Binary files with `file_inspect`, 2026-12-17
+
+**Haiku 5.5 answered five questions about five binary files with a third of the output and half of the cost once `file_inspect` could
+read them.** It took 12 seconds in place of 37. Opus 5.5 read less and was faster too, with more calls. Every run had the right answers.
+
+The files were an Excel workbook with 640 orders, an image with the settings that made it, a Python wheel, a SQLite database
+and a PDF file with 24 pages, all invented. The task named the files and said nothing about a tool. Each run was one session in auto mode
+without any settings of the user.
+
+| Model | Version | Runs | Ran scripts in the shell | Calls | Characters read | Output tokens | Seconds | Cents per run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Haiku 5.5 | 0.40.1 | 5 | 5 | 11.2 (9 to 13) | 19,938 | 6,788 | 37 | 1.4 |
+| Haiku 5.5 | **0.41.0** | 5 | 0 | 9.4 (9 to 10) | 7,547 | 2,246 | 12 | 0.7 |
+| Opus 5.5 | 0.39.2 | 2 | 2 | 4 | 14,194 | 2,248 | 29 | 31 |
+| Opus 5.5 | 0.41.0, last draft | 2 | 0 | 6 | 4,118 | 1,097 | 12 | 23 |
+
+- **The first draft was worse than the shell.** Haiku needed 23 calls in place of 9, because the tool refused what it
+  tried: SQL for a workbook, a fifth call at the same time, and a question to an archive.
+- **A hint has to stand where agents begin.** In the next draft, only the overview of a workbook said that SQL works. In 2 of 4 runs, Haiku
+  began with one sheet, did not see that, and needed 15 and 19 calls. Now the rows of a sheet say so too.
+- **One run of a draft gave a wrong sum.** Its database had been copied while another program was writing to it. Since then, the answer says
+  when half of a change may be included.
+- **Limits:** One task, and few runs. The computer had `sqlite3`, `unzip` and `qpdf`, but neither `pdftotext` nor the Python packages `openpyxl` and Pillow, so
+  the shell had to do more work than elsewhere. The final build was not tried with Opus. The review afterwards can have changed
+  details. All 32 runs together cost 1.83 dollars at list prices.
+
+### How often agents open binary files
+
+Before the work, a script went through the logs of 520 Codex sessions on one computer, from 2026-03-16 to 2026-12-17, with 113,335
+tool calls. It called no model.
+
+| Format | Calls | Sessions |
+| --- | --- | --- |
+| Excel | 419, of which 34 failed | 29 |
+| Images | 412, for example for the size in pixels (269), a checksum (158) or embedded text (58) | 61 |
+| Archives | 88 | 36 |
+| Safetensors | 56 | 17 |
+| SQLite | 53 | 12 |
+| PDF | 2 | 1 |
+| Word and PowerPoint | 0 | 0 |
+
+Together that is about 1 % of all calls. The median command for a workbook had about 1,100 characters. Only 8 of the calls for Excel were made in the last 30 days.
+
+- **Limits:** Rules about the text of a command found these calls, so the numbers are approximate. One person's projects decide which formats occur.
+
 ## What changed in Git, 2026-12-17
 
 **All 8 runs of Haiku 5.5 began with `file_inspect` once its instructions named it as the first call for a branch, and needed about
