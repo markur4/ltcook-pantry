@@ -29,6 +29,8 @@ const OPTION =
   /\s+(?:(-d|--distribution|-u|--user|--shell-type|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
 /** One command up to its end, which a quoted `;` or line break is not. */
 const ONE_COMMAND = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\n;|&'"\\]|&(?!&))*/y;
+/** After these, only the shell knows the folder. */
+const UNKNOWN = /^(?:(?:pushd|popd|eval|builtin)\b|(?:\{|then|do|else|!|time) cd\b)/;
 /** More calls of `wsl` in one command would take time and hardly tell more. */
 const MOST_CALLS = 20;
 /** A longer script is hardly a search. */
@@ -179,19 +181,25 @@ interface HereText {
 function hereTexts(text: string): HereText[] {
   const found: HereText[] = [];
   const lines = text.split('\n');
-  const endsAt = new Map<string, number[]>();
+  const endsAt = new Map<string, { lines: number[]; next: number }>();
   lines.forEach((line, at) => {
     const name = line.trim();
-    if (/^\w+$/.test(name)) endsAt.set(name, [...(endsAt.get(name) ?? []), at]);
+    if (!/^\w+$/.test(name)) return;
+    const ends = endsAt.get(name);
+    if (ends) ends.lines.push(at);
+    else endsAt.set(name, { lines: [at], next: 0 });
   });
   let place = 0;
   let skipTo = 0;
   lines.forEach((line, at) => {
     const start = place;
     place += line.length + 1;
-    const here = at < skipTo ? undefined : /<<-?[ \t]*(['"\\]?)(\w+)\1/.exec(line);
-    const last = here ? endsAt.get(here[2]!)?.find((end) => end > at) : undefined;
-    if (!here || last === undefined) return;
+    const here = at < skipTo ? undefined : /<<-?[ \t]*(['"]?)\\?(\w+)\1/.exec(line);
+    const ends = here && endsAt.get(here[2]!);
+    if (!ends) return;
+    while (ends.lines[ends.next]! <= at) ends.next++;
+    const last = ends.lines[ends.next];
+    if (last === undefined) return;
     skipTo = last + 1;
     const body = lines.slice(at + 1, last).join('\n');
     const from = start + line.length;
@@ -231,7 +239,7 @@ function commandsOf(command: string, start: string | undefined): Ran[] {
     if (program === '(' && !isQuoted) outside.push(folder);
     else if (program === ')' && !isQuoted) folder = outside.length > 0 ? outside.pop() : folder;
     else if (program === 'cd') folder = after(folder, words[1]?.text ?? '~');
-    else if (/^(?:pushd|popd|eval|builtin)$/.test(program)) folder = undefined;
+    else if (UNKNOWN.test(words.map(({ text }) => text).join(' '))) folder = undefined;
     else found.push({ words, folder });
   }
   return found;

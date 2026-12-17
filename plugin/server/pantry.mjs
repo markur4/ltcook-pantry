@@ -34941,6 +34941,7 @@ var SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
 var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*(?:[\w:.\\/-]*[\\/])?wsl(?:\.exe)?(?=\s)/g;
 var OPTION = /\s+(?:(-d|--distribution|-u|--user|--shell-type|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
 var ONE_COMMAND = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\n;|&'"\\]|&(?!&))*/y;
+var UNKNOWN = /^(?:(?:pushd|popd|eval|builtin)\b|(?:\{|then|do|else|!|time) cd\b)/;
 var MOST_CALLS = 20;
 var LONGEST_SCRIPT = 64 * 1024;
 function whatRan(command, cwd, platform = process.platform) {
@@ -35045,17 +35046,27 @@ function hereTexts(text) {
   const endsAt = new Map;
   lines.forEach((line, at) => {
     const name = line.trim();
-    if (/^\w+$/.test(name))
-      endsAt.set(name, [...endsAt.get(name) ?? [], at]);
+    if (!/^\w+$/.test(name))
+      return;
+    const ends = endsAt.get(name);
+    if (ends)
+      ends.lines.push(at);
+    else
+      endsAt.set(name, { lines: [at], next: 0 });
   });
   let place = 0;
   let skipTo = 0;
   lines.forEach((line, at) => {
     const start = place;
     place += line.length + 1;
-    const here = at < skipTo ? undefined : /<<-?[ \t]*(['"\\]?)(\w+)\1/.exec(line);
-    const last = here ? endsAt.get(here[2])?.find((end) => end > at) : undefined;
-    if (!here || last === undefined)
+    const here = at < skipTo ? undefined : /<<-?[ \t]*(['"]?)\\?(\w+)\1/.exec(line);
+    const ends = here && endsAt.get(here[2]);
+    if (!ends)
+      return;
+    while (ends.lines[ends.next] <= at)
+      ends.next++;
+    const last = ends.lines[ends.next];
+    if (last === undefined)
       return;
     skipTo = last + 1;
     const body = lines.slice(at + 1, last).join(`
@@ -35097,7 +35108,7 @@ function commandsOf(command, start) {
       folder = outside.length > 0 ? outside.pop() : folder;
     else if (program === "cd")
       folder = after(folder, words[1]?.text ?? "~");
-    else if (/^(?:pushd|popd|eval|builtin)$/.test(program))
+    else if (UNKNOWN.test(words.map(({ text }) => text).join(" ")))
       folder = undefined;
     else
       found.push({ words, folder });

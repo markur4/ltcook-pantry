@@ -1335,6 +1335,9 @@ test('from Windows, the commands are those that run inside WSL', () => {
     ['cd ~ &&', undefined],
     ['cd src && (cd /d/other) &&', 'src'],
     ['pushd /d/other &&', undefined],
+    ['if [ -d /d/other ]; then cd /d/other; fi;', undefined],
+    ['{ cd /d/other; };', undefined],
+    ['cat > a.sh <<\\E\ncd /d/other\nE\n', ''],
     ['x=$((1<<2)); cd /d/other &&', undefined],
     ["cd '//wsl.localhost/debian/srv' &&", undefined],
   ])
@@ -1342,6 +1345,10 @@ test('from Windows, the commands are those that run inside WSL', () => {
   expect(ran('cd ~ && wsl --cd menu -- ls')[1]).toEqual([undefined, 'ls']);
   expect(ran('cd menu && wsl -d fedora -- ls', 'C:\\srv')[1]).toEqual(['/mnt/c/srv/menu', 'ls']);
   expect(ran('/c/Windows/System32/wsl.exe --shell-type login -- ls')[1]).toEqual(['', 'ls']);
+  // > The hook must not hold up the agent, however long a command is.
+  const start = performance.now();
+  ran('E\n'.repeat(30_000) + 'cat <<E\n'.repeat(20_000) + 'wsl -- ls');
+  expect(performance.now() - start).toBeLessThan(1_000);
   // > Here nothing runs inside WSL, because the command only writes the text.
   const written = "cat > run.sh <<'E'\nwsl -d fedora -- rg saveOrder src\nE";
   expect(ran(written)).toEqual([home, ['', 'cat', '>', 'run.sh']]);
