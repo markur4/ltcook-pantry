@@ -13,6 +13,7 @@ import { mkdtempSync, openSync, closeSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createFileInspectTool } from '../../src/files/tool.js';
+import { Refusal } from '../../src/tools/tool.js';
 
 const [megabytes, ...named] = process.argv.slice(2);
 const size = Number(megabytes) * 1024 * 1024 - 1_000; // < The last entry stays below the size.
@@ -129,7 +130,12 @@ try {
       const watch = setInterval(() => (most = Math.max(most, parserMemory())), 250);
       const start = performance.now();
       const { signal } = new AbortController();
-      const answer = await tool.invoke({ file, ...request }, { workspace, signal });
+      const answer = await tool
+        .invoke({ file, ...request }, { workspace, signal })
+        .catch((error) => {
+          if (error instanceof Refusal) return error.answer;
+          throw error;
+        });
       const seconds = ((performance.now() - start) / 1_000).toFixed(1);
       clearInterval(watch);
       const { entries = [], diagnostics } = answer as { entries?: []; diagnostics?: object };

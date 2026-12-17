@@ -19,7 +19,6 @@ export type DeliverStatus =
   | 'failure' // < Nothing was changed. An engine returns this only after checking.
   | 'partial' // < Some steps finished and a later one did not.
   | 'blocked' // < The host refused, or a condition of the action is not met. Nothing was changed.
-  | 'pending' // < Work continues elsewhere, such as a merge queue.
   | 'unknown'; // < A change may have taken effect. Check before retrying.
 
 export interface DeliverResult {
@@ -30,6 +29,10 @@ export interface DeliverResult {
   message?: string;
   data?: Readonly<Record<string, unknown>>;
 }
+
+/** `partial` and `unknown` count too, because the agent has to look before it goes on. */
+export const hasFailed = (answer: object | string): boolean =>
+  (answer as DeliverResult).status !== 'success';
 
 /**
  * A failure that an engine expects, such as Git that does not answer. Its message reaches the
@@ -129,8 +132,11 @@ export function createDeliverTools<Scope>({
 }: {
   engine: DeliverEngine<Scope>;
   host: DeliverHost<Scope>;
-  /** Receives unexpected errors. The agent sees only a code, since they can contain credentials. */
-  onUnexpectedError?: (error: unknown) => void;
+  /**
+   * Receives unexpected errors with the name of the tool, but no cancelled call. The agent sees only
+   * a code, since they can contain credentials.
+   */
+  onUnexpectedError?: (error: unknown, tool: string) => void;
 }): Tool[] {
   return Object.entries(engine).map(([name, action]) => ({
     name: `git_deliver_${name}`,
@@ -140,6 +146,7 @@ export function createDeliverTools<Scope>({
         : `${action.description} After "unknown" or "partial", inspect the current state before retrying.`,
     inputSchema: action.inputSchema,
     readOnly: action.effect === 'read',
+    hasFailed,
 
     async invoke(input, { workspace, signal }): Promise<DeliverResult> {
       const { effect } = action;
@@ -188,8 +195,8 @@ export function createDeliverTools<Scope>({
         const status = mutating ? 'unknown' : 'failure';
         if (error instanceof DeliverFailure && !signal.aborted)
           return { status, code: error.code, message: error.message };
-        onUnexpectedError?.(error);
         if (signal.aborted) return { status, code: 'CANCELLED' };
+        onUnexpectedError?.(error, `git_deliver_${name}`);
         return { status, code: 'UNEXPECTED_ERROR', message: UNEXPECTED };
       } finally {
         finished = true;

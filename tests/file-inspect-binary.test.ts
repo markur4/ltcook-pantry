@@ -17,10 +17,11 @@ import {
   workbookOf,
   zipOf,
 } from './binary-files.js';
+import { answering } from './answering.js';
 
 const workspace = mkdtempSync(path.join(tmpdir(), 'pantry-binary-'));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
-const tool = createFileInspectTool({ node: Bun.which('node')! });
+const tool = answering(createFileInspectTool({ node: Bun.which('node')! }));
 
 const save = (file: string, bytes: Buffer | string) =>
   writeFileSync(path.join(workspace, file), bytes);

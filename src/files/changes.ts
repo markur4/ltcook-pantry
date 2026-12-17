@@ -6,7 +6,8 @@ import { holdsSecrets, isGenerated, isTest, pathFilter } from '../code/sources.j
 import { isDocument } from '../code/pieces.js';
 import { asGlob, withPaths, type Comparison, type GitReader } from './revision.js';
 import { regionsOf, type Region } from './search.js';
-import { MEGABYTE, Refusal } from './source.js';
+import { Refusal } from '../tools/tool.js';
+import { MEGABYTE } from './source.js';
 
 /** A larger file was hardly written by hand. Only its changed lines are read, and only on request. */
 const LARGEST = 512 * 1024;

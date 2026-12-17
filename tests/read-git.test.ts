@@ -11,11 +11,12 @@ import type { Run, RunResult } from '../src/place/run.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
+import { answering } from './answering.js';
 
 afterEach(cleanKitchens);
 
 const { signal } = new AbortController();
-const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true };
+const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
 
 test('a look at a repository starts no program that its settings name', async () => {
   const { run, repo, at, git, write, script, deliver } = kitchen();
@@ -27,7 +28,7 @@ test('a look at a repository starts no program that its settings name', async ()
   git('status');
   expect(existsSync(at('started'))).toBe(true); // < Plain Git starts it.
 
-  const inspect = createFileInspectTool({ run });
+  const inspect = answering(createFileInspectTool({ run }));
   const trace = createCodeTraceTool(run, createColgrep(run, { cache: at('cache') }));
   const overview = createOverviewTool(run);
   const ask = (tool: typeof inspect, input: object) =>
@@ -83,6 +84,25 @@ test('settings that add a column or whole paths do not change what is read', asy
   );
 });
 
+test('a search leaves out submodules, as the list of files does', async () => {
+  const { run, repo, at, git, write } = kitchen();
+  write('oven.ts', 'export const heat = () => 180;\n');
+  // > `git submodule` is a script, which the stand-in Git programs do not have.
+  git('init', '--quiet', 'grill');
+  write('grill/grill.ts', 'export const heat = () => 300;\n');
+  git('-C', 'grill', 'add', '.');
+  git('-C', 'grill', 'commit', '--quiet', '-m', 'grill');
+  write('.gitmodules', '[submodule "grill"]\n\tpath = grill\n\turl = ../grill\n');
+  git('add', '.gitmodules', 'grill');
+  git('config', 'submodule.grill.active', 'true');
+  git('config', 'submodule.recurse', 'true');
+  expect(git('grep', '-l', 'heat')).toContain('grill/grill.ts');
+  const trace = createCodeTraceTool(run, createColgrep(run, { cache: at('cache') }));
+  const found = await trace.invoke({ names: ['heat'] }, { workspace: repo, signal });
+  expect(found).toContain('oven.ts');
+  expect(found).not.toContain('grill.ts');
+});
+
 /** Git that is late for what `when` picks. */
 const lateFor = (run: Run, when: (args: readonly string[]) => boolean): Run =>
   Object.assign(
@@ -125,7 +145,7 @@ test('Git that is late after the change does not make it a plain failure', async
   );
   const removed = await worktrees(afterwards, repo)('remove', { checkout });
   expect(removed).toMatchObject({ status: 'partial', code: 'BRANCH_LEFT' });
-  expect(removed.message).toContain('Git did not say in time where it ends.');
+  expect(removed.message).toContain('Git did not say where it ends.');
   expect(git('branch', '--list', 'feat/pie')).toContain('feat/pie');
 
   // > The first two looks ask whether the name is free. The creation itself fails.

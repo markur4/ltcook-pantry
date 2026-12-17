@@ -13,6 +13,7 @@ import {
   type Source,
 } from '../code/sources.js';
 import { readGit } from '../git/read.js';
+import { Refusal } from '../tools/tool.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
 import {
   aboutFile,
@@ -52,9 +53,6 @@ const WITH_LINKS = 4;
 /** How many steps apart two names may be. */
 const FARTHEST = 8;
 
-/** What the agent can correct. Its message is the answer. */
-class Refusal extends Error {}
-
 export class Tracer {
   private readonly reader = new CodeReader();
   private readonly similar: SimilarPlaces;
@@ -69,23 +67,16 @@ export class Tracer {
   }
 
   async answer(place: Place, asked: Question, signal: AbortSignal): Promise<string> {
-    try {
-      return await this.trace(place, asked, signal);
-    } catch (error) {
-      if (error instanceof Refusal) return error.message;
-      throw error;
-    }
-  }
-
-  private async trace(place: Place, asked: Question, signal: AbortSignal): Promise<string> {
     const options = { signal, timeoutSeconds: 60 };
     const folders = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'];
     const where = await readGit(this.run, place, folders, options);
     // > A missing folder fails just like a missing program.
     if (where.code === 127)
-      return existsSync(hostPath(place))
-        ? `Git was not found. ${where.searched}`
-        : `${place.directory} does not exist.`;
+      throw new Refusal(
+        existsSync(hostPath(place))
+          ? `Git was not found. ${where.searched}`
+          : `${place.directory} does not exist.`,
+      );
     const [root, shared] = where.stdout.trim().split('\n');
     // > Outside of a repository the folder is read as it is, as LTCook's search did.
     const top = where.code === 0 && root ? { ...place, directory: root } : place;
@@ -93,7 +84,7 @@ export class Tracer {
       readSources(this.run, top, signal, { loose: true }),
       asked.base === undefined ? new Set<string>() : this.changedSince(top, asked.base, signal),
     ]);
-    if ('problem' in read) return read.problem;
+    if ('problem' in read) throw new Refusal(read.problem);
     const missing = changed === undefined;
     const { sources, places } = this.placesIn(`${place.distro ?? ''}\0${top.directory}`, read);
     const { allows, matching, holds } = filterOf(sources, asked);

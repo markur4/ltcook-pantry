@@ -11,7 +11,7 @@ import { cleanKitchens, kitchen, withGit } from './kitchen.js';
 
 afterEach(cleanKitchens);
 
-const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true };
+const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
 
 /** Deliver and the worktree tools, where `reply` answers for one command. */
 function withReply(
@@ -101,7 +101,9 @@ test('a cleanup step that ran out of time is left and not called done', async ()
   await place.deliver('pr', { title: 'Pie' });
   expect(await withReply(place, 'fetch', late)('deliver_merge', { head })).toMatchObject({
     ...{ status: 'partial', code: 'MERGED_CLEANUP_LEFT' },
-    data: { left: expect.arrayContaining(['update local main: Git did not finish in time.']) },
+    data: {
+      left: expect.arrayContaining(['update local main: Git did not finish within 30 seconds.']),
+    },
   });
 });
 

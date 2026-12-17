@@ -12,6 +12,7 @@ import { piecesOf, piecesOfCode } from '../src/code/pieces.js';
 import { Places } from '../src/code-trace/places.js';
 import { createCodeTraceTool } from '../src/code-trace/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
+import { answering } from './answering.js';
 
 afterEach(cleanKitchens);
 
@@ -25,7 +26,9 @@ function traced({ colgrep = true, patience = 30, card = false } = {}) {
     );
   if (colgrep) place.script('bin/nvidia-smi', card ? 'echo "GPU 0: Oven"' : 'exit 9');
   const cache = place.at('cache');
-  const tool = createCodeTraceTool(place.run, createColgrep(place.run, { cache, patience }));
+  const tool = answering(
+    createCodeTraceTool(place.run, createColgrep(place.run, { cache, patience })),
+  );
   const home = path.join(cache, 'ltcook-pantry/code-trace/colgrep');
   return {
     ...place,

@@ -5,7 +5,7 @@
  */
 import * as z from 'zod';
 import { locate, type Run } from '../../place/run.js';
-import type { Tool } from '../../tools/tool.js';
+import { Refusal, type Tool } from '../../tools/tool.js';
 import { pageOf, type WebStore } from '../pages.js';
 import { fetchFile, search, type CommandRunner } from './client.js';
 
@@ -92,7 +92,7 @@ export function createPublicCodeTools(
           const slow = /HTTP 50[234]/.test(String(error))
             ? '. Its first answer is often too slow: search once more.'
             : '';
-          return `${failure('grep.app gave no results', error)}${slow}`;
+          throw new Refusal(`${failure('grep.app gave no results', error)}${slow}`);
         }
         if (text === 'No results found.') return `No public code on grep.app holds ${input.query}`;
         return pageOf(store.add('search', input.query, text), 0);
@@ -124,7 +124,7 @@ export function createPublicCodeTools(
           file = await fetchFile(gh, input, signal);
         } catch (error) {
           signal.throwIfAborted();
-          return failure('The file could not be read', error);
+          throw new Refusal(failure('The file could not be read', error));
         }
         const name = `${file.repo}/${file.path}${file.ref ? ` at ${file.ref}` : ''}`;
         if (!file.text) return `${name} is empty.`;

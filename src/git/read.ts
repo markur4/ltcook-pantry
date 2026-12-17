@@ -14,6 +14,7 @@ const FIXED = [
   'log.showSignature=false', // < `git log` would start the program in `gpg.program`.
   'grep.column=false',
   'grep.fullName=false',
+  'submodule.recurse=false', // < `git grep --untracked` fails with it, and others would add files of submodules.
 ].flatMap((setting) => ['-c', setting]);
 
 /** Runs a Git command that only reads. Commands that change something keep the user's settings. */

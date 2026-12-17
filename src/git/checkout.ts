@@ -2,7 +2,14 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { excerpt, hostPath, type Place, type Run, type RunResult } from '../place/run.js';
+import {
+  excerpt,
+  hostPath,
+  inItsTime,
+  type Place,
+  type Run,
+  type RunResult,
+} from '../place/run.js';
 import { DeliverFailure } from '../deliver/seam.js';
 import { readGit } from './read.js';
 import { stop } from './turns.js';
@@ -17,7 +24,7 @@ const brokenSigner =
 
 /** Why a Git command failed, and never empty: a command that ran out of time printed nothing. */
 export function gitReason(result: RunResult): string {
-  if (result.timedOut) return 'Git did not finish in time.';
+  if (result.timedOut) return `Git did not finish ${inItsTime(result)}.`;
   return excerpt(result) || `exit status ${result.code}`;
 }
 
@@ -25,7 +32,10 @@ const nameOf = (args: readonly string[]) => `git ${args.find((arg) => !arg.start
 
 function inTime(args: readonly string[], result: RunResult): RunResult {
   if (result.timedOut)
-    throw new DeliverFailure('GIT_NO_ANSWER', `${nameOf(args)} did not finish within 30 seconds.`);
+    throw new DeliverFailure(
+      'GIT_NO_ANSWER',
+      `${nameOf(args)} did not finish ${inItsTime(result)}.`,
+    );
   return result;
 }
 

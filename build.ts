@@ -17,6 +17,9 @@ const keptLicenses: Record<string, string> = {
 /** The built files by their path in the repository. */
 export async function build(): Promise<Record<string, string>> {
   const server = await bundle('src/mcp/main.ts');
+  const hint = await bundle('src/mcp/search-hint.ts', {
+    minify: { whitespace: true, syntax: true },
+  });
   const parser = await bundle('src/files/inspect/worker.ts');
   const binary = await bundle('src/files/binary/worker.ts', {
     minify: { whitespace: true, syntax: true },
@@ -31,6 +34,7 @@ export async function build(): Promise<Record<string, string>> {
   });
   return {
     'plugin/server/pantry.mjs': server.text,
+    'plugin/server/search-hint.mjs': hint.text,
     'plugin/server/inspect-worker.mjs': parser.text,
     'plugin/server/binary-worker.mjs': binary.text,
     'plugin/server/web.mjs': web.text,
@@ -40,6 +44,7 @@ export async function build(): Promise<Record<string, string>> {
     ),
     'plugin/THIRD_PARTY_NOTICES.md': await notices([
       ...server.files,
+      ...hint.files,
       ...parser.files,
       ...binary.files,
       ...web.files,

@@ -5,19 +5,14 @@ import { checkoutRoot } from '../place/root.js';
 import {
   excerpt,
   hostPath,
+  inItsTime,
   type Place,
   type Run,
   type RunResult,
   TooMuchOutput,
 } from '../place/run.js';
-import {
-  checkText,
-  DiskFile,
-  MEGABYTE,
-  Refusal,
-  type FileSource,
-  type Snapshot,
-} from './source.js';
+import { Refusal } from '../tools/tool.js';
+import { checkText, DiskFile, MEGABYTE, type FileSource, type Snapshot } from './source.js';
 
 /** Two states of a repository, and which of their differences to show. */
 export interface Comparison {
@@ -119,7 +114,7 @@ export class GitReader {
     });
     if (result.code === 127)
       throw new Refusal(`Git was not found. ${result.searched ?? ''}`.trim());
-    if (result.timedOut) throw new Refusal('Git did not answer within 30 seconds.');
+    if (result.timedOut) throw new Refusal(`Git did not answer ${inItsTime(result)}.`);
     return result;
   }
 

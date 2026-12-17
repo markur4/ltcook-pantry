@@ -13,6 +13,7 @@ import {
 } from 'ltcook-pantry/deliver/seam';
 import { createOverviewTool } from 'ltcook-pantry/overview/tool';
 import { createRun, excerpt, type Run } from 'ltcook-pantry/place/run';
+import { Refusal } from 'ltcook-pantry/tools/tool';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
 afterEach(cleanKitchens);
@@ -98,6 +99,12 @@ test('a program reads the overview as text, and why a command failed', async () 
   const run = createRun(env, false);
   write('package.json', '{ "scripts": { "simmer": "x" } }');
   expect(await createOverviewTool(run).invoke({}, { workspace: repo, signal })).toContain('simmer');
+
+  const gone = createOverviewTool(run).invoke(
+    { checkout: `${repo}/gone` },
+    { workspace: repo, signal },
+  );
+  expect(await gone.catch((error: unknown) => error)).toBeInstanceOf(Refusal);
 
   const failed = await run({ directory: repo }, 'git', ['switch', 'cake'], {
     signal,

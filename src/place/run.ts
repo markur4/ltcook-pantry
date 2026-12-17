@@ -1,5 +1,6 @@
 /** Runs programs where a repository lives, including WSL from Windows. */
 import { spawn } from 'node:child_process';
+import { release } from 'node:os';
 import path from 'node:path';
 import { createWslHelper, taskkill, type WslHelper } from './wsl-helper.js';
 
@@ -24,9 +25,15 @@ export interface RunResult {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  /** How many seconds the command had, when it ran out of time. */
+  seconds?: number;
   /** With code 127: the PATH that was searched and how to fix it, as sentences for the agent. */
   searched?: string;
 }
+
+/** "within 30 seconds", for a message about a command that ran out of time. */
+export const inItsTime = ({ seconds }: Pick<RunResult, 'seconds'>) =>
+  seconds === undefined ? 'in time' : `within ${seconds} seconds`;
 
 /** Why a command was stopped before its end. */
 export class TooMuchOutput extends Error {
@@ -124,7 +131,7 @@ export function createRun(
       if (path) return { path, shell: shellMarker.exec(result.stdout)?.[1] };
       return {
         problem: result.timedOut
-          ? `the shell did not answer within ${timeoutSeconds} s`
+          ? `the shell did not answer within ${timeoutSeconds} seconds`
           : `the shell printed no PATH (exit status ${result.code})`,
       };
     } catch {
@@ -163,6 +170,8 @@ export function createRun(
       ...args,
     ];
     const ranOutOfTime = (code: number | null) => code === 124 || code === 137; // < As `timeout` says.
+    const timing = (isLate: boolean) =>
+      isLate ? { timedOut: true, seconds: timeoutSeconds } : { timedOut: false };
     if (place.distro && helped) {
       const { distro } = place;
       let helper = helpers.get(distro);
@@ -173,7 +182,7 @@ export function createRun(
       if (answer?.overflow) throw new TooMuchOutput(command);
       if (answer) {
         const { code, stdout, stderr } = answer;
-        return { code, stdout, stderr, timedOut: ranOutOfTime(code) };
+        return { code, stdout, stderr, ...timing(ranOutOfTime(code)) };
       }
     }
 
@@ -246,7 +255,7 @@ export function createRun(
           resolve({
             code: code ?? 1,
             ...output,
-            timedOut: timedOut || Boolean(place.distro && ranOutOfTime(code)),
+            ...timing(timedOut || Boolean(place.distro && ranOutOfTime(code))),
           });
       });
     });
@@ -278,14 +287,20 @@ export function createRun(
   });
 }
 
+/**
+ * The share with the files of WSL. Windows has `\\wsl.localhost` since build 21354, which Windows 10
+ * never got. Newer ones know the old name too, but there it can also be a computer in the network.
+ */
+export function wslShare(platform = process.platform, build = release()): string {
+  const isOld = platform === 'win32' && Number(build.split('.')[2]) < 21_354;
+  return isOld ? '\\\\wsl$' : '\\\\wsl.localhost';
+}
+
 /** The path under which this process reads the files of a place. */
 export function hostPath(place: Place, ...parts: string[]): string {
   if (!place.distro) return path.join(place.directory, ...parts);
   const folders = [place.directory, ...parts].flatMap((part) => part.split('/')).filter(Boolean);
-  return (
-    windowsDrive(`/${folders.join('/')}`) ??
-    ['\\\\wsl.localhost', place.distro, ...folders].join('\\')
-  );
+  return windowsDrive(`/${folders.join('/')}`) ?? [wslShare(), place.distro, ...folders].join('\\');
 }
 
 /**

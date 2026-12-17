@@ -10,7 +10,9 @@ import {
   type DeliverOperation,
   type DeliverRequest,
   type DeliverResult,
+  hasFailed,
 } from '../src/deliver/seam.js';
+import { Refusal } from '../src/tools/tool.js';
 import { createPantryServer } from '../src/mcp/server.js';
 
 type Scope = { branch: string };
@@ -152,7 +154,7 @@ test('calls a failure unknown once a mutation may have happened, without leaking
 
 test('stops before a mutation when the call is cancelled', async () => {
   const controller = new AbortController();
-  const { invoke, effects } = setup({
+  const { invoke, effects, errors } = setup({
     grants: ({ mutation }) => {
       if (mutation === 'push') controller.abort();
       return granted;
@@ -160,6 +162,7 @@ test('stops before a mutation when the call is cancelled', async () => {
   });
   expect(await invoke(commit, controller.signal)).toEqual({ status: 'unknown', code: 'CANCELLED' });
   expect(effects).toEqual(['commit add soup']);
+  expect(errors).toEqual([]); // < A wish of the user is no problem for the log.
 });
 
 test('keeps a read action from mutating', async () => {
@@ -358,7 +361,7 @@ test('an MCP client does not see unexpected error text', async () => {
     ],
     workspace: '/checkout',
     version: '0.0.0',
-    onUnexpectedError: (error) => errors.push(error),
+    onUnexpectedError: (error, tool) => errors.push([tool, error]),
   });
   const client = new Client({ name: 'test', version: '0.0.0' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -367,7 +370,51 @@ test('an MCP client does not see unexpected error text', async () => {
     const result = await client.callTool({ name: 'burn' });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).not.toContain('hunter2');
-    expect(errors).toHaveLength(1);
+    expect(errors).toEqual([['burn', expect.any(Error)]]);
+  } finally {
+    await client.close();
+  }
+});
+
+test('marks a call as failed that did not reach its goal, and only such a call', async () => {
+  const answers: Record<string, () => unknown> = {
+    refused: () => {
+      throw new Refusal('There is no file at soup.md.');
+    },
+    structured: () => {
+      throw new Refusal({ diagnostics: [{ code: 'section-missing' }] });
+    },
+    missing: () => 'soup is declared nowhere.',
+    delivered: () => ({ status: 'success' }),
+    partial: () => ({ status: 'partial', code: 'BRANCH_LEFT' }),
+  };
+  const errors: unknown[] = [];
+  const server = createPantryServer({
+    tools: Object.entries(answers).map(([name, answer]) => ({
+      ...{ name, description: 'Answers.', readOnly: true },
+      ...{ inputSchema: { type: 'object' as const }, invoke: async () => answer() as object },
+      ...(/delivered|partial/.test(name) ? { hasFailed } : {}),
+    })),
+    ...{ workspace: '/checkout', version: '0.0.0' },
+    onUnexpectedError: (error) => errors.push(error),
+  });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  try {
+    const call = async (name: string) => {
+      const { isError = false, content } = await client.callTool({ name });
+      return [isError, (content as [{ text: string }])[0].text];
+    };
+    expect(await call('refused')).toEqual([true, 'There is no file at soup.md.']);
+    expect(await call('structured')).toEqual([
+      true,
+      '{"diagnostics":[{"code":"section-missing"}]}',
+    ]);
+    expect(await call('missing')).toEqual([false, 'soup is declared nowhere.']);
+    expect(await call('delivered')).toEqual([false, '{"status":"success"}']);
+    expect(await call('partial')).toEqual([true, '{"status":"partial","code":"BRANCH_LEFT"}']);
+    expect(errors).toEqual([]); // < The agent knows these reasons, so the log does not need them.
   } finally {
     await client.close();
   }

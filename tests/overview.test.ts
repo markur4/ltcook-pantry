@@ -8,6 +8,7 @@ import { describe as describeSystem } from '../src/overview/system.js';
 import { createOverviewTool } from '../src/overview/tool.js';
 import { namesIn, stepsIn } from '../src/overview/variables.js';
 import { createRun } from '../src/place/run.js';
+import { answering } from './answering.js';
 
 const places: string[] = [];
 afterEach(() => {
@@ -299,7 +300,10 @@ test('many variables leave room for the dev routines', async () => {
 test('the tool says when it looked for dev routines and found none', async () => {
   const { run, at } = repository({ 'bin/oven': 'x'.repeat(300 * 1024) });
   const call = (input = {}) =>
-    createOverviewTool(run, {}).invoke(input, { workspace: at(), signal }) as Promise<string>;
+    answering(createOverviewTool(run, {})).invoke(input, {
+      workspace: at(),
+      signal,
+    }) as Promise<string>;
   expect(await call()).toContain(`No dev routines were found in ${at()} or at the root`);
   expect(await call({ filter: 'soup' })).toContain('No dev routine matches "soup".');
 });
@@ -307,7 +311,7 @@ test('the tool says when it looked for dev routines and found none', async () =>
 test('the tool does not take an unreadable folder for a missing one', async () => {
   const { run, at } = repository({ 'docs/menu.md': '# Menu\n' });
   chmodSync(at('docs'), 0o000);
-  const ask = createOverviewTool(run, {}).invoke(
+  const ask = answering(createOverviewTool(run, {})).invoke(
     { parts: ['docs'] },
     { workspace: at(), signal },
   ) as Promise<string>;
@@ -319,7 +323,7 @@ test('the tool does not take an unreadable folder for a missing one', async () =
 test('each part can be switched off, and the tool says so', async () => {
   const { run, at } = repository({ ...docs, '.env': 'SALT=1\n' });
   const call = (skip?: string, input = {}) =>
-    createOverviewTool(run, { PANTRY_OVERVIEW_SKIP: skip }).invoke(input, {
+    answering(createOverviewTool(run, { PANTRY_OVERVIEW_SKIP: skip })).invoke(input, {
       workspace: at(),
       signal,
     }) as Promise<string>;
@@ -343,7 +347,7 @@ test('the tool shows only the parts that it is asked for, with more room for eac
   const { run, at } = repository({ ...docs, '.env': names.map((name) => `${name}=1`).join('\n') });
   const call = async (input: object) => {
     const context = { workspace: at(), signal };
-    return (await createOverviewTool(run, {}).invoke(input, context)) as string;
+    return (await answering(createOverviewTool(run, {})).invoke(input, context)) as string;
   };
   const opening = /^Overview of this repository and its environment\.\nSystem: .*(?:\n.*)?\n\n/;
   const variables = await call({ parts: ['variables'] });
@@ -364,7 +368,10 @@ test('the tool says how to see more when its answer is shortened', async () => {
   const names = Array.from({ length: 20 }, (_, index) => `docs/menu-${index}.md`);
   const { run, at } = repository(Object.fromEntries(names.map((name) => [name, headings])));
   const call = (input: object) =>
-    createOverviewTool(run, {}).invoke(input, { workspace: at(), signal }) as Promise<string>;
+    answering(createOverviewTool(run, {})).invoke(input, {
+      workspace: at(),
+      signal,
+    }) as Promise<string>;
   const note = 'This answer is shortened. Fewer `parts` or a narrower `filter` show more of it.';
   expect(await call({ parts: ['docs'] })).toEndWith(note);
   expect(await call({ parts: ['docs'], filter: 'menu-7.md' })).toEndWith('Dish number 99');
@@ -375,7 +382,7 @@ test('a part that has nothing to show says so when it is asked for', async () =>
   const filled = repository({ ...docs, '.env': 'SALT=1\n' });
   const ask = async (place: typeof filled, input: object) => {
     const context = { workspace: place.at(), signal };
-    const text = await createOverviewTool(place.run, {}).invoke(input, context);
+    const text = await answering(createOverviewTool(place.run, {})).invoke(input, context);
     return (text as string).split('\n\n').slice(1);
   };
   const where = `in ${at()} or at the root of its repository`;

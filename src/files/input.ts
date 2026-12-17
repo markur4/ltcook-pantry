@@ -5,7 +5,7 @@ import type { InspectOptions } from './inspect/engine.js';
 import { MAX_INSPECT_DEPTH, MAX_INSPECT_PAGE } from './inspect/limits.js';
 import { MAX_INSPECT_SELECTOR_LENGTH, MAX_INSPECT_SELECTORS } from './inspect/selectors.js';
 import { estimateCharacters } from './inspect/token-estimation.js';
-import { Refusal } from './source.js';
+import { Refusal } from '../tools/tool.js';
 
 /** Data answers with a few values. Code is read to be understood, so it gets more room. */
 export const TOKENS = 1_000;

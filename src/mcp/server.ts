@@ -9,7 +9,7 @@ import {
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
 import { UNEXPECTED } from '../deliver/seam.js';
-import type { Tool } from '../tools/tool.js';
+import { Refusal, type Tool } from '../tools/tool.js';
 
 /**
  * Codex starts a plugin's server in the plugin's own folder. A server that announces this
@@ -28,6 +28,9 @@ function sessionFolder(meta: unknown): string | undefined {
   }
 }
 
+/** With the mark, a harness can count the call as failed without reading the text. */
+const failed = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
+
 /** Offer pantry tools over MCP. The caller connects the transport. */
 export function createPantryServer({
   tools,
@@ -45,8 +48,8 @@ export function createPantryServer({
   icons?: Implementation['icons'];
   /** Tells the model when to use the tools. The harness shows it in every session. */
   instructions?: string;
-  /** Receives errors the client only sees as a general message. */
-  onUnexpectedError?: (error: unknown) => void;
+  /** Receives errors the client only sees as a general message, with the name of the tool. */
+  onUnexpectedError?: (error: unknown, tool: string) => void;
 }): Server {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length) throw new Error('Pantry tools must have unique names.');
@@ -75,13 +78,13 @@ export function createPantryServer({
         signal,
       });
       const text = typeof result === 'string' ? result : JSON.stringify(result);
-      return { content: [{ type: 'text', text }] };
+      return tool.hasFailed?.(result) ? failed(text) : { content: [{ type: 'text', text }] };
     } catch (error) {
-      // > Input errors help the agent correct its call. Other errors can contain credentials.
-      if (error instanceof z.ZodError)
-        return { isError: true, content: [{ type: 'text', text: z.prettifyError(error) }] };
-      onUnexpectedError?.(error);
-      return { isError: true, content: [{ type: 'text', text: UNEXPECTED }] };
+      // > These two help the agent correct its call. Other errors can contain credentials.
+      if (error instanceof Refusal) return failed(error.message);
+      if (error instanceof z.ZodError) return failed(z.prettifyError(error));
+      if (!signal.aborted) onUnexpectedError?.(error, tool.name);
+      return failed(UNEXPECTED);
     }
   });
   return server;

@@ -10,8 +10,6 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import manifest from '../../package.json' with { type: 'json' };
-import { searchHint } from '../code-trace/hint.js';
-import { readHint } from '../files/hint.js';
 import { createCodeTraceTool } from '../code-trace/tool.js';
 import { createTurns } from '../git/turns.js';
 import { createDeliverEngine } from '../deliver/engine.js';
@@ -20,7 +18,7 @@ import { createFileInspectTool } from '../files/tool.js';
 import { overviewText, readOverview, SKIP_VARIABLE, skippedParts } from '../overview/overview.js';
 import { insideWsl, wslInstruction } from '../overview/system.js';
 import { createOverviewTool } from '../overview/tool.js';
-import { createRun, excerpt, locate } from '../place/run.js';
+import { createRun, locate } from '../place/run.js';
 import { repositoryState } from '../repository/state.js';
 import { worktreeHook } from '../worktree/hook.js';
 import { createBrowser } from '../web/browser.js';
@@ -31,6 +29,7 @@ import { createWebStore } from '../web/pages.js';
 import { createPublicCodeTools } from '../web/public-code/tools.js';
 import { createWebTools } from '../web/tools.js';
 import { createWorktreeTools } from '../worktree/tools.js';
+import { endAfter, hookInput, logError, printSearchHint, workspace } from './hooks.js';
 import { instructions, webInstructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 
@@ -39,11 +38,6 @@ const harness: DeliverHost<undefined> = {
   authorize: async () => ({ allowed: true, scopeId: 'harness', scope: undefined }),
 };
 
-const workspace = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const onUnexpectedError = (error: unknown) => {
-  const text = error instanceof Error ? (error.stack ?? error.message) : String(error);
-  console.error(excerpt({ stdout: '', stderr: text }));
-};
 const run = createRun();
 
 /**
@@ -63,9 +57,9 @@ else {
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
-        engine: createDeliverEngine({ run, inTurn, onUnexpectedError }),
+        engine: createDeliverEngine({ run, inTurn, onUnexpectedError: logError }),
         host: harness,
-        onUnexpectedError,
+        onUnexpectedError: logError,
       }),
       ...createWorktreeTools({ run, inTurn }),
       createOverviewTool(run),
@@ -89,7 +83,7 @@ else {
       instructions,
       ...(web ? [webInstructions] : []),
     ].join('\n'),
-    onUnexpectedError,
+    onUnexpectedError: logError,
   });
   await server.connect(new StdioServerTransport());
 }
@@ -116,20 +110,13 @@ function webTools() {
   ];
 }
 
-/** What a hook sends. Nothing in a terminal, where somebody started the command by hand. */
-async function hookInput(): Promise<string> {
-  let input = '';
-  if (!process.stdin.isTTY)
-    for await (const text of process.stdin.setEncoding('utf8')) input += text;
-  return input;
-}
-
 /**
  * Prints the overview and the repository's state for the directory that the hook names on
- * standard input. A hook must not hold up or fail a session, so every problem ends in silence.
+ * standard input. A hook must not hold up or fail a session, so a problem only goes to the log.
  */
 async function printSessionStart(): Promise<void> {
-  setTimeout(() => process.exit(0), 13_000).unref();
+  endAfter(13, 'session-start');
+  const without = (part: string) => (error: unknown) => logError(error, `session-start, ${part}`);
   try {
     const input = await hookInput();
     let directory = workspace;
@@ -148,9 +135,9 @@ async function printSessionStart(): Promise<void> {
     const late = new Promise<undefined>((resolve) => setTimeout(resolve, 11_000).unref());
     const state = skip.has('state')
       ? undefined
-      : repositoryState({ run, place, session, signal }).catch(() => undefined);
+      : repositoryState({ run, place, session, signal }).catch(without('state'));
     const [overview, stateText] = await Promise.all([
-      readOverview({ run, place, signal, skip }).catch(() => undefined),
+      readOverview({ run, place, signal, skip }).catch(without('overview')),
       Promise.race([state, late]),
     ]);
     if (overview) {
@@ -161,26 +148,8 @@ async function printSessionStart(): Promise<void> {
       );
     }
     if (stateText) console.log(overview ? `\n${stateText}` : stateText);
-  } catch {
-    // > The session starts without what is missing.
-  }
-}
-
-/** Tells an agent that searches for several names about `code_trace`. Every problem ends in silence. */
-async function printSearchHint(): Promise<void> {
-  // > The agent waits for the hook, so a slow disk must not hold it up for long.
-  setTimeout(() => process.exit(0), 4_000).unref();
-  try {
-    const input = await hookInput();
-    const additionalContext =
-      (await searchHint(run, input, { signal: AbortSignal.timeout(3_500), workspace })) ??
-      readHint(input, { workspace });
-    if (additionalContext)
-      console.log(
-        JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }),
-      );
-  } catch {
-    // > The command is complete without the hint.
+  } catch (error) {
+    logError(error, 'session-start'); // < The session starts without what is missing.
   }
 }
 

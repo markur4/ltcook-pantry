@@ -119,6 +119,9 @@ test('the search hook adds one line for names that the repository declares', asy
     ['Bash', 'Bash(wsl *)'],
     ['Bash', 'Bash(wsl.exe *)'],
   ]);
+  // > The agent waits for it after each search, so it must not load the whole server.
+  for (const { args } of groups.flatMap(({ hooks }) => hooks))
+    expect(args).toEqual(['${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs']);
   const [{ command, args }] = groups[0]!.hooks as [{ command: string; args: string[] }];
   const place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   try {
@@ -136,14 +139,23 @@ test('the search hook adds one line for names that the repository declares', asy
       );
     const event = { cwd: place, session_id: 'one', tool_name: 'Grep' };
     const input = JSON.stringify({ ...event, tool_input: { pattern: 'takeOrder|cookOrder' } });
-    expect(JSON.parse(search(input).stdout)).toEqual({
+    const hint = search(input).stdout;
+    expect(JSON.parse(hint)).toEqual({
       hookSpecificOutput: {
         hookEventName: 'PostToolUse',
         additionalContext: expect.stringContaining('names: ["takeOrder","cookOrder"]'),
       },
     });
-    for (const quiet of [input, 'no JSON'])
-      expect(search(quiet)).toMatchObject({ status: 0, stdout: '', stderr: '' });
+    expect(search(input)).toMatchObject({ status: 0, stdout: '', stderr: '' });
+    // > The server keeps the command under its old name.
+    const old = [path.join(plugin, 'server/pantry.mjs'), 'search-hint'];
+    const other = { input: input.replace('"one"', '"two"'), encoding: 'utf8' as const };
+    const env = { ...process.env, TMPDIR: place, TEMP: place };
+    expect(spawnSync(command, old, { ...other, env }).stdout).toBe(hint);
+    // > A problem must not stop the agent, but whoever looks for it finds it in the log.
+    expect(search('no JSON')).toMatchObject({
+      ...{ status: 0, stdout: '', stderr: expect.stringContaining('search-hint: SyntaxError') },
+    });
   } finally {
     rmSync(place, { recursive: true, force: true });
   }

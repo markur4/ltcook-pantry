@@ -21,7 +21,7 @@ import {
   UNEXPECTED,
 } from './seam.js';
 
-type OnUnexpectedError = (error: unknown) => void;
+type OnUnexpectedError = (error: unknown, tool: string) => void;
 type BeforeMutation = DeliverOperation<unknown>['beforeMutation'];
 
 const inCheckout = {
@@ -278,7 +278,7 @@ interface StatusChoice {
 function problemOf(error: unknown, onUnexpectedError: OnUnexpectedError) {
   if (error instanceof Stop) return { code: error.result.code, message: error.result.message };
   if (error instanceof DeliverFailure) return { code: error.code, message: error.message };
-  onUnexpectedError(error);
+  onUnexpectedError(error, 'git_deliver_status');
   return { code: 'UNEXPECTED_ERROR', message: UNEXPECTED };
 }
 
