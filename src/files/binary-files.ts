@@ -13,7 +13,8 @@ import { isArchive, withPart } from './parts.js';
 import { LARGE, runProgram, type Program } from './program.js';
 import type { Queue } from './queue.js';
 import { matchesIn, type Searched } from './search.js';
-import { DiskFile, InnerFile, MEGABYTE, Refusal } from './source.js';
+import { Refusal } from '../tools/tool.js';
+import { DiskFile, InnerFile, MEGABYTE } from './source.js';
 import { OPENED, type TextFiles } from './text-files.js';
 
 const LARGEST_BINARY = 200 * MEGABYTE;

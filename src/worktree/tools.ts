@@ -8,9 +8,9 @@ import { type createTurns, Stop, stop } from '../git/turns.js';
 import { GitHub } from '../git/github.js';
 import { readGit } from '../git/read.js';
 import { routeTo, unreachable, via } from '../git/remote.js';
-import { DeliverFailure, type DeliverResult } from '../deliver/seam.js';
+import { DeliverFailure, hasFailed, type DeliverResult } from '../deliver/seam.js';
 import { rules, samePlace, windowsPath, within } from '../place/paths.js';
-import { excerpt, hostPath, locate, type Place, type Run } from '../place/run.js';
+import { excerpt, hostPath, inItsTime, locate, type Place, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 
 const creation = z.strictObject({
@@ -60,6 +60,7 @@ export function createWorktreeTools({
         'Create a branch in its own worktree, so that work on it leaves the current checkout alone. Use it in place of `git worktree add`: without a `base` it fetches and starts from the newest target branch, and every worktree lies at `~/_WORKTREES/<repository>/<branch>`, or below `$AGENT_WORKTREES` when that is set. Returns the folder, the base and the commit. It installs no dependencies. For a branch that exists already, use plain git.',
       inputSchema: schema(creation),
       readOnly: false,
+      hasFailed,
       async invoke(raw, { workspace, signal }) {
         const { checkout, ...input } = creation.parse(raw);
         const home = locate(workspace);
@@ -77,6 +78,7 @@ export function createWorktreeTools({
         'Remove a finished worktree and its local branch. Use it in place of `git worktree remove` and `git branch -D`: it refuses while the branch is not merged, a file is uncommitted, or this session runs there, and it names ignored files such as `.env`, which git deletes without a word. Returns what was removed and where the branch was merged. To drop work that is not merged, ask the user and use plain git.',
       inputSchema: schema(removal),
       readOnly: false,
+      hasFailed,
       async invoke(raw, { workspace, signal }) {
         const input = removal.parse(raw);
         const home = locate(workspace);
@@ -157,9 +159,7 @@ export async function create(
     ['worktree', 'add', '--quiet', '--no-track', '-b', branch, '--', directory, commit],
     { timeoutSeconds: 180 },
   );
-  const problem = added.timedOut
-    ? 'Git did not finish in time.'
-    : added.code !== 0 && excerpt(added);
+  const problem = added.code !== 0 && gitReason(added);
   const listed = await isListed(checkout, (worktree) => worktree.branch === branch);
   if (listed === undefined) {
     const message = `Git could not say whether ${directory} was created. ${problem || ''}`.trim();
@@ -276,7 +276,8 @@ export async function remove(
   const below = await readGit(run, place, ['rev-parse', '--show-prefix'], {
     ...{ signal, timeoutSeconds: 30 },
   });
-  if (below.timedOut) stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${directory}.`);
+  if (below.timedOut)
+    stop('failure', 'GIT_NO_ANSWER', `Git did not answer ${inItsTime(below)} in ${directory}.`);
   if (below.code !== 0 || below.stdout.trim())
     stop('blocked', 'NOT_A_WORKTREE', `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
@@ -341,7 +342,7 @@ export async function remove(
     // > Windows keeps the folder in which a program runs, also once Git has emptied it.
     const left = await readdir(hostPath(checkout.place)).catch(() => undefined);
     if (listed !== false || left?.length !== 0) {
-      const problem = removed.timedOut ? 'Git did not finish in time.' : excerpt(removed);
+      const problem = gitReason(removed);
       return {
         status: listed === undefined ? 'unknown' : 'partial',
         code: 'PARTLY_REMOVED',
@@ -361,7 +362,7 @@ export async function remove(
   const tip = await home.commit(`refs/heads/${branch}`).catch(() => 'unknown' as const);
   const deleted = tip === head && (await home.git(['branch', '--delete', '--force', '--', branch]));
   if (deleted && deleted.code === 0) return success;
-  const kept = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? gitReason(deleted) : tip === 'unknown' ? 'Git did not say in time where it ends.' : 'It moved in the meantime.'}`;
+  const kept = `The worktree is gone, but the branch ${branch} is still there. ${deleted ? gitReason(deleted) : tip === 'unknown' ? 'Git did not say where it ends.' : 'It moved in the meantime.'}`;
   return {
     ...{ status: 'partial', code: 'BRANCH_LEFT', data },
     message: [kept, message].filter(Boolean).join(' '),
@@ -422,7 +423,7 @@ async function unsaved(checkout: Checkout) {
   const list = async (args: string[]) => {
     const result = await checkout.ask(args, { timeoutSeconds: 120 });
     if (result.code !== 0)
-      stop('failure', 'STATUS_FAILED', excerpt(result) || 'Git did not list the files in time.');
+      stop('failure', 'STATUS_FAILED', `Git did not list the files: ${gitReason(result)}`);
     return result.stdout.split('\0').filter(Boolean);
   };
   const entries = await list([

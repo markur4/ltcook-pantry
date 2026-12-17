@@ -22,7 +22,10 @@ import { formatOf } from './parts.js';
 import { LARGE, runProgram, SMALL, type Program } from './program.js';
 import { SMALL_INPUT_BYTES, type Queue } from './queue.js';
 import { matchesIn } from './search.js';
-import { InnerFile, MEGABYTE, Refusal, type FileSource, type Snapshot } from './source.js';
+import { Refusal } from '../tools/tool.js';
+import { InnerFile, MEGABYTE, type FileSource, type Snapshot } from './source.js';
+
+const NO_SUCH_PART = new Set(['section-missing', 'markdown-lines-out-of-range']);
 
 /** A file shorter than this comes back whole, because an overview can be longer than the file. */
 export const WHOLE = 4_000;
@@ -233,11 +236,15 @@ export class TextFiles {
     if ((await source.stamp()) !== stamp)
       throw new Refusal(`${file} changed while it was read. Try again.`);
 
-    if ('diagnostic' in reply)
-      return {
+    if ('diagnostic' in reply) {
+      const problem = {
         ...{ file, format, entries: [], queryComplete: false, outputOmitted: true, sampled: false },
         diagnostics: [reply.diagnostic],
       };
+      // > The file was read, and it has no such part. That is an answer, as for a name in code.
+      if (NO_SUCH_PART.has(reply.diagnostic.code)) return problem;
+      throw new Refusal(problem);
+    }
     const { nextOffset, ...result } = reply.result;
     // > A value is found by its plain text. An expression such as `name|version` is searched by lines.
     // > With a path or a document, lines from elsewhere in the file would be a wrong answer.

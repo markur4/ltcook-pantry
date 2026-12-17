@@ -1,17 +1,19 @@
 /** What an agent reads when Git or GitHub fails: the real reason, the same in every tool. */
 import { afterEach, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
+import { createColgrep } from '../src/code-trace/colgrep.js';
+import { createCodeTraceTool } from '../src/code-trace/tool.js';
 import { createTurns } from '../src/git/turns.js';
 import { createDeliverEngine } from '../src/deliver/engine.js';
 import { unreachable } from '../src/git/remote.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
-import type { RunResult } from '../src/place/run.js';
+import type { Run, RunResult } from '../src/place/run.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
 import { cleanKitchens, kitchen, withGit } from './kitchen.js';
 
 afterEach(cleanKitchens);
 
-const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true };
+const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
 
 /** Deliver and the worktree tools, where `reply` answers for one command. */
 function withReply(
@@ -101,7 +103,9 @@ test('a cleanup step that ran out of time is left and not called done', async ()
   await place.deliver('pr', { title: 'Pie' });
   expect(await withReply(place, 'fetch', late)('deliver_merge', { head })).toMatchObject({
     ...{ status: 'partial', code: 'MERGED_CLEANUP_LEFT' },
-    data: { left: expect.arrayContaining(['update local main: Git did not finish in time.']) },
+    data: {
+      left: expect.arrayContaining(['update local main: Git did not finish within 30 seconds.']),
+    },
   });
 });
 
@@ -222,4 +226,31 @@ test('a refusal names the next step', async () => {
     'git cherry-pick --abort',
   );
   expect(deliver('merge', { head: head.slice(0, 7) })).rejects.toThrow('Give the full commit ID');
+});
+
+test('code_trace says why it does not know what changed', async () => {
+  const { run, repo, write } = kitchen();
+  write('oven.ts', 'export const heat = 180;\n');
+  const broken: RunResult = { code: 128, stdout: '', stderr: 'fatal: cold', timedOut: false };
+  for (const [command, reply, reason] of [
+    ['merge-base', late, 'Git did not finish within 30 seconds, so no file comes first.'],
+    ['diff', late, 'since "HEAD" are not known: Git did not finish within 30 seconds, so no file'],
+    ['ls-files', broken, 'since "HEAD" are not known: fatal: cold, so no file comes first.'],
+  ] as const) {
+    // > The search lists the new files with the same command, and that answer stays.
+    const own: Run = Object.assign(
+      (...[place, program, args, options]: Parameters<Run>) =>
+        args.includes(command) && !args.includes('--')
+          ? Promise.resolve(reply)
+          : run(place, program, args, options),
+      { commandLine: run.commandLine },
+    );
+    const tool = createCodeTraceTool(own, createColgrep(own));
+    const answer = await tool.invoke(
+      { names: ['heat'], base: 'HEAD', code: 'none' },
+      { workspace: repo, signal: new AbortController().signal },
+    );
+    expect(answer).toContain(reason);
+    expect(answer).toContain('oven.ts:1');
+  }
 });

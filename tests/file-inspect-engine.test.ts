@@ -12,10 +12,11 @@ import {
   inspectMatcherRawMarker,
   inspectMatcherScores,
 } from './inspect-matcher.js';
+import { answering } from './answering.js';
 
 /** LTCook's name for the tool. Answers are read loosely, because their shape is what is tested. */
 function createInspectTool(options: { worker?: string; seconds?: number } = {}) {
-  const tool = createFileInspectTool({ node: Bun.which('node')!, ...options });
+  const tool = answering(createFileInspectTool({ node: Bun.which('node')!, ...options }));
   return tool as { invoke(...call: Parameters<typeof tool.invoke>): Promise<any> };
 }
 

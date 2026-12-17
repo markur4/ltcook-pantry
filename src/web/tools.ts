@@ -1,6 +1,6 @@
 /** The `web_search`, `web_fetch`, `web_content` and `web_verify` tools. */
 import * as z from 'zod';
-import type { Tool } from '../tools/tool.js';
+import { Refusal, type Tool } from '../tools/tool.js';
 import type { QueryResult, WebPage } from './ltcook/web.js';
 import { createWebStore, findIn, KEPT, PAGE, pageOf, type Stored, type WebStore } from './pages.js';
 import type { WebReader } from './reader.js';
@@ -159,7 +159,7 @@ export function createWebTools(
       async invoke(raw, { workspace, signal }) {
         const { queries, language = 'en', results = 8, ...options } = searchInput.parse(raw);
         const address = await searxng.address(workspace, signal);
-        if ('problem' in address) return address.problem;
+        if ('problem' in address) throw new Refusal(address.problem);
         let found;
         try {
           found = await reader.search(
@@ -170,7 +170,9 @@ export function createWebTools(
           );
         } catch (error) {
           signal.throwIfAborted();
-          return `SearXNG at ${address.url} could not be asked: ${error instanceof Error ? error.message : String(error)}`;
+          throw new Refusal(
+            `SearXNG at ${address.url} could not be asked: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
         const read = new Map(
           found.pages.map((page) => {
@@ -186,7 +188,7 @@ export function createWebTools(
         );
         const parts = formatSearch(found.queries, address.url, read);
         const text = parts.join('\n\n');
-        if (found.queries.every((query) => 'error' in query)) return text;
+        if (found.queries.every((query) => 'error' in query)) throw new Refusal(text);
         const item = store.add('search', queries.join(' | '), text, { parts });
         return `${item.id}: ${queries.length === 1 ? 'one query' : `${queries.length} queries`}, language ${language}.\n\n${text}`;
       },
@@ -212,19 +214,23 @@ export function createWebTools(
           return !parsed || !/^https?:$/.test(parsed.protocol);
         });
         if (wrong !== undefined)
-          return `web_fetch reads http and https addresses. ${wrong} is not one.`;
+          throw new Refusal(`web_fetch reads http and https addresses. ${wrong} is not one.`);
         const wanted = [...new Set(urls.map((each) => each.trim()))];
         let pages;
         try {
           pages = await reader.read(wanted, mode, workspace, signal);
         } catch (error) {
           signal.throwIfAborted();
-          return `${wanted.join(', ')} could not be read: ${error instanceof Error ? error.message : String(error)}`;
+          throw new Refusal(
+            `${wanted.join(', ')} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
         const limit = Math.max(1_500, Math.floor(PAGE / pages.length));
-        return pages
+        let isRead = false;
+        const text = pages
           .map((page) => {
             const item = keep(page);
+            if (item) isRead = true;
             const { problem } = page;
             const text =
               item &&
@@ -236,6 +242,8 @@ export function createWebTools(
             );
           })
           .join('\n\n');
+        if (!isRead) throw new Refusal(text);
+        return text;
       },
     },
     {
@@ -251,11 +259,15 @@ export function createWebTools(
         const { id, queryIndex, offset, limit, find, findMode } = contentInput.parse(raw);
         let item = store.get(id);
         if (!item)
-          return `There is no stored answer ${id}. The pantry keeps the last ${KEPT} until its server stops.`;
+          throw new Refusal(
+            `There is no stored answer ${id}. The pantry keeps the last ${KEPT} until its server stops.`,
+          );
         if (queryIndex !== undefined) {
           const text = item.parts?.[queryIndex];
           if (text === undefined)
-            return `${id} has no query ${queryIndex}. ${item.parts ? `It holds ${item.parts.length}, counted from 0.` : 'Only a web_search answer has queries.'}`;
+            throw new Refusal(
+              `${id} has no query ${queryIndex}. ${item.parts ? `It holds ${item.parts.length}, counted from 0.` : 'Only a web_search answer has queries.'}`,
+            );
           item = { ...item, text };
         }
         return find === undefined
@@ -275,7 +287,9 @@ export function createWebTools(
 
       async invoke(raw) {
         const { quotes } = verifyInput.parse(raw);
-        return formatChecks(quotes, (id) => store.get(id));
+        const text = formatChecks(quotes, (id) => store.get(id));
+        if (!quotes.some(({ id }) => store.get(id))) throw new Refusal(text);
+        return text;
       },
     },
   ];

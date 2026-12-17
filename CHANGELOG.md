@@ -17,6 +17,37 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.45.0] - 2026-12-17
+
+### ✨ Added
+
+- Programs that bring their own tools or host can import `Refusal` from `ltcook-pantry/tools/tool`.
+
+### 🛠️ Changed
+
+- **Breaking:** 💥 A call that did not do what it was asked is marked with MCP's `isError`. That holds for every refusal, and for
+  every result of a `git_deliver_*` or `git_worktree_*` tool other than `success`. The texts stay the same, and a call in which
+  several names fail gives all reasons in place of the last one. In Claude Code, a hook of your own for these calls has to listen to
+  `PostToolUseFailure` in place of `PostToolUse`. A program that calls the overview tool itself gets a `Refusal` in place of a text
+  when the folder cannot be read.
+- The hint after a search has a small program of its own, so each search waits about 80 milliseconds for it in place of 165.
+- The server's log names the tool of an unexpected error and leaves out cancelled calls. A hook that fails says why on standard error,
+  which `claude --debug` shows.
+- Messages about a time limit name its seconds.
+- `code_trace` with `base` says when Git ran out of time or could not list the changed files. Before, it blamed the revision or left files
+  out without a word.
+
+### 🔥 Removed
+
+- **Breaking:** 💥 The status `pending` is gone from the results of the Deliver tools. No tool ever returned it. A program that names it
+  in its own types has to remove it.
+
+### 🐛 Fixed
+
+- The server reads files in WSL on Windows 10 again. Version 0.44.3 had switched to `\\wsl.localhost`, which Windows 10 does not know.
+- `code_trace` works when the user's Git settings turn on `submodule.recurse`. Before, Git refused its search as soon as the checkout
+  had a new file, and else searched the submodules too.
+
 ## [0.44.3] - 2026-12-17
 
 ### 🛠️ Changed

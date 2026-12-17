@@ -15,6 +15,7 @@ import { createWebReader, type ReaderOptions, type WebReader } from '../src/web/
 import { CONTAINER, createSearxng, IMAGE, PORT, webAvailable } from '../src/web/searxng.js';
 import { createWebTools } from '../src/web/tools.js';
 import { verifyQuote } from '../src/web/verify.js';
+import { answering } from './answering.js';
 
 const servers: { stop(force?: boolean): unknown }[] = [];
 const places: string[] = [];
@@ -67,7 +68,7 @@ function webTools(searxng: string, options: Partial<ReaderOptions> = {}) {
   return createWebTools(
     createSearxng({ run: noCommand, environment: { PANTRY_SEARXNG_URL: searxng } }),
     reader,
-  );
+  ).map(answering);
 }
 const context = { workspace: '/home/cook/pantry', signal };
 const install =
@@ -177,7 +178,7 @@ test('a start that fails says why and what to install', async () => {
     waitSeconds: 1,
   });
   expect(await silent.address('/home/cook', signal)).toEqual({
-    problem: `The container ${CONTAINER} runs, but SearXNG did not answer at ${local} within 1 s. \`podman logs ${CONTAINER}\` shows why.`,
+    problem: `The container ${CONTAINER} runs, but SearXNG did not answer at ${local} within 1 seconds. \`podman logs ${CONTAINER}\` shows why.`,
   });
 
   // > On Windows the container runs in the workspace's distribution, else in the default one.
@@ -1235,7 +1236,7 @@ test('public code is found on grep.app, and a file comes with the login of the G
   });
   const store = createWebStore();
   try {
-    const [search, read] = createPublicCodeTools(run, store, {});
+    const [search, read] = createPublicCodeTools(run, store, {}).map(answering);
     const reply = await search!.invoke({ query: 'stir(', repo: 'cook/soup' }, context);
     expect(reply).toStartWith('s1: stir(\n');
     expect(reply).toContain('stir(pot);');

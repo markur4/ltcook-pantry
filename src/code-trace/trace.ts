@@ -12,8 +12,10 @@ import {
   sameSources,
   type Source,
 } from '../code/sources.js';
+import { gitReason } from '../git/checkout.js';
 import { readGit } from '../git/read.js';
-import { hostPath, type Place, type Run } from '../place/run.js';
+import { Refusal } from '../tools/tool.js';
+import { hostPath, type Place, type Run, type RunResult } from '../place/run.js';
 import {
   aboutFile,
   aboutLines,
@@ -52,9 +54,6 @@ const WITH_LINKS = 4;
 /** How many steps apart two names may be. */
 const FARTHEST = 8;
 
-/** What the agent can correct. Its message is the answer. */
-class Refusal extends Error {}
-
 export class Tracer {
   private readonly reader = new CodeReader();
   private readonly similar: SimilarPlaces;
@@ -69,23 +68,16 @@ export class Tracer {
   }
 
   async answer(place: Place, asked: Question, signal: AbortSignal): Promise<string> {
-    try {
-      return await this.trace(place, asked, signal);
-    } catch (error) {
-      if (error instanceof Refusal) return error.message;
-      throw error;
-    }
-  }
-
-  private async trace(place: Place, asked: Question, signal: AbortSignal): Promise<string> {
     const options = { signal, timeoutSeconds: 60 };
     const folders = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'];
     const where = await readGit(this.run, place, folders, options);
     // > A missing folder fails just like a missing program.
     if (where.code === 127)
-      return existsSync(hostPath(place))
-        ? `Git was not found. ${where.searched}`
-        : `${place.directory} does not exist.`;
+      throw new Refusal(
+        existsSync(hostPath(place))
+          ? `Git was not found. ${where.searched}`
+          : `${place.directory} does not exist.`,
+      );
     const [root, shared] = where.stdout.trim().split('\n');
     // > Outside of a repository the folder is read as it is, as LTCook's search did.
     const top = where.code === 0 && root ? { ...place, directory: root } : place;
@@ -93,27 +85,26 @@ export class Tracer {
       readSources(this.run, top, signal, { loose: true }),
       asked.base === undefined ? new Set<string>() : this.changedSince(top, asked.base, signal),
     ]);
-    if ('problem' in read) return read.problem;
-    const missing = changed === undefined;
+    if ('problem' in read) throw new Refusal(read.problem);
     const { sources, places } = this.placesIn(`${place.distro ?? ''}\0${top.directory}`, read);
     const { allows, matching, holds } = filterOf(sources, asked);
     const view: View = {
       places,
       allows,
-      changed: withTests(sources, changed ?? new Set()),
+      changed: withTests(sources, typeof changed === 'string' ? new Set() : changed),
       steps: asked.steps ?? (asked.follow ? 2 : 1),
       follow: asked.follow ?? 'callers',
       limit: asked.limit ?? Infinity,
     };
 
     const { names = [], question, to } = asked;
-    const parts = missing
-      ? [
-          where.code === 0
-            ? `"${asked.base}" is no revision that this branch shares a commit with, so no file comes first.`
-            : 'Outside of Git nothing is known about changes, so no file comes first.',
-        ]
-      : [];
+    const parts: string[] = [];
+    if (typeof changed === 'string')
+      parts.push(
+        where.code === 0
+          ? `${changed}, so no file comes first.`
+          : 'Outside of Git nothing is known about changes, so no file comes first.',
+      );
     const whole = asked.code === 'whole';
     if (whole) {
       const ranked = this.similar.functions(sources, (file) => places.code(file));
@@ -273,21 +264,26 @@ export class Tracer {
     return [title, ...shown, hint].join('\n');
   }
 
-  /** The files that changed since a revision, also uncommitted ones. Nothing without the revision. */
+  /** The files that changed since a revision, also uncommitted ones. A text says why they are not known. */
   private async changedSince(
     place: Place,
     base: string,
     signal: AbortSignal,
-  ): Promise<Set<string> | undefined> {
+  ): Promise<Set<string> | string> {
     const git = (...args: string[]) =>
       readGit(this.run, place, args, { signal, timeoutSeconds: 60 });
+    const reason = (result: RunResult) => gitReason(result).replace(/\.$/, '');
     const start = await git('merge-base', '--end-of-options', base, 'HEAD');
-    if (start.code !== 0) return undefined;
-    const [changed, added] = await Promise.all([
+    if (start.timedOut) return reason(start);
+    if (start.code !== 0) return `"${base}" is no revision that this branch shares a commit with`;
+    const lists = await Promise.all([
       git('diff', '--name-only', '-z', start.stdout.trim()),
       git('ls-files', '--others', '--exclude-standard', '-z'),
     ]);
-    return new Set(`${changed.stdout}${added.stdout}`.split('\0').filter(Boolean));
+    const failed = lists.find(({ code, timedOut }) => timedOut || code !== 0);
+    if (failed) return `The files that changed since "${base}" are not known: ${reason(failed)}`;
+    const files = lists.flatMap(({ stdout }) => stdout.split('\0'));
+    return new Set(files.filter(Boolean));
   }
 }
 

@@ -12,13 +12,15 @@ import {
 } from 'node:fs';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { cleanKitchens, kitchen, withGit } from './kitchen.js';
+import { Refusal } from '../src/tools/tool.js';
+import { answering } from './answering.js';
 
 afterEach(cleanKitchens);
 
 function inspected() {
   const place = kitchen({ gh: false });
   const { git, write } = place;
-  const tool = createFileInspectTool({ run: place.run, node: Bun.which('node')! });
+  const tool = answering(createFileInspectTool({ run: place.run, node: Bun.which('node')! }));
   return {
     ...place,
     tool,
@@ -300,11 +302,10 @@ test('only branches without a common commit are said to have none', async () => 
   expect(await ask('main...pie')).toStartWith('main and pie have no commit in common.');
 
   const answer = (command: string, reply: Parameters<typeof withGit>[2]) =>
-    createFileInspectTool({ run: withGit(run, command, reply), node: Bun.which('node')! }).invoke(
-      { file: 'main...pie' },
-      { workspace: repo, signal: new AbortController().signal },
-    );
-  const late = { code: 1, stdout: '', stderr: '', timedOut: true };
+    answering(
+      createFileInspectTool({ run: withGit(run, command, reply), node: Bun.which('node')! }),
+    ).invoke({ file: 'main...pie' }, { workspace: repo, signal: new AbortController().signal });
+  const late = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
   expect(await answer('merge-base', () => Promise.resolve(late))).toBe(
     'Git did not answer within 30 seconds.',
   );
@@ -480,4 +481,57 @@ test('a line of any length, a changed line end and an odd name are told apart', 
   expect(answer).not.toContain('is complete');
   expect(await ask('HEAD -- odd\u0001?name.md')).toContain('- x\n1 + y');
   expect(git('status', '--porcelain')).toBe('');
+});
+
+test('a call is refused only when nothing of it could be read', async () => {
+  const { repo, run, write, git, cook } = kitchen();
+  cook('pie');
+  write('oven.ts', 'export const heat = 180;\n');
+  write('pie.md', '# Pie\n\nBake it.\n');
+  git('branch', '--quiet', 'bread', 'main~0');
+  const tool = createFileInspectTool({ run, node: Bun.which('node')! });
+  const isRefused = (input: object) =>
+    tool.invoke(input, { workspace: repo, signal: new AbortController().signal }).then(
+      () => false,
+      (error: unknown) => {
+        expect(error).toBeInstanceOf(Refusal);
+        return true;
+      },
+    );
+  const [gone, lost] = ['gone.md', 'lost.md:Soup'];
+  const question = 'how hot is the oven';
+  for (const input of [
+    ...[{ file: gone }, { file: [gone, lost] }, { file: [gone, lost], question }],
+    ...[{ file: 'gone..main' }, { file: ['gone..main', gone] }, { file: 'pie.md', paths: ['a'] }],
+  ])
+    expect([input, await isRefused(input)]).toEqual([input, true]);
+  for (const input of [
+    ...[{ file: 'oven.ts', match: 'cold' }, { file: 'main..bread' }, { file: [gone, 'oven.ts'] }],
+    ...[
+      { file: [gone, 'oven.ts'], question },
+      { file: [gone, 'oven.ts:heat'], question },
+    ],
+    ...[{ file: ['main..pie', gone] }, { file: ['gone..main', 'oven.ts'] }],
+    ...[{ file: 'oven.ts:cool' }, { file: 'pie.md', section: 'Salt' }, { file: 'pie.md:90-95' }],
+  ])
+    expect([input, await isRefused(input)]).toEqual([input, false]);
+});
+
+test('a folder that Git cannot read is refused', async () => {
+  const { repo, run, write } = kitchen();
+  write('oven.ts', 'export const heat = 180;\n');
+  const late = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 60 };
+  const tool = createFileInspectTool({
+    run: withGit(run, 'grep', () => Promise.resolve(late)),
+    node: Bun.which('node')!,
+  });
+  for (const more of [{}, { match: 'heat' }, { question: 'how hot is the oven' }]) {
+    const asked = tool.invoke(
+      { file: '.', ...more },
+      { workspace: repo, signal: new AbortController().signal },
+    );
+    const error = await asked.catch((problem: unknown) => problem);
+    expect(error).toBeInstanceOf(Refusal);
+    expect((error as Refusal).message).toContain('It did not finish within 60 seconds.');
+  }
 });

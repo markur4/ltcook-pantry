@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createRun, hostPath, locate } from '../src/place/run.js';
+import { createRun, hostPath, locate, wslShare } from '../src/place/run.js';
 
 const places: string[] = [];
 afterEach(() => {
@@ -93,6 +93,13 @@ test('reads a Windows drive that is named through WSL as the drive itself', () =
   expect(read('/mnt/cellar/menu')).toBe('\\\\wsl.localhost\\Fedora\\mnt\\cellar\\menu');
   expect(read('/srv/mnt/c/menu')).toBe('\\\\wsl.localhost\\Fedora\\srv\\mnt\\c\\menu');
   expect(read('/')).toBe('\\\\wsl.localhost\\Fedora');
+});
+
+test('names the share of WSL as this Windows knows it', () => {
+  expect(wslShare('win32', '10.0.19045')).toBe('\\\\wsl$');
+  expect(wslShare('win32', '10.0.21354')).toBe('\\\\wsl.localhost');
+  expect(wslShare('win32', '10.0.26100')).toBe('\\\\wsl.localhost');
+  expect(wslShare('linux', '6.6.87.2-microsoft-standard-WSL2')).toBe('\\\\wsl.localhost');
 });
 
 test('keeps the inherited PATH when no lookup is wanted', async () => {

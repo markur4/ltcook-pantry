@@ -16,9 +16,12 @@ import {
 } from './input.js';
 import { estimateCharacters } from './inspect/token-estimation.js';
 import { withShared, type Call } from './parts.js';
-import { Refusal } from './source.js';
+import { Refusal, reasonOf } from '../tools/tool.js';
 
-/** A file that cannot be read says so in its place, and the others are still answered. */
+/**
+ * A file that cannot be read says so in its place, and the others are still answered. Only when none
+ * can be read is the whole call refused.
+ */
 export async function exploreAll(
   explorer: Explorer,
   entries: readonly Entry[],
@@ -28,10 +31,11 @@ export async function exploreAll(
   if (shared.cursor !== undefined)
     throw new Refusal('A cursor belongs to one file. Name only that one, and repeat its inputs.');
   const headOf = ({ file }: Input) => `=== ${file}\n`;
+  const refused = new Set<Input>();
   const read = async (request: Input, share?: number) => {
     const answer = await explorer.explore(request, call, share).catch((error: unknown) => {
-      if (error instanceof Refusal) return error.message;
-      throw error;
+      refused.add(request);
+      return reasonOf(error);
     });
     const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
     return headOf(request) + text.trimEnd();
@@ -50,6 +54,7 @@ export async function exploreAll(
     answers[at] = await read(request, Math.max(LEAST_TOKENS, tokens));
     share.used = answers[at]!.length;
   }
+  if (refused.size === requests.length) throw new Refusal(answers.join('\n\n'));
   return answers.join('\n\n');
 }
 
@@ -79,26 +84,35 @@ export async function answer(
   const tokens = request.maxOutputTokens ?? (entries.length > 1 ? PART_TOKENS : CODE_TOKENS);
   const maxOutputTokens = Math.ceil(own.length > 0 && open.length > 0 ? tokens / 2 : tokens);
   const answers: string[] = [];
+  let isAnswered = own.length > 0;
   if (own.length > 0)
-    answers.push(await exploreAll(explorer, own, { ...request, maxOutputTokens }, call));
+    answers.push(
+      await exploreAll(explorer, own, { ...request, maxOutputTokens }, call).catch(
+        (error: unknown) => {
+          isAnswered = false;
+          return reasonOf(error);
+        },
+      ),
+    );
   const sources: Searched[] = [];
   let others = 0;
   for (const { file } of open)
     try {
       const found = await explorer.sourcesOf(file, request.paths, call);
+      isAnswered = true;
       sources.push(...found.written);
       others += found.others;
       if ('overview' in found) answers.push(found.overview);
       else if (found.written.length === 0)
         answers.push(`${file} has no text to search${request.paths ? ' in these paths' : ''}.`);
     } catch (error) {
-      if (!(error instanceof Refusal)) throw error;
-      answers.push(error.message);
+      answers.push(reasonOf(error));
     }
   if (sources.length > 0)
     answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
   else if (open.length === 0)
     answers.push('Every file names its own part, so the question was not used.');
   if (others > 0) answers.push(notSearched(others));
+  if (!isAnswered) throw new Refusal(answers.join('\n\n'));
   return answers.join('\n\n');
 }

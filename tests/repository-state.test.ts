@@ -94,7 +94,7 @@ test('says that a checkout is outdated, also when the new commits cannot be fetc
     { commandLine: place.run.commandLine },
   );
   const advice =
-    'The newest commits of origin/main could not be fetched in time. Run `git fetch` before you rely on this checkout.';
+    'The newest commits of origin/main could not be fetched. Run `git fetch` before you rely on this checkout.';
   expect((await stateOf(place, { run })).slice(0, 2)).toEqual([
     'main is behind origin/main.',
     advice,

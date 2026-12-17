@@ -2,6 +2,30 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## The hint from the background, 2026-12-17
+
+**A hint that arrives from the background comes too late. No agent followed it when it would have helped, so the agent keeps waiting
+for the hook after a search.**
+
+The question was whether the hook after a search can run in the background (`"async": true`), so that no search waits for it. Three
+copies of the plugin differed only in `hooks.json`: the hint as it is, the hint from the background, and no hint. Each session began
+with one search for three names, as its prompt said. The table counts the sessions whose next call was `code_trace`.
+
+| Question | Waiting hint | From the background | No hint |
+| --- | --- | --- | --- |
+| Explain how `readGit`, `gitReason` and `hostPath` are used together | 11 of 11 | 0 of 11 | 0 of 6 |
+| Explain how `sourcesOf`, `partsFor` and `shareRoom` work together | 2 of 6 | 0 of 6 | 0 of 6 |
+| Say where three functions are called | 3 of 5 | 5 of 5 | Not run |
+
+The hint reached every session that had one. From the background, it came after the search had been answered, and so after the agent had begun
+to choose its next call. The third question asks for callers, for which agents may choose `code_trace` without a hint. No session
+without one shows that.
+
+- **Setup:** Claude Haiku 5.5 in Claude Code 2.1.346 inside WSL, 56 sessions, a fresh clone of this repository and a draft of
+  version 0.45.0. All sessions together cost less than half a dollar.
+- **Limits:** One model, one repository and three questions. An earlier test had found that a background note reaches the agent in
+  the same turn. That is true, but it says nothing about the next step.
+
 ## Tests that run a function, 2026-12-17
 
 **Since version 0.42.0, `code_trace` names a test that really runs the function for 70 % of the tested functions of one code base and 88 % of another,

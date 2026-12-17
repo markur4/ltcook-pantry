@@ -3,7 +3,7 @@ import * as z from 'zod';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { locate, type Run } from '../place/run.js';
 import { repositoryState } from '../repository/state.js';
-import type { Tool } from '../tools/tool.js';
+import { Refusal, type Tool } from '../tools/tool.js';
 import { documentLines } from './docs.js';
 import {
   type Overview,
@@ -82,7 +82,7 @@ export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = pr
           ? repositoryState({ run, place, signal, here }).catch(() => undefined)
           : undefined,
       ]);
-      if (!overview) return `${place.directory} is no folder that can be read.`;
+      if (!overview) throw new Refusal(`${place.directory} is no folder that can be read.`);
       const { text, shortened } = overviewText(overview, { filter, budget: BUDGET });
       const off = named ? [] : [...skip].filter((part) => part !== 'state');
       const unknown = named ? [] : switched.unknown;

@@ -21,7 +21,7 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs"],
             "timeout": 5
           }
         ]
@@ -33,42 +33,42 @@
             "type": "command",
             "if": "Bash(grep *)",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs"],
             "timeout": 5
           },
           {
             "type": "command",
             "if": "Bash(rg *)",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs"],
             "timeout": 5
           },
           {
             "type": "command",
             "if": "Bash(git grep *)",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs"],
             "timeout": 5
           },
           {
             "type": "command",
             "if": "Bash(wc *)",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs"],
             "timeout": 5
           },
           {
             "type": "command",
             "if": "Bash(wsl *)",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs"],
             "timeout": 5
           },
           {
             "type": "command",
             "if": "Bash(wsl.exe *)",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs", "search-hint"],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/server/search-hint.mjs"],
             "timeout": 5
           }
         ]

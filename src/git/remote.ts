@@ -3,7 +3,7 @@ import * as z from 'zod';
 import { type Checkout } from './checkout.js';
 import { stop } from './turns.js';
 import { GitHub } from './github.js';
-import { excerpt, type RunResult } from '../place/run.js';
+import { excerpt, inItsTime, type RunResult } from '../place/run.js';
 
 /** The caller's choice to use the GitHub CLI's login, as a tool input. */
 export const via = z.enum(['gh']).optional();
@@ -43,7 +43,7 @@ export function unreachable({ remote, advice }: Route, result: RunResult) {
   return {
     code: result.timedOut ? 'REMOTE_NO_ANSWER' : code,
     message: [
-      result.timedOut ? `${remote} did not answer in time.` : excerpt(result),
+      result.timedOut ? `${remote} did not answer ${inItsTime(result)}.` : excerpt(result),
       ...(advice && (result.timedOut || keyFailed) ? [advice] : []),
     ].join('\n'),
   };

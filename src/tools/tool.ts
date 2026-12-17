@@ -5,6 +5,23 @@ export interface ToolContext {
   signal: AbortSignal;
 }
 
+/**
+ * A call that a tool cannot carry out, for a reason that the agent can act on. The agent reads its
+ * message, and a transport marks it as an error. An answer such as "not found" is no refusal.
+ */
+export class Refusal extends Error {
+  /** @param answer What the agent reads. An object reaches it as JSON. */
+  constructor(readonly answer: object | string) {
+    super(typeof answer === 'string' ? answer : JSON.stringify(answer));
+  }
+}
+
+/** What an agent reads about a part that was refused, beside the parts with an answer. */
+export function reasonOf(error: unknown): string {
+  if (error instanceof Refusal) return error.message;
+  throw error;
+}
+
 /** A harness-neutral tool. Transports such as MCP only translate it. */
 export interface Tool {
   name: string;
@@ -14,6 +31,8 @@ export interface Tool {
   readOnly: boolean;
   /** Whether the model sees the description from the start, where a harness would hide it. */
   alwaysVisible?: boolean;
-  /** Text reaches the agent as it is. An object reaches it as JSON. */
+  /** Text reaches the agent as it is. An object reaches it as JSON. Throws a `Refusal`. */
   invoke(input: unknown, context: ToolContext): Promise<object | string>;
+  /** Whether an answer says that the call did not reach its goal, for a tool that returns such answers. */
+  hasFailed?(answer: object | string): boolean;
 }

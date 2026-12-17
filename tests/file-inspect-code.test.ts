@@ -6,12 +6,13 @@ import { outlineOf } from '../src/code/outline.js';
 import { readHint } from '../src/files/hint.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
+import { answering } from './answering.js';
 
 afterEach(cleanKitchens);
 
 function inspected() {
   const place = kitchen({ gh: false });
-  const tool = createFileInspectTool({ run: place.run, node: Bun.which('node')! });
+  const tool = answering(createFileInspectTool({ run: place.run, node: Bun.which('node')! }));
   return {
     ...place,
     tool,
@@ -647,7 +648,7 @@ test('every export of a file is listed, also a default one and one with another 
 test('the file may have the names that other tools give it', async () => {
   const { write, repo } = inspected();
   write('src/oven.ts', oven);
-  const tool = createFileInspectTool({ node: Bun.which('node')! });
+  const tool = answering(createFileInspectTool({ node: Bun.which('node')! }));
   const at = { workspace: repo, signal: new AbortController().signal };
   for (const name of ['file', 'file_path', 'path'])
     expect(await tool.invoke({ [name]: 'src/oven.ts', names: ['cook'] }, at)).toBe(

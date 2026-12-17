@@ -1,6 +1,6 @@
 /** Reads the text files of a repository, and keeps the structure of those that were parsed. */
 import { readGit } from '../git/read.js';
-import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
+import { excerpt, inItsTime, type Place, type Run, type RunResult } from '../place/run.js';
 import { languageOf, readCode, type Code } from './code.js';
 
 /** A text file, relative to the folder that was read. */
@@ -56,13 +56,15 @@ export async function readSources(
     };
   const sources = sourcesOf(result.stdout);
   if (listed.timedOut)
-    return { problem: `Git could not list the new files of ${place.directory}.` };
+    return { problem: `Git could not list the new files of ${place.directory}. ${said(listed)}` };
   const added = listed.code === 0 ? listed.stdout.split('\0').filter(Boolean) : [];
   if (added.length === 0) return sources;
   const exact = added.map((file) => `:(literal)${file}`);
   const untracked = await read(['--untracked'], added.length > MOST_NEW_FILES ? paths : exact);
   if (untracked.code > 1 || untracked.timedOut)
-    return { problem: `Git could not read the new files of ${place.directory}.` };
+    return {
+      problem: `Git could not read the new files of ${place.directory}. ${said(untracked)}`.trim(),
+    };
   const known = new Set(sources.map(({ file }) => file));
   return [...sources, ...sourcesOf(untracked.stdout).filter(({ file }) => !known.has(file))].sort(
     (a, b) => (a.file < b.file ? -1 : 1),
@@ -70,8 +72,10 @@ export async function readSources(
 }
 
 /** Git's own reason. Its output is source code and no reason. */
-const said = ({ stderr, timedOut }: RunResult) =>
-  timedOut ? 'It did not finish in time.' : excerpt({ stdout: '', stderr });
+const said = (result: RunResult) =>
+  result.timedOut
+    ? `It did not finish ${inItsTime(result)}.`
+    : excerpt({ stdout: '', stderr: result.stderr });
 
 /** Reads `git grep -z --heading`: a line with the file, then `<number>\0<text>` for each line. */
 function sourcesOf(output: string): Source[] {

@@ -4,13 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createFileInspectTool } from '../src/files/tool.js';
+import { answering } from './answering.js';
 
 const places: string[] = [];
 afterEach(() => {
   for (const place of places.splice(0)) rmSync(place, { recursive: true, force: true });
 });
 
-const tool = createFileInspectTool({ node: Bun.which('node')! });
+const tool = answering(createFileInspectTool({ node: Bun.which('node')! }));
 
 function place(): string {
   const directory = mkdtempSync(path.join(tmpdir(), 'pantry-'));

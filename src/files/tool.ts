@@ -1,7 +1,6 @@
 /** The `file_inspect` tool: its description, and which reader answers a call. */
 import * as z from 'zod';
 import { createRun, locate, type Run } from '../place/run.js';
-import type { Tool } from '../tools/tool.js';
 import { BinaryFiles } from './binary-files.js';
 import { FolderReader } from './code.js';
 import { Explorer } from './explorer.js';
@@ -12,7 +11,7 @@ import { packagedProgram } from './program.js';
 import { Queue } from './queue.js';
 import { GitReader } from './revision.js';
 import { answer, exploreAll } from './several-files.js';
-import { Refusal } from './source.js';
+import { Refusal, reasonOf, type Tool } from '../tools/tool.js';
 import { OPENED, TextFiles, WHOLE } from './text-files.js';
 
 /** The options are for tests: `seconds` shortens the time that the parser may take. */
@@ -68,7 +67,7 @@ export function createFileInspectTool({
 
     async invoke(raw, { workspace, signal }) {
       const { file, question, checkout, ...request } = input.parse(withFile(raw));
-      if (queue.isFull) return 'file_inspect is busy with other files. Try again.';
+      if (queue.isFull) throw new Refusal('file_inspect is busy with other files. Try again.');
       await queue.whenFree(signal);
       try {
         const session = locate(workspace);
@@ -80,8 +79,8 @@ export function createFileInspectTool({
         const found = await Promise.all(
           named.map((each) =>
             entriesOf(each, call).catch((error: unknown) => {
-              if (named.length === 1 || !(error instanceof Refusal)) throw error;
-              problems.push(`=== ${each}\n${error.message}`);
+              if (named.length === 1) throw error;
+              problems.push(`=== ${each}\n${reasonOf(error)}`);
               return [];
             }),
           ),
@@ -107,11 +106,12 @@ export function createFileInspectTool({
             : exploreAll(explorer, entries, request, call);
         };
         if (problems.length === 0) return await known();
-        const others = entries.length + comparisons.length > 0 ? [await known()] : [];
-        return [...problems, ...others].join('\n\n');
-      } catch (error) {
-        if (error instanceof Refusal) return error.message;
-        throw error;
+        if (found.every((each) => Array.isArray(each) && each.length === 0))
+          throw new Refusal(problems.join('\n\n'));
+        const others = await known().catch((error: unknown) => {
+          throw new Refusal([...problems, reasonOf(error)].join('\n\n'));
+        });
+        return [...problems, others].join('\n\n');
       } finally {
         queue.release();
       }

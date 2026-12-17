@@ -1,6 +1,6 @@
 {
   "name": "ltcook-pantry",
-  "version": "0.44.3",
+  "version": "0.45.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,8 @@
     "./deliver/engine": "./src/deliver/engine.ts",
     "./deliver/seam": "./src/deliver/seam.ts",
     "./overview/tool": "./src/overview/tool.ts",
-    "./place/run": "./src/place/run.ts"
+    "./place/run": "./src/place/run.ts",
+    "./tools/tool": "./src/tools/tool.ts"
   },
   "scripts": {
     "check": "prettier --check . && tsc --noEmit",

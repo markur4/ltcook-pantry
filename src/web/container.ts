@@ -88,7 +88,7 @@ export function createLocalService({
         await sleep(500, undefined, { signal });
       } while (Date.now() < until);
       return {
-        problem: `The container ${container} runs${where}, but ${title} did not answer at ${local} within ${waitSeconds} s. \`${engine} logs ${container}\` shows why.`,
+        problem: `The container ${container} runs${where}, but ${title} did not answer at ${local} within ${waitSeconds} seconds. \`${engine} logs ${container}\` shows why.`,
       };
     }
     return { problem: `Neither podman nor docker was found${where}. Install podman, ${instead}` };

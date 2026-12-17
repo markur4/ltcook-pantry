@@ -3,10 +3,8 @@ import { isUtf8 } from 'node:buffer';
 import { constants } from 'node:fs';
 import { lstat, open, stat } from 'node:fs/promises';
 import { checksum, sizeText } from './binary/converted.js';
+import { Refusal } from '../tools/tool.js';
 import type { InspectFormat } from './inspect/adapters.js';
-
-/** Something that the agent can correct. Its message is the answer. */
-export class Refusal extends Error {}
 
 export const MEGABYTE = 1024 * 1024;
 

@@ -6,7 +6,8 @@ import { checkCodeInputs, CODE_TOKENS, isSearch, roomFor, type Input } from './i
 import { estimateCharacters } from './inspect/token-estimation.js';
 import { isArchive, kindOf, placeOf, sourceOf, type Call } from './parts.js';
 import type { Searched } from './search.js';
-import { DiskFile, MEGABYTE, Refusal } from './source.js';
+import { Refusal } from '../tools/tool.js';
+import { DiskFile, MEGABYTE } from './source.js';
 import type { TextFiles } from './text-files.js';
 
 /** A question ranks every part of a file, which takes longer than reading it. */

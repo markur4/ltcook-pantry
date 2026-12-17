@@ -97,7 +97,7 @@ async function distances(checkout: Checkout): Promise<string[]> {
     known.push(`${remote} could not be asked, so this is as of the last fetch.`);
   if (known.length && Array.isArray(outdated) && outdated.length)
     known.push(
-      `The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(' and ')} could not be fetched in time. Run \`git fetch\` before you rely on this checkout.`,
+      `The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(' and ')} could not be fetched. Run \`git fetch\` before you rely on this checkout.`,
     );
   return known;
 }

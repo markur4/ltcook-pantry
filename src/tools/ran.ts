@@ -1,7 +1,7 @@
 /** Reads which commands a line of shell runs and in which folder, also inside WSL from Windows. */
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { locate, windowsDrive } from '../place/run.js';
+import { locate, windowsDrive, wslShare } from '../place/run.js';
 
 export interface Word {
   text: string;
@@ -55,7 +55,7 @@ export function whatRan(
   const distro = calls[0]!.distro ?? home;
   if (!distro) return { cwd, commands: [] };
   return {
-    cwd: home === distro ? cwd : `\\\\wsl.localhost\\${distro}\\`,
+    cwd: home === distro ? cwd : `${wslShare()}\\${distro}\\`,
     commands: calls
       .filter((call) => (call.distro ?? home) === distro)
       .flatMap((call) =>

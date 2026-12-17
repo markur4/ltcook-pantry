@@ -17,6 +17,79 @@ everything reusable follows a standard that other harnesses read too.
 3. [Architecture](#architecture)
 4. [The Deliver seam](#the-deliver-seam)
 5. [Design decisions](#design-decisions)
+   - [Deliver and Git](#deliver-and-git)
+     - [Write a small Deliver engine instead of moving LTCook's](#write-a-small-deliver-engine-instead-of-moving-ltcooks)
+     - [Keep all five Deliver tools](#keep-all-five-deliver-tools)
+     - [Show any pull request in the status](#show-any-pull-request-in-the-status)
+     - [Read and write pull request comments](#read-and-write-pull-request-comments)
+     - [Keep delivering when the SSH key or the signer does not answer](#keep-delivering-when-the-ssh-key-or-the-signer-does-not-answer)
+     - [Pass on why Git or GitHub failed](#pass-on-why-git-or-github-failed)
+     - [Read Git without starting programs from its settings](#read-git-without-starting-programs-from-its-settings)
+     - [Keep general Git code apart from Deliver](#keep-general-git-code-apart-from-deliver)
+     - [Start the names of Git tools with `git_`](#start-the-names-of-git-tools-with-git_)
+     - [Let Claude Code's permission prompts approve deliveries](#let-claude-codes-permission-prompts-approve-deliveries)
+   - [Worktrees](#worktrees)
+     - [Create and remove worktrees with two tools](#create-and-remove-worktrees-with-two-tools)
+   - [Starting programs](#starting-programs)
+     - [Run Git where the repository lives](#run-git-where-the-repository-lives)
+     - [Keep one helper running inside WSL](#keep-one-helper-running-inside-wsl)
+     - [Use the interactive shell's PATH for every command](#use-the-interactive-shells-path-for-every-command)
+     - [Never start a program from the opened repository](#never-start-a-program-from-the-opened-repository)
+   - [The overview and the dev routines](#the-overview-and-the-dev-routines)
+     - [Show the repository and its environment in one overview](#show-the-repository-and-its-environment-in-one-overview)
+     - [Show the repository's dev routines unasked](#show-the-repositorys-dev-routines-unasked)
+     - [Show the state of the repository at session start](#show-the-state-of-the-repository-at-session-start)
+     - [List the root's dev routines in a subfolder too](#list-the-roots-dev-routines-in-a-subfolder-too)
+     - [Start dev routines with the shell, not with a tool](#start-dev-routines-with-the-shell-not-with-a-tool)
+     - [Call them dev routines](#call-them-dev-routines)
+     - [Format `just --list` and parse no justfile](#format-just---list-and-parse-no-justfile)
+   - [Tracing code with `code_trace`](#tracing-code-with-code_trace)
+     - [Leave the file outline and Locate to Claude Code's own search](#leave-the-file-outline-and-locate-to-claude-codes-own-search)
+     - [Leave Trace to Claude Code's own search](#leave-trace-to-claude-codes-own-search)
+     - [Trace a name with one tool, and list code in `file_inspect`](#trace-a-name-with-one-tool-and-list-code-in-file_inspect)
+     - [Answer a question with a short choice of functions](#answer-a-question-with-a-short-choice-of-functions)
+     - [Index with four workers, or on a graphics card](#index-with-four-workers-or-on-a-graphics-card)
+     - [Return whole code for parts that an agent chose](#return-whole-code-for-parts-that-an-agent-chose)
+     - [List every place of a name, sorted by what it is there](#list-every-place-of-a-name-sorted-by-what-it-is-there)
+     - [Name the tests of callers with the way to them](#name-the-tests-of-callers-with-the-way-to-them)
+     - [Keep what a trace found until a file changes](#keep-what-a-trace-found-until-a-file-changes)
+   - [Opening files with `file_inspect`](#opening-files-with-file_inspect)
+     - [Explore structured files with LTCook's file explorer](#explore-structured-files-with-ltcooks-file-explorer)
+     - [List everything that a folder declares](#list-everything-that-a-folder-declares)
+     - [Make `file_inspect` the first look at a file](#make-file_inspect-the-first-look-at-a-file)
+     - [Search and read several files with one call of `file_inspect`](#search-and-read-several-files-with-one-call-of-file_inspect)
+     - [Show what changed in Git with `file_inspect`](#show-what-changed-in-git-with-file_inspect)
+     - [Read binary files with `file_inspect`](#read-binary-files-with-file_inspect)
+   - [The web](#the-web)
+     - [Search the web through a SearXNG container that the server starts](#search-the-web-through-a-searxng-container-that-the-server-starts)
+     - [Use LTCook's web code in place of a rewrite](#use-ltcooks-web-code-in-place-of-a-rewrite)
+     - [Read pages that need JavaScript with Lightpanda](#read-pages-that-need-javascript-with-lightpanda)
+     - [Return the whole page when the reader drops a part](#return-the-whole-page-when-the-reader-drops-a-part)
+     - [Put a long menu behind the text](#put-a-long-menu-behind-the-text)
+     - [End the web program when a page holds it up](#end-the-web-program-when-a-page-holds-it-up)
+     - [Answer research questions with a subagent that checks its quotes](#answer-research-questions-with-a-subagent-that-checks-its-quotes)
+   - [Harnesses and the plugin](#harnesses-and-the-plugin)
+     - [Tell the model when a tool beats the built-in route](#tell-the-model-when-a-tool-beats-the-built-in-route)
+     - [Mark a call that did not do its work as an error](#mark-a-call-that-did-not-do-its-work-as-an-error)
+     - [Let each harness install the pantry with its own command](#let-each-harness-install-the-pantry-with-its-own-command)
+     - [Keep the plugin in a subdirectory](#keep-the-plugin-in-a-subdirectory)
+     - [Build the license notices with the server](#build-the-license-notices-with-the-server)
+     - [Work in the folder that Codex names](#work-in-the-folder-that-codex-names)
+     - [Check the plugin in a real Codex, without a model](#check-the-plugin-in-a-real-codex-without-a-model)
+     - [Measure components with `claude plugin eval`](#measure-components-with-claude-plugin-eval)
+     - [Count tool choices in session logs](#count-tool-choices-in-session-logs)
+     - [Shorten long shell output with a hook](#shorten-long-shell-output-with-a-hook)
+   - [Methods and documents](#methods-and-documents)
+     - [Own the text of the three methods](#own-the-text-of-the-three-methods)
+     - [Let a Goal run without approvals](#let-a-goal-run-without-approvals)
+     - [Define the work terms in one glossary](#define-the-work-terms-in-one-glossary)
+     - [Name the whole work, and size the Passes in it](#name-the-whole-work-and-size-the-passes-in-it)
+     - [List every lost feature before a port](#list-every-lost-feature-before-a-port)
+     - [Name code in every Task, and show only core patterns](#name-code-in-every-task-and-show-only-core-patterns)
+     - [Follow buildben's documentation structure](#follow-buildbens-documentation-structure)
+     - [Adopt buildben's conventions for checks, changelog and backlog](#adopt-buildbens-conventions-for-checks-changelog-and-backlog)
+     - [Keep every lasting decision in the Design](#keep-every-lasting-decision-in-the-design)
+     - [Leave Instruction Audit out](#leave-instruction-audit-out)
 6. [Open questions](#open-questions)
 
 ## Intent
@@ -77,20 +150,11 @@ place in the pantry are in the
 
 ## Design decisions
 
-### Leave Instruction Audit out
+The decisions are grouped by what they are about, and not by their date.
 
-- **Context:** Instruction Audit was proposed as the first tool because Claude
-  Code appeared to have no equivalent.
-- **Finding:** Claude Code has `/doctor prompt-audit`. It reports contradicting
-  files, missing paths and commands, and outdated prompting across `CLAUDE.md`,
-  `AGENTS.md`, rules, skills, commands and subagents, then proposes edits.
-  [Documentation](https://code.claude.com/docs/en/memory#audit-your-instruction-files)
-- **Decision:** Leave it out under requirement 2.
-- **Trade-off:** The built-in audit relies on the model and serves Claude Code
-  only. LTCook's version verifies each quoted line against the file. Reconsider it
-  if the built-in audit proves unreliable or another harness needs one.
+### Deliver and Git
 
-### Write a small Deliver engine instead of moving LTCook's
+#### Write a small Deliver engine instead of moving LTCook's
 
 - **Decision:** Five actions in about 1,000 lines, and later a sixth for
   [comments](#read-and-write-pull-request-comments). LTCook's engine, with about
@@ -106,7 +170,7 @@ place in the pantry are in the
   "verified" means. Failed checks are shown by `status` but do not block a merge,
   unless GitHub's branch protection does.
 
-### Keep all five Deliver tools
+#### Keep all five Deliver tools
 
 - **Context:** In LTCook's pilot, Deliver was as correct as plain Git and cost more.
   [Issue 9](https://github.com/markur4/ltcook-pantry/issues/9) therefore asked for ten
@@ -142,7 +206,7 @@ place in the pantry are in the
   [comments](#read-and-write-pull-request-comments). For comments on issues, `gh` is
   enough.
 
-### Show any pull request in the status
+#### Show any pull request in the status
 
 - **Context:** In real sessions, agents chose `git_deliver_status` in 3 of 40 cases. In the
   other cases they ran `gh pr view` or `gh pr checks`. The session logs show why: 63 of 66
@@ -168,7 +232,7 @@ place in the pantry are in the
   [Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) stays open until
   `just tool-choice` has counted sessions with this version.
 
-### Read and write pull request comments
+#### Read and write pull request comments
 
 - **Context:** The trial above noted twice that `git_deliver_status` did not show
   comments. In six days of session logs, agents then read comments or reviews by hand in
@@ -197,7 +261,113 @@ place in the pantry are in the
   that is new. When a person edits a named comment on GitHub, it still counts as the
   pantry's, and the next call replaces the edit.
 
-### Create and remove worktrees with two tools
+#### Keep delivering when the SSH key or the signer does not answer
+
+- **Context:** A key agent such as 1Password can wait for an approval on a desktop
+  that nobody watches. A push then failed after 60 s with an empty message, and a
+  commit could not say whether the signer or a hook was waiting
+  ([issue 30](https://github.com/markur4/ltcook-pantry/issues/30)).
+- **Decision:** The message names what is waiting. The caller can then pass
+  `via: "gh"` to push with the GitHub CLI's login, or `unsigned: true` to commit
+  without a signature. Deliver never chooses either after a timeout or a refusal,
+  because silence can be a person's answer too. Both inputs are visible in a
+  permission prompt.
+- **A broken signer is different:** Git can report that the signer is missing, stopped or
+  unreachable. No person was asked then, so `git_deliver_commit` commits without a
+  signature and the result names the failure. Any other signing error stops the commit.
+- **Pull requests:** `pr` and `merge` need the GitHub CLI's login anyway, so their
+  Git commands use it as well, and an SSH key is not involved.
+- **One command only:** The login is passed as options of a single Git command, which
+  replace the remote's own address for that command. The remote's address and Git's
+  login settings stay as they are. Like any push, it records the branch's upstream.
+- **Who is waiting:** Each commit writes Git's trace to a temporary folder. After a
+  timeout, the trace names the program that had started and not ended.
+- **Alternatives:** A separate push tool, which would repeat every rule of `push`.
+  Switching by itself, which issue 30 rules out. Changing the remote to HTTPS,
+  which changes the user's setup.
+- **Trade-off:** A remote outside GitHub has no second route. A local merge has no
+  `unsigned` input, so plain Git finishes it when the signer does not answer.
+
+#### Pass on why Git or GitHub failed
+
+- **Context:** Deliver once answered most failures of Git and GitHub with only `UNEXPECTED_ERROR`, because
+  Git errors can contain credentials. Other tools guessed, and said "no commit in common" when Git only
+  ran out of time ([issue 115](https://github.com/markur4/ltcook-pantry/issues/115)).
+- **Decision:** The engine throws a `DeliverFailure` for a failure that it expects, with a code and the
+  words of Git or GitHub. `excerpt` removes credentials from them, as it already did for the worktree tools. Only
+  an error that nobody expected stays in the log.
+- **The seam chooses the status:** After an approved change, an expected failure is `unknown` and not `failure`,
+  because the engine does not know at that point whether the change took effect.
+- **One message, one cause:** A message names a cause only when that cause was tested. Everything else keeps Git's own words.
+- **Refusal kept:** `git_deliver_commit` still refuses while other files are staged. The commit could leave them out, but
+  staged files of somebody else in the same checkout are a sign that the agent should look first.
+
+#### Read Git without starting programs from its settings
+
+- **Context:** Git starts the program in `core.fsmonitor` when it looks for changed files. Cloning does not copy such a setting,
+  but an unpacked archive with a `.git` folder can bring one. Tools that only read are marked so, and a harness may run them without
+  asking ([issue 120](https://github.com/markur4/ltcook-pantry/issues/120)).
+- **Decision:** `readGit` in `src/git/read.ts` makes every call that only reads. It fixes the settings that could start a program, write, or change
+  the output. Commands that change something keep the user's settings, because hooks and signing belong to them.
+- **Submodules stay out:** With `submodule.recurse` in the user's settings, Git refused the search of `code_trace` as soon as the
+  checkout had a new file, and else searched the submodules too. The setting is now fixed, so a search covers the files
+  that `git ls-files` lists. A submodule is searched when `checkout` names it.
+- **Cost:** A very large repository that uses `fsmonitor` for speed is read more slowly.
+- **What can still start a program:** The state of a repository asks its remote, so Git may run the SSH command or the credential helper that
+  the settings name. Git also runs the `clean` filter of a changed file when the settings define one. In a partial clone, Git fetches an
+  object that is missing, and the settings name the programs for that too. There is no single option against all of this.
+
+#### Keep general Git code apart from Deliver
+
+- **Context:** Four folders took their Git code from `src/deliver/`
+  ([issue 121](https://github.com/markur4/ltcook-pantry/issues/121)).
+- **Decision:** `src/git/` holds what every tool needs, and `src/deliver/` keeps the contract, the engine and the comments. `src/git/` takes
+  the types of results from the contract in `src/deliver/seam.ts`, because other programs import them from there.
+- **A late answer is no answer:** A lookup that runs out of time throws and is never "not found"
+  ([issue 129](https://github.com/markur4/ltcook-pantry/issues/129)). Whoever looks after a change has to say that something may be left.
+
+#### Start the names of Git tools with `git_`
+
+- **Context:** A harness often shows a model only the names of the tools until it loads
+  them. The name `deliver_commit` did not say that the tool works on Git.
+- **Decision:** The Deliver tools are called `git_deliver_<action>` and the worktree tools
+  `git_worktree_<action>`. The old names are gone, without an alias. The words Deliver and
+  worktree stay the names of the two families, and the `worktree-hook` command keeps its
+  name, because it stands in people's settings.
+- **Alternative:** `git_commit` and `git_merge` without `deliver`. They are shorter, but
+  they read like the plain Git commands, while these tools keep stricter rules.
+- **Consequence:** An allow rule for `git_*` would also cover merging and removing a
+  worktree. Name a family or a single tool in such a rule.
+- **Limit:** No eval has measured whether models choose the tools more often by the new
+  names.
+
+#### Let Claude Code's permission prompts approve deliveries
+
+- **Decision:** In Claude Code, its own permission system decides whether a
+  Deliver tool may run. The pantry builds no approval system for it.
+- **Consequence: one tool per action.** Claude Code grants permission per MCP
+  tool, and an allow rule cannot name a parameter. With a single `deliver` tool,
+  allowing `status` would also allow `push`.
+  [Documentation](https://code.claude.com/docs/en/permissions#mcp)
+- **Consequence: one visible effect per action.** Claude Code asks before the
+  call and cannot prompt again halfway. Committing, pushing, opening a PR and
+  merging are therefore separate actions.
+- **No prompts of its own.** Deliver never marks a tool to always ask. Whether a
+  merge may proceed is up to the user's agent instructions and permission rules,
+  so an approved plan can be delivered without further questions.
+- **Merging in auto mode.** Auto mode's classifier allows pushes and matching pull
+  requests, but by default it blocks merging a pull request that no human
+  approved. A user who wants merges to proceed adds an allow rule for the merge
+  tool alone. Narrow allow rules
+  [stay in effect](https://code.claude.com/docs/en/permission-modes) in auto mode.
+- **Trade-off:** The Claude Code host cannot tell whether a person or a saved rule
+  approved the call. It adds no approval of its own. The checks before each
+  mutation still stop a cancelled call, and hosts with their own approvals, such
+  as LTCook, still use them fully.
+
+### Worktrees
+
+#### Create and remove worktrees with two tools
 
 - **Context:** Every delivery of the trial still needed a personal script for its
   worktree ([issue 18](https://github.com/markur4/ltcook-pantry/issues/18)). The script
@@ -275,69 +445,9 @@ place in the pantry are in the
   inside the repository, names branches `worktree-<name>` and does not exist in other
   harnesses.
 
-### Keep delivering when the SSH key or the signer does not answer
+### Starting programs
 
-- **Context:** A key agent such as 1Password can wait for an approval on a desktop
-  that nobody watches. A push then failed after 60 s with an empty message, and a
-  commit could not say whether the signer or a hook was waiting
-  ([issue 30](https://github.com/markur4/ltcook-pantry/issues/30)).
-- **Decision:** The message names what is waiting. The caller can then pass
-  `via: "gh"` to push with the GitHub CLI's login, or `unsigned: true` to commit
-  without a signature. Deliver never chooses either after a timeout or a refusal,
-  because silence can be a person's answer too. Both inputs are visible in a
-  permission prompt.
-- **A broken signer is different:** Git can report that the signer is missing, stopped or
-  unreachable. No person was asked then, so `git_deliver_commit` commits without a
-  signature and the result names the failure. Any other signing error stops the commit.
-- **Pull requests:** `pr` and `merge` need the GitHub CLI's login anyway, so their
-  Git commands use it as well, and an SSH key is not involved.
-- **One command only:** The login is passed as options of a single Git command, which
-  replace the remote's own address for that command. The remote's address and Git's
-  login settings stay as they are. Like any push, it records the branch's upstream.
-- **Who is waiting:** Each commit writes Git's trace to a temporary folder. After a
-  timeout, the trace names the program that had started and not ended.
-- **Alternatives:** A separate push tool, which would repeat every rule of `push`.
-  Switching by itself, which issue 30 rules out. Changing the remote to HTTPS,
-  which changes the user's setup.
-- **Trade-off:** A remote outside GitHub has no second route. A local merge has no
-  `unsigned` input, so plain Git finishes it when the signer does not answer.
-
-### Pass on why Git or GitHub failed
-
-- **Context:** Deliver once answered most failures of Git and GitHub with only `UNEXPECTED_ERROR`, because
-  Git errors can contain credentials. Other tools guessed, and said "no commit in common" when Git only
-  ran out of time ([issue 115](https://github.com/markur4/ltcook-pantry/issues/115)).
-- **Decision:** The engine throws a `DeliverFailure` for a failure that it expects, with a code and the
-  words of Git or GitHub. `excerpt` removes credentials from them, as it already did for the worktree tools. Only
-  an error that nobody expected stays in the log.
-- **The seam chooses the status:** After an approved change, an expected failure is `unknown` and not `failure`,
-  because the engine does not know at that point whether the change took effect.
-- **One message, one cause:** A message names a cause only when that cause was tested. Everything else keeps Git's own words.
-- **Refusal kept:** `git_deliver_commit` still refuses while other files are staged. The commit could leave them out, but
-  staged files of somebody else in the same checkout are a sign that the agent should look first.
-
-### Read Git without starting programs from its settings
-
-- **Context:** Git starts the program in `core.fsmonitor` when it looks for changed files. Cloning does not copy such a setting,
-  but an unpacked archive with a `.git` folder can bring one. Tools that only read are marked so, and a harness may run them without
-  asking ([issue 120](https://github.com/markur4/ltcook-pantry/issues/120)).
-- **Decision:** `readGit` in `src/git/read.ts` makes every call that only reads. It fixes the settings that could start a program, write, or change
-  the output. Commands that change something keep the user's settings, because hooks and signing belong to them.
-- **Cost:** A very large repository that uses `fsmonitor` for speed is read more slowly.
-- **What can still start a program:** The state of a repository asks its remote, so Git may run the SSH command or the credential helper that
-  the settings name. Git also runs the `clean` filter of a changed file when the settings define one. In a partial clone, Git fetches an
-  object that is missing, and the settings name the programs for that too. There is no single option against all of this.
-
-### Keep general Git code apart from Deliver
-
-- **Context:** Four folders took their Git code from `src/deliver/`
-  ([issue 121](https://github.com/markur4/ltcook-pantry/issues/121)).
-- **Decision:** `src/git/` holds what every tool needs, and `src/deliver/` keeps the contract, the engine and the comments. `src/git/` takes
-  the types of results from the contract in `src/deliver/seam.ts`, because other programs import them from there.
-- **A late answer is no answer:** A lookup that runs out of time throws and is never "not found"
-  ([issue 129](https://github.com/markur4/ltcook-pantry/issues/129)). Whoever looks after a change has to say that something may be left.
-
-### Run Git where the repository lives
+#### Run Git where the repository lives
 
 - **Context:** Claude Code can run on Windows while the repositories, the signer
   and the SSH setup live in WSL.
@@ -349,6 +459,9 @@ place in the pantry are in the
   WSL, but the server reads the files as `C:\menu`, because Windows answers `EPERM` for its
   own drives below that share. This expects the drives below `/mnt`, where WSL mounts them
   by default. Another `automount` root in `/etc/wsl.conf` is not recognized.
+- **The name of the share:** Windows calls it `\\wsl.localhost` since build 21354, and Windows 10 knows only `\\wsl$`. The pantry
+  reads both names and builds the one that fits the build number
+  ([issue 133](https://github.com/markur4/ltcook-pantry/issues/133)). Windows 10 itself was not at hand for a test.
 - **Only the pantry's own tools:** An agent's other commands still pass through `wsl.exe`,
   where quotes, variables and several lines often break
   ([issue 56](https://github.com/markur4/ltcook-pantry/issues/56)). A desktop session
@@ -358,7 +471,7 @@ place in the pantry are in the
   scripts. A session that has to run on Windows may still need to write such a command to
   a file first.
 
-### Keep one helper running inside WSL
+#### Keep one helper running inside WSL
 
 - **Context:** From Windows, every start of `wsl.exe` took about 200 ms, and a single
   Deliver call runs a dozen Git commands one after another. In the session logs of one
@@ -396,7 +509,7 @@ place in the pantry are in the
 - **Limits:** The tests run the real helper on Linux with a script in place of `wsl.exe`.
   Windows itself is tried by hand.
 
-### Use the interactive shell's PATH for every command
+#### Use the interactive shell's PATH for every command
 
 - **Context:** `wsl.exe --exec` starts no shell. Programs that a start-up file
   puts on the `PATH`, such as `gh` and `just` from Homebrew, were not found. Git
@@ -417,7 +530,7 @@ place in the pantry are in the
   found in WSL. After it, `gh`, `just`, `rg` and `jq` are found too, and
   `git_deliver_status` shows the pull request.
 
-### Never start a program from the opened repository
+#### Never start a program from the opened repository
 
 - **Context:** Windows looks for a program in the working directory before it looks
   on the `PATH`. The pantry runs `just` in the opened repository when a session
@@ -437,7 +550,9 @@ place in the pantry are in the
   start and the second for `git_deliver_status`. This version starts neither. The test
   suite runs on Linux and cannot cover this.
 
-### Show the repository and its environment in one overview
+### The overview and the dev routines
+
+#### Show the repository and its environment in one overview
 
 - **Context:** The pantry first had a list of dev routines and nothing else. LTCook's tool
   `ltcook_ried` also showed programs, variables and folders. These parts were left out, with
@@ -494,7 +609,7 @@ place in the pantry are in the
   trusts them. Without that trust, an agent in Codex has to ask for the overview and for the
   state of the repository. `.env` files in other subfolders are not listed. macOS is not tried.
 
-### Show the repository's dev routines unasked
+#### Show the repository's dev routines unasked
 
 - **Context:** An agent has no memory of earlier sessions. It writes a new script
   for a job that a `just` recipe already does, unless something shows it the
@@ -517,7 +632,7 @@ place in the pantry are in the
   without a shell and received the list for a repository in WSL. From Windows the
   command takes about 0.7 s for LTCook and 0.1 s for a folder without dev routines.
 
-### Show the state of the repository at session start
+#### Show the state of the repository at session start
 
 - **Context:** Several agents work in the same repositories at once. An agent that starts
   in an outdated checkout searches and edits old files, and nothing tells it so.
@@ -564,7 +679,7 @@ place in the pantry are in the
   long from Windows since the [helper inside WSL](#keep-one-helper-running-inside-wsl).
 - **Limits:** The effect on an agent's work is not measured. The eval sandbox blocks `git`.
 
-### List the root's dev routines in a subfolder too
+#### List the root's dev routines in a subfolder too
 
 - **Context:** A session can start below the root of a checkout. It got only the dev
   routines of that folder, which usually has none.
@@ -577,7 +692,7 @@ place in the pantry are in the
   the session folder is also a `just` module of the root, its recipes appear twice,
   each time with a command that works.
 
-### Start dev routines with the shell, not with a tool
+#### Start dev routines with the shell, not with a tool
 
 - **Context:** A repository in WSL needs another command than one on the same system.
   [Issue 8](https://github.com/markur4/ltcook-pantry/issues/8) asked for either a
@@ -587,7 +702,48 @@ place in the pantry are in the
 - **Rationale:** The shell tool already has permission rules, background runs and live
   output. A tool would have to repeat them.
 
-### Leave the file outline and Locate to Claude Code's own search
+#### Call them dev routines
+
+- **Context:** The list first called its entries dev workflows. "Workflow" also
+  names how agents work, Claude Code's Workflow scripts and GitHub Actions.
+- **Decision:** A command that a repository keeps for a recurring job is a dev routine, such
+  as a `just` recipe, a package script or a script in `agents/dev/`. A routine is a fixed
+  sequence that is run again and again. In programming, a routine is called by its name.
+- **Alternatives:** Task, which already means assigned work. Recipe, which belongs
+  to `just` alone. Command, script and runbook.
+- **Trade-off:** The tools that define the entries call them recipes and scripts,
+  so the word is new to a reader. The list explains it by showing recipes and
+  scripts under the heading.
+
+#### Format `just --list` and parse no justfile
+
+- **Decision:** Call `just --list --list-submodules --no-dotenv --color never`,
+  remove the padding, and shorten by rule. When the list gets too long, the comments go
+  first, then the parameters, so that each group keeps its names on one line.
+- **Rationale:** `just` knows its own files best, hides private recipes and
+  resolves modules. Listing runs no recipe, no backtick and no `shell()` call, and
+  it leaves `.env` unread. LTCook's provider parses the files itself, stops at 40
+  items and omits comments.
+- **Complete names:** A recipe in a module is listed as `data weigh`, also when the
+  list is shortened. `just` prints `weigh` indented below `data:`, and agents left
+  the module out when they called it. With complete names the agent ran the recipe in
+  14 of 15 runs, up from 8 of 15 before the change ([results](../evals/RESULTS.md)).
+  The list grows by the name of the module for each of its recipes.
+- **The file of a module:** Its heading names the file, for example
+  `data: (data/justfile)`, because agents searched the root justfile for a module's
+  recipe. With the file name, 2 of 15 runs looked only there first, down from 10 of 15
+  ([results](../evals/RESULTS.md)). The file comes from `just --dump --dump-format json`,
+  which runs nothing either. An older `just` does not name it, and the heading then stays as it was. A
+  recipe from an `import` cannot be traced to its file.
+- **Unknown is not empty:** A source that cannot be read is listed as unknown with
+  its reason. A missing `just` must not look like a repository without recipes.
+- **Trade-offs:** The text format belongs to `just` and may change between
+  versions. A test reads a real justfile to notice that. Makefile targets are left
+  out, because listing them reliably means running `make`.
+
+### Tracing code with `code_trace`
+
+#### Leave the file outline and Locate to Claude Code's own search
 
 > [!NOTE]
 > Taken back in version 0.28.0: `file_inspect` lists code, and `code_trace`
@@ -631,7 +787,7 @@ place in the pantry are in the
   of a long signature. The language servers were asked directly and not through Claude
   Code's LSP tool.
 
-### Leave Trace to Claude Code's own search
+#### Leave Trace to Claude Code's own search
 
 > [!NOTE]
 > Taken back in version 0.28.0 by [`code_trace`](#trace-a-name-with-one-tool-and-list-code-in-file_inspect). The comparison below used a small new tool
@@ -662,7 +818,7 @@ place in the pantry are in the
   files, and only Haiku 5.5 was asked. Trace may still help in a large repository or
   with a model that prefers it; that would need a new comparison.
 
-### Trace a name with one tool, and list code in `file_inspect`
+#### Trace a name with one tool, and list code in `file_inspect`
 
 - **Context:** Reading and searching code fill most of an agent's context. In the owner's session
   logs, reading made up 35 % of the tool output in Codex and 45 % in Claude Code, and searching
@@ -730,7 +886,7 @@ place in the pantry are in the
   come back. Until version 0.30.0, the four best places for a question showed who calls them and what they
   call.
 
-### Answer a question with a short choice of functions
+#### Answer a question with a short choice of functions
 
 - **Context:** With only a `question`, `code_trace` showed one place for each of 22 files. The first eight
   came with up to four lines of their text, and four of them with their callers and calls. Agents opened
@@ -767,7 +923,7 @@ place in the pantry are in the
   commit message is not a question that somebody asked, and a function that a commit changed is not
   the only right one.
 
-### Index with four workers, or on a graphics card
+#### Index with four workers, or on a graphics card
 
 - **Context:** ColGREP needed 4 to 6 minutes for the first index of each of three repositories with 4,100 to 10,000
   pieces, because the pantry allowed it one worker. Its own setting starts one for each core, up to 16, and each one
@@ -785,7 +941,7 @@ place in the pantry are in the
   which ColGREP advises for Apple's acceleration. For the index, ColGREP names no support for cards from Intel or AMD
   on Linux.
 
-### Return whole code for parts that an agent chose
+#### Return whole code for parts that an agent chose
 
 - **Context:** In 50 recorded questions, agents mostly asked how something works from end to end, and already
   knew some names. `code_trace` described each name on its own, and showed at most 6,000 characters of code
@@ -811,17 +967,24 @@ place in the pantry are in the
   the call. In the test, all 5 agents that saw the line called the tool next. It comes once in a session,
   and never after a call of `code_trace`, because an agent that passed it by once would only lose room with a
   second one.
+- **The agent waits for the hint:** In the background (`async` in `hooks.json`), the hook would cost no time, but the hint then arrives
+  when the agent has already chosen its next step. Of 17 agents that were asked to explain how three functions work together, 13
+  followed the waiting hint at once and none the one from the background, as none did without a hint
+  ([results](../evals/RESULTS.md#the-hint-from-the-background-2026-12-17)).
+- **A small program gives the hint:** `plugin/server/search-hint.mjs` holds only what the hint needs. Every search in Claude Code waits
+  about 80 milliseconds for it in place of 165 with the whole server, and Node.js alone takes about 45
+  ([issue 124](https://github.com/markur4/ltcook-pantry/issues/124)). The server still knows the command under its old name.
 - **The hint follows the command:** It looks in the repository in which the search ran, also after a `cd`, and names it
   as `checkout` when the session was opened in another one. From Windows it reads what `wsl` runs inside: the text
   after `-c`, a script, or the words after `--`. In two days of recorded sessions on one Windows computer, 755 of 818 shell
   calls with a search went through `wsl`. In a
   [replay](../evals/RESULTS.md#hints-for-searches-through-wsl-2026-12-17), the hint before this change looked in the wrong repository in at least 4 of 7 sessions.
-- **Limits:** The search waits for the hook: 0.1 seconds without two names to look up. With them it took 0.4 to
+- **Limits:** With two names to look up, the hook takes 0.4 to
   0.7 seconds in WSL, and 1.1 from Windows for a checkout in WSL
   ([measured](../evals/RESULTS.md#speed-of-whole-code-and-of-the-hint)). The hook gives up after
-  4 seconds and then says nothing. It does not look outside of Git repositories. Codex and Pi do not get the hint.
+  4 seconds and then says so only in the log. It does not look outside of Git repositories. Codex and Pi do not get the hint.
 
-### List every place of a name, sorted by what it is there
+#### List every place of a name, sorted by what it is there
 
 - **Context:** An answer named every caller, but it only counted longer names, the other forms of an everyday
   word, and the files of more than six imports. For the term "dev workflow", which stands in 13 files, it named none. In 155 past
@@ -865,7 +1028,7 @@ place in the pantry are in the
   `JavaScript` counts as prose unless it has backticks. No agent has used the new answer, so it is open whether renames get better.
 - **Agreed by the owner** on 2026-12-16, who proposed the groups.
 
-### Name the tests of callers with the way to them
+#### Name the tests of callers with the way to them
 
 - **Context:** An agent that changes a function wants to know which tests run it. An answer named only the tests that
   call it directly, and that was a right one for 32 % of the tested functions of one Python library and for 36 % in the Python part of an
@@ -895,7 +1058,7 @@ place in the pantry are in the
 - **Limits:** Agents were tested with one small model and in two Python repositories. For TypeScript, nobody has compared the tests with a record.
 - **Agreed by the owner** on 2026-12-17, who proposed both the separation and the connected tests.
 
-### Keep what a trace found until a file changes
+#### Keep what a trace found until a file changes
 
 - **Context:** Agents mostly ask several questions about the same code in a row, and each one searched all files
   again ([issue 119](https://github.com/markur4/ltcook-pantry/issues/119)).
@@ -904,147 +1067,9 @@ place in the pantry are in the
 - **Limit:** After 500 names the next question starts afresh. Nothing is dropped while an answer is written.
 - **Measured:** 58 questions about two repositories got the same answers as without the cache. They took 13.1 s in place of 21.7 s, and 11.5 s in place of 17.7 s.
 
-### List everything that a folder declares
+### Opening files with `file_inspect`
 
-- **Context:** The list of a folder said "All they declare", but it left out every constant of fewer
-  than four lines. In four repositories, 101 of 186 such lists were wrong about this. It also did
-  not say whether the folder holds files without code. Agents that used the list searched for
-  `^export` again and listed the files themselves. Others did not choose the tool, although the
-  server instructions named it. These said "in place of reading files", but those agents
-  searched with Grep.
-- **Decision:** The list names the short constants, the names that a file passes on from others, and the
-  other files of the folder. The instructions name the habit that the tool replaces:
-  searching for `export`, `def` or `class`.
-- **Short constants that are not exported are only counted.** Nobody outside the file can use them.
-- **In Python, only an `__init__.py` passes names on,** and only from its own package. Every import of a
-  Python file can be used from outside, so all others would be noise.
-- **A file that holds secrets is named.** Its name is no secret, and `ls` shows it too. Its text stays out.
-- **`ls` is not named in the instructions.** Agents used it about 17 times as often as they searched for
-  declarations, and mostly want file names, for which the list is too long.
-- **Evidence:** With the new instructions, 8 of 8 runs of Haiku 5.5 and 3 of 3 of Opus 5.5 listed the folder
-  with the tool. With version 0.29.1, 4 of 8 runs of Haiku did
-  ([results](../evals/RESULTS.md#the-complete-list-of-a-folder-2026-12-16)).
-- **Where it does not help:** Haiku searched again in every run and read as much as before.
-- **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
-  parts first, so none of them lost methods or names. The instructions have 136 more characters.
-- **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were
-  enough. For long files they were not, so version 0.36.0
-  [does it](#make-file_inspect-the-first-look-at-a-file).
-- **Limits:** Two folders, few runs, and the re-exports came after the test. In auto mode, Claude Code 2.1.332
-  and later can tell the model to read files with `cat`, `sed -n` and `grep`. All 8 agents still listed the folder with
-  the tool, but none of 10 used it for questions about named files
-  ([results](../evals/RESULTS.md#file_inspect-in-auto-mode-2026-12-16)).
-- **Agreed by the owner** on 2026-12-16.
-
-### Show what changed in Git with `file_inspect`
-
-- **Context:** The owner asked for a feature that makes agents prefer `file_inspect`. In the recorded sessions of two days, it could
-  have replaced about half of the 1,092 shell calls that only read, and nearly all of them once it also knew Git. After `git diff`, agents
-  often opened a changed file next, because three lines around a change do not show what a function does.
-- **Decision:** `file` takes the names that Git has for changes and for files of a commit. A change in code comes with its whole
-  function, and the commits, old versions and other files can come in the same answer.
-- **No tool of its own.** Every further tool costs room in each session, and agents already know this one. Git's names also
-  mix with paths in one list, so one call shows the change, the old function and the document about it.
-- **The pantry's own parser finds the function.** `git diff -W` does it by the words of a line. It knows only the outermost
-  functions in many languages, and printed 120,498 characters where this answer has 26,798.
-- **An existing file wins** over a name from Git, as it does over a path with a part. So no call that worked before changes.
-- **It says when it is complete.** In the first trial, agents ran `git log` and `git diff --stat` after the answer to
-  check it. Now the answer names what it leaves out, or says that the two have nothing to add.
-- **Git only reads.** The user's settings for colors, prefixes, external programs and renames have no effect on the answer. `git diff` would
-  refresh the index on the way and `git status` would start the program in `core.fsmonitor`, so both are off. Names
-  reach Git through its input where possible, and a name that Git could take for an option is never one.
-- **Also changed:** A `maxOutputTokens` above the limit counts as the limit, and one wrong name in a list no longer costs the others.
-  Both cost agents a turn before, and nothing was gained by the refusal.
-- **Evidence:** With the final instructions, all 8 runs of Haiku 5.5 began with the tool and needed about 6.6 steps in place of 11.4, at the
-  same cost. Opus 5.5 began with it too and saved nothing. The answers agree with Git for 900 commits
-  ([results](../evals/RESULTS.md#what-changed-in-git-2026-12-17)).
-- **Alternatives ruled out with the [session logs](../evals/RESULTS.md#what-agents-read-in-the-shell):** Returning only what the agent has not seen yet would save 5 to 7 % of what it
-  reads. Rescuing shell output that is too large concerns 0.9 % of the shell calls.
-- **Limits:** The shell can combine reading with any other action in one command, so a tool that reads can win the first call
-  and not the rest. `git blame` and searches through the history stay in the shell.
-  A `clean` filter in a repository's own settings still runs, as in every `git status`, because Git LFS needs it.
-- **Decided by the owner** on 2026-12-17, when only the earlier draft had been tried and had saved nothing.
-
-### Read binary files with `file_inspect`
-
-- **Context:** The owner asked for a tool that looks into images, Office files, PDF files and other odd formats. In 520 recorded sessions,
-  agents wrote a script for such a file in about 1 % of their calls, mostly for Excel and images. Such a script had about 1,100 characters
-  for a workbook in the median, and 8 % of them failed ([counts](../evals/RESULTS.md#how-often-agents-open-binary-files)).
-- **Decision:** `file_inspect` reads Excel, SQLite, PDF, Word, PowerPoint, images, safetensors and archives. Each becomes text,
-  rows or Markdown, so `match`, `question`, `paths`, sections and lines work as they do for other files.
-- **No tool of its own.** An agent that meets an unknown file calls the tool that opens files, and every further tool costs room in each
-  session. The description of this one grew by about 150 tokens.
-- **SQL reads rows.** In the first trial, agents wrote `select` for SQLite at once, and failed with the paths for JSON on a
-  workbook. So the sheets that a statement names are loaded into a database in memory.
-- **A program of its own** reads each file, as with the [parser for data](#explore-structured-files-with-ltcooks-file-explorer). It gets
-  the bytes and no path, except for SQLite. It sees none of the user's variables. A file that says it is small and unpacks to
-  something large is stopped.
-- **A database is never changed.** SQLite opens it for reading only, and only `select` and `with` are accepted. A normal reader can still create files beside a
-  database that uses a write-ahead log. So such a database is opened as a file that does not change, unless
-  another program has it open. When that hides something, the answer says so.
-- **What is new code, and what is a library:** PDF files are read by [`unpdf`](https://github.com/unjs/unpdf), which holds Mozilla's pdf.js and
-  was already installed for the web tools. SQLite is part of Node. The other formats are ZIP files with XML, or short headers, and are read by
-  about 2,300 lines of the pantry. Libraries for the Office formats were not compared.
-- **Trade-off:** The built reader adds 2.3 MB to the plugin, most of it for PDF files.
-- **Also changed:** A fifth call at the same time waits. Before, it was refused, and agents do open five files at once.
-- **Evidence:** With the same task about five such files, Haiku 5.5 stopped writing scripts, and needed a third of the output tokens and less than half of the
-  cost. Opus 5.5 chose the tool too ([results](../evals/RESULTS.md#binary-files-with-file_inspect-2026-12-17)).
-- **What is not read:** OpenDocument files, the old formats `.doc`, `.xls` and `.ppt`, and `.xlsb`. No recorded session had one.
-  Pages that are pictures, because that needs text recognition. Charts. A binary file in a commit, because the way to Git carries only text.
-  A database inside an archive, because SQLite needs a file. The numbers of a list in Word are counted from 1, so they can differ from what Word shows.
-- **Asked for by the owner** on 2026-12-17, with PDF and Word although agents had nearly no such files so far.
-
-### Search and read several files with one call of `file_inspect`
-
-- **Context:** Agents that know which files matter search them with one `grep` pattern for each and then read around the matches with
-  `sed -n`. Opus 5.5 did so in 6 steps and did not touch `file_inspect`. The tool refused a search in Markdown and in a
-  `justfile`. The owner asked for a tool that leaves agents no reason to go elsewhere.
-- **Decision:** `match` is a search in code, documents, other text and folders. It returns every line that matches, and the whole
-  function or section around it while there is room. When there is not, the lines stay, and at last their numbers and how many
-  more there are, so the answer never hides a match without saying so.
-- **The short form** `path:name`, `path:10-40`, `path#Section` and `path?pattern` names the part of each file in a list. It is shorter
-  than an object for each file, and agents know most of it from error messages and links. A file whose name
-  holds such a character is found first.
-- **`question`** ranks the functions and sections of the named files by shared words, as `code_trace` does without its model. It is
-  for an agent that knows the files and no pattern.
-- **No options of ripgrep.** The pantry searches with RE2 itself. Some options of ripgrep start programs, and ripgrep is
-  not installed everywhere. The search ignores case, because agents mix `TTL` and `expire` in one pattern.
-- **The border to `code_trace`:** It follows a name through the whole repository. `file_inspect` works in the files and folders
-  that the agent names.
-- **The name stays.** `file_grep` was considered. It fits the search only, and not opening files, listing functions or
-  reading data.
-- **The hint** after a shell command gives the fitting call once in a session. The hook starts only after a search and after `wc`,
-  because it takes about 0.2 seconds each time.
-- **What changed:** `match` in code and folders listed only declarations. With `mode: "structure"` it still does.
-- **Evidence:** Opus 5.5 used the tool in 5 of 5 runs and needed about 4 steps in place of 6. Haiku 5.5 used it in 9 of 14. The
-  hint was followed in 1 of 6 runs ([results](../evals/RESULTS.md#file_inspect-for-several-files-2026-12-17)).
-- **Agreed by the owner** on 2026-12-17.
-
-### Make `file_inspect` the first look at a file
-
-- **Context:** In auto mode, agents read named files with `cat` and `sed`, and not with `file_inspect`. A first draft that reads
-  several files in one call, and a command for the shell, changed nothing
-  ([issue 86](https://github.com/markur4/ltcook-pantry/issues/86)). But an agent does not know how long a file is before it opens
-  it, and many began with `wc -l`. The owner saw that the tool can answer this question.
-- **Decision:** The instructions name the tool as the first look at any file. It gives the length in every case. Code and text
-  under 12,000 characters come back whole and with line numbers, so that this first look costs no second
-  call. Longer code comes back as the list of its functions.
-- **Always in view:** Claude Code shows the description from the start. With the instruction alone, Opus 5.5 took the
-  shell, probably because it would have had to load the tool first. This costs about 1,200 tokens in every session.
-- **Any text opens,** also a `justfile` or a file without a known ending. A first look that refuses files would not be
-  trusted. A file that is no text is still refused.
-- **More room for functions:** A call with `names` may return about 24,000 characters, twice as many as a list. A part that
-  needs less leaves the rest to the longer ones.
-- **What changed:** A short code file no longer comes back as a list. `mode: "structure"` gives that list. Short text has line
-  numbers now, and short data still comes back as it is.
-- **Evidence:** Both runs of Opus and all five of Haiku 5.5 started with the tool, before 0 of 1 and 1 of 3. In the one
-  file that Opus read with both versions, it needed 6 steps in place of 10 and read half as much
-  ([results](../evals/RESULTS.md#file_inspect-as-the-first-look-at-a-long-file-2026-12-16)).
-- **Limits:** Few runs and two files. Opus used the list as a map and read the functions with `sed`. Whether agents choose the
-  tool in real sessions is [to be counted](https://github.com/markur4/ltcook-pantry/issues/65).
-- **Agreed by the owner** on 2026-12-16.
-
-### Explore structured files with LTCook's file explorer
+#### Explore structured files with LTCook's file explorer
 
 - **Context:** An agent that meets a data export of 200 MB, a lock file or a long document
   cannot read it whole. Grep finds a word, but it does not show how the file is built, and
@@ -1111,7 +1136,149 @@ place in the pantry are in the
 - **Open:** Whether agents now choose it. The instructions name what it replaces. No session has
   been counted yet, and that test had neither huge files, XML nor CSV.
 
-### Search the web through a SearXNG container that the server starts
+#### List everything that a folder declares
+
+- **Context:** The list of a folder said "All they declare", but it left out every constant of fewer
+  than four lines. In four repositories, 101 of 186 such lists were wrong about this. It also did
+  not say whether the folder holds files without code. Agents that used the list searched for
+  `^export` again and listed the files themselves. Others did not choose the tool, although the
+  server instructions named it. These said "in place of reading files", but those agents
+  searched with Grep.
+- **Decision:** The list names the short constants, the names that a file passes on from others, and the
+  other files of the folder. The instructions name the habit that the tool replaces:
+  searching for `export`, `def` or `class`.
+- **Short constants that are not exported are only counted.** Nobody outside the file can use them.
+- **In Python, only an `__init__.py` passes names on,** and only from its own package. Every import of a
+  Python file can be used from outside, so all others would be noise.
+- **A file that holds secrets is named.** Its name is no secret, and `ls` shows it too. Its text stays out.
+- **`ls` is not named in the instructions.** Agents used it about 17 times as often as they searched for
+  declarations, and mostly want file names, for which the list is too long.
+- **Evidence:** With the new instructions, 8 of 8 runs of Haiku 5.5 and 3 of 3 of Opus 5.5 listed the folder
+  with the tool. With version 0.29.1, 4 of 8 runs of Haiku did
+  ([results](../evals/RESULTS.md#the-complete-list-of-a-folder-2026-12-16)).
+- **Where it does not help:** Haiku searched again in every run and read as much as before.
+- **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
+  parts first, so none of them lost methods or names. The instructions have 136 more characters.
+- **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were
+  enough. For long files they were not, so version 0.36.0
+  [does it](#make-file_inspect-the-first-look-at-a-file).
+- **Limits:** Two folders, few runs, and the re-exports came after the test. In auto mode, Claude Code 2.1.332
+  and later can tell the model to read files with `cat`, `sed -n` and `grep`. All 8 agents still listed the folder with
+  the tool, but none of 10 used it for questions about named files
+  ([results](../evals/RESULTS.md#file_inspect-in-auto-mode-2026-12-16)).
+- **Agreed by the owner** on 2026-12-16.
+
+#### Make `file_inspect` the first look at a file
+
+- **Context:** In auto mode, agents read named files with `cat` and `sed`, and not with `file_inspect`. A first draft that reads
+  several files in one call, and a command for the shell, changed nothing
+  ([issue 86](https://github.com/markur4/ltcook-pantry/issues/86)). But an agent does not know how long a file is before it opens
+  it, and many began with `wc -l`. The owner saw that the tool can answer this question.
+- **Decision:** The instructions name the tool as the first look at any file. It gives the length in every case. Code and text
+  under 12,000 characters come back whole and with line numbers, so that this first look costs no second
+  call. Longer code comes back as the list of its functions.
+- **Always in view:** Claude Code shows the description from the start. With the instruction alone, Opus 5.5 took the
+  shell, probably because it would have had to load the tool first. This costs about 1,200 tokens in every session.
+- **Any text opens,** also a `justfile` or a file without a known ending. A first look that refuses files would not be
+  trusted. A file that is no text is still refused.
+- **More room for functions:** A call with `names` may return about 24,000 characters, twice as many as a list. A part that
+  needs less leaves the rest to the longer ones.
+- **What changed:** A short code file no longer comes back as a list. `mode: "structure"` gives that list. Short text has line
+  numbers now, and short data still comes back as it is.
+- **Evidence:** Both runs of Opus and all five of Haiku 5.5 started with the tool, before 0 of 1 and 1 of 3. In the one
+  file that Opus read with both versions, it needed 6 steps in place of 10 and read half as much
+  ([results](../evals/RESULTS.md#file_inspect-as-the-first-look-at-a-long-file-2026-12-16)).
+- **Limits:** Few runs and two files. Opus used the list as a map and read the functions with `sed`. Whether agents choose the
+  tool in real sessions is [to be counted](https://github.com/markur4/ltcook-pantry/issues/65).
+- **Agreed by the owner** on 2026-12-16.
+
+#### Search and read several files with one call of `file_inspect`
+
+- **Context:** Agents that know which files matter search them with one `grep` pattern for each and then read around the matches with
+  `sed -n`. Opus 5.5 did so in 6 steps and did not touch `file_inspect`. The tool refused a search in Markdown and in a
+  `justfile`. The owner asked for a tool that leaves agents no reason to go elsewhere.
+- **Decision:** `match` is a search in code, documents, other text and folders. It returns every line that matches, and the whole
+  function or section around it while there is room. When there is not, the lines stay, and at last their numbers and how many
+  more there are, so the answer never hides a match without saying so.
+- **The short form** `path:name`, `path:10-40`, `path#Section` and `path?pattern` names the part of each file in a list. It is shorter
+  than an object for each file, and agents know most of it from error messages and links. A file whose name
+  holds such a character is found first.
+- **`question`** ranks the functions and sections of the named files by shared words, as `code_trace` does without its model. It is
+  for an agent that knows the files and no pattern.
+- **No options of ripgrep.** The pantry searches with RE2 itself. Some options of ripgrep start programs, and ripgrep is
+  not installed everywhere. The search ignores case, because agents mix `TTL` and `expire` in one pattern.
+- **The border to `code_trace`:** It follows a name through the whole repository. `file_inspect` works in the files and folders
+  that the agent names.
+- **The name stays.** `file_grep` was considered. It fits the search only, and not opening files, listing functions or
+  reading data.
+- **The hint** after a shell command gives the fitting call once in a session. The hook starts only after a search and after `wc`,
+  because the agent waits about 0.1 seconds for it each time.
+- **What changed:** `match` in code and folders listed only declarations. With `mode: "structure"` it still does.
+- **Evidence:** Opus 5.5 used the tool in 5 of 5 runs and needed about 4 steps in place of 6. Haiku 5.5 used it in 9 of 14. The
+  hint was followed in 1 of 6 runs ([results](../evals/RESULTS.md#file_inspect-for-several-files-2026-12-17)).
+- **Agreed by the owner** on 2026-12-17.
+
+#### Show what changed in Git with `file_inspect`
+
+- **Context:** The owner asked for a feature that makes agents prefer `file_inspect`. In the recorded sessions of two days, it could
+  have replaced about half of the 1,092 shell calls that only read, and nearly all of them once it also knew Git. After `git diff`, agents
+  often opened a changed file next, because three lines around a change do not show what a function does.
+- **Decision:** `file` takes the names that Git has for changes and for files of a commit. A change in code comes with its whole
+  function, and the commits, old versions and other files can come in the same answer.
+- **No tool of its own.** Every further tool costs room in each session, and agents already know this one. Git's names also
+  mix with paths in one list, so one call shows the change, the old function and the document about it.
+- **The pantry's own parser finds the function.** `git diff -W` does it by the words of a line. It knows only the outermost
+  functions in many languages, and printed 120,498 characters where this answer has 26,798.
+- **An existing file wins** over a name from Git, as it does over a path with a part. So no call that worked before changes.
+- **It says when it is complete.** In the first trial, agents ran `git log` and `git diff --stat` after the answer to
+  check it. Now the answer names what it leaves out, or says that the two have nothing to add.
+- **Git only reads.** The user's settings for colors, prefixes, external programs and renames have no effect on the answer. `git diff` would
+  refresh the index on the way and `git status` would start the program in `core.fsmonitor`, so both are off. Names
+  reach Git through its input where possible, and a name that Git could take for an option is never one.
+- **Also changed:** A `maxOutputTokens` above the limit counts as the limit, and one wrong name in a list no longer costs the others.
+  Both cost agents a turn before, and nothing was gained by the refusal.
+- **Evidence:** With the final instructions, all 8 runs of Haiku 5.5 began with the tool and needed about 6.6 steps in place of 11.4, at the
+  same cost. Opus 5.5 began with it too and saved nothing. The answers agree with Git for 900 commits
+  ([results](../evals/RESULTS.md#what-changed-in-git-2026-12-17)).
+- **Alternatives ruled out with the [session logs](../evals/RESULTS.md#what-agents-read-in-the-shell):** Returning only what the agent has not seen yet would save 5 to 7 % of what it
+  reads. Rescuing shell output that is too large concerns 0.9 % of the shell calls.
+- **Limits:** The shell can combine reading with any other action in one command, so a tool that reads can win the first call
+  and not the rest. `git blame` and searches through the history stay in the shell.
+  A `clean` filter in a repository's own settings still runs, as in every `git status`, because Git LFS needs it.
+- **Decided by the owner** on 2026-12-17, when only the earlier draft had been tried and had saved nothing.
+
+#### Read binary files with `file_inspect`
+
+- **Context:** The owner asked for a tool that looks into images, Office files, PDF files and other odd formats. In 520 recorded sessions,
+  agents wrote a script for such a file in about 1 % of their calls, mostly for Excel and images. Such a script had about 1,100 characters
+  for a workbook in the median, and 8 % of them failed ([counts](../evals/RESULTS.md#how-often-agents-open-binary-files)).
+- **Decision:** `file_inspect` reads Excel, SQLite, PDF, Word, PowerPoint, images, safetensors and archives. Each becomes text,
+  rows or Markdown, so `match`, `question`, `paths`, sections and lines work as they do for other files.
+- **No tool of its own.** An agent that meets an unknown file calls the tool that opens files, and every further tool costs room in each
+  session. The description of this one grew by about 150 tokens.
+- **SQL reads rows.** In the first trial, agents wrote `select` for SQLite at once, and failed with the paths for JSON on a
+  workbook. So the sheets that a statement names are loaded into a database in memory.
+- **A program of its own** reads each file, as with the [parser for data](#explore-structured-files-with-ltcooks-file-explorer). It gets
+  the bytes and no path, except for SQLite. It sees none of the user's variables. A file that says it is small and unpacks to
+  something large is stopped.
+- **A database is never changed.** SQLite opens it for reading only, and only `select` and `with` are accepted. A normal reader can still create files beside a
+  database that uses a write-ahead log. So such a database is opened as a file that does not change, unless
+  another program has it open. When that hides something, the answer says so.
+- **What is new code, and what is a library:** PDF files are read by [`unpdf`](https://github.com/unjs/unpdf), which holds Mozilla's pdf.js and
+  was already installed for the web tools. SQLite is part of Node. The other formats are ZIP files with XML, or short headers, and are read by
+  about 2,300 lines of the pantry. Libraries for the Office formats were not compared.
+- **Trade-off:** The built reader adds 2.3 MB to the plugin, most of it for PDF files.
+- **Also changed:** A fifth call at the same time waits. Before, it was refused, and agents do open five files at once.
+- **Evidence:** With the same task about five such files, Haiku 5.5 stopped writing scripts, and needed a third of the output tokens and less than half of the
+  cost. Opus 5.5 chose the tool too ([results](../evals/RESULTS.md#binary-files-with-file_inspect-2026-12-17)).
+- **What is not read:** OpenDocument files, the old formats `.doc`, `.xls` and `.ppt`, and `.xlsb`. No recorded session had one.
+  Pages that are pictures, because that needs text recognition. Charts. A binary file in a commit, because the way to Git carries only text.
+  A database inside an archive, because SQLite needs a file. The numbers of a list in Word are counted from 1, so they can differ from what Word shows.
+- **Asked for by the owner** on 2026-12-17, with PDF and Word although agents had nearly no such files so far.
+
+### The web
+
+#### Search the web through a SearXNG container that the server starts
 
 > [!NOTE]
 > Since 0.25.0, LTCook's code searches and reads, and it replaced Defuddle and the
@@ -1153,7 +1320,7 @@ place in the pantry are in the
   with merged cells stay HTML in the Markdown. A restart of WSL or the computer stops the
   container until the next search.
 
-### Use LTCook's web code in place of a rewrite
+#### Use LTCook's web code in place of a rewrite
 
 - **Context:** the web tools of version 0.15.0 were new code. They lacked features that
   LTCook had: filters by age and site, reading the sources with the search, several pages per
@@ -1187,7 +1354,7 @@ place in the pantry are in the
   come from the earlier one. grep.app answered 2 of 5 trial searches with a timeout, and one
   of these a moment later.
 
-### Read pages that need JavaScript with Lightpanda
+#### Read pages that need JavaScript with Lightpanda
 
 - **Context:** plain HTTP misses the text of many pages. Version 0.25.0 read them with a
   Crawl4AI image that it built on the user's computer: 893 MB on disk, about a minute to build,
@@ -1243,7 +1410,7 @@ place in the pantry are in the
   tells it. It is under AGPL-3.0 and runs unmodified from its own image, so nothing of it is in
   the plugin.
 
-### Return the whole page when the reader drops a part
+#### Return the whole page when the reader drops a part
 
 - **Context:** `pi-web-access` turns HTML into text with Readability, which looks for one
   article. It accepted every text of 500 characters or more. Of a list, a manual or a status
@@ -1325,7 +1492,7 @@ place in the pantry are in the
   twice as long as in 0.36.0. A page that takes much longer
   [is ended](#end-the-web-program-when-a-page-holds-it-up).
 
-### Put a long menu behind the text
+#### Put a long menu behind the text
 
 - **Context:** a page that comes back whole keeps the menus that no element marks as one. The
   manual of `git rebase` began with a list of all other commands and versions. Its first
@@ -1347,7 +1514,7 @@ place in the pantry are in the
   changed. Text that comes from the browser keeps its order. On GitLab, the list of files stands
   before the README.
 
-### End the web program when a page holds it up
+#### End the web program when a page holds it up
 
 - **Context:** one program turns all pages into text, one after the other. While it works on a
   page, it answers nothing else. With the program of version 0.38.2 and a page that it could not
@@ -1368,7 +1535,7 @@ place in the pantry are in the
 - **Rejected:** a program for each page from the start. Starting one takes about 0.3 seconds, and
   a median page takes 0.6.
 
-### Answer research questions with a subagent that checks its quotes
+#### Answer research questions with a subagent that checks its quotes
 
 - **Context:** a model that cites a page can quote words the page does not contain.
   Issue 16 asks for answers whose quotes code has found in the fetched pages
@@ -1392,7 +1559,171 @@ place in the pantry are in the
   answer was verified. Stored pages live in the server's memory, the newest 50, so a
   quote can be checked only in the session that fetched its page.
 
-### Shorten long shell output with a hook
+### Harnesses and the plugin
+
+#### Tell the model when a tool beats the built-in route
+
+- **Context:** A model chooses tools by name and description. Descriptions that
+  only said what a tool does gave no reason to prefer it over plain Git.
+- **Decision:** Tool names have the form `<area>_<action>`. A description says what
+  the tool returns, when it beats the built-in route, and when to use something
+  else. Short server instructions say when to use each tool family.
+- **Trade-off:** The instructions and descriptions cost context in every session.
+  They stay short, and a test checks that the instructions name only tools that
+  exist.
+
+#### Mark a call that did not do its work as an error
+
+- **Context:** A refusal came back as ordinary text, such as "There is no file at soup.md." The agent understood it, but a harness
+  counted the call as a success ([issue 125](https://github.com/markur4/ltcook-pantry/issues/125)). The
+  [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling) wants `isError` for wrong
+  input, for a service that fails and for a rule that forbids the call.
+- **Decision:** Each call that did not do what it was asked carries `isError`: every refusal, and every result of a `git_deliver_*` or
+  `git_worktree_*` tool other than `success`. `partial` and `unknown` count too, because the agent has to look before it goes on.
+- **No error:** An answer that nothing was found is the answer to the question. That includes a function, a heading, a path or a line that
+  a file does not have, because the file was read. When only some of several files, pages or comparisons could not be read, the others
+  are still an answer, and the text names the missing ones.
+- **The words stay the same,** so nothing changes for an agent that reads them. Only a call in which several names fail now gives all
+  reasons, and no longer the last one. In the code, a tool throws a `Refusal`, and the server
+  sets the mark in one place. A program that calls a tool itself receives the `Refusal`.
+- **The log:** Only an error that nobody expected goes there, with the name of the tool. The agent already knows the reason of a
+  refusal, and a cancelled call is no problem. [Report errors and problems](Development.md#report-errors-and-problems) has the rules.
+- **Evidence:** In Claude Code 2.1.346, Haiku 5.5 corrected its call after a marked refusal in 6 of 6 runs, and calls that ran beside it
+  were not stopped. Codex notes such a call as not successful. This was read in its source and not tried.
+- **Consequence:** Claude Code runs a user's `PostToolUseFailure` hooks after a marked call, and no longer those for `PostToolUse`.
+
+#### Let each harness install the pantry with its own command
+
+- **Context:** The pantry is meant for any harness, but only Claude Code was
+  documented and checked.
+- **Decision:** Claude Code and Codex install the plugin from
+  `.claude-plugin/marketplace.json`. Pi installs the repository as a package, and the
+  `pi` entry in `package.json` points it at `plugin/skills`. All three read the same
+  skill files, and a test keeps the two routes on one folder.
+- **Rationale:** Each harness keeps its own install and update commands, and no copy
+  is made for any of them.
+- **Trade-offs:** Pi gets the skills only. A Pi extension could start the server,
+  but no tool has earned that yet. Pi also runs `npm install` for the package,
+  although the packaged server already contains its dependencies. The server
+  inlines `package.json`, so any change to that file changes the plugin and needs
+  a new version.
+- **Evidence:** In isolated homes, Codex 0.171 installed the plugin, listed the
+  three skills in its rendered prompt and configured the server. Pi 1.3.0 installed
+  a checkout and loaded exactly the three skills.
+
+#### Keep the plugin in a subdirectory
+
+- **Decision:** The plugin is `plugin/`, and the repository root is its marketplace.
+- **Rationale:** Installing copies only what agents need. It also keeps the
+  plugin MCP configuration from loading as this repository's own project
+  configuration.
+
+#### Build the license notices with the server
+
+- **Context:** The server contains the MCP SDK, Zod and the packages they need. Their
+  licenses require that the license text accompanies a copy, and an installed plugin
+  contains nothing from outside `plugin/`.
+- **Decision:** The build asks the bundler which packages it used, and writes their
+  names, versions and license texts to `plugin/THIRD_PARTY_NOTICES.md`. It also copies
+  the pantry's own license. A test fails when one of them is out of date.
+- **Rationale:** A list kept by hand would miss the packages that a dependency brings
+  along. Six of the eight bundled packages are of that kind.
+- **Trade-off:** The build stops for a package that ships no license text. Somebody
+  then has to look the license up and decide.
+
+#### Work in the folder that Codex names
+
+- **Context:** The tools work on the checkout in which the session was opened. Claude Code
+  names it in a variable. Codex 0.171 starts a plugin's server in the plugin's own folder and
+  passes no such variable. `git_deliver_status` therefore answered that its folder is no
+  checkout, and `dev_routines_list`, now `repo_env_overview`, found nothing, unless the agent
+  named `checkout`.
+- **Decision:** The server announces the capability `codex/sandbox-state-meta`. Codex then
+  sends the session's folder with every call, and the call works there. Without it, the
+  server works in the folder from Claude Code's variable, or else in its own.
+- **Rationale:** It is the only exact answer that Codex gives, and one function in
+  `src/mcp/server.ts` reads it. A call carries its own folder, so the Deliver engine takes it
+  from the call and no longer when it is created.
+- **Trade-offs:** The capability belongs to Codex and not to MCP, so it may change. The tools
+  would then ask for `checkout` again. Codex 0.167 on Windows names no folder at all. When
+  Codex names a folder that the server cannot place, the server works as without the capability.
+- **Alternatives:**
+  1. MCP roots, the standard's own way. Codex answered with an empty list.
+  2. The list of repositories that Codex sends without being asked. It can name several.
+  3. A `cwd` in the plugin's server configuration. It holds one fixed folder.
+  4. An instruction to name `checkout` in every call. An agent can forget it.
+- **Evidence:** In Codex 0.171 in WSL, both tools answered for the project without `checkout`.
+  Codex 0.178 on Windows also names a project in WSL in a form that the server reads. The
+  [check in Codex](#check-the-plugin-in-a-real-codex-without-a-model) repeats this.
+
+#### Check the plugin in a real Codex, without a model
+
+- **Context:** The tests give the server what Codex is expected to send. In Codex 0.178 on
+  Windows, an agent named a project on drive `C:` through WSL, and version 0.23.0 of the pantry
+  could read nothing there. Version 0.23.1 [reads such a
+  project](#run-git-where-the-repository-lives). No test ran on Windows, and none started Codex.
+- **Decision:** `just check-codex` installs the plugin in an empty Codex home and calls a tool
+  through Codex's app server, which the desktop app uses too. From WSL it also runs with the
+  Codex app on Windows. `bun test` leaves it out.
+- **Rationale:** The app server calls a tool on request, so the check needs no login, costs
+  nothing and gives the same answer each time. An update of Codex can break it, and that should
+  not stop the tests of the pantry itself.
+- **Trade-offs:** The app server is experimental, so the check may need a repair. Somebody has
+  to start it, because hosted CI installs no Codex. The check sends Codex's HTTPS traffic to
+  a proxy that listens nowhere, because a background download once kept its temporary folder in use.
+- **Alternatives:**
+  1. `codex exec` with a model. It would also show which tool an agent chooses, but it needs a
+     login, uses the plan and has to run several times, because the answers differ.
+  2. More tests with invented Codex messages. They cannot show what Codex really sends.
+- **Evidence:** With the reading of Windows drives taken out again, only the project on the
+  Windows drive failed. Without the capability that asks Codex for its folder, every project
+  failed. The runs used Codex 0.171.0 on Linux and 0.178.0-alpha.5 on Windows.
+
+#### Measure components with `claude plugin eval`
+
+- **Context:** A component stays only when it changes what an agent does. That
+  needs the same task with and without the plugin, several times.
+- **Decision:** The cases in `evals/` run with Claude Code's own
+  `claude plugin eval`. Each case grades the resulting file and the route to it.
+  [evals/README.md](../evals/README.md) says when a component is worth keeping.
+- **Rationale:** The command runs both arms in a sandbox, counts cost and writes
+  a report. A runner of our own would repeat that.
+- **Hidden dev routines:** They write a file in a format that the agent cannot know
+  without reading the script. A correct file shows the routine's output, and the
+  `ran-the-dev-routine` grader shows that the routine ran. Both are needed.
+- **Control case:** One task has no fitting dev routine. It shows whether the list
+  misleads an agent, and what the list costs where it cannot help.
+- **Alternatives:** LTCook's own eval runner, which depends on LTCook. Headless
+  sessions with a script, which would need their own sandbox and report.
+- **Trade-offs:** The sandbox blocks `git` in the shell on Fedora, so Deliver cannot
+  be compared with plain Git yet. It also hides Homebrew's programs on Linux, so
+  `just` must come from the system's package manager. The runs use the plan of
+  whoever starts them.
+
+#### Count tool choices in session logs
+
+- **Context:** The sandbox of `claude plugin eval` blocks `git`, so the cases cannot show
+  whether an agent picks the Git tools. A tool that nobody picks is no help.
+- **Decision:** `just tool-choice` reads Claude Code's session logs. For each job it counts
+  the calls of the pantry's tool and the same job done by hand.
+  [What counts](../evals/README.md#count-what-agents-choose) is in the eval README.
+- **Result:** Agents chose the tools for commits, pushes, pull requests, merges and
+  worktrees in 130 of 143 cases, `git_deliver_status` in 3 of 40 and `file_inspect` in
+  0 of 145 ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)).
+  The status then [learned what agents had asked `gh` for](#show-any-pull-request-in-the-status),
+  and `file_inspect` was first removed and then
+  [replaced by LTCook's explorer](#explore-structured-files-with-ltcooks-file-explorer).
+- **Only for this repository:** The count is no part of the plugin. It serves whoever
+  changes the tools, and the format of the logs is Claude Code's own and not documented.
+- **Privacy:** Session logs hold private text. The count prints numbers, dates, model
+  names and shortened session IDs, and nothing else from a log.
+- **Alternative:** Sessions started by a script in a sandbox of our own. They would compare
+  with and without the plugin, but cost model usage and need a stand-in for GitHub.
+- **Limits:** The count shows a choice and not a benefit. The sessions come from one user,
+  whose own instructions ask for the Git tools. For the benefit of Deliver, the
+  [trial](#keep-all-five-deliver-tools) stands in.
+
+#### Shorten long shell output with a hook
 
 - **Context:** LTCook has two studies of output compression. Its qualification uses
   compression by default in managed Pi sessions, for qualified completed Bash results,
@@ -1449,227 +1780,9 @@ place in the pantry are in the
   tool can be PowerShell, or with output above 30,000 characters, which Claude Code
   handles in its own way.
 
-### Call them dev routines
+### Methods and documents
 
-- **Context:** The list first called its entries dev workflows. "Workflow" also
-  names how agents work, Claude Code's Workflow scripts and GitHub Actions.
-- **Decision:** A command that a repository keeps for a recurring job is a dev routine, such
-  as a `just` recipe, a package script or a script in `agents/dev/`. A routine is a fixed
-  sequence that is run again and again. In programming, a routine is called by its name.
-- **Alternatives:** Task, which already means assigned work. Recipe, which belongs
-  to `just` alone. Command, script and runbook.
-- **Trade-off:** The tools that define the entries call them recipes and scripts,
-  so the word is new to a reader. The list explains it by showing recipes and
-  scripts under the heading.
-
-### Format `just --list` and parse no justfile
-
-- **Decision:** Call `just --list --list-submodules --no-dotenv --color never`,
-  remove the padding, and shorten by rule. When the list gets too long, the comments go
-  first, then the parameters, so that each group keeps its names on one line.
-- **Rationale:** `just` knows its own files best, hides private recipes and
-  resolves modules. Listing runs no recipe, no backtick and no `shell()` call, and
-  it leaves `.env` unread. LTCook's provider parses the files itself, stops at 40
-  items and omits comments.
-- **Complete names:** A recipe in a module is listed as `data weigh`, also when the
-  list is shortened. `just` prints `weigh` indented below `data:`, and agents left
-  the module out when they called it. With complete names the agent ran the recipe in
-  14 of 15 runs, up from 8 of 15 before the change ([results](../evals/RESULTS.md)).
-  The list grows by the name of the module for each of its recipes.
-- **The file of a module:** Its heading names the file, for example
-  `data: (data/justfile)`, because agents searched the root justfile for a module's
-  recipe. With the file name, 2 of 15 runs looked only there first, down from 10 of 15
-  ([results](../evals/RESULTS.md)). The file comes from `just --dump --dump-format json`,
-  which runs nothing either. An older `just` does not name it, and the heading then stays as it was. A
-  recipe from an `import` cannot be traced to its file.
-- **Unknown is not empty:** A source that cannot be read is listed as unknown with
-  its reason. A missing `just` must not look like a repository without recipes.
-- **Trade-offs:** The text format belongs to `just` and may change between
-  versions. A test reads a real justfile to notice that. Makefile targets are left
-  out, because listing them reliably means running `make`.
-
-### Measure components with `claude plugin eval`
-
-- **Context:** A component stays only when it changes what an agent does. That
-  needs the same task with and without the plugin, several times.
-- **Decision:** The cases in `evals/` run with Claude Code's own
-  `claude plugin eval`. Each case grades the resulting file and the route to it.
-  [evals/README.md](../evals/README.md) says when a component is worth keeping.
-- **Rationale:** The command runs both arms in a sandbox, counts cost and writes
-  a report. A runner of our own would repeat that.
-- **Hidden dev routines:** They write a file in a format that the agent cannot know
-  without reading the script. A correct file shows the routine's output, and the
-  `ran-the-dev-routine` grader shows that the routine ran. Both are needed.
-- **Control case:** One task has no fitting dev routine. It shows whether the list
-  misleads an agent, and what the list costs where it cannot help.
-- **Alternatives:** LTCook's own eval runner, which depends on LTCook. Headless
-  sessions with a script, which would need their own sandbox and report.
-- **Trade-offs:** The sandbox blocks `git` in the shell on Fedora, so Deliver cannot
-  be compared with plain Git yet. It also hides Homebrew's programs on Linux, so
-  `just` must come from the system's package manager. The runs use the plan of
-  whoever starts them.
-
-### Check the plugin in a real Codex, without a model
-
-- **Context:** The tests give the server what Codex is expected to send. In Codex 0.178 on
-  Windows, an agent named a project on drive `C:` through WSL, and version 0.23.0 of the pantry
-  could read nothing there. Version 0.23.1 [reads such a
-  project](#run-git-where-the-repository-lives). No test ran on Windows, and none started Codex.
-- **Decision:** `just check-codex` installs the plugin in an empty Codex home and calls a tool
-  through Codex's app server, which the desktop app uses too. From WSL it also runs with the
-  Codex app on Windows. `bun test` leaves it out.
-- **Rationale:** The app server calls a tool on request, so the check needs no login, costs
-  nothing and gives the same answer each time. An update of Codex can break it, and that should
-  not stop the tests of the pantry itself.
-- **Trade-offs:** The app server is experimental, so the check may need a repair. Somebody has
-  to start it, because hosted CI installs no Codex. The check sends Codex's HTTPS traffic to
-  a proxy that listens nowhere, because a background download once kept its temporary folder in use.
-- **Alternatives:**
-  1. `codex exec` with a model. It would also show which tool an agent chooses, but it needs a
-     login, uses the plan and has to run several times, because the answers differ.
-  2. More tests with invented Codex messages. They cannot show what Codex really sends.
-- **Evidence:** With the reading of Windows drives taken out again, only the project on the
-  Windows drive failed. Without the capability that asks Codex for its folder, every project
-  failed. The runs used Codex 0.171.0 on Linux and 0.178.0-alpha.5 on Windows.
-
-### Count tool choices in session logs
-
-- **Context:** The sandbox of `claude plugin eval` blocks `git`, so the cases cannot show
-  whether an agent picks the Git tools. A tool that nobody picks is no help.
-- **Decision:** `just tool-choice` reads Claude Code's session logs. For each job it counts
-  the calls of the pantry's tool and the same job done by hand.
-  [What counts](../evals/README.md#count-what-agents-choose) is in the eval README.
-- **Result:** Agents chose the tools for commits, pushes, pull requests, merges and
-  worktrees in 130 of 143 cases, `git_deliver_status` in 3 of 40 and `file_inspect` in
-  0 of 145 ([results](../evals/RESULTS.md#choice-of-tools-in-real-sessions-2026-12-15)).
-  The status then [learned what agents had asked `gh` for](#show-any-pull-request-in-the-status),
-  and `file_inspect` was first removed and then
-  [replaced by LTCook's explorer](#explore-structured-files-with-ltcooks-file-explorer).
-- **Only for this repository:** The count is no part of the plugin. It serves whoever
-  changes the tools, and the format of the logs is Claude Code's own and not documented.
-- **Privacy:** Session logs hold private text. The count prints numbers, dates, model
-  names and shortened session IDs, and nothing else from a log.
-- **Alternative:** Sessions started by a script in a sandbox of our own. They would compare
-  with and without the plugin, but cost model usage and need a stand-in for GitHub.
-- **Limits:** The count shows a choice and not a benefit. The sessions come from one user,
-  whose own instructions ask for the Git tools. For the benefit of Deliver, the
-  [trial](#keep-all-five-deliver-tools) stands in.
-
-### Tell the model when a tool beats the built-in route
-
-- **Context:** A model chooses tools by name and description. Descriptions that
-  only said what a tool does gave no reason to prefer it over plain Git.
-- **Decision:** Tool names have the form `<area>_<action>`. A description says what
-  the tool returns, when it beats the built-in route, and when to use something
-  else. Short server instructions say when to use each tool family.
-- **Trade-off:** The instructions and descriptions cost context in every session.
-  They stay short, and a test checks that the instructions name only tools that
-  exist.
-
-### Start the names of Git tools with `git_`
-
-- **Context:** A harness often shows a model only the names of the tools until it loads
-  them. The name `deliver_commit` did not say that the tool works on Git.
-- **Decision:** The Deliver tools are called `git_deliver_<action>` and the worktree tools
-  `git_worktree_<action>`. The old names are gone, without an alias. The words Deliver and
-  worktree stay the names of the two families, and the `worktree-hook` command keeps its
-  name, because it stands in people's settings.
-- **Alternative:** `git_commit` and `git_merge` without `deliver`. They are shorter, but
-  they read like the plain Git commands, while these tools keep stricter rules.
-- **Consequence:** An allow rule for `git_*` would also cover merging and removing a
-  worktree. Name a family or a single tool in such a rule.
-- **Limit:** No eval has measured whether models choose the tools more often by the new
-  names.
-
-### Let Claude Code's permission prompts approve deliveries
-
-- **Decision:** In Claude Code, its own permission system decides whether a
-  Deliver tool may run. The pantry builds no approval system for it.
-- **Consequence: one tool per action.** Claude Code grants permission per MCP
-  tool, and an allow rule cannot name a parameter. With a single `deliver` tool,
-  allowing `status` would also allow `push`.
-  [Documentation](https://code.claude.com/docs/en/permissions#mcp)
-- **Consequence: one visible effect per action.** Claude Code asks before the
-  call and cannot prompt again halfway. Committing, pushing, opening a PR and
-  merging are therefore separate actions.
-- **No prompts of its own.** Deliver never marks a tool to always ask. Whether a
-  merge may proceed is up to the user's agent instructions and permission rules,
-  so an approved plan can be delivered without further questions.
-- **Merging in auto mode.** Auto mode's classifier allows pushes and matching pull
-  requests, but by default it blocks merging a pull request that no human
-  approved. A user who wants merges to proceed adds an allow rule for the merge
-  tool alone. Narrow allow rules
-  [stay in effect](https://code.claude.com/docs/en/permission-modes) in auto mode.
-- **Trade-off:** The Claude Code host cannot tell whether a person or a saved rule
-  approved the call. It adds no approval of its own. The checks before each
-  mutation still stop a cancelled call, and hosts with their own approvals, such
-  as LTCook, still use them fully.
-
-### Keep the plugin in a subdirectory
-
-- **Decision:** The plugin is `plugin/`, and the repository root is its marketplace.
-- **Rationale:** Installing copies only what agents need. It also keeps the
-  plugin MCP configuration from loading as this repository's own project
-  configuration.
-
-### Build the license notices with the server
-
-- **Context:** The server contains the MCP SDK, Zod and the packages they need. Their
-  licenses require that the license text accompanies a copy, and an installed plugin
-  contains nothing from outside `plugin/`.
-- **Decision:** The build asks the bundler which packages it used, and writes their
-  names, versions and license texts to `plugin/THIRD_PARTY_NOTICES.md`. It also copies
-  the pantry's own license. A test fails when one of them is out of date.
-- **Rationale:** A list kept by hand would miss the packages that a dependency brings
-  along. Six of the eight bundled packages are of that kind.
-- **Trade-off:** The build stops for a package that ships no license text. Somebody
-  then has to look the license up and decide.
-
-### Let each harness install the pantry with its own command
-
-- **Context:** The pantry is meant for any harness, but only Claude Code was
-  documented and checked.
-- **Decision:** Claude Code and Codex install the plugin from
-  `.claude-plugin/marketplace.json`. Pi installs the repository as a package, and the
-  `pi` entry in `package.json` points it at `plugin/skills`. All three read the same
-  skill files, and a test keeps the two routes on one folder.
-- **Rationale:** Each harness keeps its own install and update commands, and no copy
-  is made for any of them.
-- **Trade-offs:** Pi gets the skills only. A Pi extension could start the server,
-  but no tool has earned that yet. Pi also runs `npm install` for the package,
-  although the packaged server already contains its dependencies. The server
-  inlines `package.json`, so any change to that file changes the plugin and needs
-  a new version.
-- **Evidence:** In isolated homes, Codex 0.171 installed the plugin, listed the
-  three skills in its rendered prompt and configured the server. Pi 1.3.0 installed
-  a checkout and loaded exactly the three skills.
-
-### Work in the folder that Codex names
-
-- **Context:** The tools work on the checkout in which the session was opened. Claude Code
-  names it in a variable. Codex 0.171 starts a plugin's server in the plugin's own folder and
-  passes no such variable. `git_deliver_status` therefore answered that its folder is no
-  checkout, and `dev_routines_list`, now `repo_env_overview`, found nothing, unless the agent
-  named `checkout`.
-- **Decision:** The server announces the capability `codex/sandbox-state-meta`. Codex then
-  sends the session's folder with every call, and the call works there. Without it, the
-  server works in the folder from Claude Code's variable, or else in its own.
-- **Rationale:** It is the only exact answer that Codex gives, and one function in
-  `src/mcp/server.ts` reads it. A call carries its own folder, so the Deliver engine takes it
-  from the call and no longer when it is created.
-- **Trade-offs:** The capability belongs to Codex and not to MCP, so it may change. The tools
-  would then ask for `checkout` again. Codex 0.167 on Windows names no folder at all. When
-  Codex names a folder that the server cannot place, the server works as without the capability.
-- **Alternatives:**
-  1. MCP roots, the standard's own way. Codex answered with an empty list.
-  2. The list of repositories that Codex sends without being asked. It can name several.
-  3. A `cwd` in the plugin's server configuration. It holds one fixed folder.
-  4. An instruction to name `checkout` in every call. An agent can forget it.
-- **Evidence:** In Codex 0.171 in WSL, both tools answered for the project without `checkout`.
-  Codex 0.178 on Windows also names a project in WSL in a form that the server reads. The
-  [check in Codex](#check-the-plugin-in-a-real-codex-without-a-model) repeats this.
-
-### Own the text of the three methods
+#### Own the text of the three methods
 
 - **Context:** The design, plan and goal methods existed here, in LTCook and in
   personal skill collections, and an edit in one copy did not reach the others
@@ -1680,7 +1793,7 @@ place in the pantry are in the
 - **Rationale:** Requirement 4 lets LTCook depend on the pantry and never the
   reverse, so only the pantry can be the source.
 
-### Let a Goal run without approvals
+#### Let a Goal run without approvals
 
 - **Context:** The goal skill asked for approval of the exact Plan and Goal, again after each
   material change, and it required a maximum for repeated attempts. In one real Goal, Codex asked
@@ -1712,7 +1825,7 @@ place in the pantry are in the
   therefore reports each change, and it stops when different approaches bring no improvement. A
   user who wants to see the Plan first has to say so.
 
-### Define the work terms in one glossary
+#### Define the work terms in one glossary
 
 - **Context:** Pass and Task were defined in the plan skill, in LTCook and in the
   author's personal instructions. The wording had drifted: only the plan skill left
@@ -1740,7 +1853,7 @@ place in the pantry are in the
 - **Trade-offs:** The skill's description enters every session. The definitions themselves
   are seen only when an agent opens the skill, so instructions have to say when to read it.
 
-### Name the whole work, and size the Passes in it
+#### Name the whole work, and size the Passes in it
 
 - **Context:** Plans with several Passes opened many pull requests, and nothing on GitHub showed
   which Plan they belong to. There was no term for the work from approval to its end. A Pass had
@@ -1769,64 +1882,7 @@ place in the pantry are in the
 - **Trade-offs:** The skill grew from 2,000 to about 5,300 characters. "Small" and "clear" remain a
   judgment.
 
-### Follow buildben's documentation structure
-
-- **Context:** The guides, the reference and the explanations were spread over a README of
-  393 lines, the Design and a component page. The author's other projects start from the
-  scaffold [buildben](https://github.com/HisQu/buildben), which gives each kind of question
-  its own page.
-- **Decision:** `docs/` has buildben's six pages with their fixed names, and the README is
-  an overview that links to them. [Choose a document](README.md#choose-a-document) says
-  what belongs where. A test checks the outline, the links and their anchors.
-- **Deviation:** `Design.md` stays as a seventh page. buildben has no page for decisions,
-  and this repository keeps each decision with its evidence in one place.
-- **Moved:** The component page became [Components](References.md#components) in the
-  references. The file tree went to [Development](Development.md#repository-layout), and
-  the standards and the Deliver contract went to [Explanations](Explanations.md).
-- **Trade-off:** Links from outside to `docs/Components.md` and to sections of the old
-  README no longer work.
-
-### Adopt buildben's conventions for checks, changelog and backlog
-
-- **Context:** A merge to `main` publishes the plugin, and only the agent that merged had run
-  the checks. The changelog kept everything up to version 0.29.0 in one section, so nobody could
-  see what an update brings. The order of work stood in a roadmap issue and in this page, and
-  both were out of date.
-- **Decision:** GitHub runs the checks for each pull request and each merge, as advice. Each
-  version has its own section in the changelog. [BACKLOG.md](../BACKLOG.md) orders the work, and a
-  change that closes an issue also removes its entry. A form asks for the three parts that the
-  issues already had.
-- **Advice, not a gate:** A failure of GitHub or of an action should not stop a merge whose local
-  checks passed. `RELEASE_REQUIRE_CI` in the [justfile](../justfile) records this.
-- **Left out of the scaffold:** The parts for Python and its configuration library AppRC, for
-  installers, PyPI and React, because the pantry has none of them. The worktree recipes, because
-  [two tools](#create-and-remove-worktrees-with-two-tools) do that job. The workflow that labels
-  each issue of the owner as `accepted`, because agents open issues under the same account.
-- **Trade-off:** A new order of work now needs a commit, where the roadmap issue needed only an
-  edit. Versions before 0.29.0 stay in one section, and without Git tags no link compares two
-  versions.
-
-### Keep every lasting decision in the Design
-
-- **Context:** The Plan template collected answers under Settled Questions, and no rule
-  sent them back to the Design. In one real pair of documents, a data format was
-  decided only in the Plan, and the Design still listed an answered question as open.
-- **Decision:** A decision that still matters to a reader of the merged code belongs in
-  `DESIGN.md`, whenever it is made. `PLAN.md` holds what stops mattering after delivery.
-  A discovery updates the Design first and then the Plan. The sections for deferred and
-  settled questions exist only until the Plan is presented, and the file tree moves from
-  the Design to the Plan. At delivery, the decisions go where the repository keeps its
-  decisions, or into the pull request when it has no such place. The final Plan goes
-  into the pull request.
-- **Alternative:** Keeping the question sections until the approval shows each question
-  with its source while the user decides. The Plan would then change right after it was
-  approved. Without them, the user approves exactly the text that stays.
-- **Trade-off:** An approved Plan can change. Its revision number rises, the approved
-  revision stays retrievable, and a material change needs a new approval, except
-  [in a Goal](#let-a-goal-run-without-approvals).
-- **Evidence:** Not measured with an eval. The two documents above are the only case.
-
-### List every lost feature before a port
+#### List every lost feature before a port
 
 - **Context:** `file_inspect` was new code with fewer features than LTCook's file explorer,
   which also had XML, CSV, search, filters, statistics and paging. The approved Plan
@@ -1847,7 +1903,7 @@ place in the pantry are in the
   first. A small rewrite can still be right, and the user then knows what it costs.
 - **Evidence:** Not measured with an eval. The tools above are the cases.
 
-### Name code in every Task, and show only core patterns
+#### Name code in every Task, and show only core patterns
 
 - **Context:** A Task said what it does, but not which classes and functions it adds or
   uses. Names were first seen in the finished code.
@@ -1857,6 +1913,76 @@ place in the pantry are in the
 - **Alternatives:** An example in every Task makes the Plan long, and it goes stale
   during the work.
 - **Trade-off:** Planning takes longer, because names and patterns are settled earlier.
+
+#### Follow buildben's documentation structure
+
+- **Context:** The guides, the reference and the explanations were spread over a README of
+  393 lines, the Design and a component page. The author's other projects start from the
+  scaffold [buildben](https://github.com/HisQu/buildben), which gives each kind of question
+  its own page.
+- **Decision:** `docs/` has buildben's six pages with their fixed names, and the README is
+  an overview that links to them. [Choose a document](README.md#choose-a-document) says
+  what belongs where. A test checks the outline, the links and their anchors.
+- **Deviation:** `Design.md` stays as a seventh page. buildben has no page for decisions,
+  and this repository keeps each decision with its evidence in one place.
+- **Moved:** The component page became [Components](References.md#components) in the
+  references. The file tree went to [Development](Development.md#repository-layout), and
+  the standards and the Deliver contract went to [Explanations](Explanations.md).
+- **Trade-off:** Links from outside to `docs/Components.md` and to sections of the old
+  README no longer work.
+
+#### Adopt buildben's conventions for checks, changelog and backlog
+
+- **Context:** A merge to `main` publishes the plugin, and only the agent that merged had run
+  the checks. The changelog kept everything up to version 0.29.0 in one section, so nobody could
+  see what an update brings. The order of work stood in a roadmap issue and in this page, and
+  both were out of date.
+- **Decision:** GitHub runs the checks for each pull request and each merge, as advice. Each
+  version has its own section in the changelog. [BACKLOG.md](../BACKLOG.md) orders the work, and a
+  change that closes an issue also removes its entry. A form asks for the three parts that the
+  issues already had.
+- **Advice, not a gate:** A failure of GitHub or of an action should not stop a merge whose local
+  checks passed. `RELEASE_REQUIRE_CI` in the [justfile](../justfile) records this.
+- **Left out of the scaffold:** The parts for Python and its configuration library AppRC, for
+  installers, PyPI and React, because the pantry has none of them. The worktree recipes, because
+  [two tools](#create-and-remove-worktrees-with-two-tools) do that job. The workflow that labels
+  each issue of the owner as `accepted`, because agents open issues under the same account.
+- **Trade-off:** A new order of work now needs a commit, where the roadmap issue needed only an
+  edit. Versions before 0.29.0 stay in one section, and without Git tags no link compares two
+  versions.
+
+#### Keep every lasting decision in the Design
+
+- **Context:** The Plan template collected answers under Settled Questions, and no rule
+  sent them back to the Design. In one real pair of documents, a data format was
+  decided only in the Plan, and the Design still listed an answered question as open.
+- **Decision:** A decision that still matters to a reader of the merged code belongs in
+  `DESIGN.md`, whenever it is made. `PLAN.md` holds what stops mattering after delivery.
+  A discovery updates the Design first and then the Plan. The sections for deferred and
+  settled questions exist only until the Plan is presented, and the file tree moves from
+  the Design to the Plan. At delivery, the decisions go where the repository keeps its
+  decisions, or into the pull request when it has no such place. The final Plan goes
+  into the pull request.
+- **Alternative:** Keeping the question sections until the approval shows each question
+  with its source while the user decides. The Plan would then change right after it was
+  approved. Without them, the user approves exactly the text that stays.
+- **Trade-off:** An approved Plan can change. Its revision number rises, the approved
+  revision stays retrievable, and a material change needs a new approval, except
+  [in a Goal](#let-a-goal-run-without-approvals).
+- **Evidence:** Not measured with an eval. The two documents above are the only case.
+
+#### Leave Instruction Audit out
+
+- **Context:** Instruction Audit was proposed as the first tool because Claude
+  Code appeared to have no equivalent.
+- **Finding:** Claude Code has `/doctor prompt-audit`. It reports contradicting
+  files, missing paths and commands, and outdated prompting across `CLAUDE.md`,
+  `AGENTS.md`, rules, skills, commands and subagents, then proposes edits.
+  [Documentation](https://code.claude.com/docs/en/memory#audit-your-instruction-files)
+- **Decision:** Leave it out under requirement 2.
+- **Trade-off:** The built-in audit relies on the model and serves Claude Code
+  only. LTCook's version verifies each quoted line against the file. Reconsider it
+  if the built-in audit proves unreliable or another harness needs one.
 
 ## Open questions
 
