@@ -1,8 +1,7 @@
 /** Comments and reviews on a pull request: what others wrote, and what the pantry wrote. */
 import * as z from 'zod';
 import { stop } from './checkout.js';
-import { gh, type GitHubCaller } from './github.js';
-import { excerpt } from '../place/run.js';
+import { answerOf, gh, type GitHubCaller } from './github.js';
 
 // ===============================================================
 // == Reading
@@ -91,17 +90,16 @@ export async function readComments({
   number,
   ...caller
 }: GitHubCaller & { repository: string; number: number }): Promise<PullRequestComments> {
-  const found = conversation.parse(
-    await askPullRequest(
-      caller,
-      { repository, number },
-      `headRefOid headRefName headRepository { nameWithOwner }
-      comments(last: 100) { totalCount nodes { ${commentFields} } }
-      reviews(last: 100) { totalCount nodes {
-        author { login } viewerDidAuthor state body submittedAt lastEditedAt url
-        comments(first: 100) { totalCount nodes { path line body diffHunk lastEditedAt url } }
-      } }`,
-    ),
+  const found = await askPullRequest(
+    caller,
+    { repository, number },
+    conversation,
+    `headRefOid headRefName headRepository { nameWithOwner }
+    comments(last: 100) { totalCount nodes { ${commentFields} } }
+    reviews(last: 100) { totalCount nodes {
+      author { login } viewerDidAuthor state body submittedAt lastEditedAt url
+      comments(first: 100) { totalCount nodes { path line body diffHunk lastEditedAt url } }
+    } }`,
   );
   const comments = [
     ...found.comments.nodes.map(fromComment),
@@ -176,17 +174,16 @@ async function pushTime(
     `repos/${headRepository.nameWithOwner}/activity?ref=${ref}&per_page=100`,
   ]);
   if (log.code !== 0) return undefined;
-  return z
-    .array(z.object({ after: z.string(), timestamp: z.string() }))
-    .parse(JSON.parse(log.stdout))
-    .find(({ after }) => after === headRefOid)?.timestamp; // < The newest comes first.
+  const pushes = answerOf(z.array(z.object({ after: z.string(), timestamp: z.string() })), log);
+  return pushes.find(({ after }) => after === headRefOid)?.timestamp; // < The newest comes first.
 }
 
-async function askPullRequest(
+async function askPullRequest<T>(
   caller: GitHubCaller,
   { repository, number }: { repository: string; number: number },
+  schema: z.ZodType<T>,
   fields: string,
-): Promise<unknown> {
+): Promise<T> {
   const [owner, name] = repository.split('/');
   const query = `query ($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${fields} } }
@@ -198,10 +195,10 @@ async function askPullRequest(
   );
   if (/Could not resolve to a PullRequest/.test(asked.stderr))
     stop('blocked', 'NO_PULL_REQUEST', `${repository} has no pull request ${number}.`);
-  if (asked.code !== 0) throw new Error(`GitHub request failed: ${excerpt(asked)}`);
-  return z
-    .object({ data: z.object({ repository: z.object({ pullRequest: z.unknown() }) }) })
-    .parse(JSON.parse(asked.stdout)).data.repository.pullRequest;
+  const reply = z.object({
+    data: z.object({ repository: z.object({ pullRequest: schema }) }),
+  });
+  return answerOf(reply, asked).data.repository.pullRequest;
 }
 
 // ===============================================================
@@ -227,14 +224,15 @@ export async function findNamed(
   });
   let before: string | null = null;
   do {
-    const answer = await askPullRequest(
+    const answer: z.infer<typeof page> = await askPullRequest(
       caller,
       pullRequest,
+      page,
       `comments(last: 100, before: ${JSON.stringify(before)}) {
         pageInfo { hasPreviousPage startCursor } nodes { ${commentFields} }
       }`,
     );
-    const { pageInfo, nodes }: z.infer<typeof page>['comments'] = page.parse(answer).comments;
+    const { pageInfo, nodes } = answer.comments;
     const found = nodes.findLast((node) => fromComment(node).name === name);
     if (found) return { id: found.fullDatabaseId, url: found.url, text: fromComment(found).text };
     before = pageInfo.hasPreviousPage ? pageInfo.startCursor : null;

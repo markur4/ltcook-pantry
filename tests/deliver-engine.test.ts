@@ -49,6 +49,7 @@ test('refuses to commit when something else is staged or a path leaves the check
   expect(await deliver('commit', { paths: ['mine.md'], message: 'x' })).toMatchObject({
     status: 'blocked',
     code: 'OTHER_CHANGES_STAGED',
+    message: expect.stringMatching(/theirs\.md.*`paths`.*git restore --staged/),
   });
   for (const bad of ['../menu', '/etc/passwd', '/'])
     expect(await deliver('commit', { paths: [bad], message: 'x' })).toMatchObject({
@@ -347,7 +348,13 @@ test('says when the GitHub CLI is missing, and status still shows local facts', 
   expect(refused.message).toContain('not found on the PATH the pantry uses');
   expect(await deliver('push', { via: 'gh' })).toMatchObject({ code: 'GH_UNAVAILABLE' });
   expect(await deliver('status')).toMatchObject({
-    data: { branch: 'pie', pullRequest: 'GH_UNAVAILABLE' },
+    data: {
+      ...{ branch: 'pie', pullRequest: null },
+      pullRequestProblem: {
+        code: 'GH_UNAVAILABLE',
+        message: expect.stringContaining('not found on the PATH the pantry uses'),
+      },
+    },
   });
 });
 
@@ -429,7 +436,7 @@ test('keeps a merge on record when cleanup is blocked, and finishes it when repe
     data: {
       pullRequest: { state: 'merged' },
       left: [
-        expect.stringContaining('1 uncommitted changes'),
+        expect.stringContaining('uncommitted files: menu.md'),
         'delete the local branch: The main checkout is still on it.',
       ],
     },

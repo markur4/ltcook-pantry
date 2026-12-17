@@ -63,7 +63,7 @@ else {
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
-        engine: createDeliverEngine({ run, inTurn }),
+        engine: createDeliverEngine({ run, inTurn, onUnexpectedError }),
         host: harness,
         onUnexpectedError,
       }),

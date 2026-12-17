@@ -120,7 +120,7 @@ use and extend it.
 ## The plugin
 
 The plugin is the folder [`plugin/`](../plugin), and it is all that Claude Code and
-Codex install. It contains the skills, the built server, one hook, one subagent, the
+Codex install. It contains the skills, the built server, two hooks, one subagent, the
 icons and the license texts. Everything outside that folder, this page included, stays
 in the repository. A skill therefore links only to files inside `plugin/`, and text
 that agents need has to be built into it.
@@ -366,7 +366,7 @@ LTCook wires together:
 Another program can bring its own host. `exports` in [`package.json`](../package.json)
 names the supported parts: the engine, the seam, `readComments`, which reads a pull
 request's comments without a checkout, `createRun`, which starts programs for them, and the
-dev routine list. They are TypeScript sources, so the program bundles
+overview tool. They are TypeScript sources, so the program bundles
 them. Everything else is internal, also the functions behind the worktree tools, which no
 program has needed yet. [`tests/library.test.ts`](../tests/library.test.ts) uses the
 supported parts by these names.
@@ -382,8 +382,9 @@ These rules hold for every engine and host, so a refactoring cannot lose them:
 4. An unexpected error before any approved mutation is `failure`. Afterwards it is
    `unknown`, because a commit or push may have taken effect.
 5. A withdrawn approval always reaches the agent, even if the engine catches it.
-6. Unexpected errors from the engine or host reach the agent only as a code. Git
-   errors can contain credentials.
+6. Unexpected errors from the engine or host reach the agent only as a code, because they
+   can contain credentials. For a failure that it expects, such as Git that does not answer,
+   the engine throws a `DeliverFailure` with a code and a message for the agent.
 
 The engine has three duties that the seam cannot check, so engine tests must:
 
@@ -392,7 +393,8 @@ The engine has three duties that the seam cannot check, so engine tests must:
   approval.
 - Return `failure` only after confirming that nothing changed, for example when a
   pre-commit hook rejected the commit.
-- Remove credentials from command output before putting it in `message`.
+- Remove credentials from command output before putting it in a `message`, also in that of a
+  `DeliverFailure`.
 
 ### Who approves in Claude Code
 

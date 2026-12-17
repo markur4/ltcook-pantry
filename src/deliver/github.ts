@@ -2,7 +2,10 @@
 import { setTimeout } from 'node:timers/promises';
 import * as z from 'zod';
 import { type Checkout, stop } from './checkout.js';
+import { DeliverFailure } from './seam.js';
 import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
+
+const SECONDS = 60;
 
 const pullRequest = z.object({
   number: z.number(),
@@ -46,7 +49,7 @@ export async function gh(
   args: readonly string[],
   input?: string,
 ): Promise<RunResult> {
-  const result = await run(place, 'gh', args, { signal, timeoutSeconds: 60, input });
+  const result = await run(place, 'gh', args, { signal, timeoutSeconds: SECONDS, input });
   if (result.code === 127)
     stop(
       'blocked',
@@ -56,6 +59,33 @@ export async function gh(
   if (result.code === 4 || /gh auth login/.test(result.stderr))
     stop('blocked', 'GH_LOGIN_REQUIRED', 'The GitHub CLI needs the user to run `gh auth login`.');
   return result;
+}
+
+/** Why GitHub did not do what was asked. A request that ran out of time printed nothing. */
+export function reasonOf(result: RunResult): string {
+  if (result.timedOut) return `GitHub did not answer within ${SECONDS} seconds.`;
+  return excerpt(result) || `The GitHub CLI ended with exit status ${result.code}.`;
+}
+
+/** What GitHub answered to a request that must succeed. */
+export function answerOf<T>(schema: z.ZodType<T>, result: RunResult): T {
+  if (result.timedOut) throw new DeliverFailure('GITHUB_NO_ANSWER', reasonOf(result));
+  if (result.code !== 0) throw new DeliverFailure('GITHUB_UNAVAILABLE', reasonOf(result));
+  let answer: unknown;
+  try {
+    answer = JSON.parse(result.stdout);
+  } catch {
+    throw new DeliverFailure(
+      'GITHUB_ANSWER_UNKNOWN',
+      'GitHub answered with something else than JSON.',
+    );
+  }
+  const read = schema.safeParse(answer);
+  if (read.success) return read.data;
+  throw new DeliverFailure(
+    'GITHUB_ANSWER_UNKNOWN',
+    `GitHub answered in a form that the pantry does not know:\n${excerpt({ stdout: z.prettifyError(read.error), stderr: '' })}`,
+  );
 }
 
 export class GitHub {
@@ -112,43 +142,41 @@ export class GitHub {
     return body ? this.gh([...args, '--input', '-'], JSON.stringify(body)) : this.gh(args);
   }
 
-  private async get(endpoint: string): Promise<unknown> {
-    const result = await this.request(endpoint);
-    if (result.code !== 0) throw new Error(`GitHub request failed: ${excerpt(result)}`);
-    return JSON.parse(result.stdout);
+  private async get<T>(schema: z.ZodType<T>, endpoint: string): Promise<T> {
+    return answerOf(schema, await this.request(endpoint));
   }
 
   /** The open pull request of a branch, else its newest closed one. */
   async pullRequest(branch: string): Promise<PullRequest | undefined> {
     const head = encodeURIComponent(`${this.repository.split('/')[0]}:${branch}`);
-    const found = z
-      .array(pullRequest)
-      .parse(await this.get(`pulls?head=${head}&state=all&per_page=100`))
-      .filter((pr) => pr.head.ref === branch);
+    const listed = await this.get(
+      z.array(pullRequest),
+      `pulls?head=${head}&state=all&per_page=100`,
+    );
+    const found = listed.filter((pr) => pr.head.ref === branch);
     return found.find(({ state }) => state === 'open') ?? found[0];
   }
 
   /** The open pull requests that changed last, drafts included. */
   async newestOpen(limit: number): Promise<z.infer<typeof openPullRequest>[]> {
     const newest = `state=open&sort=updated&direction=desc&per_page=${limit}`;
-    return z.array(openPullRequest).parse(await this.get(`pulls?${newest}`));
+    return this.get(z.array(openPullRequest), `pulls?${newest}`);
   }
 
   async reload({ number }: Pick<PullRequest, 'number'>): Promise<PullRequest> {
-    return pullRequest.parse(await this.get(`pulls/${number}`));
+    return this.get(pullRequest, `pulls/${number}`);
   }
 
   /** A pull request by its number. Stops when there is none or GitHub cannot be asked. */
   async numbered(number: number): Promise<PullRequest> {
     const found = await this.request(`pulls/${number}`);
-    if (found.code === 0) return pullRequest.parse(JSON.parse(found.stdout));
     if (/HTTP 404/.test(found.stderr))
       stop(
         'blocked',
         'NO_PULL_REQUEST',
         `${this.repository} has no pull request ${number}, or this login cannot see it.`,
       );
-    stop('failure', 'GITHUB_UNAVAILABLE', excerpt(found));
+    return answerOf(pullRequest, found);
   }
 
   /** Whether an open pull request merges without a conflict, or null when GitHub does not say. */
@@ -169,8 +197,9 @@ export class GitHub {
   }
 
   async checks(commit: string) {
-    const { total_count, check_runs } = checkRuns.parse(
-      await this.get(`commits/${commit}/check-runs?per_page=100`),
+    const { total_count, check_runs } = await this.get(
+      checkRuns,
+      `commits/${commit}/check-runs?per_page=100`,
     );
     const finished = check_runs.filter(({ status }) => status === 'completed');
     const failed = finished.filter(
@@ -199,8 +228,8 @@ export class GitHub {
   }
 
   /** The address of what a successful request wrote. */
-  static addressOf({ stdout }: RunResult): string {
-    return z.object({ html_url: z.string() }).parse(JSON.parse(stdout)).html_url;
+  static addressOf(result: RunResult): string {
+    return answerOf(z.object({ html_url: z.string() }), result).html_url;
   }
 
   ready({ number }: PullRequest) {

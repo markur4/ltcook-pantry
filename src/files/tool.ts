@@ -189,7 +189,7 @@ const input = z.strictObject({
     .transform((tokens) => Math.min(Math.max(tokens, LEAST_TOKENS), MOST_TOKENS))
     .optional()
     .describe(
-      'Size of the answer, from 256 to 10000. Defaults to 1000, to 4000 for code and folders, to 8000 for `names`, and to 10000 for what changed in Git. Data stops at about 16 KB.',
+      'Size of the answer, from 256 to 10000. Defaults to 1000, to 3000 for a search, to 4000 for code and folders, to 8000 for `names`, to 10000 for what changed in Git, and to 13000 that several files share. Data stops at about 16 KB.',
     ),
   cursor: z
     .string()

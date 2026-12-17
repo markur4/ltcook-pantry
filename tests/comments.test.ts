@@ -119,7 +119,11 @@ test('status keeps the pull request and its checks when the comments cannot be r
   const { deliver, change } = await served();
   change({ refuse: 'graphql' });
   expect((await deliver('status')).data).toMatchObject({
-    ...{ pullRequest: { number: 1 }, checks: { total: 2 }, comments: 'GITHUB_UNAVAILABLE' },
+    ...{ pullRequest: { number: 1 }, checks: { total: 2 }, comments: null },
+    commentsProblem: {
+      code: 'GITHUB_UNAVAILABLE',
+      message: expect.stringContaining('Bad gateway'),
+    },
   });
 });
 

@@ -304,6 +304,18 @@ test('the tool says when it looked for dev routines and found none', async () =>
   expect(await call({ filter: 'soup' })).toContain('No dev routine matches "soup".');
 });
 
+test('the tool does not take an unreadable folder for a missing one', async () => {
+  const { run, at } = repository({ 'docs/menu.md': '# Menu\n' });
+  chmodSync(at('docs'), 0o000);
+  const ask = createOverviewTool(run, {}).invoke(
+    { parts: ['docs'] },
+    { workspace: at(), signal },
+  ) as Promise<string>;
+  const text = await ask.finally(() => chmodSync(at('docs'), 0o755));
+  expect(text).toContain('Not readable, so their documents are missing here: docs/.');
+  expect(text).not.toContain('No folder');
+});
+
 test('each part can be switched off, and the tool says so', async () => {
   const { run, at } = repository({ ...docs, '.env': 'SALT=1\n' });
   const call = (skip?: string, input = {}) =>

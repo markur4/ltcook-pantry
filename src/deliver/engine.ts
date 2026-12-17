@@ -7,17 +7,20 @@ import {
   type PullRequestComment,
   readComments,
 } from './comments.js';
-import { Checkout, type Committed, createTurns, Stop, stop } from './checkout.js';
-import { GitHub, type PullRequest } from './github.js';
+import { Checkout, type Committed, createTurns, some, Stop, stop } from './checkout.js';
+import { GitHub, type PullRequest, reasonOf } from './github.js';
 import { remoteHead, routeTo, unreachable, via } from './remote.js';
-import { excerpt, locate, type Run } from '../place/run.js';
+import { excerpt, locate, type Run, type RunResult } from '../place/run.js';
 import {
   defineDeliverAction,
   type DeliverEngine,
+  DeliverFailure,
   type DeliverOperation,
   type DeliverResult,
+  UNEXPECTED,
 } from './seam.js';
 
+type OnUnexpectedError = (error: unknown) => void;
 type BeforeMutation = DeliverOperation<unknown>['beforeMutation'];
 
 const inCheckout = {
@@ -35,8 +38,11 @@ const pullRequestName =
 export function createDeliverEngine({
   run,
   inTurn = createTurns(),
+  onUnexpectedError = () => {},
 }: {
   run: Run;
+  /** Receives an unexpected error that only leaves a gap in a status. */
+  onUnexpectedError?: OnUnexpectedError;
   /** Shared with other tools that change the same repositories. */
   inTurn?: ReturnType<typeof createTurns>;
 }): DeliverEngine<unknown> {
@@ -89,13 +95,15 @@ export function createDeliverEngine({
           const home = locate(operation.workspace);
           const place = named === undefined ? home : locate(named, home);
           const github = new GitHub({ run, place, signal }, repository);
-          return inTurn(signal, () => anyPullRequest(github, Number(number), commentsSince));
+          return inTurn(signal, () =>
+            anyPullRequest(github, Number(number), { commentsSince, onUnexpectedError }),
+          );
         }
         return act(
           async (checkout) => {
-            if (!number) return status(checkout, { target, commentsSince });
+            if (!number) return status(checkout, { target, commentsSince, onUnexpectedError });
             const { github } = await requireGitHub(checkout, await checkout.branch());
-            return anyPullRequest(github, Number(number), commentsSince);
+            return anyPullRequest(github, Number(number), { commentsSince, onUnexpectedError });
           },
           named,
           operation,
@@ -104,7 +112,7 @@ export function createDeliverEngine({
     }),
     commit: defineDeliverAction({
       description:
-        'Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: other files stay out, also when they are already staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken or you pass `unsigned`. It commits whole files and never amends. For part of a file or an amended commit, use plain git.',
+        'Commit the named files or directories and nothing else. Use it in place of `git add` and `git commit`: it refuses while other files are staged, and the result names every file a hook added. Signs when Git is configured to, and commits unsigned only when the signer is known to be broken or you pass `unsigned`. It commits whole files and never amends. For part of a file or an amended commit, use plain git.',
       effect: 'local',
       input: z.strictObject({
         ...inCheckout,
@@ -170,7 +178,10 @@ export function createDeliverEngine({
         name: z
           .string()
           .max(80)
-          .regex(/^[A-Za-z0-9_]+(?:[ -][A-Za-z0-9_]+)*$/)
+          .regex(
+            /^[A-Za-z0-9_]+(?:[ -][A-Za-z0-9_]+)*$/,
+            'Use letters, digits and underscores, with single spaces or hyphens between.',
+          )
           .describe(
             'Such as `report`. Letters, digits and underscores, with single spaces or hyphens between.',
           ),
@@ -203,7 +214,10 @@ export function createDeliverEngine({
         target,
         head: z
           .string()
-          .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+          .regex(
+            /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/,
+            'Give the full commit ID, as git_deliver_status shows it in `head`.',
+          )
           .describe('Full ID of the commit you verified. Nothing else is merged.'),
         message: z.string().trim().min(1).optional().describe('Merge commit message.'),
       }),
@@ -222,7 +236,7 @@ export function createDeliverEngine({
 
 async function status(
   checkout: Checkout,
-  { target: named, commentsSince }: { target?: string; commentsSince?: string },
+  { target: named, ...choice }: { target?: string } & StatusChoice,
 ): Promise<DeliverResult> {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
@@ -249,9 +263,22 @@ async function status(
       ...(remote &&
         branch &&
         branch !== into &&
-        (await pullRequestState(checkout, remote, branch, commentsSince))),
+        (await pullRequestState(checkout, remote, branch, choice))),
     },
   };
+}
+
+interface StatusChoice {
+  commentsSince?: string;
+  onUnexpectedError: OnUnexpectedError;
+}
+
+/** Why a part of a status is missing. */
+function problemOf(error: unknown, onUnexpectedError: OnUnexpectedError) {
+  if (error instanceof Stop) return { code: error.result.code, message: error.result.message };
+  if (error instanceof DeliverFailure) return { code: error.code, message: error.message };
+  onUnexpectedError(error);
+  return { code: 'UNEXPECTED_ERROR', message: UNEXPECTED };
 }
 
 /** Local facts stay useful when GitHub cannot be reached. */
@@ -259,16 +286,16 @@ async function pullRequestState(
   checkout: Checkout,
   remote: string,
   branch: string,
-  commentsSince?: string,
+  choice: StatusChoice,
 ) {
   try {
     const github = await GitHub.of(checkout, remote);
     const pr = await github?.pullRequest(branch);
     if (!github || !pr) return { pullRequest: null };
-    return await details(github, pr, { since: commentsSince, ownText: false });
+    return await details(github, pr, { ...choice, ownText: false });
   } catch (error) {
     checkout.signal.throwIfAborted();
-    return { pullRequest: error instanceof Stop ? error.result.code : 'GITHUB_UNAVAILABLE' };
+    return { pullRequest: null, pullRequestProblem: problemOf(error, choice.onUnexpectedError) };
   }
 }
 
@@ -276,16 +303,16 @@ async function pullRequestState(
 async function anyPullRequest(
   github: GitHub,
   number: number,
-  commentsSince?: string,
+  choice: StatusChoice,
 ): Promise<DeliverResult> {
   const pr = await github.numbered(number);
   const { pullRequest, ...rest } = await details(github, pr, {
-    since: commentsSince,
+    ...choice,
     ownText: true,
-  }).catch(() => {
-    github.caller.signal.throwIfAborted();
+  }).catch((error: unknown) => {
+    if (!(error instanceof DeliverFailure)) throw error;
     const name = `${github.repository}#${number}`;
-    stop('failure', 'GITHUB_UNAVAILABLE', `GitHub did not answer every request for ${name}.`);
+    throw new DeliverFailure(error.code, `A request for ${name} failed: ${error.message}`);
   });
   const text = shorten(pr.body?.trim() ?? '', shownText);
   return {
@@ -298,8 +325,7 @@ async function anyPullRequest(
   };
 }
 
-interface CommentChoice {
-  since?: string;
+interface CommentChoice extends StatusChoice {
   /** Show also the text of what the pantry wrote. An agent knows it on its own branch only. */
   ownText: boolean;
 }
@@ -318,7 +344,7 @@ async function details(github: GitHub, pr: PullRequest, choice: CommentChoice) {
       ...(pr.merged_at && { mergeCommit: pr.merge_commit_sha }),
     },
     checks,
-    comments,
+    ...comments,
   };
 }
 
@@ -336,7 +362,7 @@ function shorten(text: string, limit: number): string {
 async function commentState(
   { caller, repository }: GitHub,
   number: number,
-  { since: named, ownText }: CommentChoice,
+  { commentsSince: named, ownText, onUnexpectedError }: CommentChoice,
 ) {
   try {
     const found = await readComments({ ...caller, repository, number });
@@ -347,7 +373,7 @@ async function commentState(
     const recent = comments.filter(isNew);
     const earlier = comments.filter((comment) => !isNew(comment) && comment.name === undefined);
     const latest = earlier.at(-1);
-    return {
+    const shown = {
       lastPush: pushedAt ?? null,
       new: recent.slice(-shownComments).map((comment) => show(comment, ownText)),
       ...(recent.length > shownComments && { moreNew: recent.length - shownComments }),
@@ -357,9 +383,10 @@ async function commentState(
       }),
       ...(notRead && { notRead }),
     };
-  } catch {
+    return { comments: shown };
+  } catch (error) {
     caller.signal.throwIfAborted();
-    return 'GITHUB_UNAVAILABLE';
+    return { comments: null, commentsProblem: problemOf(error, onUnexpectedError) };
   }
 }
 
@@ -424,7 +451,7 @@ async function commit(
     stop(
       'blocked',
       'OTHER_CHANGES_STAGED',
-      `Already staged, but not named: ${others.map(({ path }) => path).join(', ')}`,
+      `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which keeps their content.`,
     );
 
   await beforeMutation('stage files');
@@ -442,7 +469,12 @@ async function commit(
     };
   }
   if (!(await staged()).length)
-    return { status: 'failure', code: 'NOTHING_TO_COMMIT', message: 'Those paths are unchanged.' };
+    return {
+      status: 'failure',
+      code: 'NOTHING_TO_COMMIT',
+      message:
+        'Those paths have no changes. `changes` in git_deliver_status names the files that do.',
+    };
 
   const parent = (await checkout.commit('HEAD')) ?? (await checkout.emptyTree());
   const recorded = await checkout.record(message, beforeMutation, { paths, unsigned });
@@ -525,7 +557,12 @@ async function openPullRequest(
   const branch = await checkout.requireBranch();
   const { remote, login, github } = await requireGitHub(checkout, branch);
   const into = input.target ?? (await checkout.target(remote));
-  if (branch === into) stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch.`);
+  if (branch === into)
+    stop(
+      'blocked',
+      'TARGET_BRANCH',
+      `${branch} is the target branch. Open the pull request from a working branch.`,
+    );
 
   const head = await checkout.read(['rev-parse', 'HEAD']);
   const existing = await github.pullRequest(branch);
@@ -539,11 +576,19 @@ async function openPullRequest(
   const pushed = await remoteHead(checkout, { remote, login }, branch);
   if (pushed.failure) return { status: 'failure', ...pushed.failure };
   if (pushed.commit !== head)
-    stop('blocked', 'PUSH_FIRST', `${remote}/${branch} does not have the current commit yet.`);
+    stop(
+      'blocked',
+      'PUSH_FIRST',
+      `${remote}/${branch} does not have the current commit yet. Push it with git_deliver_push, then repeat the call.`,
+    );
 
   if (existing?.state === 'open') {
     if (input.target && existing.base.ref !== input.target)
-      stop('blocked', 'OTHER_TARGET', `The pull request targets ${existing.base.ref}.`);
+      stop(
+        'blocked',
+        'OTHER_TARGET',
+        `The pull request targets ${existing.base.ref}. Leave out \`target\` to keep that, or change it with \`gh pr edit ${existing.number} --base ${input.target}\`.`,
+      );
     const { title, body } = input;
     const same = (title ?? existing.title) === existing.title && body === undefined;
     if (!same) {
@@ -615,9 +660,9 @@ async function requireGitHub(checkout: Checkout, branch: string | undefined) {
 }
 
 /** GitHub answers a refusal with a 4xx status. Anything else may have taken effect. */
-function refused(result: { stdout: string; stderr: string }, code: string): DeliverResult {
+function refused(result: RunResult, code: string): DeliverResult {
   const certain = /HTTP 4\d\d/.test(result.stderr);
-  return { status: certain ? 'failure' : 'unknown', code, message: excerpt(result) };
+  return { status: certain ? 'failure' : 'unknown', code, message: reasonOf(result) };
 }
 
 // ===============================================================
@@ -637,7 +682,11 @@ async function merge(
   const branch = await checkout.requireBranch();
   const head = await checkout.read(['rev-parse', 'HEAD']);
   if (head !== input.head)
-    stop('blocked', 'HEAD_CHANGED', `${branch} is at ${head}, not at the commit you verified.`);
+    stop(
+      'blocked',
+      'HEAD_CHANGED',
+      `${branch} is at ${head}, not at the commit you verified. Verify that commit, then repeat the call with it as \`head\`.`,
+    );
   const hasRemote = Boolean(await checkout.read(['remote']));
   return hasRemote
     ? mergePullRequest(checkout, branch, input, beforeMutation)
@@ -655,13 +704,25 @@ async function mergePullRequest(
     (await github.pullRequest(branch)) ??
     stop('blocked', 'NO_PULL_REQUEST', `${branch} has no pull request. Open one with \`pr\`.`);
   if (pr.head.sha !== head)
-    stop('blocked', 'PR_HEAD_CHANGED', `The pull request ends at ${pr.head.sha}, not at ${head}.`);
+    stop(
+      'blocked',
+      'PR_HEAD_CHANGED',
+      `The pull request ends at ${pr.head.sha}, not at ${head}. Push this checkout with git_deliver_push if it is newer. Otherwise fetch the newer commits and verify them.`,
+    );
   if (named && pr.base.ref !== named)
-    stop('blocked', 'OTHER_TARGET', `The pull request targets ${pr.base.ref}.`);
+    stop(
+      'blocked',
+      'OTHER_TARGET',
+      `The pull request targets ${pr.base.ref}. Leave out \`target\` to merge it there, or change it with \`gh pr edit ${pr.number} --base ${named}\`.`,
+    );
 
   if (!pr.merged_at) {
     if (pr.state === 'closed')
-      stop('blocked', 'PR_CLOSED', `Pull request ${pr.number} was closed without merging.`);
+      stop(
+        'blocked',
+        'PR_CLOSED',
+        `Pull request ${pr.number} was closed without merging. Ask the user whether it should be reopened.`,
+      );
     const wasDraft = pr.draft;
     if (wasDraft) {
       await beforeMutation('mark the pull request ready');
@@ -728,7 +789,12 @@ async function mergeLocally(
   beforeMutation: BeforeMutation,
 ): Promise<DeliverResult> {
   const into = named ?? (await checkout.target(undefined));
-  if (branch === into) stop('blocked', 'TARGET_BRANCH', `${branch} is the target branch.`);
+  if (branch === into)
+    stop(
+      'blocked',
+      'TARGET_BRANCH',
+      `${branch} is the target branch. Switch to the branch that should be merged.`,
+    );
   const tip =
     (await checkout.commit(`refs/heads/${into}`)) ??
     stop('blocked', 'NO_TARGET', `There is no local branch ${into}.`);
@@ -859,6 +925,7 @@ async function cleanUp(
   await steps(async (step, work) => {
     const problem = await work().catch((error: unknown) => {
       if (error instanceof Stop) return error.result.message;
+      if (error instanceof DeliverFailure) return error.message;
       return excerpt({ stdout: '', stderr: String(error) });
     });
     if (problem) left.push(`${step}: ${problem}`);

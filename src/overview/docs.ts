@@ -1,4 +1,5 @@
 /** The documents of a repository with their headings, so that an agent knows what they answer. */
+import type { Dirent } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { markdownHeadings } from '../files/inspect/markdown.js';
 import { hostPath, type Place } from '../place/run.js';
@@ -14,6 +15,8 @@ export interface Documents {
   documents: Document[];
   /** Documents that were not looked at, because there are too many. */
   more: number;
+  /** Folders that exist but cannot be read. */
+  unreadable: string[];
 }
 
 const most = { documents: 150, bytes: 1024 * 1024, characters: 80 };
@@ -23,15 +26,23 @@ const isDocument = (file: string) =>
 
 /** The documents below `docs/` in some folders of the checkout. The empty name is the root. */
 export async function readDocuments(root: Place, folders: readonly string[]): Promise<Documents> {
+  const unreadable = new Set<string>();
+  const entriesOf = (folder: string) =>
+    readdir(hostPath(root, folder), { withFileTypes: true }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') unreadable.add(`${folder || '.'}/`);
+        return [];
+      },
+    );
   const found = await Promise.all(
     folders.map(async (folder) => {
-      const entries = await readdir(hostPath(root, folder), { withFileTypes: true }).catch(
-        () => [],
-      );
+      const entries = await entriesOf(folder);
       const named = entries.filter(
         (entry) => entry.isDirectory() && /^(?:docs?|documentation)$/i.test(entry.name),
       );
-      const below = named.map(({ name }) => filesBelow(root, folder ? `${folder}/${name}` : name));
+      const below = named.map(({ name }) =>
+        filesBelow(entriesOf, folder ? `${folder}/${name}` : name),
+      );
       return (await Promise.all(below)).flat();
     }),
   );
@@ -42,12 +53,16 @@ export async function readDocuments(root: Place, folders: readonly string[]): Pr
       headings: isMarkdown(file) ? await headingsOf(root, file).catch(() => []) : [],
     })),
   );
-  return { documents, more: files.length - documents.length };
+  return { documents, more: files.length - documents.length, unreadable: [...unreadable] };
 }
 
 /** The documents of a folder, its README first, and then those of its subfolders. */
-async function filesBelow(root: Place, folder: string, depth = 0): Promise<string[]> {
-  const entries = await readdir(hostPath(root, folder), { withFileTypes: true }).catch(() => []);
+async function filesBelow(
+  entriesOf: (folder: string) => Promise<Dirent[]>,
+  folder: string,
+  depth = 0,
+): Promise<string[]> {
+  const entries = await entriesOf(folder);
   const isReadme = (name: string) => /^(?:readme|index)\./i.test(name);
   const sorted = entries
     .filter(({ name }) => !/^(?:[._]|node_modules$)/.test(name))
@@ -56,7 +71,7 @@ async function filesBelow(root: Place, folder: string, depth = 0): Promise<strin
     );
   const files = sorted.filter((entry) => entry.isFile() && isDocument(entry.name));
   const folders = depth < 4 ? sorted.filter((entry) => entry.isDirectory()) : [];
-  const below = folders.map(({ name }) => filesBelow(root, `${folder}/${name}`, depth + 1));
+  const below = folders.map(({ name }) => filesBelow(entriesOf, `${folder}/${name}`, depth + 1));
   return [...files.map(({ name }) => `${folder}/${name}`), ...(await Promise.all(below)).flat()];
 }
 

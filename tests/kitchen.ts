@@ -15,8 +15,17 @@ import path from 'node:path';
 import { createTurns } from '../src/deliver/checkout.js';
 import { createDeliverEngine } from '../src/deliver/engine.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
-import { createRun, type Run } from '../src/place/run.js';
+import { createRun, type Run, type RunResult } from '../src/place/run.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
+
+/** The same `run`, in which something else answers for one command of a program. */
+export function withGit(run: Run, command: string, reply: () => Promise<RunResult>): Run {
+  return Object.assign(
+    (...[place, program, args, options]: Parameters<Run>) =>
+      [program, ...args].includes(command) ? reply() : run(place, program, args, options),
+    { commandLine: run.commandLine },
+  );
+}
 
 const places: string[] = [];
 /** Remove what the tests of one file made. */

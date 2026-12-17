@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { excerpt, hostPath, type Place, type Run, type RunResult } from '../place/run.js';
-import type { DeliverResult } from './seam.js';
+import { DeliverFailure, type DeliverResult } from './seam.js';
 
 /** Ends an action with a result the agent should see. */
 export class Stop extends Error {
@@ -44,6 +44,9 @@ export type Committed =
 /** Messages of signers that are missing, stopped or locked, rather than refused by a person. */
 const brokenSigner =
   /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
+
+/** What a failed command said, or at least how it ended. */
+const reasonOf = (result: RunResult) => excerpt(result) || `exit status ${result.code}`;
 
 /** A program that Git started, as its trace describes it. */
 interface Child {
@@ -90,6 +93,12 @@ interface GitOptions {
   env?: Record<string, string>;
 }
 
+/** The first files of a list, and how many more there are. */
+export function some(files: readonly string[]): string {
+  const more = files.length > 20 ? ` and ${files.length - 20} more` : '';
+  return files.slice(0, 20).join(', ') + more;
+}
+
 export class Checkout {
   private constructor(
     readonly run: Run,
@@ -111,6 +120,11 @@ export class Checkout {
     if (found.timedOut)
       stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, '');
+    // > Git also refuses a folder of another user or a broken setting, and says how to solve it.
+    const outside = /not a git repository|must be run in a work tree|cannot change directory/i.test(
+      found.stderr,
+    );
+    if (found.code !== 0 && !outside) stop('failure', 'GIT_FAILED', reasonOf(found));
     if (found.code !== 0 || !directory)
       stop(
         'blocked',
@@ -158,7 +172,11 @@ export class Checkout {
   /** Output of a command that must succeed. */
   async read(args: readonly string[]): Promise<string> {
     const result = await this.git(args);
-    if (result.code !== 0) throw new Error(`git ${args[0]} failed: ${excerpt(result)}`);
+    const command = `git ${args.find((arg) => !arg.startsWith('-'))}`;
+    if (result.timedOut)
+      throw new DeliverFailure('GIT_NO_ANSWER', `${command} did not finish within 30 seconds.`);
+    if (result.code !== 0)
+      throw new DeliverFailure('GIT_FAILED', `${command} failed: ${reasonOf(result)}`);
     return result.stdout.replace(/\r?\n$/, '');
   }
 
@@ -241,14 +259,18 @@ export class Checkout {
       stop(
         'blocked',
         'UNCOMMITTED_CHANGES',
-        `${this.place.directory} has ${changed.length} uncommitted changes.`,
+        `${this.place.directory} has uncommitted files: ${some(changed.map(({ path }) => path))}. Commit or move them first.`,
       );
   }
 
   async requireIdle(): Promise<void> {
-    for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD'])
-      if (await this.commit(name))
-        stop('blocked', 'OPERATION_IN_PROGRESS', `Git is in the middle of another step (${name}).`);
+    for (const step of ['merge', 'cherry-pick', 'revert', 'rebase'])
+      if (await this.commit(`${step.replace('-', '_').toUpperCase()}_HEAD`))
+        stop(
+          'blocked',
+          'OPERATION_IN_PROGRESS',
+          `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`.`,
+        );
   }
 
   /** Every checkout of the repository. The first one is the main checkout. */
