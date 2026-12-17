@@ -1198,7 +1198,8 @@ place in the pantry are in the
 - **Decision:** when such a page begins with at least 6,000 characters in which half of the
   letters or more are links, they follow the text under "Links before the text". The answer of
   `web_fetch` names the place. The text begins at the first line with 60 letters outside of
-  links, together with the headings and short lines above it. A list or a table is not split.
+  links, together with the headings and short lines above it, and with a title that is a link.
+  Lines without a gap between them, such as a table, are not split.
 - **Why the links are kept:** links can be the content, such as the dependencies on a page of
   Packagist. No rule on the saved pages told such a list from a menu in every case, so nothing is
   deleted.
@@ -1221,7 +1222,8 @@ place in the pantry are in the
   answers. When it stays silent for 30 seconds, the server ends it, and the next call starts a
   new one. The same holds when the program ends by itself. When several pages waited, each is read
   again in a program of its own, so that only the bad page fails. A search asks for its sources
-  again without the pages, and then reads them in the same way.
+  again without the pages, and then reads them in the same way. When the server ends, it ends the
+  program too.
 - **Why silence and not the time of the call:** a slow site or the browser can take long while
   the program still answers. Only a page in work keeps it from answering.
 - **Why 30 seconds:** the slowest page that was still finished took 15 seconds.

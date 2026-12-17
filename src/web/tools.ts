@@ -290,11 +290,12 @@ const LINKS_BEFORE = '\n## Links before the text\n';
 /** Where a stored page holds a part that is not in its place, unless the answer already shows it. */
 function orderNote({ id, text }: Stored, shown = ''): string | undefined {
   const links = text.lastIndexOf(LINKS_BEFORE);
-  if (links >= 0)
+  const at = text.lastIndexOf(LEFT_OUT);
+  // > A page has one of the two at its end. Its own text can hold the same words before that.
+  if (links > at)
     return shown.includes(LINKS_BEFORE)
       ? undefined
       : `${id} began with many links. They follow its text from offset ${links + 1}.`;
-  const at = text.lastIndexOf(LEFT_OUT);
   if (at < 0 || shown.includes(LEFT_OUT)) return undefined;
   const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1_000);
   const start = oneLine(part.split('\n## Declared links\n')[0]!.replace(/\]\([^)]{0,500}\)/g, ']'));

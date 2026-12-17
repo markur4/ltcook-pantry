@@ -59270,8 +59270,16 @@ class WebToolService {
   async connect(signal) {
     const config = this.configuration();
     const home = await mkdtemp2(path15.join(tmpdir4(), "pantry-web-"));
+    let pid = null;
+    const kill = () => {
+      try {
+        if (pid)
+          process.kill(pid, "SIGKILL");
+      } catch {}
+    };
     const remove = () => {
       process.off("exit", remove);
+      kill();
       try {
         rmSync(home, { recursive: true, force: true });
       } catch {}
@@ -59292,16 +59300,12 @@ class WebToolService {
     const client = new Client({ name: "ltcook-web", version: "1.0.0" });
     try {
       await client.connect(transport, { signal, timeout: 15000 });
+      ({ pid } = transport);
       const closed = transport.onclose;
       transport.onclose = () => {
+        pid = null;
         closed?.();
         remove();
-      };
-      const kill = () => {
-        try {
-          if (transport.pid)
-            process.kill(transport.pid, "SIGKILL");
-        } catch {}
       };
       return { client, searxngHealthUrl: localSearxngHealthUrl(config), kill };
     } catch (error) {
@@ -59340,12 +59344,13 @@ class WebToolService {
     }
     return existing;
   }
-  async watched({ agentId, signal }, session, { client, kill }, work) {
+  async watched(agentId, session, { client, kill }, work) {
     const settled = new AbortController;
+    let answered = false;
     const watch = async () => {
       do {
         await delay(Math.min(5000, this.patienceMs), undefined, { signal: settled.signal }).catch(() => {});
-        if (settled.signal.aborted && !signal.aborted)
+        if (answered)
           return;
         await client.ping({ timeout: this.patienceMs });
       } while (!settled.signal.aborted);
@@ -59357,7 +59362,9 @@ class WebToolService {
       kill();
     });
     try {
-      return await work;
+      const answer = await work;
+      answered = true;
+      return answer;
     } catch (error) {
       const ended = error instanceof McpError && error.code === ErrorCode.ConnectionClosed;
       if (ended && !session.controller.signal.aborted)
@@ -59379,7 +59386,9 @@ class WebToolService {
     if (name === "ltcook_web_search" && searxngHealthUrl)
       await waitForSearxng(searxngHealthUrl, signal);
     signal.throwIfAborted();
-    const result = await this.watched(context, session, connected, client.callTool({ name, arguments: args }, undefined, { signal, timeout: 120000 }));
+    if (!client.transport && !session.controller.signal.aborted)
+      throw new WebProgramLost(true);
+    const result = await this.watched(context.agentId, session, connected, client.callTool({ name, arguments: args }, undefined, { signal, timeout: 120000 }));
     const content = (Array.isArray(result.content) ? result.content : []).flatMap((item) => item && typeof item === "object" && ("type" in item) && item.type === "text" && ("text" in item) && typeof item.text === "string" ? [item.text] : []).join(`
 `);
     const bounded = boundWebText(content);
@@ -60506,9 +60515,9 @@ var LINKS_BEFORE = `
 `;
 function orderNote({ id, text }, shown = "") {
   const links = text.lastIndexOf(LINKS_BEFORE);
-  if (links >= 0)
-    return shown.includes(LINKS_BEFORE) ? undefined : `${id} began with many links. They follow its text from offset ${links + 1}.`;
   const at = text.lastIndexOf(LEFT_OUT);
+  if (links > at)
+    return shown.includes(LINKS_BEFORE) ? undefined : `${id} began with many links. They follow its text from offset ${links + 1}.`;
   if (at < 0 || shown.includes(LEFT_OUT))
     return;
   const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1000);

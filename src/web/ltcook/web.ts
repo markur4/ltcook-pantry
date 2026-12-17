@@ -354,8 +354,19 @@ export class WebToolService {
   private async connect(signal: AbortSignal): Promise<WebClient> {
     const config = this.configuration();
     const home = await mkdtemp(path.join(tmpdir(), 'pantry-web-'));
+    let pid: number | null = null;
+    const kill = () => {
+      try {
+        // > It is busy, so it would not notice a request to end.
+        if (pid) process.kill(pid, 'SIGKILL');
+      } catch {
+        // > It has ended already.
+      }
+    };
     const remove = () => {
       process.off('exit', remove);
+      // > Only when the server exits before the program: a program that is held up would run on.
+      kill();
       try {
         rmSync(home, { recursive: true, force: true });
       } catch {
@@ -379,18 +390,13 @@ export class WebToolService {
     const client = new Client({ name: 'ltcook-web', version: '1.0.0' });
     try {
       await client.connect(transport, { signal, timeout: 15000 });
+      ({ pid } = transport);
       const closed = transport.onclose;
       transport.onclose = () => {
+        // > Another process can get the number of one that has ended.
+        pid = null;
         closed?.();
         remove();
-      };
-      const kill = () => {
-        try {
-          // > It is busy, so it would not notice a request to end. Once it has ended, it has no pid.
-          if (transport.pid) process.kill(transport.pid, 'SIGKILL');
-        } catch {
-          // > It has ended already.
-        }
       };
       return { client, searxngHealthUrl: localSearxngHealthUrl(config), kill };
     } catch (error) {
@@ -428,21 +434,23 @@ export class WebToolService {
 
   /**
    * Waits for a call, and ends the program when it stops answering, because a page can hold it up
-   * for good. After a caller gave up, the program is asked once more, so that it does not run on.
+   * for good. After a call without an answer, such as one whose caller gave up, the program is
+   * asked once more, so that it does not run on and hold up the next call.
    */
   private async watched<T>(
-    { agentId, signal }: ToolContext,
+    agentId: string,
     session: Connection,
     { client, kill }: WebClient,
     work: Promise<T>,
   ): Promise<T> {
     const settled = new AbortController();
+    let answered = false;
     const watch = async () => {
       do {
         await delay(Math.min(5_000, this.patienceMs), undefined, { signal: settled.signal }).catch(
           () => {},
         );
-        if (settled.signal.aborted && !signal.aborted) return;
+        if (answered) return;
         await client.ping({ timeout: this.patienceMs });
       } while (!settled.signal.aborted);
     };
@@ -456,7 +464,9 @@ export class WebToolService {
       },
     );
     try {
-      return await work;
+      const answer = await work;
+      answered = true;
+      return answer;
     } catch (error) {
       const ended = error instanceof McpError && error.code === ErrorCode.ConnectionClosed;
       // > `disposeAgent` aborts the controller, so then the program was ended on purpose.
@@ -483,8 +493,10 @@ export class WebToolService {
     if (name === 'ltcook_web_search' && searxngHealthUrl)
       await waitForSearxng(searxngHealthUrl, signal);
     signal.throwIfAborted();
+    // > Another page ended the program while this call waited for SearXNG.
+    if (!client.transport && !session.controller.signal.aborted) throw new WebProgramLost(true);
     const result = await this.watched(
-      context,
+      context.agentId,
       session,
       connected,
       client.callTool({ name, arguments: args }, undefined, { signal, timeout: 120000 }),
