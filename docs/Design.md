@@ -1171,8 +1171,8 @@ place in the pantry are in the
   version. 40 of them were chosen after the limits. Of the 105 pages with text, 31 came back
   whole or from the browser, and 46 more got the part that the reader had dropped. None returned
   less. Those 46 grew by 3 % in the median and by 23 % at most. The manual of `git rebase` grew
-  from 12,870 to 44,669 letters. The browser was asked about 16 more pages. Four of them were
-  complete and took 2 to 8 seconds longer. The median time of a page rose from 0.44 to 0.61
+  from 12,870 to 44,669 letters. The browser was asked about 15 more pages. Four of them were
+  complete and took 1 to 9 seconds longer. The median time of a page rose from 0.44 to 0.62
   seconds in the first 74 pages. Stack Overflow is not counted, because it refuses the browser
   only now and then.
 - **Rejected:** Defuddle, the second reader of the package, for pages that lost text. It kept
