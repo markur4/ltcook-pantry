@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.39.0",
+  version: "0.39.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -29969,7 +29969,8 @@ var package_default = {
     ]
   },
   patchedDependencies: {
-    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch"
+    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch",
+    "turndown@7.2.5": "patches/turndown@7.2.5.patch"
   }
 };
 
@@ -60326,9 +60327,10 @@ function createWebTools(searxng, reader, store = createWebStore()) {
           const item = keep(page);
           const size = item && `${item.text.length.toLocaleString("en-US")} characters`;
           const { problem } = page;
+          const note = item && leftOutNote(item);
           return [
             page.url,
-            item ? `${item.id}, ${size}${problem ? `. ${problem}` : ""}` : problem
+            item ? [`${item.id}, ${size}`, problem, note].filter(Boolean).join(". ") : problem
           ];
         }));
         const parts = formatSearch(found.queries, address.url, read);
@@ -60369,7 +60371,8 @@ ${text}`;
           const item = keep(page);
           const { problem } = page;
           const text = item && (find === undefined ? pageOf(item, 0, limit) : findIn(item, list2(find), findMode));
-          return [problem, text].filter(Boolean).join(`
+          const note = item && text && find === undefined ? leftOutNote(item, text) : undefined;
+          return [problem, note, text].filter(Boolean).join(`
 `) || `${page.url} has no readable text.`;
         }).join(`
 
@@ -60408,6 +60411,21 @@ ${text}`;
   ];
 }
 var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
+var LEFT_OUT = `
+## Left out by the reader
+`;
+function leftOutNote({ id, text }, shown = "") {
+  const at = text.lastIndexOf(LEFT_OUT);
+  if (at < 0 || shown.includes(LEFT_OUT))
+    return;
+  const part = text.slice(at + LEFT_OUT.length, at + LEFT_OUT.length + 1000);
+  const start = oneLine3(part.split(`
+## Declared links
+`)[0].replace(/\]\([^)]{0,500}\)/g, "]"));
+  const end = start.length <= 160 ? start.length : start.lastIndexOf(" ", 160);
+  const shownStart = end > 0 ? start.slice(0, end) : [...start].slice(0, 80).join("");
+  return `The reader left out parts of ${id}. They follow the text from offset ${at + 1}: ${shownStart} …`;
+}
 function formatSearch(all, address, read) {
   return all.map((result) => {
     const lines = [`## ${result.query}`];

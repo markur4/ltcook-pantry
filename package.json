@@ -1,6 +1,6 @@
 {
   "name": "ltcook-pantry",
-  "version": "0.39.0",
+  "version": "0.39.1",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -44,6 +44,7 @@
     ]
   },
   "patchedDependencies": {
-    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch"
+    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch",
+    "turndown@7.2.5": "patches/turndown@7.2.5.patch"
   }
 }

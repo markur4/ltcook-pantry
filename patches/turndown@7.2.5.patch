@@ -1,0 +1,88 @@
+diff --git a/lib/turndown.cjs.js b/lib/turndown.cjs.js
+index e7a9dac80312b281fb51f40956412dd21f90aed9..8176c95403b4235a84fb7e54b46b9cbc40a37b3b 100644
+--- a/lib/turndown.cjs.js
++++ b/lib/turndown.cjs.js
+@@ -536,17 +536,23 @@ function flankingWhitespace(node, options) {
+     trailing: edges.trailing
+   };
+ }
++// ltcook-pantry: the same result as one regular expression for all six, in linear time
+ function edgeWhitespace(string) {
+-  var m = string.match(/^(([ \t\r\n]*)(\s*))(?:(?=\S)[\s\S]*\S)?((\s*?)([ \t\r\n]*))$/);
++  var text = string.trimStart();
++  var leading = string.slice(0, string.length - text.length);
++  var leadingAscii = /^[ \t\r\n]*/.exec(leading)[0];
++  var trailing = text.slice(text.trimEnd().length);
++  var asciiStart = trailing.length;
++  while (asciiStart > 0 && ' \t\r\n'.includes(trailing[asciiStart - 1])) asciiStart--;
+   return {
+-    leading: m[1],
++    leading: leading,
+     // whole string for whitespace-only strings
+-    leadingAscii: m[2],
+-    leadingNonAscii: m[3],
+-    trailing: m[4],
++    leadingAscii: leadingAscii,
++    leadingNonAscii: leading.slice(leadingAscii.length),
++    trailing: trailing,
+     // empty for whitespace-only strings
+-    trailingNonAscii: m[5],
+-    trailingAscii: m[6]
++    trailingNonAscii: trailing.slice(0, asciiStart),
++    trailingAscii: trailing.slice(asciiStart)
+   };
+ }
+ function isFlankedByWhitespace(side, node, options) {
+@@ -724,7 +730,7 @@ function postProcess(output) {
+       join(output, rule.append(self.options));
+     }
+   });
+-  return output.join('').replace(/^[\t\r\n]+/, '').replace(/[\t\r\n\s]+$/, '');
++  return output.join('').replace(/^[\t\r\n]+/, '').trimEnd(); // ltcook-pantry: the same result, without a time that grows with the square of a run of spaces
+ }
+ 
+ /**
+diff --git a/lib/turndown.es.js b/lib/turndown.es.js
+index 8b3796e6d1e33771c0b6ff6234998ca88edbcd6f..ae80aefbf8312578bba3a59b04ccb5ca308d5b01 100644
+--- a/lib/turndown.es.js
++++ b/lib/turndown.es.js
+@@ -534,17 +534,23 @@ function flankingWhitespace(node, options) {
+     trailing: edges.trailing
+   };
+ }
++// ltcook-pantry: the same result as one regular expression for all six, in linear time
+ function edgeWhitespace(string) {
+-  var m = string.match(/^(([ \t\r\n]*)(\s*))(?:(?=\S)[\s\S]*\S)?((\s*?)([ \t\r\n]*))$/);
++  var text = string.trimStart();
++  var leading = string.slice(0, string.length - text.length);
++  var leadingAscii = /^[ \t\r\n]*/.exec(leading)[0];
++  var trailing = text.slice(text.trimEnd().length);
++  var asciiStart = trailing.length;
++  while (asciiStart > 0 && ' \t\r\n'.includes(trailing[asciiStart - 1])) asciiStart--;
+   return {
+-    leading: m[1],
++    leading: leading,
+     // whole string for whitespace-only strings
+-    leadingAscii: m[2],
+-    leadingNonAscii: m[3],
+-    trailing: m[4],
++    leadingAscii: leadingAscii,
++    leadingNonAscii: leading.slice(leadingAscii.length),
++    trailing: trailing,
+     // empty for whitespace-only strings
+-    trailingNonAscii: m[5],
+-    trailingAscii: m[6]
++    trailingNonAscii: trailing.slice(0, asciiStart),
++    trailingAscii: trailing.slice(asciiStart)
+   };
+ }
+ function isFlankedByWhitespace(side, node, options) {
+@@ -722,7 +728,7 @@ function postProcess(output) {
+       join(output, rule.append(self.options));
+     }
+   });
+-  return output.join('').replace(/^[\t\r\n]+/, '').replace(/[\t\r\n\s]+$/, '');
++  return output.join('').replace(/^[\t\r\n]+/, '').trimEnd(); // ltcook-pantry: the same result, without a time that grows with the square of a run of spaces
+ }
+ 
+ /**

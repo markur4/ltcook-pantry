@@ -17,6 +17,17 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.39.1] - 2026-12-17
+
+### 🐛 Fixed
+
+- `web_fetch` now also returns smaller parts of a page that the reader dropped. They follow the text under "Left out by
+  the reader", and the answer names the place and how that part begins. Version 0.38.2 noticed only large losses, so
+  GitHub's status page could still come back without its status, and PostgreSQL's manual of `SELECT` without its syntax.
+  Of 105 public pages with text, 46 return such a part, and the median of them grew by 3 %.
+- A page with a very long run of spaces no longer holds `web_fetch` up. Version 0.38.2 needed more than 15 seconds for
+  400,000 of them.
+
 ## [0.39.0] - 2026-12-17
 
 ### ✨ Added
