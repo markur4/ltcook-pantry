@@ -77,8 +77,11 @@ For each function and class of three repositories, a script compared the answer 
   - In one, the line of an eval stands there without its text.
   - In two, both for the frequent name `now`, 15 files with mentions in prose are only counted. The group for evals needs 150 characters more, and the
     mentions [give up their lines first](../docs/Explanations.md#code-tracing).
+- **In four answers, the callers or tests show less than before,** because the new lines take room. All four are for frequent names such as `save` and `load`, and
+  each answer says that it was shortened.
 - **Time:** Once the files are read, the median answer takes 4.0 ms in place of 3.9 in the library, 12.8 in place of 8.3 in the application, and 14.4 in place of 14.6 in the
-  pantry. The first call for a common name in the application takes 1.1 to 1.4 seconds in place of 0.5 to 0.8, because up to 150 functions are followed.
+  pantry. The first call for a common name in the application takes 1.1 to 1.4 seconds in place of 0.4 to 0.8, because up to 150 functions are
+  followed. With 10 definitions of the name, 0.25 seconds of it are for the list of calls.
 - **Limits:** One small model, two Python repositories and two runs for each function. The recording plugin sees only the process of the tests, so a test that starts a command in another process counts
   as not running the function. A function that only a fixture of the test starts counts as run by it. Three of 1,340 tests of the library failed while they were recorded.
 - **Cost:** 2.41 US dollars for 212 runs.

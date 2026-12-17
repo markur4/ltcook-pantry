@@ -854,7 +854,7 @@ place in the pantry are in the
 - **A file that only ends like a test** is none. One module of a library was called `_distribution_test.py`, and its
   calls stood among the tests.
 - **Trade-off:** The median answer is 390 to 460 characters longer in the library and the application, and as long as before in the
-  pantry. The first call for a name that much of a large repository leads to takes 1.1 to 1.4 seconds in place of 0.5 to 0.8. In the trial, the agents needed 21 % fewer turns, but their lists were slightly less accurate.
+  pantry. The first call for a name that much of a large repository leads to takes 1.1 to 1.4 seconds in place of 0.4 to 0.8. In the trial, the agents needed 21 % fewer turns, but their lists were slightly less accurate.
 - **Alternatives:** A record of what each test runs is exact, but the tests have to run for it, and it is old after the next edit. Leaving
   out the tests with two callers between would raise the share of right ones, and it would lose about 4,800 right ones in the library.
 - **Limits:** Agents were tested with one small model and in two Python repositories. For TypeScript, nobody has compared the tests with a record.
