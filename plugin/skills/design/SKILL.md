@@ -151,4 +151,5 @@ only while such a decision waits for the user.
 When the Design prepares an implementation, agree on the [change
 scope](references/change-scope.md) once the architecture is settled and before
 completing the Design. Continue with the `plan` skill once the user agrees to
-the Design.
+the Design. Inside a [Goal](../goal/SKILL.md#work-without-asking-for-approval), show the
+Design and continue without waiting.

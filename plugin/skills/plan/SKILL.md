@@ -25,6 +25,14 @@ or conditional, so a small change produces a short Plan.
   when to split it, and how its issues and pull requests are named.
 - Combine work that shares an owner and an expected result into one Task.
 
+## Plan inside a Goal
+
+When the user asked you to pursue a Goal, that request approves the Plan and its
+later revisions. Show the Plan and the expected file changes, but do not wait for an
+answer where this method or its checklists ask for approval or agreement. Only the
+questions in the [goal skill](../goal/SKILL.md#work-without-asking-for-approval) still
+need one. Set the status of the Plan to `Approved` and name the request as the approval.
+
 ## Start from the Design
 
 Reuse an agreed Design and its scope when they still match the request. If no
@@ -50,8 +58,9 @@ parts of the Plan that depend on it, and only then continue the affected work.
 Raise the Plan's revision whenever its content changes. The final text of the two
 documents then describes what was actually built and how.
 
-A material change to the Design, the change scope or the authorization needs the
-user's approval again. Report a smaller change in your next message and continue.
+A change of the authorization needs the user's approval again. So does a material
+change to the Design or the change scope, except inside a [Goal](#plan-inside-a-goal).
+Report every other change in your next message and continue.
 Keep the revision that the user approved retrievable, for example in a commit or
 a posted comment, and name that place in the Plan.
 
@@ -227,4 +236,5 @@ in the active checklist (`TODO.md`). Use the accepted scope to advance eligible
 work.
 
 Use the harness's own plan approval when it has one. Drafting a Plan grants no
-permission to implement it.
+permission to implement it. Inside a [Goal](#plan-inside-a-goal), the request to pursue
+the Goal has granted it.

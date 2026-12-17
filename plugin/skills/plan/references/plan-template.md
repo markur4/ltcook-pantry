@@ -14,7 +14,7 @@ Progress and evidence go in `TODO.md`, not in this Plan.
 - **Issue:** <With several Passes: the Plan's own issue, whose number stands in the title of every pull request. Otherwise the issue that the Pass closes, if there is one>
 - **Revision:** <Exact revision of this text>
 - **Status:** <Draft / Presented for approval / Approved>
-- **Approved revision:** <After approval: the revision, and the commit or comment that keeps it>
+- **Approved revision:** <After approval: the revision, and the commit or comment that keeps it. Inside a Goal: the user's request to pursue it>
 
 ## Overview
 

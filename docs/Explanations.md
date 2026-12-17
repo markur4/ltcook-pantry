@@ -204,7 +204,8 @@ when it starts that kind of work.
 - **`plan`** turns an agreed Design into a `PLAN.md` with Passes, Tasks, checks and
   delivery.
 - **`goal`** pursues an objective until its success evidence or a stopping condition is
-  reached, and records both in `GOAL.md`.
+  reached, and records both in `GOAL.md`. Your request to pursue it is the approval, so
+  the agent changes its Plan and continues [without asking you](Design.md#let-a-goal-run-without-approvals).
 
 A fourth skill, `glossary`, gives agents the [domain terminology](#domain-terminology)
 that all three use. `DESIGN.md` holds every decision that still matters after the merge,

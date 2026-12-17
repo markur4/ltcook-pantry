@@ -11,8 +11,8 @@ Copied from [LTCook](https://github.com/markur4/LTCook-classic) (MIT) at revisio
 | `plugin/skills/design/references/change-scope.md` | `runtime/resources/modes/scope.md` | The tree follows the settled architecture. |
 | `plugin/skills/plan/SKILL.md` | `modules/modes/ltcook-plan/skills/plan.md` | Skill header added. Managed-session directions replaced. Sizing, the sync with the Design, names and core patterns added. Rules for questions and experiments rewritten. |
 | `plugin/skills/plan/references/plan-template.md` | `modules/modes/ltcook-plan/templates/PLAN.md` | Sections marked as required or conditional. One block per Pass in place of five phases. Settled questions in the draft, the approved revision, documentation, names, core patterns and the lasting place of both documents added. Status during execution removed. |
-| `plugin/skills/goal/SKILL.md` | `modules/modes/ltcook-goal/skills/goal.md` | Skill header added. Managed-session directions replaced. |
-| `plugin/skills/goal/references/goal-template.md` | `modules/modes/ltcook-goal/templates/GOAL.md` | Two references to managed records replaced. |
+| `plugin/skills/goal/SKILL.md` | `modules/modes/ltcook-goal/skills/goal.md` | Skill header added. Managed-session directions replaced. Approval rules replaced by work without approvals. |
+| `plugin/skills/goal/references/goal-template.md` | `modules/modes/ltcook-goal/templates/GOAL.md` | Two references to managed records replaced. Limits and approval adapted to work without approvals. |
 | `plugin/assets/icon.png` | `assets/LTCook-Icon-Final.png` | Scaled from 1024 to 512 pixels. Metadata removed. |
 | `plugin/assets/icon-128.png` | `assets/LTCook-Icon-Final.png` | Scaled from 1024 to 128 pixels. Metadata removed. |
 | `docs/assets/let-them-cook-graffiti-jam.webp` | `assets/Let Them Cook Graffiti Jam.png` | Scaled from 2172 to 1600 pixels wide and saved as WebP at quality 82. Metadata removed. |

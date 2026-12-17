@@ -41,7 +41,9 @@ the supported question mechanism, for example:
 > Does this match the scope and scale of change you expected, or should we adjust
 > it before I draft the complete plan?
 
-Wait for an explicit answer. Silence or a preselected option is not agreement.
+Inside a [Goal](../../goal/SKILL.md#work-without-asking-for-approval), show the tree and
+continue without this question. Otherwise wait for an explicit answer. Silence or a
+preselected option is not agreement.
 Resolve requested adjustments before drafting the complete plan; reuse explicit
 agreement already received for the same unchanged proposal. Agreement at this
 checkpoint permits drafting only, not implementation.

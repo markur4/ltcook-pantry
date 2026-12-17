@@ -834,8 +834,13 @@ work and let the agent choose it:
 | Turn an agreed Design into Passes and Tasks | `/pantry:plan` | `pantry:plan` | `/skill:plan` |
 | Pursue an objective until it is reached or stopped | `/pantry:goal` | `pantry:goal` | `/skill:goal` |
 
-Calling a method does not start an implementation. A Plan needs your approval first. The
-working documents `DESIGN.md`, `PLAN.md` and `GOAL.md` go where your repository prescribes
+Calling `design` or `plan` does not start an implementation. A Plan needs your approval first.
+`goal` is different: your request to pursue an objective is the approval, and the agent shows
+its Plan and starts. It asks again only before steps such as changing the objective, deleting
+your data, spending money or publishing. To see the Plan first, ask for a draft of the Goal. To
+limit the work, name the limit, such as "at most five attempts".
+
+The working documents `DESIGN.md`, `PLAN.md` and `GOAL.md` go where your repository prescribes
 it. When it prescribes nothing, the agent chooses a place and tells you.
 
 ## Use the work terms in your own instructions

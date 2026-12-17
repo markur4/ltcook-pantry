@@ -11,9 +11,9 @@ confirm that outcome. Record the affected repositories or resources by name.
 
 ## Constraints
 
-State allowed effects, required permissions, exclusions, time or iteration
-limits, and any separately authorized preparation operations. Include material
-choices that require the user's decision.
+State allowed effects, exclusions, and any separately authorized preparation
+operations. List time, budget or iteration limits only when the user named them,
+in the user's words. Record each permission that the user gives later.
 
 ## Pursuit strategy
 
@@ -23,9 +23,9 @@ ordinary Plan.
 - For sequential pursuit, describe the order and dependencies.
 - For conditional pursuit, name each condition, the accepted evidence used to
   evaluate it, and the outcome for a condition that does not apply.
-- For bounded iteration, specify allowed effects, the maximum, evidence to
-  continue or stop, and who can approve an extension. Reference the approved
-  iteration slots and their Task identities.
+- For iteration, specify allowed effects and the evidence to continue or stop.
+  Checkpoints that you choose yourself say when you report, not when you stop.
+  Reference the Task of each attempt.
 
 ## Success evidence
 
@@ -35,9 +35,10 @@ Tasks or outcome records rather than rewriting the checklist here.
 
 ## Stopping conditions
 
-Define success, exhausted bounds, conditions that require user input, and when
-a concrete blocker stops the remaining pursuit. State any safe stopping
-boundary for in-flight work.
+Define success, the limits that the user set, when no promising approach is
+left, and when a concrete blocker stops the remaining pursuit. State any safe
+stopping boundary for in-flight work.
 
 Keep changing state in the working checklist.
-An approved Plan revision carries implementation authority within its scope.
+The user's request to pursue the Goal approves it, its Plan, and later revisions
+of both. The skill names the few changes that still need an answer.

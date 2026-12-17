@@ -137,7 +137,7 @@ or ask for that kind of work.
 Start `/pantry:design` with an idea. The agent works out what to build and why, and
 records it in `DESIGN.md`. `/pantry:plan` turns the agreed Design into Passes and Tasks
 that you approve before anything is implemented. `/pantry:goal` pursues an objective until
-its stopping conditions. In Codex and Pi the
+it is reached or a stopping condition is met, without asking for approval in between. In Codex and Pi the
 [names differ slightly](docs/How-To-User-Guides.md#design-plan-or-pursue-a-goal).
 
 All of them use the same [work terms](docs/Explanations.md#domain-terminology). Point your
