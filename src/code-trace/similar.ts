@@ -1,6 +1,6 @@
 /** Finds places by what they do: a ranking by shared words, joined with ColGREP's by meaning. */
 import type { Code } from '../code/code.js';
-import { isExample, isTest, isWritten, type Source } from '../code/repository.js';
+import { isExample, isTest, isWritten, sameSources, type Source } from '../code/repository.js';
 import type { Place } from '../place/run.js';
 import type { Colgrep, Similar as ByMeaning } from './colgrep.js';
 import { KeywordIndex } from './keywords.js';
@@ -146,12 +146,7 @@ export class SimilarPlaces {
     codeOf: (file: string) => Code | undefined = () => undefined,
   ): Ranked {
     const { last } = this;
-    const unchanged =
-      last?.sources.length === sources.length &&
-      last.sources.every(
-        ({ file, text }, at) => file === sources[at]!.file && text === sources[at]!.text,
-      );
-    const kept = last && unchanged ? last : (this.last = { sources });
+    const kept = last && sameSources(last.sources, sources) ? last : (this.last = { sources });
     if (kept[by]) return kept[by];
     const pieces = sources.filter(isWritten).flatMap(({ file, text }) => {
       const lines = text.split('\n');

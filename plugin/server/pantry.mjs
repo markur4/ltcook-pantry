@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.44.0",
+  version: "0.44.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -34856,6 +34856,7 @@ function isTest(file, text) {
   return text === undefined || !file.endsWith(".py") || /^[ \t]*(?:async )?def test/m.test(text);
 }
 var isExample = (file, text) => /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file) && !isTest(file, text);
+var sameSources = (one, other) => one === other || one.length === other.length && one.every(({ file, text }, at) => file === other[at].file && text === other[at].text);
 var KEPT = 40000000;
 
 class CodeReader {
@@ -35620,6 +35621,7 @@ function moduleParts(file) {
 
 // src/code-trace/places.ts
 var MOST_NAMES = 8;
+var KEPT_NAMES = 500;
 
 class Places {
   sources;
@@ -35630,6 +35632,7 @@ class Places {
   byFile;
   found = new Map;
   defined = new Map;
+  lines = new Map;
   written;
   constructor(sources, reader, checkout) {
     this.sources = sources;
@@ -35639,6 +35642,14 @@ class Places {
     this.written = sources.filter((source) => !isGenerated(source));
     this.kinds = new Kinds(this.written, (file) => this.code(file));
     this.resolver = new Resolver(this.written.map(({ file }) => file), (file) => this.code(file), new Packages(this.written));
+  }
+  get isFull() {
+    return this.found.size > KEPT_NAMES || this.defined.size > KEPT_NAMES;
+  }
+  linesOf(source) {
+    const known = this.lines.get(source) ?? lineCounter(source.text);
+    this.lines.set(source, known);
+    return known;
   }
   code(file) {
     const source = this.byFile.get(file);
@@ -35739,7 +35750,7 @@ class Places {
       const { file, text } = source;
       if (!text.includes(own))
         continue;
-      const lineAt = lineCounter(text);
+      const lineAt = this.linesOf(source);
       if (!written.has(source)) {
         const lines = new Set([...text.matchAll(pattern)].map(({ index }) => lineAt(index)));
         if (lines.size > 0)
@@ -44642,8 +44653,7 @@ class SimilarPlaces {
     return;
   }) {
     const { last } = this;
-    const unchanged = last?.sources.length === sources.length && last.sources.every(({ file, text }, at) => file === sources[at].file && text === sources[at].text);
-    const kept = last && unchanged ? last : this.last = { sources };
+    const kept = last && sameSources(last.sources, sources) ? last : this.last = { sources };
     if (kept[by])
       return kept[by];
     const pieces = sources.filter(isWritten).flatMap(({ file, text }) => {
@@ -45060,6 +45070,7 @@ class Tracer {
   run;
   reader = new CodeReader;
   similar;
+  last;
   constructor(run, colgrep) {
     this.run = run;
     this.similar = new SimilarPlaces(colgrep);
@@ -45082,14 +45093,14 @@ class Tracer {
     const [root, shared] = where.stdout.trim().split(`
 `);
     const top = where.code === 0 && root ? { ...place, directory: root } : place;
-    const [sources, changed] = await Promise.all([
+    const [read, changed] = await Promise.all([
       readSources(this.run, top, signal, { loose: true }),
       asked.base === undefined ? new Set : this.changedSince(top, asked.base, signal)
     ]);
-    if ("problem" in sources)
-      return sources.problem;
+    if ("problem" in read)
+      return read.problem;
     const missing = changed === undefined;
-    const places = new Places(sources, this.reader, `${place.distro ?? ""}\x00${top.directory}`);
+    const { sources, places } = this.placesIn(`${place.distro ?? ""}\x00${top.directory}`, read);
     const { allows, matching, holds } = filterOf(sources, asked);
     const view = {
       places,
@@ -45138,6 +45149,16 @@ class Tracer {
     return parts.join(`
 
 `);
+  }
+  placesIn(checkout, sources) {
+    const { last } = this;
+    if (last?.checkout === checkout && !last.places.isFull && sameSources(last.sources, sources))
+      return last;
+    return this.last = {
+      checkout,
+      sources,
+      places: new Places(sources, this.reader, checkout)
+    };
   }
   aboutOne(name, { code = "definition" }, view, sources, count) {
     const found = view.places.find(name);

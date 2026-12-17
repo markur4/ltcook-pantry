@@ -9,6 +9,7 @@ import {
   isTest,
   pathFilter,
   readSources,
+  sameSources,
   type Source,
 } from '../code/repository.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
@@ -56,6 +57,8 @@ class Refusal extends Error {}
 export class Tracer {
   private readonly reader = new CodeReader();
   private readonly similar: SimilarPlaces;
+  /** What the last question found. It holds for the next one while no file has changed. */
+  private last: { checkout: string; sources: readonly Source[]; places: Places } | undefined;
 
   constructor(
     private readonly run: Run,
@@ -85,13 +88,13 @@ export class Tracer {
     const [root, shared] = where.stdout.trim().split('\n');
     // > Outside of a repository the folder is read as it is, as LTCook's search did.
     const top = where.code === 0 && root ? { ...place, directory: root } : place;
-    const [sources, changed] = await Promise.all([
+    const [read, changed] = await Promise.all([
       readSources(this.run, top, signal, { loose: true }),
       asked.base === undefined ? new Set<string>() : this.changedSince(top, asked.base, signal),
     ]);
-    if ('problem' in sources) return sources.problem;
+    if ('problem' in read) return read.problem;
     const missing = changed === undefined;
-    const places = new Places(sources, this.reader, `${place.distro ?? ''}\0${top.directory}`);
+    const { sources, places } = this.placesIn(`${place.distro ?? ''}\0${top.directory}`, read);
     const { allows, matching, holds } = filterOf(sources, asked);
     const view: View = {
       places,
@@ -144,6 +147,17 @@ export class Tracer {
     if (sources.some(({ file }) => file === '.gitmodules'))
       parts.push('Submodules are not read. Name one with checkout.');
     return parts.join('\n\n');
+  }
+
+  private placesIn(checkout: string, sources: readonly Source[]) {
+    const { last } = this;
+    if (last?.checkout === checkout && !last.places.isFull && sameSources(last.sources, sources))
+      return last;
+    return (this.last = {
+      checkout,
+      sources,
+      places: new Places(sources, this.reader, checkout),
+    });
   }
 
   private aboutOne(

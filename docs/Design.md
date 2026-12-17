@@ -874,6 +874,15 @@ place in the pantry are in the
 - **Limits:** Agents were tested with one small model and in two Python repositories. For TypeScript, nobody has compared the tests with a record.
 - **Agreed by the owner** on 2026-12-17, who proposed both the separation and the connected tests.
 
+### Keep what a trace found until a file changes
+
+- **Context:** Agents mostly ask several questions about the same code in a row, and each one searched all files
+  again ([issue 119](https://github.com/markur4/ltcook-pantry/issues/119)).
+- **Decision:** The server keeps what the last question found, for one checkout. Every question still reads all files
+  and compares their names and texts, so a change is never missed. File times are not used, because they can stay the same.
+- **Limit:** After 500 names the next question starts afresh. Nothing is dropped while an answer is written.
+- **Measured:** 58 questions about two repositories got the same answers as without the cache. They took 13.1 s in place of 21.7 s, and 11.5 s in place of 17.7 s.
+
 ### List everything that a folder declares
 
 - **Context:** The list of a folder said "All they declare", but it left out every constant of fewer

@@ -3,11 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { readCode } from '../src/code/code.js';
+import { CodeReader } from '../src/code/repository.js';
 import { createColgrep } from '../src/code-trace/colgrep.js';
 import { searchHint } from '../src/code-trace/hint.js';
 import { whatRan } from '../src/tools/ran.js';
 import { KeywordIndex } from '../src/code-trace/keywords.js';
 import { piecesOf, piecesOfCode } from '../src/code-trace/pieces.js';
+import { Places } from '../src/code-trace/places.js';
 import { createCodeTraceTool } from '../src/code-trace/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 
@@ -73,6 +75,35 @@ test('a call is followed through an alias, an import and a re-export to the code
     'How start reaches implementation:\n  start entry.ts:2 calls implementation in line 2\n' +
       '  implementation target.ts:1',
   );
+});
+
+test('what an earlier question found is used only while no file has changed', async () => {
+  const { write, ask, at } = traced({ colgrep: false });
+  write('oven.ts', 'export function heat() {\n  return 180;\n}\n');
+  write('menu.ts', "import { heat } from './oven.js';\nexport const pie = () => heat();\n");
+  const first = await ask({ names: ['heat'] });
+  expect(first).toContain('menu.ts: pie');
+  expect(await ask({ names: ['heat'] })).toBe(first);
+
+  // > The same length, so that only the content tells that the file is another one.
+  write('menu.ts', "import { heat } from './oven.js';\nexport const tea = () => heat();\n");
+  const changed = await ask({ names: ['heat'] });
+  expect(changed).toContain('menu.ts: tea');
+  expect(changed).not.toContain('pie');
+  write('soup.ts', "import { heat } from './oven.js';\nexport const soup = () => heat();\n");
+  expect(await ask({ names: ['heat'] })).toContain('soup.ts: soup');
+  rmSync(at('menu/menu.ts'));
+  const deleted = await ask({ names: ['heat'] });
+  expect(deleted).toContain('soup.ts: soup');
+  expect(deleted).not.toContain('menu.ts');
+});
+
+test('what is kept for the next question has a limit', () => {
+  const places = new Places([{ file: 'menu.md', text: 'pie\n' }], new CodeReader(), 'kitchen');
+  for (let dish = 0; dish < 500; dish++) places.find(`dish${dish}`);
+  expect(places.isFull).toBe(false);
+  places.find('pie');
+  expect(places.isFull).toBe(true);
 });
 
 test('a shadowed name is no caller, and an ambiguous one keeps its question mark', async () => {

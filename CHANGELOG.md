@@ -17,6 +17,13 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.44.1] - 2026-12-17
+
+### 🛠️ Changed
+
+- `code_trace` keeps what it found while no file of the checkout has changed, so further questions about the same code are answered
+  faster. The answers stay the same.
+
 ## [0.44.0] - 2026-12-17
 
 ### 🛠️ Changed
