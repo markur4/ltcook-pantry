@@ -90,6 +90,33 @@ export function openText(
   return cutLines(head, numbered(text, 1, last), 1, most);
 }
 
+/**
+ * A document that came out of a binary file: what the file is, and the whole text or its headings with
+ * their lines. The lines are those of the text, which `lines`, `section` and `match` use too.
+ */
+export function aboutDocument(
+  file: string,
+  facts: readonly string[],
+  text: string,
+  mostWhole: number,
+  most: number,
+): string {
+  const [first, ...others] = facts;
+  const head = [`${file}: ${first}`, ...others].join('\n');
+  const lines = text.split('\n');
+  const all = numbered(text, 1, linesIn(text));
+  if (text.trim() === '') return `${head}\nIt holds no text.`;
+  if (head.length + all.join('\n').length < mostWhole)
+    return [head, 'As Markdown:', ...all].join('\n');
+  const headings = lines.flatMap((line, at) =>
+    /^#{1,6} /.test(line) ? [`${at + 1} | ${line}`] : [],
+  );
+  const title = `${head}\nAs Markdown, it has ${plural(all.length, 'line')}. Read on with \`section\` and a heading, with \`lines\`, or with \`match\` and a pattern.`;
+  if (headings.length === 0) return cutLines(title, all, 1, most);
+  const hint = 'Find one with `match`, such as "^#.*word".';
+  return fitted([title, 'Headings with their lines:', ...headings], most - 100, 'headings', hint);
+}
+
 function between(
   { file, text }: Pick<CodeFile, 'file' | 'text'>,
   { start, end }: { start: number; end: number },

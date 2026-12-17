@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { InspectParseError, parseInspectDocuments, type InspectNote } from './adapters.js';
+import { parseInspectDocuments, type InspectNote } from './adapters.js';
+import { InspectParseError } from './parse-error.js';
 import { parseInspectCsv, type InspectCsvOptions } from './csv.js';
 import {
   InspectQueryError,

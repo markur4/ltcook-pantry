@@ -250,7 +250,9 @@ test('a file is read as it was in a commit, with every part that a file can have
   expect(await ask('v1:guide.md', { question: 'is the oven hot' })).toContain(
     'v1:guide.md:3-5 Oven',
   );
-  expect(await ask('v1:latin.txt')).toBe('v1:latin.txt is not UTF-8 text.');
+  expect(await ask('v1:latin.txt')).toBe(
+    'v1:latin.txt is not UTF-8 text. A binary file is read only from the disk, and not from a commit.',
+  );
   expect(await ask('v1:src')).toBe('v1:src is a folder. Name one of its files: oven.ts.');
   expect(await ask('v1:src/pot.ts:boil')).toBe(
     'There is no file at v1:src/pot.ts:boil: v1 has no src/pot.ts.',

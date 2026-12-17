@@ -131,6 +131,7 @@ plugin/                      What a harness installs
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
 ├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
+├── server/binary-worker.mjs  Reader that `file_inspect` starts for each binary file, built too
 ├── server/web.mjs           LTCook's web program, built from src/web/ltcook/
 ├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
 ├── LICENSE                  Copy of the repository's license, built too
@@ -173,10 +174,12 @@ src/
 │   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
 │   ├── code.ts              Its answers about source files and folders
 │   ├── search.ts            Its search and its answers to a question
-│   ├── source.ts            A file as the tool reads it, from the disk or from a commit
+│   ├── source.ts            A file as the tool reads it, from the disk, a commit or an archive
 │   ├── revision.ts          Finds what a name means to Git, and reads files of a commit
 │   ├── changes.ts           Writes what changed between two states, with the function around it
 │   ├── hint.ts              The line after a shell command over files
+│   ├── program.ts           Starts the two programs that read files, with their limits
+│   ├── binary/              Readers for binary files, one for each format, and their entry point `worker.ts`
 │   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
 ├── code/
 │   ├── repository.ts        Finds lines with `git grep`, reads files and keeps them while unchanged
@@ -286,7 +289,7 @@ Update [Tools and their inputs](References.md#tools-and-their-inputs) and
 
 ## Built files
 
-`bun run build` writes `plugin/server/pantry.mjs`, `plugin/skills/glossary/SKILL.md`,
+`bun run build` writes the programs in `plugin/server/`, `plugin/skills/glossary/SKILL.md`,
 `plugin/THIRD_PARTY_NOTICES.md` and `plugin/LICENSE`. Commit them with the source change,
 because installing the plugin does not build anything. A test compares them with a fresh
 build. Edit their [sources](Explanations.md#the-plugin), never the files themselves.

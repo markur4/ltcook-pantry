@@ -1,6 +1,6 @@
 /**
- * Builds what the plugin ships apart from its own files: the server, the file parser that it
- * starts, the licenses of everything inside them, and the glossary skill. `bun run build` writes the files, and a test
+ * Builds what the plugin ships apart from its own files: the server, the programs that it starts
+ * to read files, the licenses of everything inside them, and the glossary skill. `bun run build` writes the files, and a test
  * compares them.
  */
 import { readdir } from 'node:fs/promises';
@@ -18,6 +18,11 @@ const keptLicenses: Record<string, string> = {
 export async function build(): Promise<Record<string, string>> {
   const server = await bundle('src/mcp/main.ts');
   const parser = await bundle('src/files/inspect/worker.ts');
+  const binary = await bundle('src/files/binary/worker.ts', {
+    minify: { whitespace: true, syntax: true },
+    // > Only pictures of pages would need it, and file_inspect reads just the text.
+    external: ['@napi-rs/canvas'],
+  });
   // > LTCook's web tools run as a program of their own, away from the keys of the harness.
   const web = await bundle('src/web/ltcook/web-mcp.mjs', {
     minify: { whitespace: true, syntax: true },
@@ -27,6 +32,7 @@ export async function build(): Promise<Record<string, string>> {
   return {
     'plugin/server/pantry.mjs': server.text,
     'plugin/server/inspect-worker.mjs': parser.text,
+    'plugin/server/binary-worker.mjs': binary.text,
     'plugin/server/web.mjs': web.text,
     'plugin/LICENSE': await Bun.file(path.join(root, 'LICENSE')).text(),
     'plugin/skills/glossary/SKILL.md': glossary(
@@ -35,6 +41,7 @@ export async function build(): Promise<Record<string, string>> {
     'plugin/THIRD_PARTY_NOTICES.md': await notices([
       ...server.files,
       ...parser.files,
+      ...binary.files,
       ...web.files,
     ]),
   };

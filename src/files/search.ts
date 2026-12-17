@@ -9,6 +9,10 @@ export interface Searched {
   file: string;
   text: string;
   code?: Code | undefined;
+  /** For a document whose name does not tell. */
+  isDocument?: boolean;
+  /** Each line is complete, so a match needs no lines around it. */
+  isRows?: boolean;
 }
 
 /** A longer function or section is shown only near the lines that match. */
@@ -17,6 +21,8 @@ const LONGEST = 60;
 const NEAR = 4;
 /** A longer line is cut around its match. */
 const WIDEST = 240;
+
+const isProse = (source: Omit<Searched, 'text'>) => source.isDocument || isDocument(source.file);
 
 /** What stands together: a function, a section of a document, or lines of one indentation. */
 export interface Region {
@@ -223,9 +229,11 @@ function numbersOnly(
 
 /** Finds what stands around a line. */
 export function regionsOf(
-  { file, code }: Pick<Searched, 'file' | 'code'>,
+  source: Omit<Searched, 'text'>,
   lines: readonly string[],
 ): (line: number) => Region {
+  const { code } = source;
+  if (source.isRows) return (line) => ({ start: line, end: line, title: '' });
   if (code) {
     const around = byIndent(lines);
     return (line) => {
@@ -239,7 +247,26 @@ export function regionsOf(
       return { start, end: Math.min(end, lines.length), title: path };
     };
   }
-  return isDocument(file) ? bySection(lines) : byIndent(lines);
+  if (!isProse(source)) return byIndent(lines);
+  const regionOf = bySection(lines);
+  if (!source.isDocument) return regionOf;
+  const withPage = pagesIn(lines);
+  return (line) => {
+    const region = regionOf(line);
+    return { ...region, title: withPage(region.start, region.title) };
+  };
+}
+
+/** A PDF file or a presentation is named by its pages, so `Page 5` comes before a smaller heading. */
+function pagesIn(lines: readonly string[]): (line: number, title: string) => string {
+  const pages = lines.flatMap((text, at) =>
+    text.startsWith('# ') ? [{ line: at + 1, title: text.slice(2) }] : [],
+  );
+  return (line, title) => {
+    const page = pages.findLast((each) => each.line <= line)?.title;
+    if (!page || page === title) return title;
+    return title ? `${page} > ${title}` : page;
+  };
 }
 
 /** The section of a document around a line, and in a long one its paragraph. */
@@ -305,13 +332,20 @@ const WORST = 0.5;
 /** So many lines of one part. */
 const MOST_LINES = 80;
 
+function withPages({ isDocument }: Searched, lines: readonly string[], pieces: Piece[]): Piece[] {
+  if (!isDocument) return pieces;
+  const withPage = pagesIn(lines);
+  return pieces.map((piece) => ({ ...piece, name: withPage(piece.line, piece.name ?? '') }));
+}
+
 /** The functions and sections that share the most words with a question. */
 export function partsFor(sources: readonly Searched[], question: string, most: number): string {
-  const pieces = sources.flatMap(({ file, text, code }): Piece[] => {
+  const pieces = sources.flatMap((source): Piece[] => {
+    const { file, text, code } = source;
     const lines = linesOf(text);
     return code?.read === 'parsed'
       ? piecesOfCode(file, lines, code)
-      : piecesOf(file, lines, isDocument(file));
+      : withPages(source, lines, piecesOf(file, lines, isProse(source)));
   });
   const ranked = new KeywordIndex(pieces).scored(question);
   // > One question often holds a topic for each file, so each of a few files gives its best part first.

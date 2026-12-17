@@ -11642,12 +11642,7 @@ var $stringify = publicApi.stringify;
 var $visit = visit3.visit;
 var $visitAsync = visit3.visitAsync;
 
-// src/files/inspect/adapters.ts
-var MAX_DEPTH = 64;
-var MAX_NODES = 50000000;
-var MAX_ALIASED_NODES = 2000000;
-var TOML_DUPLICATE_MESSAGE = new ParseError("dupe-keys", 0, 1, 0).message;
-
+// src/files/inspect/parse-error.ts
 class InspectParseError extends Error {
   code;
   constructor(code, message) {
@@ -11655,6 +11650,12 @@ class InspectParseError extends Error {
     this.code = code;
   }
 }
+
+// src/files/inspect/adapters.ts
+var MAX_DEPTH = 64;
+var MAX_NODES = 50000000;
+var MAX_ALIASED_NODES = 2000000;
+var TOML_DUPLICATE_MESSAGE = new ParseError("dupe-keys", 0, 1, 0).message;
 function at(line) {
   return line === undefined ? "" : ` The parser stopped in line ${line}.`;
 }
@@ -14210,6 +14211,11 @@ class InspectQueryError extends Error {
     this.code = code;
   }
 }
+function pathAfter(path, step) {
+  if (step.kind === "member")
+    return inspectMemberPath(path, step.key);
+  return `${path}[${step.kind === "index" ? step.index : "*"}]`;
+}
 function reusable(path) {
   if (path.length > MAX_INSPECT_SELECTOR_LENGTH)
     return false;
@@ -14849,7 +14855,9 @@ function inspectDocuments(documents, options, notes = []) {
       const profilePath = csvOverview ? boundedMember(path, "rows") : path;
       const fieldBase = rows.kind === "array" ? profilePath + "[*]" : profilePath;
       const profiledFields = profile.fields.map((field) => {
-        const fieldPath = fieldBase + field.selector.slice(1);
+        const steps = parseInspectField(field.selector);
+        const isShort = !field.selector.startsWith("$") || field.selector === "$";
+        const fieldPath = isShort ? steps.reduce(pathAfter, fieldBase) : fieldBase + field.selector.slice(1);
         return { ...field, ...reusable(fieldPath) ? { path: fieldPath } : {} };
       });
       for (let size = profiledFields.length;size >= 0; size--) {
