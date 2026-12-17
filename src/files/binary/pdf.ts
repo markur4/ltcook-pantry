@@ -67,9 +67,7 @@ export async function readPdf(bytes: Buffer): Promise<Converted> {
       `PDF file, ${plural(document.numPages, 'page')}, ${plural(images, 'image')}, ${plural(letters, 'character')} of text`,
       ...(properties.length > 0 ? [properties.join(', ')] : []),
       ...(letters < document.numPages * 10
-        ? [
-            'It holds almost no text, so its pages are probably pictures. Look at them with Read and `pages`.',
-          ]
+        ? ['It holds almost no text, so its pages are probably pictures, which are not read here.']
         : []),
       ...(outline.length > 0 ? ['Its table of contents:', ...outline] : []),
     ],

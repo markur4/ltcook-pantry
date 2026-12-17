@@ -93,6 +93,7 @@ const MOST_PARTS = 48;
 /** No part gets less than this, also when a call asks for a smaller answer. */
 const LEAST_TOKENS = 256;
 const MOST_TOKENS = 10_000;
+const MOST_ENTRIES = 100;
 /**
  * What changed in Git gets the most, because an agent otherwise opens every changed file. Together with
  * several files it stays below the 25,000 tokens that Claude Code takes from a tool.
@@ -175,7 +176,12 @@ const input = z.strictObject({
   section: text.optional().describe('Markdown: the heading of the section to read.'),
   lines: lines.optional().describe('Markdown and code: the lines to read.'),
   depth: z.int().min(0).max(6).optional().describe('Levels of an overview. Defaults to 3.'),
-  limit: z.int().min(1).max(100).optional().describe('Most entries per answer. Defaults to 20.'),
+  limit: z
+    .int()
+    .min(1)
+    .transform((entries) => Math.min(entries, MOST_ENTRIES))
+    .optional()
+    .describe('Most entries per answer, up to 100. Defaults to 20, and for SQL to 100.'),
   maxOutputTokens: z
     .int()
     .min(1)
@@ -509,11 +515,14 @@ function rowPaths(
   { mode = 'auto', paths }: Partial<Input>,
   part: string | undefined,
 ): string[] | undefined {
-  if (paths?.some((path) => /&&|\|\|/.test(path)))
+  const joined = paths?.find((path) => /&&|\|\|/.test(path));
+  if (joined !== undefined) {
+    const sheet = sheets.find((name) => name === part || joined.includes(name)) ?? sheets[0];
+    const example = `select * from "${sheet}" where "First" = 'a' and "Second" > 5`;
     throw new Refusal(
-      'A filter here compares one column. Ask for more with SQL in `paths`, such as ' +
-        `select * from "${sheets[0]}" where ... and ...`,
+      `A path compares only one column. Ask with SQL in its place, without mode and fields: ${JSON.stringify({ paths: [example] })}`,
     );
+  }
   const asked = paths ?? (part === undefined ? undefined : [part]);
   if (!['select', 'profile', 'aggregate'].includes(mode)) return asked;
   return (asked ?? sheets.slice(0, MAX_INSPECT_SELECTORS)).map((path) => {
@@ -679,7 +688,8 @@ export function createFileInspectTool({
     if (!binaryWorker) throw new Error('The packaged reader for binary files is missing.');
     const header = options?.header;
     const program = binaryWorker;
-    const isPlain = !mode && !match && !fields;
+    // > Some agents always name a mode, and `auto` asks for nothing special.
+    const isPlain = (!mode || mode === 'auto' || mode === 'get') && !match && !fields;
     const request: BinaryRequest = {
       ...{ kind, where: source.key, name: source.name, size, most, header, limit, isPlain },
       ...(isArchive(kind) && { member: part, isSearch: match !== undefined }),

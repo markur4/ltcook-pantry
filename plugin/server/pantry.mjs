@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.40.0",
+  version: "0.41.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -47829,6 +47829,7 @@ var MOST_FILES3 = 12;
 var MOST_PARTS2 = 48;
 var LEAST_TOKENS = 256;
 var MOST_TOKENS = 1e4;
+var MOST_ENTRIES = 100;
 var CHANGES_TOKENS = 1e4;
 var MATCH_TOKENS = { one: 3000, several: 2000 };
 var selectors = array(string2().min(1).max(MAX_INSPECT_SELECTOR_LENGTH)).min(1).max(MAX_INSPECT_SELECTORS);
@@ -47850,7 +47851,7 @@ var input2 = strictObject({
   section: text2.optional().describe("Markdown: the heading of the section to read."),
   lines: lines.optional().describe("Markdown and code: the lines to read."),
   depth: int().min(0).max(6).optional().describe("Levels of an overview. Defaults to 3."),
-  limit: int().min(1).max(100).optional().describe("Most entries per answer. Defaults to 20."),
+  limit: int().min(1).transform((entries) => Math.min(entries, MOST_ENTRIES)).optional().describe("Most entries per answer, up to 100. Defaults to 20, and for SQL to 100."),
   maxOutputTokens: int().min(1).transform((tokens) => Math.min(Math.max(tokens, LEAST_TOKENS), MOST_TOKENS)).optional().describe("Size of the answer, from 256 to 10000. Defaults to 1000, to 4000 for code and folders, to 8000 for `names`, and to 10000 for what changed in Git. Data stops at about 16 KB."),
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
@@ -48059,8 +48060,12 @@ function overviewOf(file, { facts, format, text }, most) {
   return fitted(lines, most, "lines", "Raise maxOutputTokens, or read a part with `paths`.");
 }
 function rowPaths(sheets, { mode = "auto", paths }, part) {
-  if (paths?.some((path) => /&&|\|\|/.test(path)))
-    throw new Refusal2("A filter here compares one column. Ask for more with SQL in `paths`, such as " + `select * from "${sheets[0]}" where ... and ...`);
+  const joined = paths?.find((path) => /&&|\|\|/.test(path));
+  if (joined !== undefined) {
+    const sheet = sheets.find((name) => name === part || joined.includes(name)) ?? sheets[0];
+    const example = `select * from "${sheet}" where "First" = 'a' and "Second" > 5`;
+    throw new Refusal2(`A path compares only one column. Ask with SQL in its place, without mode and fields: ${JSON.stringify({ paths: [example] })}`);
+  }
   const asked = paths ?? (part === undefined ? undefined : [part]);
   if (!["select", "profile", "aggregate"].includes(mode))
     return asked;
@@ -48176,7 +48181,7 @@ function createFileInspectTool({
       throw new Error("The packaged reader for binary files is missing.");
     const header = options?.header;
     const program = binaryWorker;
-    const isPlain = !mode && !match && !fields;
+    const isPlain = (!mode || mode === "auto" || mode === "get") && !match && !fields;
     const request = {
       ...{ kind, where: source.key, name: source.name, size, most, header, limit, isPlain },
       ...isArchive(kind) && { member: part, isSearch: match !== undefined },

@@ -7,7 +7,9 @@ import { sizeText } from './converted.js';
 import { rowsText } from './rows.js';
 import type { Table } from './sheet.js';
 
-const DEFAULT_ROWS = 20;
+/** A statement says itself which rows it wants, and a table may have any number of them. */
+const DEFAULT_ROWS = { statement: 100, table: 20 };
+const MOST_ROWS = 100;
 /** Counting the rows of a larger file can take minutes. */
 const LARGEST_COUNTED = 1024 ** 3;
 
@@ -185,8 +187,14 @@ function tablesOf(database: DatabaseSync, size: number, most: number): string {
   return [title, list, hint].join('\n');
 }
 
-function rowsOf(database: DatabaseSync, path: string, limit = DEFAULT_ROWS, most: number): string {
+function rowsOf(
+  database: DatabaseSync,
+  path: string,
+  given: number | undefined,
+  most: number,
+): string {
   const isQuery = isStatement(path);
+  const limit = given ?? (isQuery ? DEFAULT_ROWS.statement : DEFAULT_ROWS.table);
   if (!isQuery && /\s/.test(path.trim()) && !isTable(database, path))
     throw new InspectParseError(
       'query',
@@ -205,8 +213,28 @@ function rowsOf(database: DatabaseSync, path: string, limit = DEFAULT_ROWS, most
     }
     rows.push(row);
   }
-  const title = `${isQuery ? 'Result' : path}: ${plural(rows.length, 'row')}${hasMore ? ', and there are more. Raise `limit`, or use limit and offset in the SQL' : ''}`;
-  return rowsText(title, names, rows, most);
+  const more = hasMore ? ', and there are more' : '';
+  const title = `${isQuery ? 'Result' : path}: ${plural(rows.length, 'row')}${more}`;
+  if (!hasMore) return rowsText(title, names, rows, most);
+  // > An agent that begins with a table has not seen yet that it takes SQL.
+  const hint = isQuery
+    ? `${limit < MOST_ROWS ? 'Raise `limit`, or use' : 'Use'} limit and offset in the SQL for the next ones.`
+    : `Filter, count or sort them with SQL, such as ${exampleFor(path, names, rows[0]!)}.`;
+  return `${rowsText(title, names, rows, most - hint.length - 1)}\n${hint}`;
+}
+
+/** Compares a text if there is one, because a text shows how SQL wants its quotes. */
+function exampleFor(
+  table: string,
+  names: readonly string[],
+  row: readonly SQLOutputValue[],
+): string {
+  const at = row.findIndex((value) => typeof value === 'string' && value.length <= 40);
+  const column = at < 0 ? names.length - 1 : at;
+  const value = row[column];
+  const wanted = typeof value === 'string' ? quoted(value) : typeof value === 'object' ? 5 : value;
+  const statement = `select count(*) from ${named(table)} where ${named(names[column]!)} = ${wanted}`;
+  return JSON.stringify({ paths: [statement] });
 }
 
 const isTable = (database: DatabaseSync, name: string) =>

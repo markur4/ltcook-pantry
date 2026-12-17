@@ -73,6 +73,13 @@ test('a workbook shows its sheets and columns, and a sheet its rows', async () =
     ].join('\n'),
   );
   expect(await ask('orders.xlsx:Notes')).toContain('["_row","A","AB"]\n[1,7,8]');
+  expect(await ask('orders.xlsx:Notes', { mode: 'auto' })).toContain('[1,7,8]');
+  const first = await ask('orders.xlsx:Open orders', { limit: 1 });
+  expect(first).toContain('1 row, and there are more\n');
+  const [, example] = /such as (\{.*\})\.$/.exec(first)!;
+  expect(await ask('orders.xlsx', JSON.parse(example!))).toBe(
+    'orders.xlsx: Result: 1 row\n["count(*)"]\n[1]',
+  );
   const headless = await ask('orders.xlsx:Open orders', { options: { header: false } });
   expect(headless).toContain('["_row","A","B","C","D"]\n[1,"Dish"');
 });
@@ -116,7 +123,7 @@ test('the modes for data work on the rows of a sheet too', async () => {
       mode: 'select',
       paths: ["$['Open orders'].rows[?(@.Dish == 'soup' && @.Price > 1)]"],
     }),
-  ).toContain('with SQL');
+  ).toContain('select * from \\"Open orders\\" where');
   // > Each row is complete, so a match brings no other rows along.
   const found = await ask('orders.xlsx?sou.|9');
   expect(found).toContain('"Dish":"bread"');
