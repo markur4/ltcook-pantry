@@ -132,13 +132,12 @@ async function printSessionStart(): Promise<void> {
     const { skip } = skippedParts(process.env[SKIP_VARIABLE]);
     const signal = AbortSignal.timeout(10_500);
     // > The state waits for the network. The overview must not be lost with it.
-    const late = new Promise<undefined>((resolve) => setTimeout(resolve, 11_000).unref());
     const state = skip.has('state')
       ? undefined
-      : repositoryState({ run, place, session, signal }).catch(without('state'));
+      : within(11, repositoryState({ run, place, session, signal })).catch(without('state'));
     const [overview, stateText] = await Promise.all([
       readOverview({ run, place, signal, skip }).catch(without('overview')),
-      Promise.race([state, late]),
+      state,
     ]);
     if (overview) {
       const budget = Math.min(MOST.overview, MOST.together - (stateText?.length ?? 0));
@@ -163,4 +162,13 @@ async function answerWorktreeHook(event: string | undefined): Promise<void> {
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;
+}
+
+async function within<T>(seconds: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    const fail = () => reject(new Error(`It took longer than ${seconds} seconds.`));
+    timer = setTimeout(fail, seconds * 1000).unref();
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }

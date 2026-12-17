@@ -309,8 +309,9 @@ The decisions are grouped by what they are about, and not by their date.
   asking ([issue 120](https://github.com/markur4/ltcook-pantry/issues/120)).
 - **Decision:** `readGit` in `src/git/read.ts` makes every call that only reads. It fixes the settings that could start a program, write, or change
   the output. Commands that change something keep the user's settings, because hooks and signing belong to them.
-- **Submodules stay out:** With `submodule.recurse` in the user's settings, Git refused the search of `code_trace` altogether. The
-  setting is fixed too, so a search covers the files that `git ls-files` lists. A submodule is searched when `checkout` names it.
+- **Submodules stay out:** With `submodule.recurse` in the user's settings, Git refused the search of `code_trace` as soon as the
+  checkout had a new file, and else searched the submodules too. The setting is now fixed, so a search covers the files
+  that `git ls-files` lists. A submodule is searched when `checkout` names it.
 - **Cost:** A very large repository that uses `fsmonitor` for speed is read more slowly.
 - **What can still start a program:** The state of a repository asks its remote, so Git may run the SSH command or the credential helper that
   the settings name. Git also runs the `clean` filter of a changed file when the settings define one. In a partial clone, Git fetches an
@@ -1579,9 +1580,11 @@ The decisions are grouped by what they are about, and not by their date.
   input, for a service that fails and for a rule that forbids the call.
 - **Decision:** Each call that did not do what it was asked carries `isError`: every refusal, and every result of a `git_deliver_*` or
   `git_worktree_*` tool other than `success`. `partial` and `unknown` count too, because the agent has to look before it goes on.
-- **No error:** An answer that nothing was found is the answer to the question. When only some of several files, pages or comparisons
-  could not be read, the others are still an answer, and the text names the missing ones.
-- **The words stay the same,** so nothing changes for an agent that reads them. In the code, a tool throws a `Refusal`, and the server
+- **No error:** An answer that nothing was found is the answer to the question. That includes a function, a heading, a path or a line that
+  a file does not have, because the file was read. When only some of several files, pages or comparisons could not be read, the others
+  are still an answer, and the text names the missing ones.
+- **The words stay the same,** so nothing changes for an agent that reads them. Only a call in which several names fail now gives all
+  reasons, and no longer the last one. In the code, a tool throws a `Refusal`, and the server
   sets the mark in one place. A program that calls a tool itself receives the `Refusal`.
 - **The log:** Only an error that nobody expected goes there, with the name of the tool. The agent already knows the reason of a
   refusal, and a cancelled call is no problem. [Report errors and problems](Development.md#report-errors-and-problems) has the rules.

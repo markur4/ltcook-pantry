@@ -382,7 +382,7 @@ test('marks a call as failed that did not reach its goal, and only such a call',
       throw new Refusal('There is no file at soup.md.');
     },
     structured: () => {
-      throw new Refusal({ diagnostics: [{ code: 'section-missing' }] });
+      throw new Refusal({ diagnostics: [{ code: 'json-invalid' }] });
     },
     missing: () => 'soup is declared nowhere.',
     delivered: () => ({ status: 'success' }),
@@ -407,10 +407,7 @@ test('marks a call as failed that did not reach its goal, and only such a call',
       return [isError, (content as [{ text: string }])[0].text];
     };
     expect(await call('refused')).toEqual([true, 'There is no file at soup.md.']);
-    expect(await call('structured')).toEqual([
-      true,
-      '{"diagnostics":[{"code":"section-missing"}]}',
-    ]);
+    expect(await call('structured')).toEqual([true, '{"diagnostics":[{"code":"json-invalid"}]}']);
     expect(await call('missing')).toEqual([false, 'soup is declared nowhere.']);
     expect(await call('delivered')).toEqual([false, '{"status":"success"}']);
     expect(await call('partial')).toEqual([true, '{"status":"partial","code":"BRANCH_LEFT"}']);

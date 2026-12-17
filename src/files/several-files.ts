@@ -108,11 +108,11 @@ export async function answer(
     } catch (error) {
       answers.push(reasonOf(error));
     }
-  if (!isAnswered) throw new Refusal(answers.join('\n\n'));
   if (sources.length > 0)
     answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
   else if (open.length === 0)
     answers.push('Every file names its own part, so the question was not used.');
   if (others > 0) answers.push(notSearched(others));
+  if (!isAnswered) throw new Refusal(answers.join('\n\n'));
   return answers.join('\n\n');
 }

@@ -288,7 +288,8 @@ An agent acts on what a message says, and a person looks for a problem in the lo
   text when nothing was found, or when only one of several files could not be read. A Deliver or worktree tool returns its `status`.
 - **Let an unexpected error through.** The agent gets a general message, because the error can contain credentials. The log names
   the tool and the error, and leaves out cancelled calls.
-- **Never fail a hook.** It ends with 0, and a problem goes to standard error. `claude --debug` shows it.
+- **Never fail a hook that only informs,** as `session-start` and `search-hint` do. It ends with 0, and a problem goes to standard
+  error. `claude --debug` shows it. `worktree-hook` does the work itself, so it ends with 1 when that fails.
 
 [The Design](Design.md#mark-a-call-that-did-not-do-its-work-as-an-error) has the reasons.
 

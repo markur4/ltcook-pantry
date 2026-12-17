@@ -487,6 +487,7 @@ test('a call is refused only when nothing of it could be read', async () => {
   const { repo, run, write, git, cook } = kitchen();
   cook('pie');
   write('oven.ts', 'export const heat = 180;\n');
+  write('pie.md', '# Pie\n\nBake it.\n');
   git('branch', '--quiet', 'bread', 'main~0');
   const tool = createFileInspectTool({ run, node: Bun.which('node')! });
   const isRefused = (input: object) =>
@@ -501,11 +502,7 @@ test('a call is refused only when nothing of it could be read', async () => {
   const question = 'how hot is the oven';
   for (const input of [
     ...[{ file: gone }, { file: [gone, lost] }, { file: [gone, lost], question }],
-    ...[
-      { file: 'gone..main' },
-      { file: ['gone..main', gone] },
-      { file: 'oven.ts', section: 'Pie' },
-    ],
+    ...[{ file: 'gone..main' }, { file: ['gone..main', gone] }, { file: 'pie.md', paths: ['a'] }],
   ])
     expect([input, await isRefused(input)]).toEqual([input, true]);
   for (const input of [
@@ -515,6 +512,26 @@ test('a call is refused only when nothing of it could be read', async () => {
       { file: [gone, 'oven.ts:heat'], question },
     ],
     ...[{ file: ['main..pie', gone] }, { file: ['gone..main', 'oven.ts'] }],
+    ...[{ file: 'oven.ts:cool' }, { file: 'pie.md', section: 'Salt' }, { file: 'pie.md:90-95' }],
   ])
     expect([input, await isRefused(input)]).toEqual([input, false]);
+});
+
+test('a folder that Git cannot read is refused', async () => {
+  const { repo, run, write } = kitchen();
+  write('oven.ts', 'export const heat = 180;\n');
+  const late = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 60 };
+  const tool = createFileInspectTool({
+    run: withGit(run, 'grep', () => Promise.resolve(late)),
+    node: Bun.which('node')!,
+  });
+  for (const more of [{}, { match: 'heat' }, { question: 'how hot is the oven' }]) {
+    const asked = tool.invoke(
+      { file: '.', ...more },
+      { workspace: repo, signal: new AbortController().signal },
+    );
+    const error = await asked.catch((problem: unknown) => problem);
+    expect(error).toBeInstanceOf(Refusal);
+    expect((error as Refusal).message).toContain('It did not finish within 60 seconds.');
+  }
 });

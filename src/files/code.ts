@@ -27,6 +27,7 @@ import {
 } from '../code/sources.js';
 import { readGit } from '../git/read.js';
 import type { Place, Run } from '../place/run.js';
+import { Refusal } from '../tools/tool.js';
 import { matchesIn, type Searched } from './search.js';
 
 export interface Part {
@@ -220,7 +221,7 @@ export class FolderReader {
     signal: AbortSignal,
   ): Promise<string> {
     const sources = await this.sources(place, about, signal);
-    if ('problem' in sources) return sources.problem;
+    if ('problem' in sources) throw new Refusal(sources.problem);
     const { written, others } = sources;
     const answer = matchesIn(written, about.match, about.most - 100);
     return others === 0 ? answer : `${answer}\n${notSearched(others)}`;
@@ -245,7 +246,7 @@ export class FolderReader {
       this.textsIn(place, paths, signal),
       match === undefined ? this.namesIn(place, signal) : undefined,
     ]);
-    if ('problem' in texts) return texts.problem;
+    if ('problem' in texts) throw new Refusal(texts.problem);
     const { wanted, open, allows, codeOf } = texts;
     const files = open.flatMap((source): CodeFile[] => {
       const code = codeOf(source);

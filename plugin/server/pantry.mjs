@@ -41810,6 +41810,389 @@ function globPattern(glob) {
   return new RegExp(`^${glob.includes("/") ? "" : "(?:.*/)?"}${parts.join("")}(?:/.*)?$`);
 }
 
+// src/git/checkout.ts
+import { mkdtemp, readFile, rm as rm2 } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path3 from "node:path";
+
+// src/deliver/seam.ts
+var hasFailed = (answer) => answer.status !== "success";
+
+class DeliverFailure extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+function defineDeliverAction(action) {
+  return {
+    description: action.description,
+    effect: action.effect,
+    inputSchema: { ...toJSONSchema(action.input, { io: "input" }), type: "object" },
+    prepare(input) {
+      const checked = action.input.parse(input);
+      return (operation) => action.run(checked, operation);
+    }
+  };
+}
+function createDeliverTools({
+  engine,
+  host,
+  onUnexpectedError
+}) {
+  return Object.entries(engine).map(([name, action]) => ({
+    name: `git_deliver_${name}`,
+    description: action.effect === "read" ? action.description : `${action.description} After "unknown" or "partial", inspect the current state before retrying.`,
+    inputSchema: action.inputSchema,
+    readOnly: action.effect === "read",
+    hasFailed,
+    async invoke(input, { workspace, signal }) {
+      const { effect } = action;
+      const run = action.prepare(input);
+      let mutating = false;
+      let withdrawn;
+      let finished = false;
+      function withdraw(reason) {
+        withdrawn = reason;
+        throw new Error(reason);
+      }
+      function requireOpen() {
+        if (finished)
+          throw new Error("The action already returned its result.");
+        if (withdrawn !== undefined)
+          withdraw(withdrawn);
+        signal.throwIfAborted();
+      }
+      try {
+        signal.throwIfAborted();
+        const opening = await host.authorize({ action: name, effect, workspace }, signal);
+        if (!opening.allowed) {
+          return { status: "blocked", code: "NOT_AUTHORIZED", message: opening.reason };
+        }
+        const result = await run({
+          scope: opening.scope,
+          workspace,
+          signal,
+          async beforeMutation(mutation) {
+            if (effect === "read")
+              throw new Error(`The read action "${name}" tried to mutate.`);
+            requireOpen();
+            const grant = await host.authorize({ action: name, effect, workspace, mutation }, signal);
+            requireOpen();
+            if (!grant.allowed)
+              withdraw(grant.reason);
+            if (grant.scopeId !== opening.scopeId)
+              withdraw("The approved scope changed during delivery.");
+            mutating = true;
+          }
+        });
+        return withdrawn === undefined ? result : { ...result, ...withdrawal(withdrawn, mutating) };
+      } catch (error) {
+        if (withdrawn !== undefined)
+          return withdrawal(withdrawn, mutating);
+        const status = mutating ? "unknown" : "failure";
+        if (error instanceof DeliverFailure && !signal.aborted)
+          return { status, code: error.code, message: error.message };
+        if (signal.aborted)
+          return { status, code: "CANCELLED" };
+        onUnexpectedError?.(error, `git_deliver_${name}`);
+        return { status, code: "UNEXPECTED_ERROR", message: UNEXPECTED };
+      } finally {
+        finished = true;
+      }
+    }
+  }));
+}
+var UNEXPECTED = "An unexpected error. Its details are in the server's log.";
+function withdrawal(reason, mutating) {
+  return {
+    status: mutating ? "partial" : "blocked",
+    code: "AUTHORIZATION_WITHDRAWN",
+    message: reason
+  };
+}
+
+// src/git/turns.ts
+class Stop extends Error {
+  result;
+  constructor(result) {
+    super(result.code);
+    this.result = result;
+  }
+}
+function stop(status, code, message) {
+  throw new Stop({ status, code, message });
+}
+function createTurns() {
+  let previous = Promise.resolve();
+  return (signal, work) => {
+    const current = previous.then(async () => {
+      signal.throwIfAborted();
+      try {
+        return await work();
+      } catch (error) {
+        if (error instanceof Stop)
+          return error.result;
+        throw error;
+      }
+    });
+    previous = current.catch(() => {});
+    return current;
+  };
+}
+
+// src/git/checkout.ts
+var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
+function gitReason(result) {
+  if (result.timedOut)
+    return `Git did not finish ${inItsTime(result)}.`;
+  return excerpt(result) || `exit status ${result.code}`;
+}
+var nameOf2 = (args) => `git ${args.find((arg) => !arg.startsWith("-"))}`;
+function inTime(args, result) {
+  if (result.timedOut)
+    throw new DeliverFailure("GIT_NO_ANSWER", `${nameOf2(args)} did not finish ${inItsTime(result)}.`);
+  return result;
+}
+function outputOf(args, result) {
+  if (inTime(args, result).code !== 0)
+    throw new DeliverFailure("GIT_FAILED", `${nameOf2(args)} failed: ${gitReason(result)}`);
+  return result.stdout.replace(/\r?\n$/, "");
+}
+function unfinishedChild(trace) {
+  const running = new Map;
+  let own;
+  for (const line of trace.split(`
+`)) {
+    if (!line.endsWith("}"))
+      continue;
+    const event = JSON.parse(line);
+    own ??= event.sid;
+    if (event.sid !== own)
+      continue;
+    if (event.event === "child_start")
+      running.set(event.child_id, event);
+    if (event.event === "child_exit")
+      running.delete(event.child_id);
+  }
+  return [...running.values()].at(-1);
+}
+function rejected({ waitedFor, ...result }) {
+  if (!result.timedOut)
+    return { code: "COMMIT_REJECTED", message: gitReason(result) };
+  if (waitedFor?.argv.some((arg) => arg === "-bsau" || arg === "-Y"))
+    return {
+      code: "SIGNER_NO_ANSWER",
+      message: "The signer did not answer within 60 seconds. It may be locked or waiting for an approval on the desktop."
+    };
+  const waiting = waitedFor?.hook_name ? `The ${waitedFor.hook_name} hook` : "A signer or a hook";
+  return {
+    code: "COMMIT_TIMED_OUT",
+    message: `The commit did not finish within 60 seconds. ${waiting} may be waiting.`
+  };
+}
+function some(files) {
+  const more = files.length > 20 ? ` and ${files.length - 20} more` : "";
+  return files.slice(0, 20).join(", ") + more;
+}
+
+class Checkout {
+  run;
+  place;
+  signal;
+  constructor(run, place, signal) {
+    this.run = run;
+    this.place = place;
+    this.signal = signal;
+  }
+  static async open(run, place, signal) {
+    const found = await readGit(run, place, ["rev-parse", "--show-toplevel"], {
+      signal,
+      timeoutSeconds: 30
+    });
+    if (found.code === 127)
+      stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
+    if (found.timedOut)
+      stop("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
+    const directory = found.stdout.replace(/\r?\n$/, "");
+    const outside = /not a git repository \(or any|must be run in a work tree|cannot change directory/i.test(found.stderr);
+    if (found.code !== 0 && !outside)
+      stop("failure", "GIT_FAILED", gitReason(found));
+    if (found.code !== 0 || !directory)
+      stop("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`);
+    return new Checkout(run, { ...place, directory }, signal);
+  }
+  detached() {
+    return new Checkout(this.run, this.place, AbortSignal.timeout(60000));
+  }
+  ask(args, options = {}) {
+    const { timeoutSeconds = 30, ...rest } = options;
+    return readGit(this.run, this.place, args, { signal: this.signal, timeoutSeconds, ...rest });
+  }
+  git(args, options = {}) {
+    const { timeoutSeconds = 30, ...rest } = options;
+    return this.run(this.place, "git", args, { signal: this.signal, timeoutSeconds, ...rest });
+  }
+  async traced(args, options) {
+    const temporary = { ...this.place, directory: this.place.distro ? "/tmp" : tmpdir() };
+    const folder = await mkdtemp(hostPath(temporary, "pantry-")).catch(() => {
+      return;
+    });
+    if (!folder)
+      return this.git(args, options);
+    try {
+      const trace = `${temporary.directory}/${path3.basename(folder)}/trace`;
+      const env = { ...options.env, GIT_TRACE2_EVENT: trace };
+      const result = await this.git(args, { ...options, env });
+      if (!result.timedOut)
+        return result;
+      const waitedFor = await readFile(path3.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
+        return;
+      });
+      return { ...result, waitedFor };
+    } finally {
+      await rm2(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+  async read(args) {
+    return outputOf(args, await this.ask(args));
+  }
+  async change(args) {
+    outputOf(args, await this.git(args));
+  }
+  async find(args) {
+    const result = inTime(args, await this.ask(args));
+    return result.code === 0 ? result.stdout.replace(/\r?\n$/, "") || undefined : undefined;
+  }
+  commit(revision) {
+    return this.find(["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
+  }
+  branch() {
+    return this.find(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  }
+  async requireBranch() {
+    return await this.branch() ?? stop("blocked", "NO_BRANCH", "The checkout is on a detached commit. Switch to a branch.");
+  }
+  emptyTree() {
+    return this.read(["hash-object", "-t", "tree", "--stdin"]);
+  }
+  async isAncestor(ancestor, descendant) {
+    const args = ["merge-base", "--is-ancestor", ancestor, descendant];
+    return inTime(args, await this.ask(args)).code === 0;
+  }
+  async distance(from, to) {
+    const known = await Promise.all([this.commit(from), this.commit(to)]);
+    if (known.includes(undefined))
+      return;
+    const counts = await this.read(["rev-list", "--left-right", "--count", `${from}...${to}`]);
+    const [ahead, behind] = counts.split("\t").map(Number);
+    return { ahead, behind };
+  }
+  async remote(branch) {
+    const names = (await this.read(["remote"])).split(`
+`).filter(Boolean);
+    const configured = branch && await this.find(["config", `branch.${branch}.remote`]);
+    if (configured && names.includes(configured))
+      return configured;
+    if (names.includes("origin"))
+      return "origin";
+    return names.length === 1 ? names[0] : undefined;
+  }
+  async target(remote) {
+    if (remote) {
+      const head = await this.find(["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`]);
+      if (head)
+        return head.slice(`refs/remotes/${remote}/`.length);
+    }
+    for (const name of ["main", "master"]) {
+      if (await this.commit(`refs/heads/${name}`))
+        return name;
+      if (remote && await this.commit(`refs/remotes/${remote}/${name}`))
+        return name;
+    }
+    return stop("blocked", "NO_TARGET", "The target branch is unclear. Name it in `target`.");
+  }
+  async changes() {
+    const args = ["status", "--porcelain=v1", "-z", "--no-renames"];
+    const listed = await this.read(args);
+    return listed.split("\x00").filter(Boolean).map((entry) => ({ state: entry.slice(0, 2), path: entry.slice(3) }));
+  }
+  async requireClean() {
+    const changed = (await this.changes()).filter(({ state }) => state !== "??");
+    if (changed.length)
+      stop("blocked", "UNCOMMITTED_CHANGES", `${this.place.directory} has uncommitted files: ${some(changed.map(({ path }) => path))}. Commit or move them first.`);
+  }
+  async requireIdle() {
+    for (const step of ["merge", "cherry-pick", "revert", "rebase"])
+      if (await this.commit(`${step.replace("-", "_").toUpperCase()}_HEAD`))
+        stop("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`, which also discards the conflicts that were solved so far.`);
+  }
+  async worktrees() {
+    const listed = await this.read(["worktree", "list", "--porcelain", "-z"]);
+    const entries = listed.split("\x00\x00").filter(Boolean);
+    return entries.map((entry) => {
+      const fields = entry.split("\x00");
+      const value = (name) => fields.find((field) => field.startsWith(`${name} `))?.slice(name.length + 1);
+      const commit = value("HEAD");
+      return {
+        directory: fields[0].slice("worktree ".length),
+        branch: value("branch")?.slice("refs/heads/".length),
+        commit: /^0+$/.test(commit ?? "") ? undefined : commit
+      };
+    });
+  }
+  at(directory) {
+    return Checkout.open(this.run, { ...this.place, directory }, this.signal);
+  }
+  async checkoutOf(branch) {
+    const found = (await this.worktrees()).find((worktree) => worktree.branch === branch);
+    return found && this.at(found.directory);
+  }
+  async differences(from, to) {
+    const args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
+    return (await this.read(args)).split("\x00").filter(Boolean);
+  }
+  async record(message, beforeMutation, { paths = [], unsigned = false } = {}) {
+    const before = await this.commit("HEAD");
+    const attempt = async (options) => {
+      const result = await this.traced([
+        ...["commit", "--quiet", "--cleanup=whitespace", "--file=-", ...options],
+        ...paths.length ? ["--only", "--", ...paths] : []
+      ], { input: message, timeoutSeconds: 60, env: { GIT_LITERAL_PATHSPECS: "1" } });
+      const after = await this.commit("HEAD");
+      return { result, commit: after === before ? undefined : after };
+    };
+    const describe = async (commit, signingFailure) => {
+      const headers = (await this.read(["cat-file", "commit", commit])).split(`
+
+`, 1)[0];
+      return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
+    };
+    const withoutSignature = async (signingFailure) => {
+      await beforeMutation("commit without a signature");
+      const { commit, result } = await attempt(["--no-gpg-sign"]);
+      return commit ? describe(commit, signingFailure) : rejected(result);
+    };
+    if (unsigned)
+      return withoutSignature();
+    await beforeMutation("commit");
+    const { commit, result } = await attempt([]);
+    if (commit)
+      return describe(commit);
+    const signing = this.find(["config", "--type=bool", "commit.gpgsign"]).catch(() => {
+      return;
+    });
+    const signs = await signing === "true";
+    const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
+    if (result.timedOut || !signs || !notSigned)
+      return rejected(result);
+    if (!brokenSigner.test(result.stderr))
+      return { code: "SIGNING_FAILED", message: excerpt(result) };
+    return withoutSignature(excerpt(result));
+  }
+}
+
 // src/tools/tool.ts
 class Refusal extends Error {
   answer;
@@ -42090,13 +42473,13 @@ function aroundLine(file, line, most) {
 }
 
 // src/code/keywords.ts
-var stop = new Set(("a an and are as at be by can do does for from has have how if in into is it its not of on or " + "our that the their then there they this to was we what when where which who why will with you your").split(" "));
+var stop2 = new Set(("a an and are as at be by can do does for from has have how if in into is it its not of on or " + "our that the their then there they this to was we what when where which who why will with you your").split(" "));
 function wordsIn(text) {
   return text.replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 function terms(text) {
   return wordsIn(text).flatMap((word) => {
-    if (word.length < 2 || stop.has(word))
+    if (word.length < 2 || stop2.has(word))
       return [];
     return [word.length > 5 ? word.replace(/(?:ing|ed|es|s)$/, "") : word];
   });
@@ -42496,7 +42879,7 @@ function declared2(definitions, { limit }) {
     ...repeated.length > 0 ? [`  The numbers do not tell apart what one file defines again: ${repeated.join(", ")}`] : []
   ];
 }
-var nameOf2 = (block) => {
+var nameOf3 = (block) => {
   if (!block)
     return "top level";
   return block.kind === "test" && /\W/.test(block.name) ? `"${oneLine(block.name, 60)}"` : block.path.length > 80 ? block.name : block.path;
@@ -42511,7 +42894,7 @@ function byFile(places, found, view, level) {
       return `${title}: ${plural(own.length, "line")}`;
     if (level === 1 && view.places.isTest(file))
       return `${title}: ${spans(own)}`;
-    const inside = groupBy(own, ({ inside }) => nameOf2(inside));
+    const inside = groupBy(own, ({ inside }) => nameOf3(inside));
     if (level === 2)
       return `${title}: ${[...inside.keys()].join(", ")}`;
     return `${title}: ${[...inside].map(([name, at]) => `${name} ${at.map((place) => marked(place, found, view)).join(", ")}`).join("; ")}`;
@@ -42524,7 +42907,7 @@ function withCalls(title, places, found, view) {
   const lines = files.flatMap(([file, own]) => {
     const text = view.places.textOf(file).split(`
 `);
-    return [...groupBy(own, ({ inside }) => nameOf2(inside))].flatMap(([name, at]) => [
+    return [...groupBy(own, ({ inside }) => nameOf3(inside))].flatMap(([name, at]) => [
       `  ${titled(file, view)}: ${name}`,
       ...at.map((place) => `    ${marked(place, found, view)}: ${holdsSecrets(file) ? "hidden" : oneLine(text[place.line - 1] ?? "", 120)}`)
     ]);
@@ -42582,7 +42965,7 @@ function routesOf(found, view, room) {
   return [title, ...lines, ...rest];
 }
 function routeText({ of, callers, tests }, view, withNames) {
-  const named = ({ block, sure }) => `${nameOf2(block)}${sure ? "" : "?"}`;
+  const named = ({ block, sure }) => `${nameOf3(block)}${sure ? "" : "?"}`;
   const files = sorted(groupBy(tests, ({ file }) => file), view);
   const texts = files.slice(0, ROUTE_FILES).map(([file, own]) => {
     const title = titled(file, view);
@@ -42753,7 +43136,7 @@ function tree({ definitions }, view) {
       const own = { file: link.file, block: link.block };
       const further = !again && link.block && step < steps ? next(own) : undefined;
       const end = up && further?.length === 0 ? ` (${isTested(own) ? "only tests call it" : "nothing here calls it"})` : "";
-      const text = up ? `${nameOf2(link.block)}${link.sure ? "" : "?"} ${link.file}:${link.lines.join(",")}` : calledText(link);
+      const text = up ? `${nameOf3(link.block)}${link.sure ? "" : "?"} ${link.file}:${link.lines.join(",")}` : calledText(link);
       return [
         `${"  ".repeat(step)}${text}${again ? " (see above)" : end}`,
         ...walk(further ?? [], step + 1)
@@ -44427,21 +44810,20 @@ class Tracer {
     ]);
     if ("problem" in read)
       throw new Refusal(read.problem);
-    const missing = changed === undefined;
     const { sources, places } = this.placesIn(`${place.distro ?? ""}\x00${top.directory}`, read);
     const { allows, matching, holds } = filterOf(sources, asked);
     const view = {
       places,
       allows,
-      changed: withTests(sources, changed ?? new Set),
+      changed: withTests(sources, typeof changed === "string" ? new Set : changed),
       steps: asked.steps ?? (asked.follow ? 2 : 1),
       follow: asked.follow ?? "callers",
       limit: asked.limit ?? Infinity
     };
     const { names = [], question, to } = asked;
-    const parts = missing ? [
-      where.code === 0 ? `"${asked.base}" is no revision that this branch shares a commit with, so no file comes first.` : "Outside of Git nothing is known about changes, so no file comes first."
-    ] : [];
+    const parts = [];
+    if (typeof changed === "string")
+      parts.push(where.code === 0 ? `${changed}, so no file comes first.` : "Outside of Git nothing is known about changes, so no file comes first.");
     const whole = asked.code === "whole";
     if (whole) {
       const ranked = this.similar.functions(sources, (file) => places.code(file));
@@ -44573,14 +44955,21 @@ ${aboutName(found, undefined, view, most)}`;
   }
   async changedSince(place, base, signal) {
     const git = (...args) => readGit(this.run, place, args, { signal, timeoutSeconds: 60 });
+    const reason = (result) => gitReason(result).replace(/\.$/, "");
     const start = await git("merge-base", "--end-of-options", base, "HEAD");
+    if (start.timedOut)
+      return reason(start);
     if (start.code !== 0)
-      return;
-    const [changed, added] = await Promise.all([
+      return `"${base}" is no revision that this branch shares a commit with`;
+    const lists = await Promise.all([
       git("diff", "--name-only", "-z", start.stdout.trim()),
       git("ls-files", "--others", "--exclude-standard", "-z")
     ]);
-    return new Set(`${changed.stdout}${added.stdout}`.split("\x00").filter(Boolean));
+    const failed = lists.find(({ code, timedOut }) => timedOut || code !== 0);
+    if (failed)
+      return `The files that changed since "${base}" are not known: ${reason(failed)}`;
+    const files = lists.flatMap(({ stdout }) => stdout.split("\x00"));
+    return new Set(files.filter(Boolean));
   }
 }
 function withTests(sources, changed) {
@@ -44720,137 +45109,8 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
   };
 }
 
-// src/git/turns.ts
-class Stop extends Error {
-  result;
-  constructor(result) {
-    super(result.code);
-    this.result = result;
-  }
-}
-function stop2(status, code, message) {
-  throw new Stop({ status, code, message });
-}
-function createTurns() {
-  let previous = Promise.resolve();
-  return (signal, work) => {
-    const current = previous.then(async () => {
-      signal.throwIfAborted();
-      try {
-        return await work();
-      } catch (error) {
-        if (error instanceof Stop)
-          return error.result;
-        throw error;
-      }
-    });
-    previous = current.catch(() => {});
-    return current;
-  };
-}
-
 // src/git/github.ts
 import { setTimeout as setTimeout2 } from "node:timers/promises";
-
-// src/deliver/seam.ts
-var hasFailed = (answer) => answer.status !== "success";
-
-class DeliverFailure extends Error {
-  code;
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
-function defineDeliverAction(action) {
-  return {
-    description: action.description,
-    effect: action.effect,
-    inputSchema: { ...toJSONSchema(action.input, { io: "input" }), type: "object" },
-    prepare(input) {
-      const checked = action.input.parse(input);
-      return (operation) => action.run(checked, operation);
-    }
-  };
-}
-function createDeliverTools({
-  engine,
-  host,
-  onUnexpectedError
-}) {
-  return Object.entries(engine).map(([name, action]) => ({
-    name: `git_deliver_${name}`,
-    description: action.effect === "read" ? action.description : `${action.description} After "unknown" or "partial", inspect the current state before retrying.`,
-    inputSchema: action.inputSchema,
-    readOnly: action.effect === "read",
-    hasFailed,
-    async invoke(input, { workspace, signal }) {
-      const { effect } = action;
-      const run = action.prepare(input);
-      let mutating = false;
-      let withdrawn;
-      let finished = false;
-      function withdraw(reason) {
-        withdrawn = reason;
-        throw new Error(reason);
-      }
-      function requireOpen() {
-        if (finished)
-          throw new Error("The action already returned its result.");
-        if (withdrawn !== undefined)
-          withdraw(withdrawn);
-        signal.throwIfAborted();
-      }
-      try {
-        signal.throwIfAborted();
-        const opening = await host.authorize({ action: name, effect, workspace }, signal);
-        if (!opening.allowed) {
-          return { status: "blocked", code: "NOT_AUTHORIZED", message: opening.reason };
-        }
-        const result = await run({
-          scope: opening.scope,
-          workspace,
-          signal,
-          async beforeMutation(mutation) {
-            if (effect === "read")
-              throw new Error(`The read action "${name}" tried to mutate.`);
-            requireOpen();
-            const grant = await host.authorize({ action: name, effect, workspace, mutation }, signal);
-            requireOpen();
-            if (!grant.allowed)
-              withdraw(grant.reason);
-            if (grant.scopeId !== opening.scopeId)
-              withdraw("The approved scope changed during delivery.");
-            mutating = true;
-          }
-        });
-        return withdrawn === undefined ? result : { ...result, ...withdrawal(withdrawn, mutating) };
-      } catch (error) {
-        if (withdrawn !== undefined)
-          return withdrawal(withdrawn, mutating);
-        const status = mutating ? "unknown" : "failure";
-        if (error instanceof DeliverFailure && !signal.aborted)
-          return { status, code: error.code, message: error.message };
-        if (signal.aborted)
-          return { status, code: "CANCELLED" };
-        onUnexpectedError?.(error, `git_deliver_${name}`);
-        return { status, code: "UNEXPECTED_ERROR", message: UNEXPECTED };
-      } finally {
-        finished = true;
-      }
-    }
-  }));
-}
-var UNEXPECTED = "An unexpected error. Its details are in the server's log.";
-function withdrawal(reason, mutating) {
-  return {
-    status: mutating ? "partial" : "blocked",
-    code: "AUTHORIZATION_WITHDRAWN",
-    message: reason
-  };
-}
-
-// src/git/github.ts
 var SECONDS = 60;
 var pullRequest = object({
   number: number2(),
@@ -44877,9 +45137,9 @@ var checkRuns = object({
 async function gh({ run, place, signal }, args, input) {
   const result = await run(place, "gh", args, { signal, timeoutSeconds: SECONDS, input });
   if (result.code === 127)
-    stop2("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ""}`.trim());
+    stop("blocked", "GH_UNAVAILABLE", `The GitHub CLI (gh) was not found on the PATH the pantry uses. ${result.searched ?? ""}`.trim());
   if (result.code === 4 || /gh auth login/.test(result.stderr))
-    stop2("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
+    stop("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
   return result;
 }
 function reasonOf2(result) {
@@ -44964,7 +45224,7 @@ class GitHub {
   async numbered(number) {
     const found = await this.request(`pulls/${number}`);
     if (/HTTP 404/.test(found.stderr))
-      stop2("blocked", "NO_PULL_REQUEST", `${this.repository} has no pull request ${number}, or this login cannot see it.`);
+      stop("blocked", "NO_PULL_REQUEST", `${this.repository} has no pull request ${number}, or this login cannot see it.`);
     return answerOf(pullRequest, found);
   }
   async mergeable(pr) {
@@ -45142,7 +45402,7 @@ async function askPullRequest(caller, { repository, number }, schema, fields) {
   }`;
   const asked = await gh(caller, ["api", "--hostname", "github.com", "graphql", "--input", "-"], JSON.stringify({ query, variables: { owner, name, number } }));
   if (/Could not resolve to a PullRequest/.test(asked.stderr))
-    stop2("blocked", "NO_PULL_REQUEST", `${repository} has no pull request ${number}.`);
+    stop("blocked", "NO_PULL_REQUEST", `${repository} has no pull request ${number}.`);
   const reply = object({
     data: object({ repository: object({ pullRequest: schema }) })
   });
@@ -45177,260 +45437,6 @@ function unmark(body) {
   return { name, text: body.slice(line.length).trim() };
 }
 
-// src/git/checkout.ts
-import { mkdtemp, readFile, rm as rm2 } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path3 from "node:path";
-var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
-function gitReason(result) {
-  if (result.timedOut)
-    return `Git did not finish ${inItsTime(result)}.`;
-  return excerpt(result) || `exit status ${result.code}`;
-}
-var nameOf3 = (args) => `git ${args.find((arg) => !arg.startsWith("-"))}`;
-function inTime(args, result) {
-  if (result.timedOut)
-    throw new DeliverFailure("GIT_NO_ANSWER", `${nameOf3(args)} did not finish ${inItsTime(result)}.`);
-  return result;
-}
-function outputOf(args, result) {
-  if (inTime(args, result).code !== 0)
-    throw new DeliverFailure("GIT_FAILED", `${nameOf3(args)} failed: ${gitReason(result)}`);
-  return result.stdout.replace(/\r?\n$/, "");
-}
-function unfinishedChild(trace) {
-  const running = new Map;
-  let own;
-  for (const line of trace.split(`
-`)) {
-    if (!line.endsWith("}"))
-      continue;
-    const event = JSON.parse(line);
-    own ??= event.sid;
-    if (event.sid !== own)
-      continue;
-    if (event.event === "child_start")
-      running.set(event.child_id, event);
-    if (event.event === "child_exit")
-      running.delete(event.child_id);
-  }
-  return [...running.values()].at(-1);
-}
-function rejected({ waitedFor, ...result }) {
-  if (!result.timedOut)
-    return { code: "COMMIT_REJECTED", message: gitReason(result) };
-  if (waitedFor?.argv.some((arg) => arg === "-bsau" || arg === "-Y"))
-    return {
-      code: "SIGNER_NO_ANSWER",
-      message: "The signer did not answer within 60 seconds. It may be locked or waiting for an approval on the desktop."
-    };
-  const waiting = waitedFor?.hook_name ? `The ${waitedFor.hook_name} hook` : "A signer or a hook";
-  return {
-    code: "COMMIT_TIMED_OUT",
-    message: `The commit did not finish within 60 seconds. ${waiting} may be waiting.`
-  };
-}
-function some(files) {
-  const more = files.length > 20 ? ` and ${files.length - 20} more` : "";
-  return files.slice(0, 20).join(", ") + more;
-}
-
-class Checkout {
-  run;
-  place;
-  signal;
-  constructor(run, place, signal) {
-    this.run = run;
-    this.place = place;
-    this.signal = signal;
-  }
-  static async open(run, place, signal) {
-    const found = await readGit(run, place, ["rev-parse", "--show-toplevel"], {
-      signal,
-      timeoutSeconds: 30
-    });
-    if (found.code === 127)
-      stop2("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
-    if (found.timedOut)
-      stop2("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
-    const directory = found.stdout.replace(/\r?\n$/, "");
-    const outside = /not a git repository \(or any|must be run in a work tree|cannot change directory/i.test(found.stderr);
-    if (found.code !== 0 && !outside)
-      stop2("failure", "GIT_FAILED", gitReason(found));
-    if (found.code !== 0 || !directory)
-      stop2("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`);
-    return new Checkout(run, { ...place, directory }, signal);
-  }
-  detached() {
-    return new Checkout(this.run, this.place, AbortSignal.timeout(60000));
-  }
-  ask(args, options = {}) {
-    const { timeoutSeconds = 30, ...rest } = options;
-    return readGit(this.run, this.place, args, { signal: this.signal, timeoutSeconds, ...rest });
-  }
-  git(args, options = {}) {
-    const { timeoutSeconds = 30, ...rest } = options;
-    return this.run(this.place, "git", args, { signal: this.signal, timeoutSeconds, ...rest });
-  }
-  async traced(args, options) {
-    const temporary = { ...this.place, directory: this.place.distro ? "/tmp" : tmpdir() };
-    const folder = await mkdtemp(hostPath(temporary, "pantry-")).catch(() => {
-      return;
-    });
-    if (!folder)
-      return this.git(args, options);
-    try {
-      const trace = `${temporary.directory}/${path3.basename(folder)}/trace`;
-      const env = { ...options.env, GIT_TRACE2_EVENT: trace };
-      const result = await this.git(args, { ...options, env });
-      if (!result.timedOut)
-        return result;
-      const waitedFor = await readFile(path3.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
-        return;
-      });
-      return { ...result, waitedFor };
-    } finally {
-      await rm2(folder, { recursive: true, force: true }).catch(() => {});
-    }
-  }
-  async read(args) {
-    return outputOf(args, await this.ask(args));
-  }
-  async change(args) {
-    outputOf(args, await this.git(args));
-  }
-  async find(args) {
-    const result = inTime(args, await this.ask(args));
-    return result.code === 0 ? result.stdout.replace(/\r?\n$/, "") || undefined : undefined;
-  }
-  commit(revision) {
-    return this.find(["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
-  }
-  branch() {
-    return this.find(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  }
-  async requireBranch() {
-    return await this.branch() ?? stop2("blocked", "NO_BRANCH", "The checkout is on a detached commit. Switch to a branch.");
-  }
-  emptyTree() {
-    return this.read(["hash-object", "-t", "tree", "--stdin"]);
-  }
-  async isAncestor(ancestor, descendant) {
-    const args = ["merge-base", "--is-ancestor", ancestor, descendant];
-    return inTime(args, await this.ask(args)).code === 0;
-  }
-  async distance(from, to) {
-    const known = await Promise.all([this.commit(from), this.commit(to)]);
-    if (known.includes(undefined))
-      return;
-    const counts = await this.read(["rev-list", "--left-right", "--count", `${from}...${to}`]);
-    const [ahead, behind] = counts.split("\t").map(Number);
-    return { ahead, behind };
-  }
-  async remote(branch) {
-    const names = (await this.read(["remote"])).split(`
-`).filter(Boolean);
-    const configured = branch && await this.find(["config", `branch.${branch}.remote`]);
-    if (configured && names.includes(configured))
-      return configured;
-    if (names.includes("origin"))
-      return "origin";
-    return names.length === 1 ? names[0] : undefined;
-  }
-  async target(remote) {
-    if (remote) {
-      const head = await this.find(["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`]);
-      if (head)
-        return head.slice(`refs/remotes/${remote}/`.length);
-    }
-    for (const name of ["main", "master"]) {
-      if (await this.commit(`refs/heads/${name}`))
-        return name;
-      if (remote && await this.commit(`refs/remotes/${remote}/${name}`))
-        return name;
-    }
-    return stop2("blocked", "NO_TARGET", "The target branch is unclear. Name it in `target`.");
-  }
-  async changes() {
-    const args = ["status", "--porcelain=v1", "-z", "--no-renames"];
-    const listed = await this.read(args);
-    return listed.split("\x00").filter(Boolean).map((entry) => ({ state: entry.slice(0, 2), path: entry.slice(3) }));
-  }
-  async requireClean() {
-    const changed = (await this.changes()).filter(({ state }) => state !== "??");
-    if (changed.length)
-      stop2("blocked", "UNCOMMITTED_CHANGES", `${this.place.directory} has uncommitted files: ${some(changed.map(({ path }) => path))}. Commit or move them first.`);
-  }
-  async requireIdle() {
-    for (const step of ["merge", "cherry-pick", "revert", "rebase"])
-      if (await this.commit(`${step.replace("-", "_").toUpperCase()}_HEAD`))
-        stop2("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`, which also discards the conflicts that were solved so far.`);
-  }
-  async worktrees() {
-    const listed = await this.read(["worktree", "list", "--porcelain", "-z"]);
-    const entries = listed.split("\x00\x00").filter(Boolean);
-    return entries.map((entry) => {
-      const fields = entry.split("\x00");
-      const value = (name) => fields.find((field) => field.startsWith(`${name} `))?.slice(name.length + 1);
-      const commit = value("HEAD");
-      return {
-        directory: fields[0].slice("worktree ".length),
-        branch: value("branch")?.slice("refs/heads/".length),
-        commit: /^0+$/.test(commit ?? "") ? undefined : commit
-      };
-    });
-  }
-  at(directory) {
-    return Checkout.open(this.run, { ...this.place, directory }, this.signal);
-  }
-  async checkoutOf(branch) {
-    const found = (await this.worktrees()).find((worktree) => worktree.branch === branch);
-    return found && this.at(found.directory);
-  }
-  async differences(from, to) {
-    const args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
-    return (await this.read(args)).split("\x00").filter(Boolean);
-  }
-  async record(message, beforeMutation, { paths = [], unsigned = false } = {}) {
-    const before = await this.commit("HEAD");
-    const attempt = async (options) => {
-      const result = await this.traced([
-        ...["commit", "--quiet", "--cleanup=whitespace", "--file=-", ...options],
-        ...paths.length ? ["--only", "--", ...paths] : []
-      ], { input: message, timeoutSeconds: 60, env: { GIT_LITERAL_PATHSPECS: "1" } });
-      const after = await this.commit("HEAD");
-      return { result, commit: after === before ? undefined : after };
-    };
-    const describe = async (commit, signingFailure) => {
-      const headers = (await this.read(["cat-file", "commit", commit])).split(`
-
-`, 1)[0];
-      return { commit, signed: /^gpgsig/m.test(headers), signingFailure };
-    };
-    const withoutSignature = async (signingFailure) => {
-      await beforeMutation("commit without a signature");
-      const { commit, result } = await attempt(["--no-gpg-sign"]);
-      return commit ? describe(commit, signingFailure) : rejected(result);
-    };
-    if (unsigned)
-      return withoutSignature();
-    await beforeMutation("commit");
-    const { commit, result } = await attempt([]);
-    if (commit)
-      return describe(commit);
-    const signing = this.find(["config", "--type=bool", "commit.gpgsign"]).catch(() => {
-      return;
-    });
-    const signs = await signing === "true";
-    const notSigned = /failed to write commit object|failed to sign the data/.test(result.stderr);
-    if (result.timedOut || !signs || !notSigned)
-      return rejected(result);
-    if (!brokenSigner.test(result.stderr))
-      return { code: "SIGNING_FAILED", message: excerpt(result) };
-    return withoutSignature(excerpt(result));
-  }
-}
-
 // src/git/remote.ts
 var via = _enum(["gh"]).optional();
 async function remoteHead(checkout, route, branch) {
@@ -45459,7 +45465,7 @@ async function routeTo(checkout, remote, via) {
   const github = await GitHub.of(checkout, remote);
   if (via === "gh") {
     if (!github)
-      stop2("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
+      stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
     await github.requireLogin();
     return { remote, login: await github.login(checkout, remote) };
   }
@@ -45707,9 +45713,9 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
   const paths = requested.map((path) => {
     const clean = (process.platform === "win32" ? path.replaceAll("\\", "/") : path).replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
     if (clean === "." || !clean && path.startsWith("."))
-      stop2("blocked", "INVALID_PATH", `Name each file or folder that belongs to the commit. "${path}" would take every change in the checkout.`);
+      stop("blocked", "INVALID_PATH", `Name each file or folder that belongs to the commit. "${path}" would take every change in the checkout.`);
     if (!clean || /^(?:\/|[a-z]:)/i.test(clean) || clean.split("/").includes(".."))
-      stop2("blocked", "INVALID_PATH", `Name files or directories inside the checkout, not ${path}.`);
+      stop("blocked", "INVALID_PATH", `Name files or directories inside the checkout, not ${path}.`);
     return clean;
   });
   const named = (file) => paths.some((path) => file === path || file.startsWith(`${path}/`));
@@ -45718,7 +45724,7 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
   const before = await staged();
   const others = before.filter(({ path }) => !named(path));
   if (others.length)
-    stop2("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which leaves the files on the disk as they are. Somebody else who works in this checkout may have staged them.`);
+    stop("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which leaves the files on the disk as they are. Somebody else who works in this checkout may have staged them.`);
   await beforeMutation("stage files");
   const added = await checkout.git(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"], { input: paths.join("\x00"), env: { GIT_LITERAL_PATHSPECS: "1" } });
   if (added.code !== 0) {
@@ -45752,9 +45758,9 @@ function success(data, addedByHooks) {
 }
 async function push(checkout, { target: named, via: via2 }, beforeMutation) {
   const branch = await checkout.requireBranch();
-  const remote = await checkout.remote(branch) ?? stop2("blocked", "NO_REMOTE", "The repository has no remote to push to.");
+  const remote = await checkout.remote(branch) ?? stop("blocked", "NO_REMOTE", "The repository has no remote to push to.");
   if (branch === (named ?? await checkout.target(remote)))
-    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch. Push a working branch.`);
+    stop("blocked", "TARGET_BRANCH", `${branch} is the target branch. Push a working branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
   const route = await routeTo(checkout, remote, via2);
   const before = await remoteHead(checkout, route, branch);
@@ -45764,7 +45770,7 @@ async function push(checkout, { target: named, via: via2 }, beforeMutation) {
   if (before.commit === head)
     return { status: "success", data: { ...data, alreadyPushed: true } };
   if (before.commit && !await checkout.isAncestor(before.commit, head))
-    stop2("blocked", "REMOTE_HAS_OTHER_COMMITS", `${remote}/${branch} is at ${before.commit}, which this branch does not contain. Fetch and merge it first.`);
+    stop("blocked", "REMOTE_HAS_OTHER_COMMITS", `${remote}/${branch} is at ${before.commit}, which this branch does not contain. Fetch and merge it first.`);
   await beforeMutation("push");
   const ref = `refs/heads/${branch}`;
   const pushed = await checkout.git([...route.login, "push", "--porcelain", "--set-upstream", "--", remote, `${ref}:${ref}`], { timeoutSeconds: 180 });
@@ -45785,19 +45791,19 @@ async function openPullRequest2(checkout, input, beforeMutation) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
   const into = input.target ?? await checkout.target(remote);
   if (branch === into)
-    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch. Open the pull request from a working branch.`);
+    stop("blocked", "TARGET_BRANCH", `${branch} is the target branch. Open the pull request from a working branch.`);
   const head = await checkout.read(["rev-parse", "HEAD"]);
   const existing = await github.pullRequest(branch);
   if (existing?.merged_at && existing.head.sha === head && existing.base.ref === into)
-    stop2("blocked", "PR_MERGED", `Pull request ${existing.number} is merged, and ${branch} has no newer commit. To change its title or body, use \`gh pr edit ${existing.number}\`.`);
+    stop("blocked", "PR_MERGED", `Pull request ${existing.number} is merged, and ${branch} has no newer commit. To change its title or body, use \`gh pr edit ${existing.number}\`.`);
   const pushed = await remoteHead(checkout, { remote, login }, branch);
   if (pushed.failure)
     return { status: "failure", ...pushed.failure };
   if (pushed.commit !== head)
-    stop2("blocked", "PUSH_FIRST", `${remote}/${branch} does not have the current commit yet. Push it with git_deliver_push, then repeat the call.`);
+    stop("blocked", "PUSH_FIRST", `${remote}/${branch} does not have the current commit yet. Push it with git_deliver_push, then repeat the call.`);
   if (existing?.state === "open") {
     if (input.target && existing.base.ref !== input.target)
-      stop2("blocked", "OTHER_TARGET", `The pull request targets ${existing.base.ref}. Leave out \`target\` to keep that, or change it with \`gh pr edit ${existing.number} --base ${input.target}\`.`);
+      stop("blocked", "OTHER_TARGET", `The pull request targets ${existing.base.ref}. Leave out \`target\` to keep that, or change it with \`gh pr edit ${existing.number} --base ${input.target}\`.`);
     const { title, body } = input;
     const same = (title ?? existing.title) === existing.title && body === undefined;
     if (!same) {
@@ -45808,7 +45814,7 @@ async function openPullRequest2(checkout, input, beforeMutation) {
     }
     return { status: "success", data: describe2(await github.reload(existing)) };
   }
-  const title = input.title ?? stop2("blocked", "TITLE_REQUIRED", "A new pull request needs a title.");
+  const title = input.title ?? stop("blocked", "TITLE_REQUIRED", "A new pull request needs a title.");
   await beforeMutation("open a pull request");
   const created = await github.create({
     ...{ head: branch, base: into, title },
@@ -45822,7 +45828,7 @@ async function openPullRequest2(checkout, input, beforeMutation) {
 async function comment5(checkout, { name, body, pullRequest }, beforeMutation) {
   const branch = await checkout.branch();
   const { github } = await requireGitHub(checkout, branch);
-  const number = pullRequest ?? (branch ? (await github.pullRequest(branch))?.number : undefined) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch ?? "This checkout"} has no pull request. Open one, or name its number.`);
+  const number = pullRequest ?? (branch ? (await github.pullRequest(branch))?.number : undefined) ?? stop("blocked", "NO_PULL_REQUEST", `${branch ?? "This checkout"} has no pull request. Open one, or name its number.`);
   const find = () => findNamed(checkout, { repository: github.repository, number }, name);
   const text = body.replaceAll(`\r
 `, `
@@ -45846,8 +45852,8 @@ async function comment5(checkout, { name, body, pullRequest }, beforeMutation) {
   return written && isCurrent(written) ? done(change, written.url) : refused(sent, "COMMENT_NOT_WRITTEN");
 }
 async function requireGitHub(checkout, branch) {
-  const remote = await checkout.remote(branch) ?? stop2("blocked", "NO_REMOTE", "The repository has no remote.");
-  const github = await GitHub.of(checkout, remote) ?? stop2("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
+  const remote = await checkout.remote(branch) ?? stop("blocked", "NO_REMOTE", "The repository has no remote.");
+  const github = await GitHub.of(checkout, remote) ?? stop("blocked", "NOT_ON_GITHUB", `${remote} is not a GitHub repository.`);
   return { remote, login: await github.login(checkout, remote), github };
 }
 function refused(result, code) {
@@ -45858,20 +45864,20 @@ async function merge2(checkout, input, beforeMutation) {
   const branch = await checkout.requireBranch();
   const head = await checkout.read(["rev-parse", "HEAD"]);
   if (head !== input.head)
-    stop2("blocked", "HEAD_CHANGED", `${branch} is at ${head}, not at the commit you verified. Verify that commit, then repeat the call with it as \`head\`.`);
+    stop("blocked", "HEAD_CHANGED", `${branch} is at ${head}, not at the commit you verified. Verify that commit, then repeat the call with it as \`head\`.`);
   const hasRemote = Boolean(await checkout.read(["remote"]));
   return hasRemote ? mergePullRequest(checkout, branch, input, beforeMutation) : mergeLocally(checkout, branch, input, beforeMutation);
 }
 async function mergePullRequest(checkout, branch, { head, message, target: named }, beforeMutation) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
-  let pr = await github.pullRequest(branch) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with git_deliver_pr.`);
+  let pr = await github.pullRequest(branch) ?? stop("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with git_deliver_pr.`);
   if (pr.head.sha !== head)
-    stop2("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}. Push this checkout with git_deliver_push if it is newer. Otherwise fetch the newer commits and verify them.`);
+    stop("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}. Push this checkout with git_deliver_push if it is newer. Otherwise fetch the newer commits and verify them.`);
   if (named && pr.base.ref !== named)
-    stop2("blocked", "OTHER_TARGET", `The pull request targets ${pr.base.ref}. Leave out \`target\` to merge it there, or change it with \`gh pr edit ${pr.number} --base ${named}\`.`);
+    stop("blocked", "OTHER_TARGET", `The pull request targets ${pr.base.ref}. Leave out \`target\` to merge it there, or change it with \`gh pr edit ${pr.number} --base ${named}\`.`);
   if (!pr.merged_at) {
     if (pr.state === "closed")
-      stop2("blocked", "PR_CLOSED", `Pull request ${pr.number} was closed without merging. Ask the user whether it should be reopened.`);
+      stop("blocked", "PR_CLOSED", `Pull request ${pr.number} was closed without merging. Ask the user whether it should be reopened.`);
     const wasDraft = pr.draft;
     if (wasDraft) {
       await beforeMutation("mark the pull request ready");
@@ -45929,8 +45935,8 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
 async function mergeLocally(checkout, branch, { head, message, target: named }, beforeMutation) {
   const into = named ?? await checkout.target(undefined);
   if (branch === into)
-    stop2("blocked", "TARGET_BRANCH", `${branch} is the target branch. Switch to the branch that should be merged.`);
-  const tip = await checkout.commit(`refs/heads/${into}`) ?? stop2("blocked", "NO_TARGET", `There is no local branch ${into}.`);
+    stop("blocked", "TARGET_BRANCH", `${branch} is the target branch. Switch to the branch that should be merged.`);
+  const tip = await checkout.commit(`refs/heads/${into}`) ?? stop("blocked", "NO_TARGET", `There is no local branch ${into}.`);
   const finish = async (data) => merged(data, await cleanUp((attempt) => attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation))));
   if (await checkout.isAncestor(head, tip))
     return finish({ commit: tip, target: into, alreadyMerged: true });
@@ -45938,7 +45944,7 @@ async function mergeLocally(checkout, branch, { head, message, target: named }, 
   if (preview.timedOut || preview.code > 1)
     throw new DeliverFailure(preview.timedOut ? "GIT_NO_ANSWER" : "GIT_FAILED", `git merge-tree failed: ${gitReason(preview)}`);
   if (preview.code !== 0)
-    stop2("blocked", "MERGE_CONFLICT", `Merge ${into} into ${branch} first.
+    stop("blocked", "MERGE_CONFLICT", `Merge ${into} into ${branch} first.
 ${excerpt(preview)}`);
   const tree = preview.stdout.split(`
 `)[0];
@@ -46014,7 +46020,7 @@ async function checkoutFor(checkout, into, start, beforeMutation) {
     const reason = gitReason(switched);
     if (switched.timedOut || await checkout.branch().catch(() => into) === into)
       throw new DeliverFailure("SWITCH_FAILED", `${checkout.place.directory} may be on ${into} now. ${reason}`);
-    stop2("failure", "SWITCH_FAILED", reason);
+    stop("failure", "SWITCH_FAILED", reason);
   }
   return checkout;
 }
@@ -46550,7 +46556,7 @@ class FolderReader {
   async search(place, about, signal) {
     const sources = await this.sources(place, about, signal);
     if ("problem" in sources)
-      return sources.problem;
+      throw new Refusal(sources.problem);
     const { written, others } = sources;
     const answer = matchesIn(written, about.match, about.most - 100);
     return others === 0 ? answer : `${answer}
@@ -46567,7 +46573,7 @@ ${notSearched(others)}`;
       match === undefined ? this.namesIn(place, signal) : undefined
     ]);
     if ("problem" in texts)
-      return texts.problem;
+      throw new Refusal(texts.problem);
     const { wanted, open, allows, codeOf } = texts;
     const files = open.flatMap((source) => {
       const code = codeOf(source);
@@ -47115,6 +47121,7 @@ class Queue2 {
 }
 
 // src/files/text-files.ts
+var NO_SUCH_PART = new Set(["section-missing", "markdown-lines-out-of-range"]);
 var WHOLE = 4000;
 var OPENED = 12000;
 var MAX_RESPONSE_BYTES = 16000;
@@ -47274,11 +47281,15 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
     signal.throwIfAborted();
     if (await source.stamp() !== stamp)
       throw new Refusal(`${file} changed while it was read. Try again.`);
-    if ("diagnostic" in reply)
-      throw new Refusal({
+    if ("diagnostic" in reply) {
+      const problem = {
         ...{ file, format, entries: [], queryComplete: false, outputOmitted: true, sampled: false },
         diagnostics: [reply.diagnostic]
-      });
+      };
+      if (NO_SUCH_PART.has(reply.diagnostic.code))
+        return problem;
+      throw new Refusal(problem);
+    }
     const { nextOffset, ...result } = reply.result;
     const isAnywhere = paths === undefined && document === undefined;
     const isExpression = match !== undefined && /[|\\*+?^$[\]()]/.test(match);
@@ -48521,16 +48532,16 @@ async function answer(explorer, entries, question, request, call) {
     } catch (error) {
       answers.push(reasonOf(error));
     }
-  if (!isAnswered)
-    throw new Refusal(answers.join(`
-
-`));
   if (sources.length > 0)
     answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
   else if (open.length === 0)
     answers.push("Every file names its own part, so the question was not used.");
   if (others > 0)
     answers.push(notSearched(others));
+  if (!isAnswered)
+    throw new Refusal(answers.join(`
+
+`));
   return answers.join(`
 
 `);
@@ -51824,22 +51835,22 @@ async function create(checkout, { branch, base, via: via2 }, start = (on, remote
   ]);
   const around = checkouts.find((folder) => within3(place, real, folder));
   if (around)
-    stop2("blocked", "INSIDE_CHECKOUT", `${real} would lie inside ${around}.`);
+    stop("blocked", "INSIDE_CHECKOUT", `${real} would lie inside ${around}.`);
   const onDisk = () => lstat2(hostPath({ ...place, directory })).catch(() => {
     return;
   });
   if (await onDisk())
-    stop2("blocked", "PATH_TAKEN", `${directory} exists already.`);
+    stop("blocked", "PATH_TAKEN", `${directory} exists already.`);
   const remote = await checkout.remote();
   const exists = async () => {
     for (const ref of [`refs/heads/${branch}`, remote && `refs/remotes/${remote}/${branch}`])
       if (ref && await checkout.commit(ref))
-        stop2("blocked", "BRANCH_EXISTS", `${branch} exists already (${ref}).`);
+        stop("blocked", "BRANCH_EXISTS", `${branch} exists already (${ref}).`);
   };
   await exists();
   const from = base === undefined ? await start(checkout, remote) : { name: base };
   await exists();
-  const commit = await checkout.commit(from.ref ?? `refs/heads/${from.name}`) ?? await checkout.commit(from.ref ?? from.name) ?? stop2("blocked", "NO_BASE", `${from.name} names no commit here.`);
+  const commit = await checkout.commit(from.ref ?? `refs/heads/${from.name}`) ?? await checkout.commit(from.ref ?? from.name) ?? stop("blocked", "NO_BASE", `${from.name} names no commit here.`);
   const added = await checkout.git(["worktree", "add", "--quiet", "--no-track", "-b", branch, "--", directory, commit], { timeoutSeconds: 180 });
   const problem = added.code !== 0 && gitReason(added);
   const listed = await isListed(checkout, (worktree) => worktree.branch === branch);
@@ -51882,7 +51893,7 @@ async function newestTarget(checkout, remote, via2, timeoutSeconds = 120) {
   if (fetched.code !== 0) {
     const { code, message } = unreachable(route, fetched);
     const other = code === "GIT_FAILED" ? "" : "\nTo start without a fetch, name a `base`.";
-    stop2("failure", code, message + other);
+    stop("failure", code, message + other);
   }
   return { name: `${remote}/${target}`, ref: `refs/remotes/${remote}/${target}` };
 }
@@ -51900,7 +51911,7 @@ async function worktreesRoot({ run, place, signal }) {
     root = told.stdout;
   }
   if (!rules(place).isAbsolute(root))
-    stop2("blocked", "INVALID_ROOT", `AGENT_WORKTREES must be an absolute path, not "${root}".`);
+    stop("blocked", "INVALID_ROOT", `AGENT_WORKTREES must be an absolute path, not "${root}".`);
   return root;
 }
 var caches = new Set([
@@ -51915,23 +51926,23 @@ function canBeRebuilt(ignored) {
 }
 async function remove(run, place, session, { target, discard }, signal) {
   if (!rules(place).isAbsolute(place.directory))
-    stop2("blocked", "INVALID_PATH", "Name the worktree by its absolute path.");
+    stop("blocked", "INVALID_PATH", "Name the worktree by its absolute path.");
   const checkout = await Checkout.open(run, place, signal);
   const { directory } = checkout.place;
   const below = await readGit(run, place, ["rev-parse", "--show-prefix"], {
     ...{ signal, timeoutSeconds: 30 }
   });
   if (below.timedOut)
-    stop2("failure", "GIT_NO_ANSWER", `Git did not answer ${inItsTime(below)} in ${directory}.`);
+    stop("failure", "GIT_NO_ANSWER", `Git did not answer ${inItsTime(below)} in ${directory}.`);
   if (below.code !== 0 || below.stdout.trim())
-    stop2("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
+    stop("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
   const main = worktrees[0].directory;
   if (within3(place, main, directory))
-    stop2("blocked", "MAIN_CHECKOUT", `${directory} is the main checkout, not a worktree.`);
+    stop("blocked", "MAIN_CHECKOUT", `${directory} is the main checkout, not a worktree.`);
   const inner = worktrees.find((other) => other.directory !== directory && within3(place, other.directory, directory));
   if (inner)
-    stop2("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
+    stop("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
   if (session && samePlace(session, place)) {
     const here = await Checkout.open(run, session, signal).catch((error) => {
       if (error instanceof Stop && error.result.code !== "GIT_NO_ANSWER")
@@ -51939,20 +51950,20 @@ async function remove(run, place, session, { target, discard }, signal) {
       throw error;
     });
     if (within3(place, here.place.directory, directory))
-      stop2("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
+      stop("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
   }
   await checkout.requireIdle();
   const merged = await requireMerged(checkout, target);
   const { changed, overlooked, ignored } = await unsaved(checkout);
   if (changed.length)
-    stop2("blocked", "UNCOMMITTED_CHANGES", `${directory} has uncommitted files: ${some(changed)}. Commit or move them first.`);
+    stop("blocked", "UNCOMMITTED_CHANGES", `${directory} has uncommitted files: ${some(changed)}. Commit or move them first.`);
   if (overlooked.length)
-    stop2("blocked", "OVERLOOKED_FILES", `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`);
+    stop("blocked", "OVERLOOKED_FILES", `Git was told to overlook changes in ${some(overlooked)}, so they may have edits that exist only here. Undo that with \`git update-index --no-assume-unchanged --no-skip-worktree -- <file>\`, then look at them.`);
   const bare = (file) => file.replace(/\/$/, "");
   const named = new Set(discard.map(bare));
   const unnamed = ignored.filter((file) => !named.has(bare(file)));
   if (unnamed.length)
-    stop2("blocked", "IGNORED_FILES", `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name each of them in \`discard\`.`);
+    stop("blocked", "IGNORED_FILES", `Git ignores these files in ${directory}, and the removal would delete them: ${some(unnamed)}. Save what is still needed, then repeat the call and name each of them in \`discard\`.`);
   const { branch, head, into } = merged;
   const home = await checkout.at(main);
   const removed = await home.git(["-c", "status.showUntrackedFiles=normal", "worktree", "remove", "--", directory], { timeoutSeconds: 180 });
@@ -52034,7 +52045,7 @@ async function unsaved(checkout) {
   const list = async (args) => {
     const result = await checkout.ask(args, { timeoutSeconds: 120 });
     if (result.code !== 0)
-      stop2("failure", "STATUS_FAILED", `Git did not list the files: ${gitReason(result)}`);
+      stop("failure", "STATUS_FAILED", `Git did not list the files: ${gitReason(result)}`);
     return result.stdout.split("\x00").filter(Boolean);
   };
   const entries = await list([
@@ -52058,7 +52069,7 @@ async function requireMerged(checkout, named) {
   const refs = [`refs/heads/${into}`, ...remote ? [`refs/remotes/${remote}/${into}`] : []];
   const known = await Promise.all(refs.map((ref) => checkout.commit(ref)));
   if (!known.some(Boolean))
-    stop2("blocked", "NO_TARGET", `There is no branch ${into}.`);
+    stop("blocked", "NO_TARGET", `There is no branch ${into}.`);
   for (const [index, ref] of refs.entries())
     if (known[index] && await checkout.isAncestor(head, known[index]))
       return { branch, head, into, by: ref.replace(/^refs\/(?:heads|remotes)\//, "") };
@@ -52076,7 +52087,7 @@ async function requireMerged(checkout, named) {
 Repeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
-  return stop2("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows. ${advice}`);
+  return stop("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows. ${advice}`);
 }
 async function withoutLinks({ run, place, signal }, folders) {
   if (!place.distro && process.platform === "win32")
@@ -52095,7 +52106,7 @@ done`;
   });
   const found = told.stdout.split("\x00").slice(0, -1);
   if (told.code !== 0 || found.length !== folders.length)
-    stop2("failure", "LINKS_UNKNOWN", `No answer whether ${folders[0]} leads through a link.`);
+    stop("failure", "LINKS_UNKNOWN", `No answer whether ${folders[0]} leads through a link.`);
   return found.map((folder) => rules(place).normalize(folder));
 }
 async function followLinks(folder) {
@@ -63011,11 +63022,10 @@ async function printSessionStart() {
     const place = locate(directory);
     const { skip } = skippedParts(process.env[SKIP_VARIABLE]);
     const signal = AbortSignal.timeout(10500);
-    const late = new Promise((resolve) => setTimeout(resolve, 11000).unref());
-    const state = skip.has("state") ? undefined : repositoryState({ run, place, session, signal }).catch(without("state"));
+    const state = skip.has("state") ? undefined : within4(11, repositoryState({ run, place, session, signal })).catch(without("state"));
     const [overview, stateText] = await Promise.all([
       readOverview({ run, place, signal, skip }).catch(without("overview")),
-      Promise.race([state, late])
+      state
     ]);
     if (overview) {
       const budget = Math.min(MOST2.overview, MOST2.together - (stateText?.length ?? 0));
@@ -63039,4 +63049,12 @@ async function answerWorktreeHook(event) {
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;
+}
+async function within4(seconds, work) {
+  let timer;
+  const late = new Promise((_resolve, reject) => {
+    const fail = () => reject(new Error(`It took longer than ${seconds} seconds.`));
+    timer = setTimeout(fail, seconds * 1000).unref();
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
