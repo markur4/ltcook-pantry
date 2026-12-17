@@ -4,8 +4,8 @@
 
 ## Binary files with `file_inspect`, 2026-12-17
 
-**Haiku 5.5 answered five questions about five binary files with a third of the output and half of the cost once `file_inspect` could
-read them.** It took 12 seconds in place of 37. Opus 5.5 read less and was faster too, with more calls. Every run had the right answers.
+**Haiku 5.5 answered five questions about five binary files with a third of the output and less than half of the cost once `file_inspect` could
+read them.** It took 14 seconds in place of 37. Opus 5.5 read less and was faster too, with more calls. Every run in the table had the right answers.
 
 The files were an Excel workbook with 640 orders, an image with the settings that made it, a Python wheel, a SQLite database
 and a PDF file with 24 pages, all invented. The task named the files and said nothing about a tool. Each run was one session in auto mode
@@ -14,9 +14,9 @@ without any settings of the user.
 | Model | Version | Runs | Ran scripts in the shell | Calls | Characters read | Output tokens | Seconds | Cents per run |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Haiku 5.5 | 0.40.1 | 5 | 5 | 11.2 (9 to 13) | 19,938 | 6,788 | 37 | 1.4 |
-| Haiku 5.5 | **0.41.0** | 5 | 0 | 9.4 (9 to 10) | 7,547 | 2,246 | 12 | 0.7 |
+| Haiku 5.5 | **0.41.0** | 5 | 0 | 9.4 (7 to 11) | 8,722 | 2,334 | 14 | 0.6 |
 | Opus 5.5 | 0.39.2 | 2 | 2 | 4 | 14,194 | 2,248 | 29 | 31 |
-| Opus 5.5 | 0.41.0, last draft | 2 | 0 | 6 | 4,118 | 1,097 | 12 | 23 |
+| Opus 5.5 | **0.41.0** | 2 | 0 | 5.5 | 5,384 | 1,099 | 11 | 23 |
 
 - **The first draft was worse than the shell.** Haiku needed 23 calls, about twice as many as without the tool, because the tool refused what it
   tried: SQL for a workbook, a fifth call at the same time, and a question to an archive.
@@ -25,8 +25,7 @@ without any settings of the user.
 - **One run of a draft gave a wrong sum.** Its database had been copied while another program was writing to it. Since then, the answer says
   when half of a change may be included.
 - **Limits:** One task, and few runs. The computer had `sqlite3`, `unzip` and `qpdf`, but neither `pdftotext` nor the Python packages `openpyxl` and Pillow, so
-  the shell had to do more work than elsewhere. The final build was not tried with Opus. The review afterwards can have changed
-  details. All 32 runs together cost 1.83 dollars at list prices.
+  the shell had to do more work than elsewhere. All 39 runs together, with the drafts, cost 2.33 dollars at list prices.
 
 ### How often agents open binary files
 

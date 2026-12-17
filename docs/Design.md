@@ -910,10 +910,10 @@ place in the pantry are in the
   another program has it open. When that hides something, the answer says so.
 - **What is new code, and what is a library:** PDF files are read by [`unpdf`](https://github.com/unjs/unpdf), which holds Mozilla's pdf.js and
   was already installed for the web tools. SQLite is part of Node. The other formats are ZIP files with XML, or short headers, and are read by
-  about 1,900 lines of the pantry. Libraries for the Office formats were not compared.
+  about 2,300 lines of the pantry. Libraries for the Office formats were not compared.
 - **Trade-off:** The built reader adds 2.3 MB to the plugin, most of it for PDF files.
 - **Also changed:** A fifth call at the same time waits. Before, it was refused, and agents do open five files at once.
-- **Evidence:** With the same task about five such files, Haiku 5.5 stopped writing scripts, and needed a third of the output tokens and half of the
+- **Evidence:** With the same task about five such files, Haiku 5.5 stopped writing scripts, and needed a third of the output tokens and less than half of the
   cost. Opus 5.5 chose the tool too ([results](../evals/RESULTS.md#binary-files-with-file_inspect-2026-12-17)).
 - **What is not read:** OpenDocument files, the old formats `.doc`, `.xls` and `.ppt`, and `.xlsb`. No recorded session had one.
   Pages that are pictures, because that needs text recognition. Charts. A binary file in a commit, because the way to Git carries only text.
