@@ -451,6 +451,19 @@ the words that start a declaration and by the indentation, which is less exact, 
 says so. Claude Code still requires Read before an edit, and the line numbers let the agent read
 only that part.
 
+### What Git knows
+
+A name from Git can stand wherever a path can. `main...HEAD` is what a branch changed, `1a2b3c4` what one commit changed,
+and `changes` what is not committed yet. The answer holds the commits with their texts, the files, and the changed lines.
+
+`git diff` prints three lines around a change, which often do not show what the function does. So an agent opens the changed files next.
+`file_inspect` reads the new version of each file with the same parser as above, and shows the innermost function around a change whole.
+A long function is shown near its changes only, and so are tests, documents and data. Code comes first, then documents and data, then tests. Files that a program wrote, files that
+may hold secrets and deleted files are listed without their lines, each with the reason.
+
+`main:src/order.ts` is a file as it was on `main`, with the same parts as a file on the disk. A file that really has
+such a name is opened instead. The tool runs Git only to read. The [Design](Design.md#show-what-changed-in-git-with-file_inspect) says why this belongs here.
+
 ### Search
 
 `match` searches code, documents, other text and folders for a regular expression. Every line that matches is in the

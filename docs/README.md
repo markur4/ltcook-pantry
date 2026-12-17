@@ -64,7 +64,7 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [Seam, engine and host](Explanations.md#engine-host-and-seam) | `src/deliver/seam.ts`, `src/deliver/engine.ts` | The contract of Deliver, the part that delivers, and the part that says who may. |
 | [Worktree tools](Explanations.md#worktrees) | `git_worktree_create` and `git_worktree_remove` in `src/worktree/` | Create and remove a branch's own folder without losing work. |
 | [Worktree hook](How-To-User-Guides.md#give-claude-codes-own-worktrees-the-same-rules) | `pantry.mjs worktree-hook` | Gives Claude Code's own worktrees the rules of the two tools. |
-| [`file_inspect`](Explanations.md#file-inspection) | `src/files/` | The first look at any file, also several at once. Returns short ones whole, searches with the function around each match, explores large structured files in parts, lists what long code declares, and reads single functions. |
+| [`file_inspect`](Explanations.md#file-inspection) | `src/files/` | The first look at any file, also several at once, and at what changed in Git. Returns short ones whole, searches with the function around each match, explores large structured files in parts, lists what long code declares, and reads single functions. |
 | [`code_trace`](Explanations.md#code-tracing) | `src/code-trace/` | Shows where a name is defined and used, and how functions are connected. |
 | [Web tools](Explanations.md#web-tools-and-research) | The six `web_*` tools in `src/web/` | Search, read pages, read on, check quotes, and find public code. |
 | [`web-researcher`](Explanations.md#web-tools-and-research) | `plugin/agents/web-researcher.md` | The Claude Code subagent that answers with checked quotes. |

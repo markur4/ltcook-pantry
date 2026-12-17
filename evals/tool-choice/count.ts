@@ -45,7 +45,16 @@ interface Job {
   shell?: RegExp;
   /** The same job by a rule that needs more than a pattern, or with one of Claude Code's own tools. */
   builtIn?: (call: Call) => boolean;
+  /** Which calls of the tool do this job, when it does several. */
+  isMeant?: (call: Call) => boolean;
+  /** The first version whose tool does this job. An older session had no choice. */
+  since?: string;
 }
+
+/** What a name in `file` looks like when only Git knows it, such as `main...HEAD` or `main:src/order.ts`. */
+const inGit =
+  /^\.{2,3}[^./\\]|[^./\\]\.{2,3}|^changes(?![\w./-])|^(?:HEAD|[0-9a-f]{7,40})(?![\w.-])|^[\w-]+[~^]|^[\w-]{2,}:[^:]*[./]/; // < One letter is a drive of Windows.
+const filesOf = ({ input }: Call) => [input.file].flat().map(textOf);
 
 const jobs: Job[] = [
   {
@@ -106,6 +115,7 @@ const jobs: Job[] = [
     ),
     builtIn: ({ tool, input }) =>
       tool === 'Read' && /\.(?:jsonl?|ya?ml|toml|xml|csv|md)$/i.test(textOf(input.file_path)),
+    isMeant: (call) => filesOf(call).some((file) => !inGit.test(file)),
   },
 ];
 
@@ -133,7 +143,19 @@ const nameSearch: Job = {
     });
   },
 };
-jobs.push(nameSearch);
+/** The second job of `file_inspect`. A call can do both, because its list takes files too. */
+const gitChanges: Job = {
+  name: 'See what changed in Git',
+  tool: 'file_inspect',
+  // > A format of one's own and a search through the history are questions that the tool does not answer.
+  shell: command(
+    git('(?:diff|log|show)'),
+    String.raw`--(?:format|pretty|check|quiet|grep|follow)|\s-[GLS]`,
+  ),
+  isMeant: (call) => filesOf(call).some((file) => inGit.test(file)),
+  since: '0.40.0',
+};
+jobs.push(nameSearch, gitChanges);
 
 const devRoutine = new RegExp(
   `${start}${before}(?:just\\s+(?!-)|(?:bun|npm|pnpm)\\s+run\\s|(?:(?:ba|z)?sh\\s+)?(?:\\./)?agents/dev/)`,
@@ -323,16 +345,21 @@ export function choices(calls: Call[]): Choice[] {
     // > A new repository in a shell text is a test or a demonstration, and not a delivery.
     const runs = shell && !command(git('init')).test(shell) ? shell : '';
     const called = pantryTool(call.tool);
-    return jobs.flatMap(({ name, tool, shell: pattern, builtIn }): Choice[] => {
+    return jobs.flatMap(({ name, tool, shell: pattern, builtIn, isMeant, since }): Choice[] => {
       const choice = { job: name, refused: call.refused, own, call };
-      if (called === tool) return [{ ...choice, by: 'pantry' }];
+      if (called === tool) return !isMeant || isMeant(call) ? [{ ...choice, by: 'pantry' }] : [];
       if (!pattern?.test(runs) && !builtIn?.(call)) return [];
       // > Claude Code loads `code_trace` at once, so no list in the log names it.
-      const isThere = call.available.has(tool === 'code_trace' ? 'file_inspect' : tool);
+      const isThere =
+        call.available.has(tool === 'code_trace' ? 'file_inspect' : tool) &&
+        (!since || isSince(call.version, since));
       return [{ ...choice, by: isThere ? 'hand' : 'hand, no tool' }];
     });
   });
 }
+
+const isSince = (version: string | undefined, first: string) =>
+  version !== undefined && version.localeCompare(first, 'en', { numeric: true }) >= 0;
 
 /** The shell text of a call, also when it writes a shell script to run later. */
 function shellOf({ tool, input }: Call): string {
@@ -403,6 +430,7 @@ export function report(calls: Call[], long = 10_000): string {
         'Version',
         'Sessions',
         ...['file_inspect', 'code_trace', 'git_deliver_status'].map((tool) => `\`${tool}\``),
+        '`file_inspect` for Git',
       ],
       [
         ...new Set(
@@ -421,6 +449,7 @@ export function report(calls: Call[], long = 10_000): string {
             ...['file_inspect', 'code_trace', 'git_deliver_status'].map((tool) =>
               share(of(its, jobs.find((job) => job.tool === tool)!.name)),
             ),
+            share(of(its, gitChanges.name)),
           ];
         }),
     ),

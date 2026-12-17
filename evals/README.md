@@ -101,6 +101,9 @@ blocks, and before and after a change to a tool's description.
   new version.
 - **For `code_trace`, searches for a name count,** such as `saveOrder`, with Grep or in a shell. A
   search through several files for something else does not.
+- **For Git, `git diff`, `git log` and `git show` count** from version 0.40.0 on, because `file_inspect` could not
+  show changes before. Formats of one's own and searches through the history do not count. A call of the tool
+  that names files too counts for both of its jobs.
 - **Test runs do not count.** Without named folders, sessions that started in `/tmp` are left out.
 - **Two cases look alike.** A commit that concludes a merge counts as a commit by hand,
   although the tool cannot do it. So does work by hand after a pantry tool refused.

@@ -19,7 +19,7 @@ const NEAR = 4;
 const WIDEST = 240;
 
 /** What stands together: a function, a section of a document, or lines of one indentation. */
-interface Region {
+export interface Region {
   start: number;
   end: number;
   title: string;
@@ -127,7 +127,7 @@ export function matchesIn(sources: readonly Searched[], match: string, most: num
 const MOST_IN_LINE = 100;
 
 function groupsOf(from: Found, pattern: RE2JS): Group[] {
-  const regionOf = regions(from);
+  const regionOf = regionsOf(from.source, from.lines);
   const groups: Group[] = [];
   for (const number of from.hits) {
     const region = regionOf(number);
@@ -222,7 +222,10 @@ function numbersOnly(
 }
 
 /** Finds what stands around a line. */
-function regions({ source: { file, code }, lines }: Found): (line: number) => Region {
+export function regionsOf(
+  { file, code }: Pick<Searched, 'file' | 'code'>,
+  lines: readonly string[],
+): (line: number) => Region {
   if (code) {
     const around = byIndent(lines);
     return (line) => {
