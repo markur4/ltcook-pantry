@@ -121,8 +121,16 @@ function addText(text: Record<string, unknown>, name: string, value: string): vo
 function valueOf(source: string): unknown {
   if (!/^\s*[{[]/.test(source)) return source;
   try {
-    // > Python writes NaN, which JSON does not know.
-    return JSON.parse(source.replace(/([:[,]\s*)(?:NaN|-?Infinity)(?=\s*[,\]}])/g, '$1null'));
+    return JSON.parse(source);
+  } catch {
+    // > It may still be the JSON of Python, which writes NaN.
+  }
+  try {
+    // > The same word inside of a text stays as it is.
+    const written = source.replace(/"(?:[^"\\]|\\.)*"|-?\bInfinity\b|\bNaN\b/g, (found) =>
+      found.startsWith('"') ? found : 'null',
+    );
+    return JSON.parse(written);
   } catch {
     return source;
   }

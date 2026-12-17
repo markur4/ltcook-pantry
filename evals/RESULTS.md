@@ -18,7 +18,7 @@ without any settings of the user.
 | Opus 5.5 | 0.39.2 | 2 | 2 | 4 | 14,194 | 2,248 | 29 | 31 |
 | Opus 5.5 | 0.41.0, last draft | 2 | 0 | 6 | 4,118 | 1,097 | 12 | 23 |
 
-- **The first draft was worse than the shell.** Haiku needed 23 calls in place of 9, because the tool refused what it
+- **The first draft was worse than the shell.** Haiku needed 23 calls, about twice as many as without the tool, because the tool refused what it
   tried: SQL for a workbook, a fifth call at the same time, and a question to an archive.
 - **A hint has to stand where agents begin.** In the next draft, only the overview of a workbook said that SQL works. In 2 of 4 runs, Haiku
   began with one sheet, did not see that, and needed 15 and 19 calls. Now the rows of a sheet say so too.

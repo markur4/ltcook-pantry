@@ -4,7 +4,8 @@ import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 import { fitted, plural } from '../../code/outline.js';
 import { InspectParseError } from '../inspect/parse-error.js';
 import { sizeText } from './converted.js';
-import { rowsText } from './rows.js';
+import { isStatement } from './kinds.js';
+import { rowsText, type Bytes } from './rows.js';
 import type { Table } from './sheet.js';
 
 /** A statement says itself which rows it wants, and a table may have any number of them. */
@@ -60,6 +61,11 @@ function openDatabase(where: string): { database: DatabaseSync; note?: string } 
       database,
       note: 'The newest changes stand only in the -wal file beside it, and are not included.',
     };
+  if (isClosed && existsSync(`${where}-wal`))
+    return {
+      database,
+      note: 'Another program seems to have it open. Half of a change that it makes at this moment may be included.',
+    };
   if (isFilled('-journal'))
     return {
       database,
@@ -78,8 +84,6 @@ function startOf(where: string): Buffer {
     closeSync(file);
   }
 }
-
-export const isStatement = (path: string) => /^\s*(?:select|with)\b/i.test(path);
 
 interface Asked {
   /** Names of tables, or statements that begin with `select` or `with`. */
@@ -187,6 +191,8 @@ function tablesOf(database: DatabaseSync, size: number, most: number): string {
   return [title, list, hint].join('\n');
 }
 
+type Value = Exclude<SQLOutputValue, Uint8Array> | Bytes;
+
 function rowsOf(
   database: DatabaseSync,
   path: string,
@@ -204,14 +210,14 @@ function rowsOf(
   statement.setReadBigInts(true);
   statement.setReturnArrays(true);
   const names = statement.columns().map(({ name }) => name);
-  const rows: SQLOutputValue[][] = [];
+  const rows: Value[][] = [];
   let hasMore = false;
   for (const row of statement.iterate() as unknown as Iterable<SQLOutputValue[]>) {
     if (rows.length === limit) {
       hasMore = true;
       break;
     }
-    rows.push(row);
+    rows.push(row.map((value) => (value instanceof Uint8Array ? { bytes: value.length } : value)));
   }
   const more = hasMore ? ', and there are more' : '';
   const title = `${isQuery ? 'Result' : path}: ${plural(rows.length, 'row')}${more}`;
@@ -224,11 +230,7 @@ function rowsOf(
 }
 
 /** Compares a text if there is one, because a text shows how SQL wants its quotes. */
-function exampleFor(
-  table: string,
-  names: readonly string[],
-  row: readonly SQLOutputValue[],
-): string {
+function exampleFor(table: string, names: readonly string[], row: readonly Value[]): string {
   const at = row.findIndex((value) => typeof value === 'string' && value.length <= 40);
   const column = at < 0 ? names.length - 1 : at;
   const value = row[column];

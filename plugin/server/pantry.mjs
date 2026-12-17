@@ -46457,6 +46457,7 @@ import { totalmem } from "node:os";
 import path10 from "node:path";
 
 // src/files/binary/kinds.ts
+var isStatement = (path) => /^\s*(?:select|with)\b/i.test(path);
 var START = 512;
 function binaryKind(file, start) {
   const text = start.toString("latin1");
@@ -46475,7 +46476,8 @@ function binaryKind(file, start) {
     return "gzip";
   if (text.slice(257, 262) === "ustar")
     return "tar";
-  if (/\.safetensors$/i.test(file) || text[8] === "{" && text.slice(4, 8) === "\x00\x00\x00\x00")
+  const isPointer = text.startsWith("version https://");
+  if (/\.safetensors$/i.test(file) && !isPointer || text[8] === "{" && text.slice(4, 8) === "\x00\x00\x00\x00")
     return "safetensors";
   return;
 }
@@ -47896,8 +47898,10 @@ async function headerOf(source) {
     throw new Refusal2(`${source.name} is not a complete safetensors file.`);
   return source.part(8, length);
 }
+var isWorkbook = (file) => /\.xl[st][xm]$/i.test(file);
 function partsOfBinary(file, part, kind) {
-  const inner = isArchive(kind) ? /^([^:?#]+)([:?#])(.+)$/.exec(part) : null;
+  const mayHoldFiles = isArchive(kind) && !isWorkbook(file) && !isStatement(part);
+  const inner = mayHoldFiles ? /^([^:?#]+)([:?#])(.+)$/.exec(part) : null;
   if (!inner)
     return [{ file, part }];
   const [, member = "", mark = "", rest = ""] = inner;
@@ -48053,6 +48057,7 @@ var textsOf = (file, texts) => texts.map(({ file: name, text }) => ({
   ...{ file: `${file}:${name}`, text },
   code: readCode(name, text)
 }));
+var notUnpacked = (others) => `Not searched: ${plural(others, "file")} inside, too large for a search, not readable, or likely to hold secrets. Open one with its path after a colon.`;
 function overviewOf(file, { facts, format, text }, most) {
   if (format === "markdown")
     return aboutDocument(file, facts, text, Math.min(most, OPENED), most);
@@ -48224,7 +48229,7 @@ function createFileInspectTool({
         keep(key, reply.converted);
       return { reply, state };
     };
-    return inTurn(size, read, signal);
+    return inTurn(kind === "sqlite" ? size : Infinity, read, signal);
   }
   function keep(key, made) {
     converted.set(key, made);
@@ -48246,12 +48251,14 @@ function createFileInspectTool({
       if (mode && !["auto", "get", "select"].includes(mode))
         wrong.push([`mode ${mode}`, mode]);
       if (wrong.length > 0)
-        throw new Refusal2(`${wrong.map(([name]) => name).join(", ")} cannot be used here. ` + (kind === "sqlite" || part || paths?.some((path) => /^\s*(?:select|with)\b/i.test(path)) ? "Ask with a `select` statement in `paths`." : "Name a file inside after a colon."));
+        throw new Refusal2(`${wrong.map(([name]) => name).join(", ")} cannot be used here. ` + (kind === "sqlite" || part || paths?.some(isStatement) ? "Ask with a `select` statement in `paths`." : "Name a file inside after a colon."));
       return `${file}: ${reply.answer}`;
     }
     if ("texts" in reply) {
       const texts = textsOf(file, reply.texts);
-      return texts.length === 0 ? `${file} holds no text to search${request.paths ? " in these paths" : ""}.` : matchesIn(texts, request.match, most);
+      const found = texts.length === 0 ? `${file} holds no text to search${request.paths ? " in these paths" : ""}.` : matchesIn(texts, request.match, most - 200);
+      return reply.others === 0 ? found : `${found}
+${notUnpacked(reply.others)}`;
     }
     if ("member" in reply) {
       const { name, content } = reply.member;
@@ -48261,8 +48268,13 @@ function createFileInspectTool({
       const found = new InnerFile(source, state, inside, name, bytes);
       const { part, paths, ...rest } = request;
       const isNamed = part !== undefined;
-      const next = isWhole ? { ...rest, ...paths && { paths }, ...isNamed && withPart(name, ":", part)[0], file } : { ...rest, ...isNamed && paths && { paths }, file: inside };
+      const own = isWhole && isNamed ? withPart(name, ":", part) : [];
+      if (own.length > 1)
+        throw new Refusal2(`${file} is one packed file. Name one part of it in each call.`);
+      const next = isWhole ? { ...rest, ...paths && { paths }, ...own[0], file } : { ...rest, ...isNamed && paths && { paths }, file: inside };
       const inner = binaryKind(name, bytes.subarray(0, START));
+      if (isWhole && inner === "gzip")
+        throw new Refusal2(`${file} is packed twice with gzip. Unpack it first.`);
       return inner ? exploreBinary(found, bytes.length, inner, next, signal, share) : exploreText(found, next, signal, share);
     }
     const { format, text, isRows, sheets } = reply.converted;
@@ -48482,8 +48494,12 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
       const most = estimateCharacters(CODE_TOKENS);
       const asked = isArchive(kind) ? { file, paths: paths && [...paths], match: "" } : { file };
       const { reply } = await contentOf(source, size, kind, asked, most, call.signal);
-      if ("texts" in reply)
-        return { written: textsOf(file, reply.texts), others: 0 };
+      if ("texts" in reply) {
+        const found = { written: textsOf(file, reply.texts), others: 0 };
+        if (reply.others === 0)
+          return found;
+        return { ...found, overview: `${file}: ${notUnpacked(reply.others)}` };
+      }
       if ("answer" in reply)
         return { written: [], others: 0, overview: `${file}: ${reply.answer}` };
       if ("member" in reply)

@@ -31,7 +31,7 @@ export function readSlides(parts: Parts, main: string): Converted {
     const slide = partXml(parts, name);
     if (!slide) return [];
     const shapes = [...everyWithin(slide, 'sp')];
-    const title = shapes.find((each) => /title/i.test(kindOf(each) ?? ''));
+    const title = shapes.find((each) => /^(?:title|ctrTitle)$/.test(kindOf(each) ?? ''));
     const hidden = attribute(elements(slide)[0] ?? slide, 'show') === '0' ? ' (hidden)' : '';
     const heading = title
       ? paragraphsOf(title)
@@ -49,9 +49,8 @@ export function readSlides(parts: Parts, main: string): Converted {
     );
     tables += frames.length;
     const notes = [...linksOf(parts, name).values()].find(({ kind }) => kind === 'notesSlide');
-    const said = notes
-      ? bulletsOf([...everyWithin(partXml(parts, notes.target) ?? slide, 'sp')])
-      : [];
+    const written = notes && partXml(parts, notes.target);
+    const said = written ? bulletsOf([...everyWithin(written, 'sp')]) : [];
     return [
       `# Slide ${at + 1}${hidden}${heading ? `: ${heading}` : ''}`,
       '',

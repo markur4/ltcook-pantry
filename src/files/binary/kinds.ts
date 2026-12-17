@@ -2,6 +2,9 @@
 
 export type BinaryKind = 'image' | 'pdf' | 'sqlite' | 'safetensors' | 'zip' | 'gzip' | 'tar';
 
+/** SQL that reads rows, in place of the name of a table. */
+export const isStatement = (path: string) => /^\s*(?:select|with)\b/i.test(path);
+
 /** So much of a file is enough for `binaryKind`. */
 export const START = 512;
 
@@ -15,7 +18,12 @@ export function binaryKind(file: string, start: Buffer): BinaryKind | undefined 
   if (text.startsWith('\x1f\x8b')) return 'gzip';
   if (text.slice(257, 262) === 'ustar') return 'tar';
   // > Eight bytes with the length of the header, then JSON.
-  if (/\.safetensors$/i.test(file) || (text[8] === '{' && text.slice(4, 8) === '\0\0\0\0'))
+  // > Git LFS leaves a short text under the same name when the weights were not fetched.
+  const isPointer = text.startsWith('version https://');
+  if (
+    (/\.safetensors$/i.test(file) && !isPointer) ||
+    (text[8] === '{' && text.slice(4, 8) === '\0\0\0\0')
+  )
     return 'safetensors';
   return undefined;
 }

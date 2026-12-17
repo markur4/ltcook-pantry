@@ -41,7 +41,7 @@ interface Sheet {
 
 /** @param header Whether the first row names the columns. Without it, the cells decide. */
 export function readWorkbook(parts: Parts, main: string, header?: boolean): Table[] {
-  const workbook = partXml(parts, main);
+  const workbook = main.endsWith('.bin') ? undefined : partXml(parts, main); // < `.xlsb`
   if (!workbook)
     throw new InspectParseError(
       'unsupported-construct',
@@ -226,8 +226,9 @@ function valueOf(
   { kind, style }: { kind: string; style: string | undefined },
   { texts, isDate, from1904 }: Pick<Parameters<typeof rowsOf>[1], 'texts' | 'isDate' | 'from1904'>,
 ): Value | undefined {
-  // > A program that writes formulas does not calculate them, so there is no value yet.
-  if (value === '') return hasFormula ? `=${formula || '…'}` : undefined;
+  // > A program that writes formulas does not calculate them, so there is no value yet. The kind `str`
+  // > stands only at a calculated text, and that one is empty, as from `IF(A1="","",A1)`.
+  if (value === '') return hasFormula && kind !== 'str' ? `=${formula || '…'}` : undefined;
   if (kind === 's') return texts[Number(value)] || undefined;
   if (kind === 'b') return value === '1';
   if (kind !== 'n') return value;

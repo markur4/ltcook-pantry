@@ -104,6 +104,7 @@ function degrees(fields: Map<number, Value>, tag: number): number | undefined {
   const parts = fields.get(tag + 1);
   if (!Array.isArray(parts) || parts.length < 3) return undefined;
   const value = parts[0]! + parts[1]! / 60 + parts[2]! / 3600;
+  if (!Number.isFinite(value)) return undefined; // < A camera without a fix writes 0/0.
   const isNegative = /^[SW]/.test(String(fields.get(tag)));
   return Math.round(value * (isNegative ? -1 : 1) * 1e5) / 1e5;
 }

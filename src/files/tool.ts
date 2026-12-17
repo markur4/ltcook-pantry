@@ -5,11 +5,11 @@ import { totalmem } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
 import { languageOf, readCode } from '../code/code.js';
-import { fitted } from '../code/outline.js';
+import { fitted, plural } from '../code/outline.js';
 import { createRun, hostPath, locate, type Place, type Run } from '../place/run.js';
 import type { Tool } from '../tools/tool.js';
 import type { Converted } from './binary/converted.js';
-import { binaryKind, START, type BinaryKind } from './binary/kinds.js';
+import { binaryKind, isStatement, START, type BinaryKind } from './binary/kinds.js';
 import { LONGEST_HEADER } from './binary/safetensors.js';
 import type { BinaryReply, BinaryRequest } from './binary/worker.js';
 import { packagedProgram, runProgram } from './program.js';
@@ -291,9 +291,15 @@ async function headerOf(source: DiskFile): Promise<Buffer> {
   return source.part(8, length);
 }
 
-/** `menu.whl:menu/cli.py:40-80` names a part of a file inside. */
+const isWorkbook = (file: string) => /\.xl[st][xm]$/i.test(file);
+
+/**
+ * `menu.whl:menu/cli.py:40-80` names a part of a file inside. SQL can hold these marks too, as in
+ * `where Served = '12:30'`, and so can the name of a sheet.
+ */
 function partsOfBinary(file: string, part: string, kind: BinaryKind): Entry[] {
-  const inner = isArchive(kind) ? /^([^:?#]+)([:?#])(.+)$/.exec(part) : null;
+  const mayHoldFiles = isArchive(kind) && !isWorkbook(file) && !isStatement(part);
+  const inner = mayHoldFiles ? /^([^:?#]+)([:?#])(.+)$/.exec(part) : null;
   if (!inner) return [{ file, part }];
   const [, member = '', mark = '', rest = ''] = inner;
   return withPart(member, mark, rest).map((each) => ({ ...each, file, part: member }));
@@ -502,6 +508,10 @@ const textsOf = (file: string, texts: readonly { file: string; text: string }[])
     ...{ file: `${file}:${name}`, text },
     code: readCode(name, text),
   }));
+
+/** What a search in an archive left out. */
+const notUnpacked = (others: number) =>
+  `Not searched: ${plural(others, 'file')} inside, too large for a search, not readable, or likely to hold secrets. Open one with its path after a colon.`;
 
 function overviewOf(file: string, { facts, format, text }: Converted, most: number): string {
   if (format === 'markdown') return aboutDocument(file, facts, text, Math.min(most, OPENED), most);
@@ -729,7 +739,9 @@ export function createFileInspectTool({
       if ('converted' in reply) keep(key, reply.converted);
       return { reply, state };
     };
-    return inTurn(size, read, signal);
+    // > A small file can unpack to a large one, and each reader may take the memory for a large file. Only
+    // > SQLite reads no more than it needs.
+    return inTurn(kind === 'sqlite' ? size : Infinity, read, signal);
   }
 
   function keep(key: string, made: Converted): void {
@@ -760,7 +772,7 @@ export function createFileInspectTool({
       if (wrong.length > 0)
         throw new Refusal(
           `${wrong.map(([name]) => name).join(', ')} cannot be used here. ` +
-            (kind === 'sqlite' || part || paths?.some((path) => /^\s*(?:select|with)\b/i.test(path))
+            (kind === 'sqlite' || part || paths?.some(isStatement)
               ? 'Ask with a `select` statement in `paths`.'
               : 'Name a file inside after a colon.'),
         );
@@ -768,9 +780,11 @@ export function createFileInspectTool({
     }
     if ('texts' in reply) {
       const texts = textsOf(file, reply.texts);
-      return texts.length === 0
-        ? `${file} holds no text to search${request.paths ? ' in these paths' : ''}.`
-        : matchesIn(texts, request.match!, most);
+      const found =
+        texts.length === 0
+          ? `${file} holds no text to search${request.paths ? ' in these paths' : ''}.`
+          : matchesIn(texts, request.match!, most - 200);
+      return reply.others === 0 ? found : `${found}\n${notUnpacked(reply.others)}`;
     }
     if ('member' in reply) {
       const { name, content } = reply.member;
@@ -781,10 +795,16 @@ export function createFileInspectTool({
       const found = new InnerFile(source, state, inside, name, bytes);
       const { part, paths, ...rest } = request;
       const isNamed = part !== undefined;
+      const own = isWhole && isNamed ? withPart(name, ':', part) : [];
+      if (own.length > 1)
+        throw new Refusal(`${file} is one packed file. Name one part of it in each call.`);
       const next: Input = isWhole
-        ? { ...rest, ...(paths && { paths }), ...(isNamed && withPart(name, ':', part)[0]), file }
+        ? { ...rest, ...(paths && { paths }), ...own[0], file }
         : { ...rest, ...(isNamed && paths && { paths }), file: inside };
       const inner = binaryKind(name, bytes.subarray(0, START));
+      // !! A file can be made so that it unpacks to itself, and this would never end.
+      if (isWhole && inner === 'gzip')
+        throw new Refusal(`${file} is packed twice with gzip. Unpack it first.`);
       return inner
         ? exploreBinary(found, bytes.length, inner, next, signal, share)
         : exploreText(found, next, signal, share);
@@ -1041,7 +1061,11 @@ export function createFileInspectTool({
       // > `match` makes an archive give its texts. A question is no pattern, so its words are not used here.
       const asked = isArchive(kind) ? { file, paths: paths && [...paths], match: '' } : { file };
       const { reply } = await contentOf(source, size, kind, asked, most, call.signal);
-      if ('texts' in reply) return { written: textsOf(file, reply.texts), others: 0 };
+      if ('texts' in reply) {
+        const found = { written: textsOf(file, reply.texts), others: 0 };
+        if (reply.others === 0) return found;
+        return { ...found, overview: `${file}: ${notUnpacked(reply.others)}` };
+      }
       if ('answer' in reply)
         return { written: [], others: 0, overview: `${file}: ${reply.answer}` };
       if ('member' in reply)

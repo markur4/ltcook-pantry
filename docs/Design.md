@@ -917,7 +917,7 @@ place in the pantry are in the
   cost. Opus 5.5 chose the tool too ([results](../evals/RESULTS.md#binary-files-with-file_inspect-2026-12-17)).
 - **What is not read:** OpenDocument files, the old formats `.doc`, `.xls` and `.ppt`, and `.xlsb`. No recorded session had one.
   Pages that are pictures, because that needs text recognition. Charts. A binary file in a commit, because the way to Git carries only text.
-  A database inside an archive, because SQLite needs a file.
+  A database inside an archive, because SQLite needs a file. The numbers of a list in Word are counted from 1, so they can differ from what Word shows.
 - **Asked for by the owner** on 2026-12-17, with PDF and Word although agents had nearly no such files so far.
 
 ### Search and read several files with one call of `file_inspect`

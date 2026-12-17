@@ -15,13 +15,13 @@ import {
 } from './archive.js';
 import { sizeText, type Converted } from './converted.js';
 import { readImage } from './image.js';
-import type { BinaryKind } from './kinds.js';
+import { isStatement, type BinaryKind } from './kinds.js';
 import { mainPart, type Parts } from './office.js';
 import { readPdf } from './pdf.js';
 import { readSafetensors } from './safetensors.js';
 import { aboutWorkbook, readWorkbook } from './sheet.js';
 import { readSlides } from './slides.js';
-import { isStatement, readSheets, readSqlite } from './sqlite.js';
+import { readSheets, readSqlite } from './sqlite.js';
 import { readWord } from './word.js';
 import { readZip } from './zip.js';
 
@@ -49,11 +49,14 @@ export type BinaryReply =
   | { converted: Converted }
   /** One file from an archive, in Base64. */
   | { member: { name: string; content: string } }
-  | { texts: { file: string; text: string }[] }
+  /** For a search, with the number of files that are not among the texts. */
+  | { texts: { file: string; text: string }[]; others: number }
   | { problem: string };
 
 /** A larger file inside an archive is hardly one to read. */
 const LARGEST_MEMBER = 50 * 1024 * 1024;
+/** One packed file goes to the server as Base64, which is a third longer, and the server takes 256 MiB. */
+const LARGEST_PACKED = 190 * 1024 * 1024;
 
 async function reply(request: BinaryRequest, bytes: Buffer): Promise<BinaryReply> {
   switch (request.kind) {
@@ -70,6 +73,8 @@ async function reply(request: BinaryRequest, bytes: Buffer): Promise<BinaryReply
     case 'gzip': {
       const content = unpackGzip(bytes);
       if (isTar(content)) return fromArchive(readTar(content), request, 'tar archive');
+      if (content.length > LARGEST_PACKED)
+        throw new InspectParseError('structure-limit', 'The file is too large after unpacking.');
       const name = request.name.replace(/\.gz$/i, '');
       return { member: { name, content: content.toString('base64') } };
     }
@@ -116,7 +121,7 @@ function fromArchive(
       );
     return { member: { name: member.name, content: member.read().toString('base64') } };
   }
-  if (isSearch) return { texts: textsIn(archive, paths) };
+  if (isSearch) return textsIn(archive, paths);
   return { answer: listArchive(archive, `${kind}, ${sizeText(size)}`, paths, most) };
 }
 

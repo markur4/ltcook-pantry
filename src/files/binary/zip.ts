@@ -6,6 +6,8 @@ export interface ZipEntry {
   name: string;
   /** Bytes after unpacking, as the list of contents states them. */
   size: number;
+  /** What a link in a tar archive points to. */
+  target?: string;
   read(): Buffer;
 }
 

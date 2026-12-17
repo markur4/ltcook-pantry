@@ -104,6 +104,24 @@ test('SQL filters and counts the rows of a sheet', async () => {
   );
 });
 
+test('marks of a part may stand in SQL and in the name of a sheet', async () => {
+  const sheets = {
+    'Shift #1': row(1, cell('A1', 'Served')) + row(2, cell('A2', '12:30')),
+  };
+  save('shifts.xlsx', workbookOf(sheets));
+  expect(await ask('shifts.xlsx:Shift #1')).toContain('[2,"12:30"]');
+  expect(
+    await ask(`shifts.xlsx:select count(*) as n from "Shift #1" where Served = '12:30'`),
+  ).toContain('["n"]\n[1]');
+});
+
+test('a formula whose result is an empty text has no value', async () => {
+  const empty = '<c r="B2" t="str"><f>IF(A2="","",A2)</f><v></v></c>';
+  const open = '<c r="C2"><f>A2</f><v></v></c>';
+  save('empty.xlsx', workbookOf({ Dishes: row(2, cell('A2', 7), empty, open) }));
+  expect(await ask('empty.xlsx:Dishes')).toContain('["_row","A","C"]\n[2,7,"=A2"]');
+});
+
 test('columns with the same name, or without one, can still be told apart', async () => {
   const names = ['B', '', 'Price', 'price', 'Price (D)'].map((name, at) =>
     cell(`${'ABCDE'[at]}1`, name),
@@ -172,6 +190,28 @@ test('a database shows its tables, answers a select, and is never written to', a
   expect(await ask('cook.sqlite:orders')).toContain('orders: 3 rows');
 });
 
+test('a single long value is cut and not left out', async () => {
+  const database = new Database(path.join(workspace, 'long.sqlite'));
+  database.run('create table notes (body text)');
+  database.run('insert into notes values (?)', ['say "salt"\n'.repeat(9_000)]);
+  database.close();
+  const answer = await ask('long.sqlite:select body from notes');
+  expect(answer).toContain('["say \\"salt\\"');
+  expect(answer).toContain('(99,000 characters)]');
+});
+
+test('a database that a program may have open says so', async () => {
+  const file = path.join(workspace, 'quiet.sqlite');
+  const database = new Database(file);
+  database.run('pragma journal_mode = wal');
+  database.run('create table dishes (name text)');
+  database.close();
+  for (const end of ['-wal', '-shm']) rmSync(`${file}${end}`, { force: true });
+  expect(await ask('quiet.sqlite')).not.toContain('Another program');
+  save('quiet.sqlite-wal', '');
+  expect(await ask('quiet.sqlite')).toContain('Another program seems to have it open');
+});
+
 test('rows that another program has just written are included', async () => {
   const database = new Database(path.join(workspace, 'busy.sqlite'));
   database.run('pragma journal_mode = wal');
@@ -231,6 +271,15 @@ test('an image shows its size, its checksum and what programs wrote into it', as
   expect(photo).toContain('Pinhole');
 });
 
+test('JSON in an image keeps the words of its texts', async () => {
+  const texts = { plain: '{"text":"stars, NaN, sky"}', python: '{"text":"a, NaN, b","heat":NaN}' };
+  save('words.png', pngOf(2, 2, texts));
+  const valueOf = async (part: string) => (await ask(`words.png:${part}`)).entries[0].value;
+  expect(await valueOf('text.plain.text')).toBe('stars, NaN, sky');
+  expect(await valueOf('text.python.text')).toBe('a, NaN, b');
+  expect(await valueOf('text.python.heat')).toBeNull();
+});
+
 // -- Word, PowerPoint and PDF
 
 const paragraph = (text: string, format = '') =>
@@ -253,8 +302,8 @@ test('a Word document reads as Markdown', async () => {
     paragraph('# no heading'),
   ].join('');
   const comments = `<w:comment w:id="0" w:author="A cook">${paragraph('More salt?')}</w:comment>`;
-  const footnotes = `<w:footnote w:id="-1" w:type="separator"/><w:footnote w:id="2">${paragraph('With a lid')}</w:footnote>`;
-  save('recipe.docx', wordOf(body, { comments, footnotes }));
+  const footnotes = `<w:footnote w:id="-1" w:type="separator"/><w:footnote w:id="2">${paragraph('With a lid')}<w:hyperlink r:id="page"><w:t>lids</w:t></w:hyperlink></w:footnote>`;
+  save('recipe.docx', wordOf(body, { comments, footnotes, header: paragraph('Kitchen manual') }));
   const text: string = await ask('recipe.docx');
   expect(text).toContain('1 table, 0 images, 1 comment, 2 tracked changes, shown as accepted');
   const lines = text.split('\n').map((line) => line.replace(/^\s*\d+ \| /, ''));
@@ -267,14 +316,22 @@ test('a Word document reads as Markdown', async () => {
     '# Bread',
     '| Flour | 500 g |',
     '\\# no heading',
-    '[^2]: With a lid',
+    '[^2]: With a lid [lids](https://example.org/footnotes)',
     '- A cook: More salt?',
   ])
     expect(lines).toContain(line);
+  expect(text).toContain('at the top or bottom of its pages: "Kitchen manual"');
   expect(text).not.toContain('cold');
   expect(await ask('recipe.docx#Bread')).toMatchObject({
     entries: [{ value: expect.stringContaining('500 g') }],
   });
+});
+
+test('a cell over two columns keeps the cells behind it in their place', async () => {
+  const wide = `<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>${paragraph('Dish')}</w:tc>`;
+  const rest = `<w:tc>${paragraph('Price')}</w:tc>`;
+  save('wide.docx', wordOf(`<w:tbl><w:tr>${wide}${rest}</w:tr></w:tbl>`));
+  expect(await ask('wide.docx')).toContain('| Dish |  | Price |');
 });
 
 test('a presentation reads as one section for each slide, in the order they are shown', async () => {
@@ -312,6 +369,15 @@ test('a PDF file reads as Markdown with a section for each page', async () => {
 
   save('scan.pdf', pdfOf([{ title: '', text: '' }]));
   expect(await ask('scan.pdf')).toContain('its pages are probably pictures');
+  save('mixed.pdf', pdfOf([...pages, { title: '', text: '' }]));
+  expect(await ask('mixed.pdf')).toContain('perhaps a picture or empty: page 3.');
+  // > The second page of the list is no page any more.
+  const second = /\/Kids\[\d+ 0 R (\d+) 0 R/.exec(pdfOf(pages).toString('latin1'))![1];
+  const broken = pdfOf(pages).toString('latin1').replace(`${second} 0 obj`, `${second} 0 obx`);
+  save('broken.pdf', Buffer.from(broken, 'latin1'));
+  const read = await ask('broken.pdf');
+  expect(read).toContain('How to make soup');
+  expect(read).toContain('Damaged and not read: page 2.');
 });
 
 // -- Archives and weights
@@ -355,6 +421,30 @@ test('an archive works like a folder, also for a file of another kind inside', a
   expect(await ask('notes.json.gz:salt')).toMatchObject({ entries: [{ value: 'sea' }] });
 });
 
+test('a search in an archive says what it left out', async () => {
+  save(
+    'mixed.zip',
+    zipOf({ 'a.txt': 'salt\n', 'large.txt': 'salt\n'.repeat(200_000), '.env': 'salt=1\n' }),
+  );
+  const answer = await ask('mixed.zip?salt');
+  expect(answer).toContain('mixed.zip:a.txt: 1 line');
+  expect(answer).toContain('Not searched: 2 files inside');
+  expect(await ask('mixed.zip', { question: 'where is salt' })).toContain('Not searched: 2 files');
+  const far = `${'deep/'.repeat(25)}note.txt`;
+  save(
+    'links.tar',
+    tarOf({ 'a.txt': 'salt\n' }, { 'b.txt': 'a.txt', [far]: far.replace('note', 'salt') }),
+  );
+  const links = await ask('links.tar');
+  expect(links).toContain('  b.txt → a.txt\n');
+  expect(links).toContain(`  ${far} → ${far.replace('note', 'salt')}\n`);
+  expect(await ask('links.tar:b.txt')).toContain('b.txt is a link to a.txt');
+  expect(await ask('links.tar?salt')).not.toContain('Not searched');
+  const cut = tarOf({ 'a.txt': 'salt'.repeat(1_000) }).subarray(0, 1_024);
+  save('cut.tar', cut);
+  expect(await ask('cut.tar:a.txt')).toContain('not a complete tar archive');
+});
+
 test('only the header of a weights file is read', async () => {
   const tensor = (shape: number[]) => ({ dtype: 'F16', shape, data_offsets: [0, 8] });
   const weights = safetensorsOf({
@@ -396,6 +486,8 @@ test('a damaged, protected or unknown file is an answer', async () => {
   expect(await ask('locked.zip:a.txt')).toContain('protected with a password');
   save('huge.safetensors', Buffer.from([255, 255, 255, 255, 255, 0, 0, 0, 123]));
   expect(await ask('huge.safetensors')).toContain('not a complete safetensors file');
+  save('pointer.safetensors', 'version https://git-lfs.github.com/spec/v1\nsize 12\n');
+  expect(await ask('pointer.safetensors')).toContain('size 12');
   save('thing.bin', Buffer.from([1, 2, 0, 3]));
   expect(await ask('thing.bin')).toMatch(/thing\.bin is not a text file\. It has 4 bytes.*sha256/);
 });
@@ -410,6 +502,11 @@ test('a file that unpacks to far more than it seems is refused', async () => {
   lie.writeUInt32LE(10, lie.indexOf('PK\x01\x02') + 24);
   save('lie.zip', lie);
   expect(await ask('lie.zip:a.txt')).toContain('not a complete ZIP file');
+});
+
+test('a file that is packed twice, or unpacks to itself, ends with an answer', async () => {
+  save('twice.gz', gzipSync(gzipSync('salt')));
+  expect(await ask('twice.gz')).toContain('packed twice with gzip');
 });
 
 test('a table answers a question with what it holds, and many calls at once wait', async () => {

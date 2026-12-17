@@ -1,6 +1,6 @@
 /** Reads a Word document as Markdown: headings, lists, tables, links, notes and comments. */
 import { plural } from '../../code/outline.js';
-import { plainLine, tableText, type Converted } from './converted.js';
+import { brief, plainLine, tableText, type Converted } from './converted.js';
 import {
   attribute,
   child,
@@ -21,6 +21,9 @@ import {
 /** Text that was deleted or moved away, instructions for a field, and a copy for old programs. */
 const LEFT_OUT = new Set(['del', 'moveFrom', 'delText', 'instrText', 'Fallback', 'pPr', 'rPr']);
 
+/** A document can have other headers and footers in each of its sections. */
+const MOST_AROUND = 6;
+
 interface Style {
   level?: number | undefined;
   list?: string | undefined;
@@ -29,21 +32,29 @@ interface Style {
 export function readWord(parts: Parts, main: string): Converted {
   const body = within(partXml(parts, main), 'body');
   const links = linksOf(parts, main);
-  const part = (kind: string) => {
-    const target = [...links.values()].find((link) => link.kind === kind)?.target;
-    return target === undefined ? undefined : partXml(parts, target);
-  };
+  const partsOf = (kind: string) =>
+    [...links.values()].filter((link) => link.kind === kind).map(({ target }) => target);
+  const part = (kind: string) => partXml(parts, partsOf(kind)[0] ?? '');
+  // > The numbers of links count anew in each part.
+  const linksIn = (kind: string) => linksOf(parts, partsOf(kind)[0] ?? '');
   const writer = new Writer(links, stylesOf(part('styles')), part('numbering'));
   if (body) writer.blocks(body);
-  for (const kind of ['footnote', 'endnote']) writer.notes(kind, part(`${kind}s`));
+  for (const kind of ['footnote', 'endnote'])
+    writer.notes(kind, part(`${kind}s`), linksIn(`${kind}s`));
   const comments = part('comments');
   const written = comments ? [...everyWithin(comments, 'comment')] : [];
+  const around = [...partsOf('header'), ...partsOf('footer')].flatMap((target) => {
+    const xml = partXml(parts, target);
+    const text = xml && writer.textOf(xml, linksOf(parts, target));
+    return text ? [JSON.stringify(brief(text, 120))] : [];
+  });
   if (written.length > 0)
     writer.lines.push(
       '# Comments',
       '',
       ...written.map(
-        (each) => `- ${attribute(each, 'author') ?? 'Unknown'}: ${writer.textOf(each)}`,
+        (each) =>
+          `- ${attribute(each, 'author') ?? 'Unknown'}: ${writer.textOf(each, linksIn('comments'))}`,
       ),
     );
   const changes = body
@@ -65,6 +76,11 @@ export function readWord(parts: Parts, main: string): Converted {
         ...(changes ? [`${plural(changes, 'tracked change')}, shown as accepted`] : []),
       ].join(', '),
       ...propertiesOf(parts),
+      ...(around.length > 0
+        ? [
+            `at the top or bottom of its pages: ${[...new Set(around)].slice(0, MOST_AROUND).join(', ')}`,
+          ]
+        : []),
     ],
     format: 'markdown',
     text,
@@ -100,6 +116,18 @@ function outlineOf(format: Xml | undefined): number | undefined {
   return value === undefined || Number(value) > 8 ? undefined : Number(value) + 1;
 }
 
+/** Word allows no more columns. */
+const MOST_COLUMNS = 63;
+
+/** How many further columns a cell covers. Without them, the cells behind it would move to the left. */
+function spannedBy(cell: Xml): number {
+  const span = child(child(cell, 'tcPr'), 'gridSpan');
+  const columns = Number((span && attribute(span, 'val')) ?? 1);
+  return columns >= 1 ? Math.min(Math.floor(columns), MOST_COLUMNS) - 1 : 0;
+}
+
+type Links = ReadonlyMap<string, Link>;
+
 class Writer {
   readonly lines: string[] = [];
   tables = 0;
@@ -107,7 +135,7 @@ class Writer {
   private readonly isBullet: (list: string, level: number) => boolean;
 
   constructor(
-    private readonly links: ReadonlyMap<string, Link>,
+    private readonly links: Links,
     private readonly styleOf: (id: string | undefined) => Style,
     numbering: Xml | undefined,
   ) {
@@ -142,13 +170,13 @@ class Writer {
     }
   }
 
-  notes(kind: string, part: Xml | undefined): void {
+  notes(kind: string, part: Xml | undefined, links: Links): void {
     const notes = [...(part ? everyWithin(part, kind) : [])].filter(
       (each) => attribute(each, 'type') === undefined, // < The others hold only the line above the notes.
     );
     for (const each of notes)
       this.lines.push(
-        `[^${kind === 'endnote' ? 'e' : ''}${attribute(each, 'id')}]: ${this.textOf(each)}`,
+        `[^${kind === 'endnote' ? 'e' : ''}${attribute(each, 'id')}]: ${this.textOf(each, links)}`,
         '',
       );
   }
@@ -184,13 +212,13 @@ class Writer {
         elements(row)
           .flatMap((each) => (each.name === 'sdt' ? [...everyWithin(each, 'tc')] : [each]))
           .filter(({ name }) => name === 'tc')
-          .map((cell) => this.textOf(cell)),
+          .flatMap((cell) => [this.textOf(cell), ...Array<string>(spannedBy(cell)).fill('')]),
       );
     this.lines.push('', ...tableText(rows), '');
   }
 
-  /** The text of an element on one line. */
-  textOf(parent: Xml): string {
+  /** The text of an element on one line. A part beside the document brings its own links. */
+  textOf(parent: Xml, links = this.links): string {
     const write = (each: Xml | string): string => {
       if (typeof each === 'string') return '';
       if (LEFT_OUT.has(each.name)) return '';
@@ -213,7 +241,7 @@ class Writer {
         case 'docPr':
           return `![${attribute(each, 'descr') || attribute(each, 'name') || ''}]`;
         case 'hyperlink': {
-          const target = this.links.get(linkOf(each) ?? '')?.target;
+          const target = links.get(linkOf(each) ?? '')?.target;
           return target ? `[${inside()}](${target})` : inside();
         }
         default:

@@ -38,7 +38,8 @@ export function zipOf(contents: Contents, { isEncrypted = false } = {}): Buffer 
   return Buffer.concat([...files, listed, end]);
 }
 
-export function tarOf(contents: Contents): Buffer {
+/** @param links Names of links, and what they point to. */
+export function tarOf(contents: Contents, links: Record<string, string> = {}): Buffer {
   const blocks = Object.entries(contents).flatMap(([name, content]) => {
     const bytes = Buffer.from(content);
     const isLong = name.length > 100;
@@ -48,12 +49,21 @@ export function tarOf(contents: Contents): Buffer {
       padded(bytes),
     ];
   });
-  return Buffer.concat([...blocks, Buffer.alloc(1_024)]);
+  const linked = Object.entries(links).flatMap(([name, target]) => {
+    const long = (text: string, kind: string) =>
+      text.length > 100
+        ? [tarHead('././@LongLink', text.length + 1, kind), padded(`${text}\0`)]
+        : [];
+    const head = tarHead(name.slice(0, 100), 0, '2', target.slice(0, 100));
+    return [...long(name, 'L'), ...long(target, 'K'), head];
+  });
+  return Buffer.concat([...blocks, ...linked, Buffer.alloc(1_024)]);
 }
 
-function tarHead(name: string, size: number, kind: string): Buffer {
+function tarHead(name: string, size: number, kind: string, target = ''): Buffer {
   const head = Buffer.alloc(512);
   head.write(name, 0);
+  head.write(target, 157);
   head.write(size.toString(8).padStart(11, '0'), 124);
   head.write(kind, 156);
   head.write('ustar\x0000', 257, 'latin1');
@@ -206,8 +216,17 @@ export function workbookOf(sheets: Record<string, string>, texts: readonly strin
   });
 }
 
-/** @param body The paragraphs and tables as XML. */
-export function wordOf(body: string, parts: { comments?: string; footnotes?: string } = {}) {
+interface WordParts {
+  comments?: string;
+  footnotes?: string;
+  header?: string;
+}
+
+/**
+ * @param body The paragraphs and tables as XML.
+ * @param parts Others as XML. In each of them, `page` links to `https://example.org/<name of the part>`.
+ */
+export function wordOf(body: string, parts: WordParts = {}) {
   const extra = Object.entries(parts);
   return office('word/document.xml', {
     'word/document.xml': `<w:document xmlns:w="w" xmlns:r="r"><w:body>${body}</w:body></w:document>`,
@@ -229,7 +248,13 @@ export function wordOf(body: string, parts: { comments?: string; footnotes?: str
       '<w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum>' +
       '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
     ...Object.fromEntries(
-      extra.map(([name, xml]) => [`word/${name}.xml`, `<w:${name} xmlns:w="w">${xml}</w:${name}>`]),
+      extra.flatMap(([name, xml]) => [
+        [`word/${name}.xml`, `<w:${name} xmlns:w="w" xmlns:r="r">${xml}</w:${name}>`],
+        [
+          `word/_rels/${name}.xml.rels`,
+          links({ page: ['hyperlink', `https://example.org/${name}`] }),
+        ],
+      ]),
     ),
   });
 }

@@ -51,7 +51,7 @@ export const plainLine = (text: string) =>
 
 /** A Markdown table. The first row holds the names of the columns. */
 export function tableText(rows: readonly (readonly string[])[]): string[] {
-  const width = Math.max(0, ...rows.map((row) => row.length));
+  const width = rows.reduce((most, row) => Math.max(most, row.length), 0);
   if (width === 0) return [];
   const line = (cells: readonly string[]) =>
     `| ${Array.from({ length: width }, (_, at) =>

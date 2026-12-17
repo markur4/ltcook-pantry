@@ -125,7 +125,7 @@ icons and the license texts. Everything outside that folder, this page included,
 in the repository. A skill therefore links only to files inside `plugin/`, and text
 that agents need has to be built into it.
 
-The build writes four files of the plugin from sources elsewhere in the repository:
+The build writes these files of the plugin from sources elsewhere in the repository:
 
 | Built file | Source |
 | --- | --- |

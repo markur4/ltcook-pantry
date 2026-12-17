@@ -10,6 +10,8 @@ const LONGEST_HEADING = 120;
 /** Headings below the page, from the largest letters to the smallest. */
 const LEVELS = ['##', '###', '####'];
 const MOST_OUTLINE = 200;
+/** Numbers of pages in one list. */
+const MOST_PAGES = 20;
 
 interface Line {
   text: string;
@@ -31,11 +33,17 @@ export async function readPdf(bytes: Buffer): Promise<Converted> {
     throw invalid('PDF file');
   }
   const pages: Line[][] = [];
-  for (let number = 1; number <= document.numPages; number++) {
-    const page = await document.getPage(number);
-    pages.push(linesOf((await page.getTextContent()).items));
-    page.cleanup();
-  }
+  const damaged: number[] = [];
+  for (let number = 1; number <= document.numPages; number++)
+    try {
+      const page = await document.getPage(number);
+      pages.push(linesOf((await page.getTextContent()).items));
+      page.cleanup();
+    } catch {
+      pages.push([]);
+      damaged.push(number);
+    }
+  if (damaged.length === document.numPages) throw invalid('PDF file');
   const letters = pages.flat().reduce((sum, { text }) => sum + text.length, 0);
   const headingOf = headingsIn(pages.flat());
   const text = pages
@@ -62,18 +70,29 @@ export async function readPdf(bytes: Buffer): Promise<Converted> {
     return [`${label}: ${date ? date.slice(1).join('-') : brief(value, 120)}`];
   });
   const outline = await outlineOf(document);
+  const empty = pages.flatMap((lines, at) =>
+    lines.length === 0 && !damaged.includes(at + 1) ? [at + 1] : [],
+  );
   return {
     facts: [
       `PDF file, ${plural(document.numPages, 'page')}, ${plural(images, 'image')}, ${plural(letters, 'character')} of text`,
       ...(properties.length > 0 ? [properties.join(', ')] : []),
       ...(letters < document.numPages * 10
         ? ['It holds almost no text, so its pages are probably pictures, which are not read here.']
-        : []),
+        : empty.length > 0
+          ? [`Without text, so perhaps a picture or empty: ${pagesText(empty)}.`]
+          : []),
+      ...(damaged.length > 0 ? [`Damaged and not read: ${pagesText(damaged)}.`] : []),
       ...(outline.length > 0 ? ['Its table of contents:', ...outline] : []),
     ],
     format: 'markdown',
     text,
   };
+}
+
+function pagesText(numbers: readonly number[]): string {
+  const more = numbers.length - MOST_PAGES;
+  return `${numbers.length === 1 ? 'page' : 'pages'} ${numbers.slice(0, MOST_PAGES).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
 
 /**
