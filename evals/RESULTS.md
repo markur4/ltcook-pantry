@@ -2,6 +2,47 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## What changed in Git, 2026-12-17
+
+**All 8 runs of Haiku 5.5 began with `file_inspect` once its instructions named it as the first call for a branch, and needed about
+6.6 steps in place of 11.4. The cost stayed the same.** Opus 5.5 began with it too, but it saved nothing in its few runs.
+
+Two tasks asked for a review of a branch in a Python project, with 9 and 22 changed files. Each run was one session in
+auto mode, with the text about the shell. A good answer was written as ten facts before the first run, and a script looked for them.
+
+| Task and model | Version | Runs | Used the tool for Git | Still ran `git diff`, `log` or `show` | Steps | Characters read | Facts of 10 | Cents per run |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 9 files, Haiku 5.5 | 0.39.2 | 4 | 0 | 4 | 10.5 (9 to 13) | 40,146 | 10 | 1.8 |
+| 9 files, Haiku 5.5 | Earlier draft | 4 | 4 | 3 | 10.0 | 82,742 | 10 | 2.1 |
+| 9 files, Haiku 5.5 | 0.40.0, first wording | 4 | 1 | 4 | 8.5 (8 to 9) | 51,775 | 10 | 2.0 |
+| 9 files, Haiku 5.5 | **0.40.0** | 4 | 4 | 2 | 7.0 (5 to 9) | 79,483 | 10 | 1.8 |
+| 22 files, Haiku 5.5 | 0.39.2 | 4 | 0 | 4 | 12.3 (11 to 14) | 56,969 | 9.5 | 1.5 |
+| 22 files, Haiku 5.5 | Earlier draft | 4 | 4 | 3 | 8.0 | 78,811 | 9.8 | 1.4 |
+| 22 files, Haiku 5.5 | 0.40.0, first wording | 4 | 4 | 3 | 6.8 (5 to 8) | 65,879 | 9.8 | 1.2 |
+| 22 files, Haiku 5.5 | **0.40.0** | 4 | 4 | 1 | 6.3 (5 to 9) | 71,686 | 9.8 | 1.3 |
+| 9 files, Opus 5.5 | 0.39.2 | 1 | 0 | 1 | 13 | 141,060 | 10 | 89 |
+| 9 files, Opus 5.5 | Earlier draft | 1 | 1 | 1 | 22 | 204,877 | 8 | 107 |
+| 9 files, Opus 5.5 | 0.40.0, first wording | 1 | 1 | 1 | 17 | 167,581 | 9 | 99 |
+| 22 files, Opus 5.5 | 0.39.2 | 1 | 0 | 1 | 13 | 135,742 | 10 | 70 |
+| 22 files, Opus 5.5 | Earlier draft | 1 | 1 | 1 | 15 | 143,427 | 10 | 81 |
+| 22 files, Opus 5.5 | 0.40.0, first wording | 1 | 1 | 1 | 11 | 138,378 | 10 | 82 |
+
+- **The wording probably matters.** The first wording said "call file_inspect in place of `git diff`", far down in the instructions. The final
+  one is their second line and says "your first call is file_inspect with its Git name, before any `git log`, `git diff --stat` or `git diff`".
+  With 9 files, 1 of 4 runs used the first and 4 of 4 the final one. The final build also treats links, large new files and renamed secrets
+  differently, which neither task contains. Four runs for each task are too few to be sure.
+- **Haiku reads more per call** and needs fewer calls, so the cost does not fall.
+- **Opus goes on in the shell.** After the first answer, it put several `sed` ranges and searches into one command. The shell can do that, and a tool
+  that only reads cannot.
+
+**The answers agree with Git.** For the last 300 commits of each of three repositories, a script compared the number of files and the number of new and
+removed lines with Git. In the 562 complete answers it also compared the changed lines of each file and the text of every numbered line. It found no difference. The answer had 0.96, 1.07 and 1.18 times as many characters as `git diff` in the median,
+and came after 24 to 31 ms. The other 338 answers named what they left out.
+
+- **Limits:** Two tasks on one repository, and few runs. The final wording was not tried with Opus. The earlier draft took the functions from
+  `git diff -W`, and an earlier round of it, with 9 runs, is left out of the table. All 47 runs together cost about 7 dollars at
+  list prices. Whether agents choose it in real sessions [is not counted yet](https://github.com/markur4/ltcook-pantry/issues/86).
+
 ## Hints for searches through WSL, 2026-12-17
 
 **The hint about `code_trace` now reaches 10 of 22 recorded sessions, and in all 10 the two or more names belong to

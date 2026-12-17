@@ -173,6 +173,9 @@ src/
 │   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
 │   ├── code.ts              Its answers about source files and folders
 │   ├── search.ts            Its search and its answers to a question
+│   ├── source.ts            A file as the tool reads it, from the disk or from a commit
+│   ├── revision.ts          Finds what a name means to Git, and reads files of a commit
+│   ├── changes.ts           Writes what changed between two states, with the function around it
 │   ├── hint.ts              The line after a shell command over files
 │   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
 ├── code/
