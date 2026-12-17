@@ -45500,7 +45500,11 @@ function createTurns() {
   };
 }
 var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
-var reasonOf = (result) => excerpt(result) || `exit status ${result.code}`;
+function gitReason(result) {
+  if (result.timedOut)
+    return "Git did not finish in time.";
+  return excerpt(result) || `exit status ${result.code}`;
+}
 function unfinishedChild(trace) {
   const running = new Map;
   let own;
@@ -45521,7 +45525,7 @@ function unfinishedChild(trace) {
 }
 function rejected({ waitedFor, ...result }) {
   if (!result.timedOut)
-    return { code: "COMMIT_REJECTED", message: excerpt(result) };
+    return { code: "COMMIT_REJECTED", message: gitReason(result) };
   if (waitedFor?.argv.some((arg) => arg === "-bsau" || arg === "-Y"))
     return {
       code: "SIGNER_NO_ANSWER",
@@ -45557,9 +45561,9 @@ class Checkout {
     if (found.timedOut)
       stop2("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
-    const outside = /not a git repository|must be run in a work tree|cannot change directory/i.test(found.stderr);
+    const outside = /not a git repository \(or any|must be run in a work tree|cannot change directory/i.test(found.stderr);
     if (found.code !== 0 && !outside)
-      stop2("failure", "GIT_FAILED", reasonOf(found));
+      stop2("failure", "GIT_FAILED", gitReason(found));
     if (found.code !== 0 || !directory)
       stop2("blocked", "NOT_A_CHECKOUT", `No Git checkout was found at ${place.directory}. Name one with \`checkout\`.`);
     return new Checkout(run, { ...place, directory }, signal);
@@ -45598,7 +45602,7 @@ class Checkout {
     if (result.timedOut)
       throw new DeliverFailure("GIT_NO_ANSWER", `${command} did not finish within 30 seconds.`);
     if (result.code !== 0)
-      throw new DeliverFailure("GIT_FAILED", `${command} failed: ${reasonOf(result)}`);
+      throw new DeliverFailure("GIT_FAILED", `${command} failed: ${gitReason(result)}`);
     return result.stdout.replace(/\r?\n$/, "");
   }
   async find(args) {
@@ -45665,7 +45669,7 @@ class Checkout {
   async requireIdle() {
     for (const step of ["merge", "cherry-pick", "revert", "rebase"])
       if (await this.commit(`${step.replace("-", "_").toUpperCase()}_HEAD`))
-        stop2("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`.`);
+        stop2("blocked", "OPERATION_IN_PROGRESS", `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`, which also discards the conflicts that were solved so far.`);
   }
   async worktrees() {
     const listed = await this.read(["worktree", "list", "--porcelain", "-z"]);
@@ -45762,16 +45766,16 @@ async function gh({ run, place, signal }, args, input) {
     stop2("blocked", "GH_LOGIN_REQUIRED", "The GitHub CLI needs the user to run `gh auth login`.");
   return result;
 }
-function reasonOf2(result) {
+function reasonOf(result) {
   if (result.timedOut)
     return `GitHub did not answer within ${SECONDS} seconds.`;
   return excerpt(result) || `The GitHub CLI ended with exit status ${result.code}.`;
 }
 function answerOf(schema, result) {
   if (result.timedOut)
-    throw new DeliverFailure("GITHUB_NO_ANSWER", reasonOf2(result));
+    throw new DeliverFailure("GITHUB_NO_ANSWER", reasonOf(result));
   if (result.code !== 0)
-    throw new DeliverFailure("GITHUB_UNAVAILABLE", reasonOf2(result));
+    throw new DeliverFailure("GITHUB_UNAVAILABLE", reasonOf(result));
   let answer;
   try {
     answer = JSON.parse(result.stdout);
@@ -46068,7 +46072,7 @@ async function remoteHead(checkout, route, branch) {
 `).find((entry) => entry.endsWith(`	${ref}`));
   return { commit: line?.split("\t")[0] };
 }
-var remoteFailed = /could not read from remote|unable to access|could not resolve|unable to connect|connection|authentication failed|permission denied|could not read (?:username|password)|not appear to be a git repository|repository .*not found|remote (?:error|end|helper|:)|RPC failed|early EOF|protocol error|expected flush/i;
+var remoteFailed = /could not read from remote|unable to access '[a-z+]+:\/\/|could not resolve|unable to connect|connection|authentication failed|permission denied \(|could not read (?:username|password)|not appear to be a git repository|repository .*not found|remote(?: error| end| helper|:)|RPC failed|early EOF|protocol error|expected flush/i;
 function unreachable({ remote, advice }, result) {
   const keyFailed = /\bagent\b.*(?:refused|failed|error)|denied \(publickey/i.test(result.stderr);
   const code = remoteFailed.test(result.stderr) ? "REMOTE_UNAVAILABLE" : "GIT_FAILED";
@@ -46344,7 +46348,7 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
   const before = await staged();
   const others = before.filter(({ path }) => !named(path));
   if (others.length)
-    stop2("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which keeps their content.`);
+    stop2("blocked", "OTHER_CHANGES_STAGED", `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which leaves the files on the disk as they are. Somebody else who works in this checkout may have staged them.`);
   await beforeMutation("stage files");
   const added = await checkout.git(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"], { input: paths.join("\x00"), env: { GIT_LITERAL_PATHSPECS: "1" } });
   if (added.code !== 0) {
@@ -46352,7 +46356,7 @@ async function commit(checkout, { paths: requested, message, unsigned }, beforeM
     return {
       status: unchanged ? "failure" : "partial",
       code: "NOT_STAGED",
-      message: excerpt(added)
+      message: gitReason(added)
     };
   }
   if (!(await staged()).length)
@@ -46478,7 +46482,7 @@ async function requireGitHub(checkout, branch) {
 }
 function refused(result, code) {
   const certain = /HTTP 4\d\d/.test(result.stderr);
-  return { status: certain ? "failure" : "unknown", code, message: reasonOf2(result) };
+  return { status: certain ? "failure" : "unknown", code, message: reasonOf(result) };
 }
 async function merge2(checkout, input, beforeMutation) {
   const branch = await checkout.requireBranch();
@@ -46490,7 +46494,7 @@ async function merge2(checkout, input, beforeMutation) {
 }
 async function mergePullRequest(checkout, branch, { head, message, target: named }, beforeMutation) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
-  let pr = await github.pullRequest(branch) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with \`pr\`.`);
+  let pr = await github.pullRequest(branch) ?? stop2("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with git_deliver_pr.`);
   if (pr.head.sha !== head)
     stop2("blocked", "PR_HEAD_CHANGED", `The pull request ends at ${pr.head.sha}, not at ${head}. Push this checkout with git_deliver_push if it is newer. Otherwise fetch the newer commits and verify them.`);
   if (named && pr.base.ref !== named)
@@ -46531,13 +46535,13 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
       const deleted = await checkout.git([...login, "push", lease, "--", remote, `:${ref}`], {
         timeoutSeconds: 180
       });
-      return deleted.code === 0 ? undefined : excerpt(deleted);
+      return deleted.code === 0 ? undefined : gitReason(deleted);
     });
     await attempt(`update local ${into}`, async () => {
       await beforeMutation("fetch");
       const fetched = await checkout.git([...login, "fetch", "--no-tags", "--", remote, `+refs/heads/${into}:${tracking}`], { timeoutSeconds: 180 });
       if (fetched.code !== 0)
-        return excerpt(fetched);
+        return gitReason(fetched);
       const other = await checkout.checkoutOf(into);
       await other?.requireIdle();
       const place = other ?? await checkoutFor(checkout, into, tracking, beforeMutation);
@@ -46546,7 +46550,7 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
         ...["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "--quiet"],
         tracking
       ]);
-      return updated.code === 0 ? undefined : excerpt(updated);
+      return updated.code === 0 ? undefined : gitReason(updated);
     });
     await attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking));
   });
@@ -46561,6 +46565,8 @@ async function mergeLocally(checkout, branch, { head, message, target: named }, 
   if (await checkout.isAncestor(head, tip))
     return finish({ commit: tip, target: into, alreadyMerged: true });
   const preview = await checkout.git(["merge-tree", "--write-tree", "--name-only", tip, head]);
+  if (preview.timedOut || preview.code > 1)
+    throw new DeliverFailure(preview.timedOut ? "GIT_NO_ANSWER" : "GIT_FAILED", `git merge-tree failed: ${gitReason(preview)}`);
   if (preview.code !== 0)
     stop2("blocked", "MERGE_CONFLICT", `Merge ${into} into ${branch} first.
 ${excerpt(preview)}`);
@@ -46588,7 +46594,12 @@ ${excerpt(preview)}`);
       ...["merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--quiet"],
       head
     ]);
-    recorded = started.code === 0 && await isExpected(place) ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation) : { code: "MERGE_NOT_STARTED", message: excerpt(started) };
+    if (started.timedOut)
+      throw new DeliverFailure("GIT_NO_ANSWER", `git merge failed: ${gitReason(started)}`);
+    recorded = started.code === 0 && await isExpected(place) ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation) : {
+      code: "MERGE_NOT_STARTED",
+      message: started.code === 0 ? "Git staged something else than the merge that was checked before." : gitReason(started)
+    };
   } catch (error) {
     await undo().catch(() => {});
     throw error;
@@ -46619,8 +46630,12 @@ async function checkoutFor(checkout, into, start, beforeMutation) {
   const exists = await checkout.commit(`refs/heads/${into}`);
   const args = exists || !start ? [into] : ["--create", into, "--track", start];
   const switched = await checkout.git(["switch", "--quiet", "--no-overwrite-ignore", ...args]);
-  if (switched.code !== 0)
-    stop2("failure", "SWITCH_FAILED", excerpt(switched));
+  if (switched.code !== 0) {
+    const reason = gitReason(switched);
+    if (switched.timedOut || await checkout.branch() === into)
+      throw new DeliverFailure("SWITCH_FAILED", `${checkout.place.directory} may be on ${into} now. ${reason}`);
+    stop2("failure", "SWITCH_FAILED", reason);
+  }
   return checkout;
 }
 async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking) {
@@ -46643,7 +46658,7 @@ async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutat
   }
   await beforeMutation("delete the local branch");
   const deleted = await checkout.git(["branch", "--delete", "--force", "--", branch]);
-  return deleted.code === 0 ? undefined : excerpt(deleted);
+  return deleted.code === 0 ? undefined : gitReason(deleted);
 }
 async function cleanUp(steps) {
   const left = [];
@@ -47024,7 +47039,7 @@ class GitReader {
     const commits = [end.id, `^${start.id}`];
     if (dots === "...") {
       const found = await this.ask(["merge-base", start.id, end.id]);
-      if (found.code === 1 && !found.stderr.trim())
+      if (found.code === 1 && !/^(?:fatal|error):/m.test(found.stderr))
         throw new Refusal2(`${from} and ${to} have no commit in common. Compare them with ${from}..${to}.`);
       if (found.code !== 0)
         throw new Refusal2(`Git could not answer: ${excerpt(found)}`);

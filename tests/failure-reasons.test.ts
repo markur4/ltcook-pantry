@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { createTurns } from '../src/deliver/checkout.js';
 import { createDeliverEngine } from '../src/deliver/engine.js';
+import { unreachable } from '../src/deliver/remote.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 import type { RunResult } from '../src/place/run.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
@@ -83,6 +84,47 @@ test("another user's folder and a broken setting keep Git's own words", async ()
   expect(await place.deliver('status')).toMatchObject({
     ...{ code: 'GIT_FAILED', message: expect.stringContaining('bad config') },
   });
+});
+
+test('a merge that Git could not check in time is not called a conflict', async () => {
+  const place = kitchen();
+  const head = place.cook('pie');
+  expect(await withReply(place, 'merge-tree', late)('deliver_merge', { head })).toMatchObject({
+    ...{ status: 'failure', code: 'GIT_NO_ANSWER' },
+  });
+});
+
+test('a cleanup step that ran out of time is left and not called done', async () => {
+  const place = kitchen({ remote: true });
+  const head = place.cook('pie');
+  await place.deliver('push');
+  await place.deliver('pr', { title: 'Pie' });
+  expect(await withReply(place, 'fetch', late)('deliver_merge', { head })).toMatchObject({
+    ...{ status: 'partial', code: 'MERGED_CLEANUP_LEFT' },
+    data: { left: expect.arrayContaining(['update local main: Git did not finish in time.']) },
+  });
+});
+
+test('a hook that fails after the switch does not make the merge a plain failure', async () => {
+  const place = kitchen();
+  const head = place.cook('pie');
+  place.script('menu/.git/hooks/post-checkout', 'exit 1');
+  const result = await place.deliver('merge', { head });
+  expect(result).toMatchObject({ status: 'unknown', code: 'SWITCH_FAILED' });
+  expect(result.message).toContain('may be on main now');
+});
+
+test('a local file that cannot be opened is no problem of the remote', () => {
+  const codeOf = (stderr: string) =>
+    unreachable({ remote: 'origin', login: [] }, { ...late, stderr, timedOut: false }).code;
+  expect(codeOf("error: cannot open '.git/FETCH_HEAD': Permission denied")).toBe('GIT_FAILED');
+  expect(codeOf("fatal: unable to access '.git/config': Permission denied")).toBe('GIT_FAILED');
+  for (const words of [
+    'git@github.com: Permission denied (publickey).',
+    "fatal: unable to access 'https://github.com/cook/menu.git/': Could not connect",
+    'remote: Internal Server Error',
+  ])
+    expect(codeOf(words)).toBe('REMOTE_UNAVAILABLE');
 });
 
 test('GitHub that does not answer in time is named as that', async () => {

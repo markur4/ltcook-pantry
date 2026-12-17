@@ -7,7 +7,7 @@ import {
   type PullRequestComment,
   readComments,
 } from './comments.js';
-import { Checkout, type Committed, createTurns, some, Stop, stop } from './checkout.js';
+import { Checkout, type Committed, createTurns, gitReason, some, Stop, stop } from './checkout.js';
 import { GitHub, type PullRequest, reasonOf } from './github.js';
 import { remoteHead, routeTo, unreachable, via } from './remote.js';
 import { excerpt, locate, type Run, type RunResult } from '../place/run.js';
@@ -451,7 +451,7 @@ async function commit(
     stop(
       'blocked',
       'OTHER_CHANGES_STAGED',
-      `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which keeps their content.`,
+      `Already staged, but not named: ${some(others.map(({ path }) => path))}. Add them to \`paths\` if they belong to this commit. Otherwise unstage them with \`git restore --staged -- <file>\`, which leaves the files on the disk as they are. Somebody else who works in this checkout may have staged them.`,
     );
 
   await beforeMutation('stage files');
@@ -465,7 +465,7 @@ async function commit(
     return {
       status: unchanged ? 'failure' : 'partial',
       code: 'NOT_STAGED',
-      message: excerpt(added),
+      message: gitReason(added),
     };
   }
   if (!(await staged()).length)
@@ -702,7 +702,11 @@ async function mergePullRequest(
   const { remote, login, github } = await requireGitHub(checkout, branch);
   let pr =
     (await github.pullRequest(branch)) ??
-    stop('blocked', 'NO_PULL_REQUEST', `${branch} has no pull request. Open one with \`pr\`.`);
+    stop(
+      'blocked',
+      'NO_PULL_REQUEST',
+      `${branch} has no pull request. Open one with git_deliver_pr.`,
+    );
   if (pr.head.sha !== head)
     stop(
       'blocked',
@@ -754,7 +758,7 @@ async function mergePullRequest(
       const deleted = await checkout.git([...login, 'push', lease, '--', remote, `:${ref}`], {
         timeoutSeconds: 180,
       });
-      return deleted.code === 0 ? undefined : excerpt(deleted);
+      return deleted.code === 0 ? undefined : gitReason(deleted);
     });
     await attempt(`update local ${into}`, async () => {
       await beforeMutation('fetch');
@@ -762,7 +766,7 @@ async function mergePullRequest(
         [...login, 'fetch', '--no-tags', '--', remote, `+refs/heads/${into}:${tracking}`],
         { timeoutSeconds: 180 },
       );
-      if (fetched.code !== 0) return excerpt(fetched);
+      if (fetched.code !== 0) return gitReason(fetched);
       const other = await checkout.checkoutOf(into);
       await other?.requireIdle();
       const place = other ?? (await checkoutFor(checkout, into, tracking, beforeMutation));
@@ -773,7 +777,7 @@ async function mergePullRequest(
         ...['merge', '--ff-only', '--no-autostash', '--no-overwrite-ignore', '--quiet'],
         tracking,
       ]);
-      return updated.code === 0 ? undefined : excerpt(updated);
+      return updated.code === 0 ? undefined : gitReason(updated);
     });
     await attempt('delete the local branch', () =>
       deleteLocalBranch(checkout, branch, head, into, data, beforeMutation, tracking),
@@ -811,6 +815,12 @@ async function mergeLocally(
     return finish({ commit: tip, target: into, alreadyMerged: true });
 
   const preview = await checkout.git(['merge-tree', '--write-tree', '--name-only', tip, head]);
+  // > Git answers 1 for a conflict. Everything else is a failure.
+  if (preview.timedOut || preview.code > 1)
+    throw new DeliverFailure(
+      preview.timedOut ? 'GIT_NO_ANSWER' : 'GIT_FAILED',
+      `git merge-tree failed: ${gitReason(preview)}`,
+    );
   if (preview.code !== 0)
     stop('blocked', 'MERGE_CONFLICT', `Merge ${into} into ${branch} first.\n${excerpt(preview)}`);
   const tree = preview.stdout.split('\n')[0]!;
@@ -839,10 +849,19 @@ async function mergeLocally(
       ...['merge', '--no-ff', '--no-commit', '--no-overwrite-ignore', '--quiet'],
       head,
     ]);
+    // > It may have replaced some files already, so this must not end as `failure`.
+    if (started.timedOut)
+      throw new DeliverFailure('GIT_NO_ANSWER', `git merge failed: ${gitReason(started)}`);
     recorded =
       started.code === 0 && (await isExpected(place))
         ? await place.record(message ?? `Merge branch '${branch}' into ${into}`, beforeMutation)
-        : { code: 'MERGE_NOT_STARTED', message: excerpt(started) };
+        : {
+            code: 'MERGE_NOT_STARTED',
+            message:
+              started.code === 0
+                ? 'Git staged something else than the merge that was checked before.'
+                : gitReason(started),
+          };
   } catch (error) {
     await undo().catch(() => {}); // < The original error matters more.
     throw error;
@@ -880,7 +899,16 @@ async function checkoutFor(
   const exists = await checkout.commit(`refs/heads/${into}`);
   const args = exists || !start ? [into] : ['--create', into, '--track', start];
   const switched = await checkout.git(['switch', '--quiet', '--no-overwrite-ignore', ...args]);
-  if (switched.code !== 0) stop('failure', 'SWITCH_FAILED', excerpt(switched));
+  if (switched.code !== 0) {
+    const reason = gitReason(switched);
+    // > A hook can fail after the switch, and a switch that was stopped may have replaced files.
+    if (switched.timedOut || (await checkout.branch()) === into)
+      throw new DeliverFailure(
+        'SWITCH_FAILED',
+        `${checkout.place.directory} may be on ${into} now. ${reason}`,
+      );
+    stop('failure', 'SWITCH_FAILED', reason);
+  }
   return checkout;
 }
 
@@ -912,7 +940,7 @@ async function deleteLocalBranch(
   }
   await beforeMutation('delete the local branch');
   const deleted = await checkout.git(['branch', '--delete', '--force', '--', branch]);
-  return deleted.code === 0 ? undefined : excerpt(deleted);
+  return deleted.code === 0 ? undefined : gitReason(deleted);
 }
 
 /** Run every cleanup step and collect what is left. The merge stands, so no step may hide it. */

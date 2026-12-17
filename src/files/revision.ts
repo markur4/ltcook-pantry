@@ -211,8 +211,9 @@ export class GitReader {
     const commits = [end.id, `^${start.id}`];
     if (dots === '...') {
       const found = await this.ask(['merge-base', start.id, end.id]);
-      // > This is how Git says that there is none. Everything else is a failure.
-      if (found.code === 1 && !found.stderr.trim())
+      // > This is how Git says that there is none, also next to a warning. Everything else is a
+      // > failure.
+      if (found.code === 1 && !/^(?:fatal|error):/m.test(found.stderr))
         throw new Refusal(
           `${from} and ${to} have no commit in common. Compare them with ${from}..${to}.`,
         );

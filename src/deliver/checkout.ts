@@ -45,8 +45,11 @@ export type Committed =
 const brokenSigner =
   /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
 
-/** What a failed command said, or at least how it ended. */
-const reasonOf = (result: RunResult) => excerpt(result) || `exit status ${result.code}`;
+/** Why a Git command failed, and never empty: a command that ran out of time printed nothing. */
+export function gitReason(result: RunResult): string {
+  if (result.timedOut) return 'Git did not finish in time.';
+  return excerpt(result) || `exit status ${result.code}`;
+}
 
 /** A program that Git started, as its trace describes it. */
 interface Child {
@@ -72,7 +75,7 @@ function unfinishedChild(trace: string): Child | undefined {
 
 /** Why Git made no commit, apart from a signer that answered with an error. */
 function rejected({ waitedFor, ...result }: RunResult & { waitedFor?: Child }) {
-  if (!result.timedOut) return { code: 'COMMIT_REJECTED', message: excerpt(result) };
+  if (!result.timedOut) return { code: 'COMMIT_REJECTED', message: gitReason(result) };
   // > How Git calls gpg and gpgsm, and how it calls ssh-keygen or a program in its place.
   if (waitedFor?.argv.some((arg) => arg === '-bsau' || arg === '-Y'))
     return {
@@ -121,10 +124,12 @@ export class Checkout {
       stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, '');
     // > Git also refuses a folder of another user or a broken setting, and says how to solve it.
-    const outside = /not a git repository|must be run in a work tree|cannot change directory/i.test(
-      found.stderr,
-    );
-    if (found.code !== 0 && !outside) stop('failure', 'GIT_FAILED', reasonOf(found));
+    // > A worktree that lost its repository is "not a git repository: <path>", which is no such case.
+    const outside =
+      /not a git repository \(or any|must be run in a work tree|cannot change directory/i.test(
+        found.stderr,
+      );
+    if (found.code !== 0 && !outside) stop('failure', 'GIT_FAILED', gitReason(found));
     if (found.code !== 0 || !directory)
       stop(
         'blocked',
@@ -176,7 +181,7 @@ export class Checkout {
     if (result.timedOut)
       throw new DeliverFailure('GIT_NO_ANSWER', `${command} did not finish within 30 seconds.`);
     if (result.code !== 0)
-      throw new DeliverFailure('GIT_FAILED', `${command} failed: ${reasonOf(result)}`);
+      throw new DeliverFailure('GIT_FAILED', `${command} failed: ${gitReason(result)}`);
     return result.stdout.replace(/\r?\n$/, '');
   }
 
@@ -269,7 +274,7 @@ export class Checkout {
         stop(
           'blocked',
           'OPERATION_IN_PROGRESS',
-          `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`.`,
+          `Git is in the middle of a ${step} in ${this.place.directory}. Finish it with \`git ${step} --continue\`, or undo it with \`git ${step} --abort\`, which also discards the conflicts that were solved so far.`,
         );
   }
 

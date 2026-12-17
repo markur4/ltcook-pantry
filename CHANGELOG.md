@@ -33,6 +33,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 - Messages no longer name a wrong cause. A damaged index, a time limit, a folder of another user, a remote that is not on GitHub and an unreadable
   `docs/` folder are each called what they are, and Git's own words are passed on without credentials.
+- `git_deliver_merge` no longer answers `success` when a cleanup step ran out of time, and no longer calls every failed check of a
+  local merge a conflict.
 - `git_worktree_remove` no longer advises a fetch when only GitHub could tell whether a branch was merged by a squash.
 - The description of `git_deliver_commit` says that it refuses while other files are staged.
 

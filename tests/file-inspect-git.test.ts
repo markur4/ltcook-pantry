@@ -308,6 +308,10 @@ test('only branches without a common commit are said to have none', async () => 
   expect(await answer('merge-base', () => Promise.resolve(late))).toBe(
     'Git did not answer within 30 seconds.',
   );
+  const warned = { ...late, stderr: "warning: unable to access 'attributes'", timedOut: false };
+  expect(await answer('merge-base', () => Promise.resolve(warned))).toStartWith(
+    'main and pie have no commit in common.',
+  );
   const broken = () => Promise.reject(new Error('spawn EMFILE'));
   expect(await answer('merge-base', broken)).toContain('Git could not be started');
 });

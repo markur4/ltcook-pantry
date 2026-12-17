@@ -27,9 +27,12 @@ export async function remoteHead(checkout: Checkout, route: Route, branch: strin
   return { commit: line?.split('\t')[0] };
 }
 
-/** What Git says when the remote or the way to it is the problem, and not this repository. */
+/**
+ * What Git says when the remote or the way to it is the problem, and not this repository.
+ * "Permission denied" and "unable to access" alone can also be about a local file.
+ */
 const remoteFailed =
-  /could not read from remote|unable to access|could not resolve|unable to connect|connection|authentication failed|permission denied|could not read (?:username|password)|not appear to be a git repository|repository .*not found|remote (?:error|end|helper|:)|RPC failed|early EOF|protocol error|expected flush/i;
+  /could not read from remote|unable to access '[a-z+]+:\/\/|could not resolve|unable to connect|connection|authentication failed|permission denied \(|could not read (?:username|password)|not appear to be a git repository|repository .*not found|remote(?: error| end| helper|:)|RPC failed|early EOF|protocol error|expected flush/i;
 
 /** Say why the remote could not be used. An SSH key that waits looks like a slow network. */
 export function unreachable({ remote, advice }: Route, result: RunResult) {
