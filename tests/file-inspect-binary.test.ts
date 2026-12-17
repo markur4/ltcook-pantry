@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -225,26 +225,18 @@ test('rows that another program has just written are included', async () => {
 });
 
 test('a database in the middle of a change says so', async () => {
-  const database = new Database(path.join(workspace, 'half.sqlite'));
-  database.run('pragma cache_size = 1');
+  const file = path.join(workspace, 'stopped.sqlite');
+  const database = new Database(file);
   database.run('create table dishes (name text)');
-  database.run('begin');
-  const insert = database.prepare('insert into dishes values (?)');
-  for (let count = 0; count < 2_000; count++) insert.run(`stew ${count}`.padEnd(100));
-  // > A program that was stopped here leaves both files behind.
-  for (const end of ['', '-journal'])
-    copyFileSync(
-      path.join(workspace, `half.sqlite${end}`),
-      path.join(workspace, `stopped.sqlite${end}`),
-    );
-  try {
-    expect(await ask('stopped.sqlite')).toContain('half of a change may be included');
-  } finally {
-    database.run('rollback');
-    database.close();
-  }
-  expect(await ask('half.sqlite')).not.toContain('half of a change');
-  expect(await ask('half.sqlite:dishes')).toContain('dishes: 0 rows');
+  database.close();
+  // > A program that was stopped in a change leaves a journal that begins with this mark. It is written
+  // > by hand, because each SQLite decides itself when a change leaves the memory. Apple's, which Bun
+  // > uses on macOS, waits for 20,000 pages.
+  save('stopped.sqlite-journal', Buffer.from('d9d505f920a163d7'.padEnd(1_024, '0'), 'hex'));
+  expect(await ask('stopped.sqlite')).toContain('half of a change may be included');
+  rmSync(`${file}-journal`);
+  expect(await ask('stopped.sqlite')).not.toContain('half of a change');
+  expect(await ask('stopped.sqlite:dishes')).toContain('dishes: 0 rows');
 });
 
 // -- Images
