@@ -791,6 +791,13 @@ test('an article in one table cell does not come back twice', async () => {
   ).toHaveLength(2);
 });
 
+/**
+ * Milliseconds for a page that is built to take long. GitHub's macOS needed up to 4.3 seconds for a page
+ * that takes 1.2 on a desktop computer. Each slow search that was fixed held its page up for more than
+ * 30 seconds, when the web program is ended, so both limits still tell slow code from a slow machine.
+ */
+const LONGEST_READ = process.env.CI ? 15_000 : 4_000;
+
 test('a page built to take long is read in seconds', async () => {
   const links = `<p>[${'<a href="/1">1</a>, '.repeat(60)}and the recipes of the cook]</p>`;
   for (const around of [
@@ -815,9 +822,9 @@ test('a page built to take long is read in seconds', async () => {
   ]) {
     const started = performance.now();
     await leftOut(`<div class="side">${around}</div>`);
-    expect(performance.now() - started).toBeLessThan(4_000);
+    expect(performance.now() - started).toBeLessThan(LONGEST_READ);
   }
-}, 40_000);
+}, 80_000);
 
 test('a page with many brackets is read in seconds', async () => {
   // > The reader keeps only the article, so the whole page comes back.
@@ -831,7 +838,7 @@ test('a page with many brackets is read in seconds', async () => {
   );
   const started = performance.now();
   expect(await webTools(base)[1]!.invoke({ url: base }, context)).toContain('12.1,45.2');
-  expect(performance.now() - started).toBeLessThan(4_000);
+  expect(performance.now() - started).toBeLessThan(LONGEST_READ);
 }, 40_000);
 
 test('a menu that would fill the first answer follows the text', async () => {
