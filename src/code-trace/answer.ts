@@ -83,14 +83,14 @@ export function aboutName(
     { level, sorted: undefined },
   ]);
   type Attempt = (typeof attempts)[number];
-  const written = ({ level, sorted }: Attempt, tests: readonly string[]) =>
-    listed(found, spellings, others, sorted, view, level, { deep, tests });
+  const written = ({ level, sorted }: Attempt, routeLines: readonly string[]) =>
+    listed(found, spellings, others, sorted, view, level, { deep, routeLines });
   const sizeOf = (attempt: Attempt) => lengthOf(written(attempt, []));
   const fitting = attempts.find((attempt) => sizeOf(attempt) <= most) ?? attempts.at(-1)!;
   // > A place of the name itself is worth more than a test that may not even run it.
-  const tests = routesOf(found, view, Math.min(most - sizeOf(fitting), most * BY_ROUTE));
+  const routeLines = routesOf(found, view, Math.min(most - sizeOf(fitting), most * BY_ROUTE));
   const note = notes[fitting.level];
-  return [...written(fitting, tests), ...(note ? [note] : [])].join('\n');
+  return [...written(fitting, routeLines), ...(note ? [note] : [])].join('\n');
 }
 
 /** The lines that have the name only in another spelling or in a longer name. */
@@ -219,7 +219,7 @@ function listed(
   view: View,
   level: Level,
   /** The callers of callers or the calls of calls, and the tests of the callers. */
-  { deep, tests: routes }: { deep: readonly string[]; tests: readonly string[] },
+  { deep, routeLines }: { deep: readonly string[]; routeLines: readonly string[] },
 ): string[] {
   const { name, definitions } = found;
   const allowed = ({ file, line }: Place) => view.allows(file, line);
@@ -299,7 +299,7 @@ function listed(
     examples.some((place) => place.kind === 'call' && isOpen(place, found))
       ? [OPEN]
       : []),
-    ...routes,
+    ...routeLines,
     ...(imports.length > 0 ? [importedIn(imports, view, level, byKind !== undefined)] : []),
     ...group(
       'in strings',
@@ -339,6 +339,8 @@ const isMention =
 /** An agent that takes the listed tests for all of them misses those that start a command. */
 const UNSEEN =
   'Other tests may run it through a command, a fixture or a framework, which is not seen here, so search for those too.';
+/** Said when the search for routes stopped after many functions, so that more tests may reach it. */
+const MANY = 'Many functions lead to it, so not all were followed. More tests may reach it.';
 const EXAMPLES = 'evals and examples';
 /** Explains the mark of a place that nothing ties to one of the declarations. */
 const OPEN = '  (? = may mean another thing)';
@@ -476,7 +478,8 @@ function importedIn(imports: readonly Place[], view: View, level: Level, each: b
 function routesOf(found: Found, view: View, room: number): string[] {
   const { places, allows, limit } = view;
   const { routes, further, cut } = testRoutes(found, places, allows);
-  if (routes.length === 0 && further === 0) return cut ? [] : untested(found, view);
+  if (routes.length === 0 && further === 0)
+    return cut ? [`tests of its callers: none found. ${MANY}`] : noTestCall(found, view);
   const countOf = (all: readonly TestRoute[]) =>
     all.reduce((sum, { tests }) => sum + tests.length, 0);
   const shown = routes.slice(0, Math.min(ROUTES, limit));
@@ -491,15 +494,13 @@ function routesOf(found: Found, view: View, room: number): string[] {
       ? [`  and ${plural(countOf(left), 'test')} on ${plural(left.length, 'more route')}`]
       : []),
     ...(further > 0 ? [`  ${plural(further, 'test')} further away. Most do not run it.`] : []),
-    ...(cut
-      ? ['  Many functions lead to it, so not all were followed. More tests may reach it.']
-      : []),
+    ...(cut ? [`  ${MANY}`] : []),
   ];
   const lines = shown.map((route) => routeText(route, view, false));
   let free = room - lengthOf([title, ...lines, ...rest]);
   if (free < 0)
     return [
-      `tests of its callers: ${cut ? 'at least ' : ''}${countOf(routes)} nearby, ${further} further away. Name a caller to see them.`,
+      `tests of its callers: ${cut ? 'at least ' : ''}${countOf(routes)} nearby, ${further} further away. Others may run it unseen. Name a caller to see them.`,
     ];
   for (const [at, route] of shown.entries()) {
     const named = routeText(route, view, true);
@@ -531,7 +532,7 @@ function routeText({ of, callers, tests }: TestRoute, view: View, withNames: boo
 }
 
 /** Without this line, an answer without tests reads as if no test ran the function. */
-function untested({ definitions, places: found }: Found, { places, allows }: View): string[] {
+function noTestCall({ definitions, places: found }: Found, { places, allows }: View): string[] {
   const own = definitions.filter(
     ({ file, block }) =>
       !places.isTest(file) && (block.kind === 'function' || block.kind === 'class'),

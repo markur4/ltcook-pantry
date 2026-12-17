@@ -313,6 +313,47 @@ test('tests that reach a function through its callers come with their route, and
   );
 });
 
+test('a route says which definition it starts from, and long lists of tests and routes are counted', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  const all = (count: number) => Array.from({ length: count }, (_, at) => at);
+  for (const meal of ['soup', 'cake'])
+    write(`src/${meal}.py`, `def heat(): ...\n\n\ndef make_${meal}():\n    heat()\n`);
+  write(
+    'tests/test_meals.py',
+    'from src.soup import make_soup\nfrom src.cake import make_cake\n\n\ndef test_cake():\n    make_cake()\n\n\n' +
+      all(13)
+        .map((at) => `def test_soup_${at}():\n    make_soup()\n`)
+        .join('\n\n'),
+  );
+  const two = await ask({ names: ['heat'], code: 'none' });
+  expect(two).toContain('(2) src/soup.py');
+  expect(two).toContain('  through make_cake: tests/test_meals.py: test_cake\n');
+  expect(two).toContain('  through make_soup (2): 13 tests in tests/test_meals.py');
+  // > The filter goes by the line of the test that calls a caller.
+  const one = await ask({ names: ['heat'], code: 'none', lines: ['make_cake|heat'] });
+  expect(one).toContain('test_cake');
+  expect(one).not.toContain('make_soup (2)');
+
+  write(
+    'src/oven.py',
+    'def warm(): ...\n\n\n' +
+      all(14)
+        .map((at) => `def step_${at}():\n    warm()\n`)
+        .join('\n\n'),
+  );
+  write(
+    'tests/test_oven.py',
+    'from src.oven import *\n\n\n' +
+      all(14)
+        .map((at) => `def test_${at}():\n    step_${at}()\n`)
+        .join('\n\n'),
+  );
+  const many = await ask({ names: ['warm'], code: 'none' });
+  expect(many).toContain(
+    '  through step_11: tests/test_oven.py: test_11\n  and 2 tests on 2 more routes',
+  );
+});
+
 test('an answer without a test says that one may still run the function, unless tests are left out', async () => {
   const { write, ask } = traced({ colgrep: false });
   soupWithTests(write);
@@ -348,7 +389,7 @@ test('routes to tests never take the room of a caller, and give up names before 
   const names = ['heat', ...steps.slice(0, 7)];
   const all = await ask({ names, code: 'none' });
   expect(all).toContain(
-    'tests of its callers: 45 nearby, 0 further away. Name a caller to see them.',
+    'tests of its callers: 45 nearby, 0 further away. Others may run it unseen. Name a caller to see them.',
   );
   for (const step of steps) expect(all.split('\n\n')[0]).toContain(step);
 });
@@ -411,6 +452,19 @@ test('a tree says when only tests call a function', async () => {
   const tree = await ask({ names: ['season'], steps: 8, code: 'none' });
   expect(tree).toContain('        open_week src/soup.py:17 (only tests call it)\n');
   expect(tree).toContain('tests of its callers.');
+});
+
+test('a search that stops after many functions says so, also when it finds no test', async () => {
+  const { write, ask } = traced({ colgrep: false });
+  const mids = Array.from({ length: 160 }, (_, at) => `def mid_${at}(pot):\n    root(pot)\n`);
+  write('src/pot.py', `def root(pot): ...\n\n\n${mids.join('\n\n')}`);
+  write('tests/test_pot.py', 'from src.pot import mid_0\n\n\ndef test_mid():\n    mid_0(1)\n');
+  const answer = await ask({ names: ['root'], code: 'none' });
+  // > The 160 callers use up the search before a test behind one of them is reached.
+  expect(answer).toContain(
+    'tests of its callers: none found. Many functions lead to it, so not all were followed. More tests may reach it.',
+  );
+  expect(answer).not.toContain('tests: no call leads to one');
 });
 
 test('a setting is found in every language, with the function around each place', async () => {

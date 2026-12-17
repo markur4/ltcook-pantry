@@ -547,18 +547,18 @@ calls `code_trace`. This is the answer for `{ "names": ["blockAt"] }` in the pan
 code of the definition, five of the callers, the line about tests and the lines of this guide left out:
 
 ```text
-blockAt: 11 lines in 5 files. Also 1 line in 1 file with another spelling or a longer name.
+blockAt: 19 lines in 7 files. Also 2 lines in 2 files with another spelling or a longer name.
 defined in
   src/code/code.ts:127-138 | export function blockAt( { blocks }: Code, line: number, …
 called by
   src/code-trace/places.ts: insideOf
-    436: blockAt(code, line, ({ kind }) => kind === 'test') ??
-    437: blockAt(code, line, ({ kind }) => kind !== 'field');
-imported in 4 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
+    495: blockAt(code, line, ({ kind }) => kind === 'test') ??
+    496: blockAt(code, line, ({ kind }) => kind !== 'field');
+imported in 5 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
 prose, 1 line
-  src/code-trace/pieces.ts:42: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
+  src/code-trace/pieces.ts:104: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
 calls: size src/code/code.ts:140
-in generated files or data: plugin/server/pantry.mjs 6 lines
+in generated files or data: plugin/server/pantry.mjs 7 lines
 ```
 
 A term works like a name of the code. Before you rename one, ask for it: the answer sorts its places into

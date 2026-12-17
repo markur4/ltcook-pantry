@@ -83,7 +83,8 @@ repositories with pytest and Python 3.12 or newer, and it calls no model.
    RAN=/tmp/ran.json PYTHONPATH=<pantry>/evals/code-trace:src python -m pytest -p record_tests
    ```
 
-   Turn off parallel workers, for example with `-n0`. What a test starts in another process is not recorded.
+   The `src` is the checkout's own folder of code, if it has one. Turn off parallel workers, for example with `-n0`. What a
+   fixture of a test starts counts as run by the test. What a test starts in another process is not recorded.
 
 2. In the pantry, compare:
 

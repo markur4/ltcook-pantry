@@ -43930,12 +43930,12 @@ function aboutName(found, spellings, view, most) {
     ...level < 3 && short ? [{ level, sorted: short }] : [],
     { level, sorted: undefined }
   ]);
-  const written = ({ level, sorted }, tests) => listed(found, spellings, others, sorted, view, level, { deep, tests });
+  const written = ({ level, sorted }, routeLines) => listed(found, spellings, others, sorted, view, level, { deep, routeLines });
   const sizeOf = (attempt) => lengthOf2(written(attempt, []));
   const fitting = attempts.find((attempt) => sizeOf(attempt) <= most) ?? attempts.at(-1);
-  const tests = routesOf(found, view, Math.min(most - sizeOf(fitting), most * BY_ROUTE));
+  const routeLines = routesOf(found, view, Math.min(most - sizeOf(fitting), most * BY_ROUTE));
   const note = notes[fitting.level];
-  return [...written(fitting, tests), ...note ? [note] : []].join(`
+  return [...written(fitting, routeLines), ...note ? [note] : []].join(`
 `);
 }
 function othersOf(found, spellings, view) {
@@ -44017,7 +44017,7 @@ function aboutLines(rules, { places: all, generated }, view, most) {
   return lines.join(`
 `);
 }
-function listed(found, spellings, others, byKind, view, level, { deep, tests: routes }) {
+function listed(found, spellings, others, byKind, view, level, { deep, routeLines }) {
   const { name, definitions } = found;
   const allowed = ({ file, line }) => view.allows(file, line);
   const places = found.places.filter(allowed);
@@ -44070,7 +44070,7 @@ function listed(found, spellings, others, byKind, view, level, { deep, tests: ro
     ],
     ...group("tests", tests, level === 0 && tests.length > MANY_TESTS ? 1 : level),
     ...tests.some((place) => isOpen(place, found)) || examples.some((place) => place.kind === "call" && isOpen(place, found)) ? [OPEN] : [],
-    ...routes,
+    ...routeLines,
     ...imports.length > 0 ? [importedIn(imports, view, level, byKind !== undefined)] : [],
     ...group("in strings", places.filter(({ file, kind }) => kind === "string" && !view.places.isTest(file))),
     ...byKind ?? mentions(found, places.filter(isMention(view)), view, level),
@@ -44095,6 +44095,7 @@ function sizeOf2(lines, files, { places }) {
 }
 var isMention = ({ places }) => ({ file, kind }) => kind === "text" || kind === "string" && places.isTest(file);
 var UNSEEN = "Other tests may run it through a command, a fixture or a framework, which is not seen here, so search for those too.";
+var MANY = "Many functions lead to it, so not all were followed. More tests may reach it.";
 var EXAMPLES = "evals and examples";
 var OPEN = "  (? = may mean another thing)";
 var isApart = (file, { definitions }, { places }) => places.isExample(file) && (definitions.length === 0 || definitions.some((each) => !places.isExample(each.file)));
@@ -44183,7 +44184,7 @@ function routesOf(found, view, room) {
   const { places, allows, limit } = view;
   const { routes, further, cut } = testRoutes(found, places, allows);
   if (routes.length === 0 && further === 0)
-    return cut ? [] : untested(found, view);
+    return cut ? [`tests of its callers: none found. ${MANY}`] : noTestCall(found, view);
   const countOf = (all) => all.reduce((sum, { tests }) => sum + tests.length, 0);
   const shown = routes.slice(0, Math.min(ROUTES, limit));
   const left = routes.slice(shown.length);
@@ -44193,13 +44194,13 @@ function routesOf(found, view, room) {
     ...isUnsure ? [OPEN] : [],
     ...left.length > 0 ? [`  and ${plural(countOf(left), "test")} on ${plural(left.length, "more route")}`] : [],
     ...further > 0 ? [`  ${plural(further, "test")} further away. Most do not run it.`] : [],
-    ...cut ? ["  Many functions lead to it, so not all were followed. More tests may reach it."] : []
+    ...cut ? [`  ${MANY}`] : []
   ];
   const lines = shown.map((route) => routeText(route, view, false));
   let free = room - lengthOf2([title, ...lines, ...rest]);
   if (free < 0)
     return [
-      `tests of its callers: ${cut ? "at least " : ""}${countOf(routes)} nearby, ${further} further away. Name a caller to see them.`
+      `tests of its callers: ${cut ? "at least " : ""}${countOf(routes)} nearby, ${further} further away. Others may run it unseen. Name a caller to see them.`
     ];
   for (const [at, route] of shown.entries()) {
     const named = routeText(route, view, true);
@@ -44221,7 +44222,7 @@ function routeText({ of, callers, tests }, view, withNames) {
   const more = files.length - ROUTE_FILES;
   return `  through ${callers.map(named).join(" < ")}${of ? ` (${of + 1})` : ""}: ${texts.join("; ")}` + (more > 0 ? `; and ${plural(more, "more file")}` : "");
 }
-function untested({ definitions, places: found }, { places, allows }) {
+function noTestCall({ definitions, places: found }, { places, allows }) {
   const own = definitions.filter(({ file, block }) => !places.isTest(file) && (block.kind === "function" || block.kind === "class"));
   const isTested = found.some(({ file, kind }) => places.isTest(file) && (kind === "call" || kind === "use"));
   const areSought = own.some(({ file }) => places.testsBeside(file).some((test) => allows(test, 0)));
@@ -44482,7 +44483,7 @@ function codeOf(places, targets, most, total = targets.length) {
 }
 
 // src/code-trace/choice.ts
-var MANY = 15;
+var MANY2 = 15;
 var DOCUMENTS = 8;
 var TESTS = 5;
 var PER_DOCUMENT = 2;
@@ -44491,9 +44492,9 @@ function choiceText(question, { code, documents, tests, how }, places, limit) {
   const asked = /\btests?\b/i.test(question);
   const alone = code.length === 0;
   const lists = [
-    ["code", code, MANY],
-    ["documents", alone ? documents : firstOfEach(documents), alone ? MANY : DOCUMENTS],
-    ["tests and examples", tests, alone || asked ? MANY : TESTS]
+    ["code", code, MANY2],
+    ["documents", alone ? documents : firstOfEach(documents), alone ? MANY2 : DOCUMENTS],
+    ["tests and examples", tests, alone || asked ? MANY2 : TESTS]
   ];
   const filled = lists.filter(([, pieces]) => pieces.length > 0);
   if (filled.length === 0)

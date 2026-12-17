@@ -70,12 +70,13 @@ For each function and class of three repositories, a script compared the answer 
 | More characters, the longest tenth | 1,753 | 1,636 | 495 |
 | Answers that give up more details than before | 1 | 1 | 0 |
 
-- **No caller is lost.** In 13 answers, a file of the old answer is no longer named. Most of them now show the calls of another definition, because the definition of the code
-  comes before one in an eval. In the others, the place is counted with the uncertain ones, or the line of an eval stands there without its text.
+- **No caller is lost, but 13 answers no longer name a file that the old one named.** In seven, the list of what a name calls now belongs to another definition, because the definition of
+  the code comes before one in an eval. In three, an uncertain place is counted in place of named. In one, the line of an eval stands there without its text. In two, both for the frequent name `now`, 15 files with mentions in prose are
+  only counted, because the group for evals needs 150 characters more and the mentions [give up their lines first](../docs/Explanations.md#code-tracing).
 - **Time:** Once the files are read, the median answer takes 4.0 ms in place of 3.9 in the library, 12.8 in place of 8.3 in the application, and 14.4 in place of 14.6 in the
   pantry. The first call for a common name in the application takes 1.1 to 1.4 seconds in place of 0.5 to 0.8, because up to 150 functions are followed.
-- **Limits:** One small model, two Python repositories and two runs for each function. The plugin sees only the process of the tests, so a test that starts a command in another process counts
-  as not running the function. Three of 1,340 tests of the library failed while they were recorded.
+- **Limits:** One small model, two Python repositories and two runs for each function. The recording plugin sees only the process of the tests, so a test that starts a command in another process counts
+  as not running the function. A function that only a fixture of the test starts counts as run by it. Three of 1,340 tests of the library failed while they were recorded.
 - **Cost:** 2.41 US dollars for 212 runs.
 - **How:** The first part is [a script in this folder](README.md#compare-the-tests-that-code_trace-names-with-those-that-ran). The agents ran in a copy of the repository,
   each with a plugin folder of one version, and a script compared the names in their answers with the record.

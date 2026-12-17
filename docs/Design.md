@@ -839,21 +839,22 @@ place in the pantry are in the
 - **Decision:** The answer also names the tests that are at most three calls away, each behind the calls that lead to it.
   Those further away are counted. Evals and examples get a group of their own. Both happen without an option,
   because an agent does not ask for what it does not know.
-- **Evidence:** Now it names a right test for 70 % and 88 % of the functions. Of the tests one call away from the function 92 % and 96 %
+- **Evidence:** Now it names a right test for 70 % and 88 % of the tested functions. Of the tests one call away from the function 92 % and 96 %
   really ran it, 75 % with one caller between and 59 % and 47 % with two. After that the share falls fast, so three is the limit
   ([results](../evals/RESULTS.md#tests-that-run-a-function-2026-12-17)).
 - **Why the way is shown:** In a trial, a plain list of the same tests made the agents less accurate, because they
   took each test as certain. With the way, the agents can check it.
 - **Why the answer says what it does not see:** Calls do not show a test that starts a command, uses a fixture or goes through a
-  framework. For only 25 % and 64 % of the functions does the answer have every test that ran them. Before the answer said so, agents took
+  framework. For only 25 % and 64 % of the tested functions does the answer have every test that ran them. Before the answer said so, agents took
   the list for complete and missed most tests of a command. It also never says that a function is untested. A test had run 276 of the 475 functions
   of the library to which no call from a test leads.
-- **Uncertain calls stay,** marked with `?`. In the library, tests behind such a call were right nearly as often as the others.
+- **Uncertain calls stay,** marked with `?`. In the library, tests behind such a call were right a little less
+  often: 68 % in place of 78 % with one caller between, and 57 % in place of 59 % with two.
 - **Tests come last when room is short.** They get only what the places of the name leave, so a caller never loses its line to a test.
 - **A file that only ends like a test** is none. One module of a library was called `_distribution_test.py`, and its
   calls stood among the tests.
-- **Trade-off:** A median answer is about 400 characters longer. The first call for a name that much of a large repository
-  leads to takes 1.1 to 1.4 seconds in place of 0.5 to 0.8. In the trial, the agents needed 21 % fewer turns, but their lists were slightly less accurate.
+- **Trade-off:** The median answer is 390 to 460 characters longer in the library and the application, and as long as before in the
+  pantry. The first call for a name that much of a large repository leads to takes 1.1 to 1.4 seconds in place of 0.5 to 0.8. In the trial, the agents needed 21 % fewer turns, but their lists were slightly less accurate.
 - **Alternatives:** A record of what each test runs is exact, but the tests have to run for it, and it is old after the next edit. Leaving
   out the tests with two callers between would raise the share of right ones, and it would lose about 4,800 right ones in the library.
 - **Limits:** Agents were tested with one small model and in two Python repositories. For TypeScript, nobody has compared the tests with a record.
