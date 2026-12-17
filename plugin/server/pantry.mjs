@@ -34934,68 +34934,114 @@ function setMark(mark) {
 }
 
 // src/tools/ran.ts
-import { readFileSync as readFileSync2 } from "node:fs";
+import { readFileSync as readFileSync2, statSync } from "node:fs";
 import path3 from "node:path";
 var HERE_TEXT = /<<-?\s*['"\\]?\w/;
-var SCRIPT = String.raw`\.(?:sh|zsh|bash)\b`;
-var WSL = String.raw`(?:^|[\n;&|(])\s*(?:\w+=\S*\s+|timeout\s+\S+\s+)*wsl(?:\.exe)?(?=\s)`;
-var OPTIONS = String.raw`((?:(?!\s(?:--|-e|--exec)\s).)*)`;
+var SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
+var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*wsl(?:\.exe)?(?=\s)/g;
+var OPTION = /\s+(?:(-d|--distribution|-u|--user|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
+var ONE_COMMAND = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\n;|&'"\\]|&(?!&))*/y;
 var LONGEST_SCRIPT = 64 * 1024;
 function whatRan(command, cwd, platform = process.platform) {
-  const inside = platform === "win32" ? insideWsl(command) : undefined;
-  if (!inside)
-    return { cwd, commands: commandsOf(withVariables(command)) };
-  const distro = inside.distro ?? locate(cwd, undefined, platform).distro;
+  const text = withVariables(command);
+  const calls = platform === "win32" ? callsOfWsl(text) : [];
+  if (calls.length === 0)
+    return { cwd, commands: commandsOf(text) };
+  const home = locate(cwd, undefined, platform).distro;
+  const distro = calls[0].distro ?? home;
   if (!distro)
     return { cwd, commands: [] };
-  const isHome = locate(cwd, undefined, platform).distro === distro;
+  const [, drive, below = ""] = /^([a-z]):[\\/]*(.*)$/i.exec(cwd) ?? [];
+  const start = drive ? `/mnt/${drive.toLowerCase()}/${below.replaceAll("\\", "/")}` : "";
   return {
-    cwd: isHome ? cwd : `\\\\wsl.localhost\\${distro}\\`,
-    commands: commandsOf(inside.command)
+    cwd: home === distro ? cwd : `\\\\wsl.localhost\\${distro}\\`,
+    commands: calls.filter((call) => (call.distro ?? home) === distro).flatMap((call) => commandsOf(call.command, call.folder ?? start))
   };
 }
-function insideWsl(command) {
-  const call = new RegExp(`${WSL}(.*)`).exec(command);
-  if (!call)
-    return;
-  const distro = /(?:^|\s)(?:-d|--distribution)\s+["']?([\w.-]+)/.exec(call[1])?.[1];
-  const text = withVariables(command);
-  for (const [, before, , , after, body] of text.matchAll(/^(.*)<<-?\s*(['"\\]?)(\w+)\2(.*)\r?\n([\s\S]*?)\r?\n\s*\3\s*$/gm))
-    if (new RegExp(`${SCRIPT}|\\b(?:ba|z)?sh\\b`).test(before + after))
-      return { command: body, distro };
-  const [, options = "", rest = ""] = new RegExp(String.raw`${WSL}${OPTIONS}([\s\S]*)`).exec(text) ?? [];
-  const run = rest || options.replace(/\s(?:-d|--distribution|-u|--user|--cd)\s+\S+/g, "");
-  const file = new RegExp(String.raw`/mnt/[a-z]/[^\s'"]+${SCRIPT}`).exec(run)?.[0];
-  if (file)
-    return { command: withVariables(scriptIn(file)), distro };
-  const [, single, double] = /\s-\w*c\s+(?:'((?:[^']|'\\'')*)'|"((?:[^"\\]|\\.)*)")/.exec(run) ?? [];
-  if (single !== undefined)
-    return { command: withVariables(single.replaceAll("'\\''", "'")), distro };
-  if (double !== undefined)
-    return { command: withVariables(double.replace(/\\(["\\$`])/g, "$1")), distro };
-  return { command: run.replace(/^\s*(?:--exec|--|-e)\s/, ""), distro };
+function callsOfWsl(text) {
+  const calls = [];
+  let end = 0;
+  for (const found of text.matchAll(WSL)) {
+    if (found.index < end)
+      continue;
+    end = found.index + found[0].length;
+    const call = { command: "" };
+    for (;; ) {
+      OPTION.lastIndex = end;
+      const [all, name = "", double, single, plain, isLast] = OPTION.exec(text) ?? [];
+      if (all === undefined)
+        break;
+      end += all.length;
+      const value = double ?? single ?? plain;
+      if (/^-(?:d|-distribution)$/.test(name))
+        call.distro = value;
+      if (name === "--cd")
+        call.folder = value;
+      if (isLast)
+        break;
+    }
+    ONE_COMMAND.lastIndex = end;
+    const [line = ""] = ONE_COMMAND.exec(text) ?? [];
+    end += line.length;
+    call.command = shellTextOf(line, text, end);
+    calls.push(call);
+  }
+  return calls;
 }
-function scriptIn(file) {
+function shellTextOf(line, whole, end) {
+  const [, single, double] = new RegExp(`${SHELL}-\\w*c\\s+(?:'((?:[^']|'\\\\'')*)'|"((?:[^"\\\\]|\\\\.)*)")`).exec(line) ?? [];
+  const inner = single?.replaceAll("'\\''", "'") ?? double?.replace(/\\(["\\$`])/g, "$1") ?? line.trim();
+  const script = new RegExp(`${SHELL}["']?([^\\s'"]+\\.(?:sh|zsh|bash))(?=["'\\s]|$)`).exec(inner);
+  if (script)
+    return withVariables(scriptOf(script[1], whole));
+  if (new RegExp(`${SHELL.slice(0, -String.raw`\s+(?:-\w+\s+)*`.length)}\\b`).test(inner)) {
+    const here = hereTexts(whole).find(({ start }) => start >= end - line.length && start <= end);
+    if (here)
+      return here.body;
+  }
+  return withVariables(inner);
+}
+function scriptOf(file, whole) {
+  const name = file.slice(file.lastIndexOf("/") + 1);
+  const written = hereTexts(whole).find(({ line }) => line.split(/[\s"'/\\>]+/).includes(name));
+  if (written)
+    return written.body;
   try {
-    const text = readFileSync2(windowsDrive(file) ?? file, "utf8");
-    return text.length > LONGEST_SCRIPT ? "" : text;
+    const here = process.platform === "win32" ? windowsDrive(file) : file;
+    return here && statSync(here).size <= LONGEST_SCRIPT ? readFileSync2(here, "utf8") : "";
   } catch {
     return "";
   }
 }
+var hereTexts = (text) => [
+  ...text.matchAll(/^(.*)<<-?[ \t]*(['"\\]?)(\w+)\2(.*)\r?\n([\s\S]*?)\r?\n[ \t]*\3[ \t]*$/gm)
+].map((found) => ({
+  line: `${found[1]} ${found[4]}`,
+  start: found.index + found[1].length,
+  body: found[5]
+}));
 function withVariables(command) {
   let text = command;
   for (const [, name, folder] of command.matchAll(/(?:^|[\s;&])(\w+)=["']?(\/[^\s"';&]*)/g))
     text = text.replace(new RegExp(`\\$(?:${name}\\b|\\{${name}\\})`, "g"), () => folder);
   return text;
 }
-function commandsOf(command) {
+function commandsOf(command, start = "") {
   const [text = ""] = command.replace(/^\s*#.*$/gm, "").split(HERE_TEXT);
   const found = [];
-  let folder = "";
+  const after = (folder, to) => {
+    if (/^[~-]|[$`]/.test(to))
+      return;
+    if (to.startsWith("/"))
+      return to;
+    return folder === undefined ? undefined : path3.posix.join(folder, to);
+  };
+  let folder = after("", start);
+  if (start === "")
+    folder = "";
   for (const words of commandsIn(text)) {
-    if (words[0]?.text === "cd" && words[1])
-      folder = words[1].text.startsWith("/") ? words[1].text : path3.posix.join(folder, words[1].text);
+    if (words[0]?.text === "cd")
+      folder = after(folder, words[1]?.text ?? "~");
     else
       found.push({ words, folder });
   }
@@ -35887,11 +35933,11 @@ async function searchHint(run, input, {
     setMark(mark);
     return;
   }
+  const place = locate(searched.folder);
+  if (!existsSync(hostPath(place)))
+    return;
   const home = locate(workspace ?? cwd);
-  const [root, own] = await Promise.all([
-    checkoutRoot(locate(searched.folder)),
-    checkoutRoot(home)
-  ]);
+  const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);
   if (!root)
     return;
   const sources = await readSources(run, root, signal);
@@ -35911,7 +35957,7 @@ function searchIn(command, cwd) {
   const patterns = new Map;
   for (const { words, folder } of ran.commands) {
     const isSearch = SEARCH.test(words.map(({ text }) => text).join(" "));
-    if (!isSearch || words.some(({ text }) => /^-\w*v/.test(text)))
+    if (!isSearch || folder === undefined || words.some(({ text }) => /^-\w*v/.test(text)))
       continue;
     const quoted = words.filter(({ isQuoted }) => isQuoted).map(({ text }) => text);
     patterns.set(folder, [...patterns.get(folder) ?? [], ...quoted]);
@@ -35928,7 +35974,7 @@ var wordsOf = (pattern = "") => [...new Set(pattern.replace(/\\[a-zA-Z]/g, " ").
 var isCompound = (word) => /[a-z\d][A-Z]|[A-Za-z\d]_[A-Za-z\d]/.test(word);
 
 // src/files/hint.ts
-import { existsSync as existsSync2, statSync } from "node:fs";
+import { existsSync as existsSync2, statSync as statSync2 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import path5 from "node:path";
 
@@ -43430,10 +43476,12 @@ function seenFrom(workspace, cwd, file) {
   return near.startsWith("..") || path5.isAbsolute(near) ? whole : near.split(path5.sep).join("/");
 }
 var isBasic = (command) => /^(?:git\s+)?grep\s/.test(command) && !/\s(?:-\w*[EPF]|--(?:extended|perl|fixed))/.test(command);
-var fromBasic = (pattern) => pattern.replace(/(?<!\\)[(){}+?]/g, "\\$&");
+var fromBasic = (pattern) => pattern.replace(/\\([(){}+?])|[(){}+?]/g, (all, escaped) => escaped ?? `\\${all}`);
 function filesOf2(commands, cwd) {
   const found = [];
   for (const { words, folder } of commands) {
+    if (folder === undefined)
+      continue;
     const own = words.map(({ text }) => text).join(" ");
     const isSearch = SEARCHES.test(own);
     if (!isSearch && !READS.test(own))
@@ -43458,7 +43506,7 @@ function filesOf2(commands, cwd) {
 }
 var isFile = (file) => {
   try {
-    return statSync(file).isFile();
+    return statSync2(file).isFile();
   } catch {
     return false;
   }
@@ -49470,14 +49518,14 @@ async function onWindows(environment) {
 import { existsSync as existsSync5 } from "node:fs";
 import { readFile as readFile5 } from "node:fs/promises";
 import { release, version as version2 } from "node:os";
-function insideWsl2() {
+function insideWsl() {
   return process.platform === "linux" && /microsoft/i.test(release()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync5);
 }
 var wslInstruction = "You are inside WSL, which is Linux on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.";
 async function systemLines(run, root, within) {
   const linux = await linuxName(root);
   const windows = process.platform === "win32" ? version2() : undefined;
-  const system = describe3({ platform: process.platform, insideWsl: insideWsl2(), linux, windows });
+  const system = describe3({ platform: process.platform, insideWsl: insideWsl(), linux, windows });
   if (root.distro) {
     const there = await run.commandLine(root, "<command>");
     return [
@@ -60835,7 +60883,7 @@ else {
       }
     ],
     instructions: [
-      ...insideWsl2() ? [wslInstruction] : [],
+      ...insideWsl() ? [wslInstruction] : [],
       instructions,
       ...web ? [webInstructions] : []
     ].join(`

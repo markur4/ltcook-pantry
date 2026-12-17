@@ -68,13 +68,15 @@ function seenFrom(workspace: string, cwd: string, file: string): string {
 const isBasic = (command: string) =>
   /^(?:git\s+)?grep\s/.test(command) && !/\s(?:-\w*[EPF]|--(?:extended|perl|fixed))/.test(command);
 
-/** `^(fail)` looks for the brackets themselves there. */
-const fromBasic = (pattern: string) => pattern.replace(/(?<!\\)[(){}+?]/g, '\\$&');
+/** `^(fail)` looks for the brackets themselves there, and `^\(fail\)` for a group. */
+const fromBasic = (pattern: string) =>
+  pattern.replace(/\\([(){}+?])|[(){}+?]/g, (all, escaped?: string) => escaped ?? `\\${all}`);
 
 /** The files that a command names, each with the part it looks for, as `file_inspect` takes them. */
 function filesOf(commands: Ran[], cwd: string): { file: string; part: string }[] {
   const found: { file: string; part: string }[] = [];
   for (const { words, folder } of commands) {
+    if (folder === undefined) continue;
     const own = words.map(({ text }) => text).join(' ');
     const isSearch = SEARCHES.test(own);
     if (!isSearch && !READS.test(own)) continue;

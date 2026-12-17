@@ -489,7 +489,10 @@ if (import.meta.main) {
   const calls = readCalls(folders).filter(({ at }) => at >= values.since && at < values.until);
   // > The test runs of this repository start in a temporary folder, and they are no real work.
   const first = new Map(calls.toReversed().map(({ session, folder }) => [session, folder]));
-  const isTrial = ({ session }: Call) => /^\/(?:private\/)?tmp\//.test(first.get(session)!);
+  const isTrial = ({ session }: Call) =>
+    /^(?:\/\/wsl[^/]*\/[^/]+)?\/(?:private\/)?tmp\//.test(
+      first.get(session)!.replaceAll('\\', '/'),
+    );
   const trials = new Set(calls.filter(isTrial).map(({ session }) => session)).size;
   const real = positionals.length ? calls : calls.filter((call) => !isTrial(call));
   console.log(report(real));

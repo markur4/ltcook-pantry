@@ -45,11 +45,11 @@ export async function searchHint(
     return undefined;
   }
   // > Outside of a repository this would read a whole folder, such as a home folder, at each search.
+  const place = locate(searched.folder);
+  // > From a folder that is gone, the way up would lead to another repository.
+  if (!existsSync(hostPath(place))) return undefined;
   const home = locate(workspace ?? cwd);
-  const [root, own] = await Promise.all([
-    checkoutRoot(locate(searched.folder)),
-    checkoutRoot(home),
-  ]);
+  const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);
   if (!root) return undefined;
   const sources = await readSources(run, root, signal);
   if ('problem' in sources) return undefined;
@@ -82,7 +82,8 @@ function searchIn(command: string, cwd: string): { folder: string; words: string
   for (const { words, folder } of ran.commands) {
     const isSearch = SEARCH.test(words.map(({ text }) => text).join(' '));
     // > `grep -v` takes lines out of an output.
-    if (!isSearch || words.some(({ text }) => /^-\w*v/.test(text))) continue;
+    if (!isSearch || folder === undefined || words.some(({ text }) => /^-\w*v/.test(text)))
+      continue;
     const quoted = words.filter(({ isQuoted }) => isQuoted).map(({ text }) => text);
     patterns.set(folder, [...(patterns.get(folder) ?? []), ...quoted]);
   }

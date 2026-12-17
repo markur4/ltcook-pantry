@@ -1267,6 +1267,11 @@ test('a search in another checkout gets a hint that names it', async () => {
   );
   const grep = { pattern: 'fryFish|dryPan', path: `${root}/src/pan.ts` };
   expect(await after('Grep', grep, 'three')).toContain(`checkout: ${JSON.stringify(root)}`);
+  // > A folder that is gone, or that only the shell knows, leads to no repository.
+  for (const folder of ['gone', '~/kitchen'])
+    expect(
+      await after('Bash', { command: `cd ${folder} && rg "takeOrder|cookOrder" .` }, 'four'),
+    ).toBeUndefined();
   // > What a command writes somewhere is no search.
   const written = { command: "cat > run.sh <<'E'\ngrep 'takeOrder|cookOrder' src\nE" };
   expect(await after('Bash', written, 'two')).toBeUndefined();
@@ -1274,7 +1279,7 @@ test('a search in another checkout gets a hint that names it', async () => {
 
 test('from Windows, the commands are those that run inside WSL', () => {
   const home = '\\\\wsl.localhost\\fedora\\home\\cook\\menu';
-  const ran = (command: string, cwd = home) => {
+  const ran = (command: string, cwd = home): (string | (string | undefined)[])[] => {
     const { commands, ...from } = whatRan(command, cwd, 'win32');
     return [
       from.cwd,
@@ -1294,10 +1299,34 @@ test('from Windows, the commands are those that run inside WSL', () => {
     ['', 'grep', '-n', 'salt', '/srv/a.ts'],
   ]);
   // > Another distribution, and one that nothing names.
-  expect(ran('wsl -d debian -- ls', 'C:\\menu')[0]).toBe('\\\\wsl.localhost\\debian\\');
+  expect(ran('wsl -d debian -- ls', 'C:\\menu')).toEqual([
+    '\\\\wsl.localhost\\debian\\',
+    ['/mnt/c/menu', 'ls'],
+  ]);
   expect(ran(`wsl bash -c 'ls'`)).toEqual([home, ['', 'ls']]);
   expect(ran('wsl -- ls')).toEqual([home, ['', 'ls']]);
   expect(ran('wsl -- ls', 'C:\\menu')).toEqual(['C:\\menu']);
+  const inMenu = ['/srv/menu', 'rg', 'saveOrder', 'src'];
+  for (const command of [
+    'wsl -d fedora --cd /srv/menu -- rg saveOrder src',
+    'wsl -d fedora bash -lc "cd /srv/menu && rg saveOrder src"\ngit status',
+    `cat > "$S/notes.sh" <<'E'\nls\nE\nwsl --cd /srv/menu -- rg saveOrder src | head -5`,
+    `wsl zsh -ic 'cd /srv/menu; rg saveOrder src'; echo "wsl -- ls"`,
+  ])
+    expect(ran(command)).toEqual([home, inMenu]);
+  expect(ran('wsl -- git grep -c "saveOrder" src')).toEqual([
+    home,
+    ['', 'git', 'grep', '-c', 'saveOrder', 'src'],
+  ]);
+  expect(ran('wsl -d fedora grep -e saveOrder src')).toEqual([
+    home,
+    ['', 'grep', '-e', 'saveOrder', 'src'],
+  ]);
+  // > The `-d` of another program names no distribution.
+  expect(ran('wsl -- du -d 1 .')[0]).toBe(home);
+  expect(ran('wsl -- ls\nwsl --cd /srv -- ls')).toEqual([home, ['', 'ls'], ['/srv', 'ls']]);
+  for (const folder of ['~/menu', '$(pwd)/menu', '$HOME'])
+    expect(ran(`wsl -- zsh -c 'cd ${folder} && rg saveOrder src'`)[1]![0]).toBeUndefined();
   expect(ran('grep wsl a.ts')).toEqual([home, ['', 'grep', 'wsl', 'a.ts']]);
 });
 

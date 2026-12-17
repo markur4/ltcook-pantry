@@ -30,7 +30,7 @@ keeps deferred work at the end. Follow the
 
 ## P1 / E2 [Feature] - _Count in real sessions which tools agents choose_
 
-- **Problem:** In two days of real sessions on one computer, agents chose the Git tools nearly always, but `file_inspect` in 6 of 340
+- **Problem:** In two days of real sessions on one computer, agents chose the tools for pushes and merges always, but `file_inspect` in 6 of 340
   cases and `git_deliver_status` in 24 of 86. No log of them names a version newer than 0.31.0, with which its session started, so
   nobody knows yet what agents do with the tools of today.
 - **Expected outcome:** `just tool-choice` shows, after about a week of work, whether agents

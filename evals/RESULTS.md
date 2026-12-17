@@ -5,8 +5,8 @@
 ## Hints for searches through WSL, 2026-12-17
 
 **The hint about `code_trace` now reaches 10 of 22 recorded sessions, and in all 10 the two or more names belong to
-the repository that the agent searched.** With version 0.38.2 it reached 7. In at least 4 of them it looked in the
-wrong repository, in one it looked in the right one, and all 7 hints named everyday words such as `file` or `text`.
+the repository that the agent searched.** Version 0.38.2 reached 7 sessions. In at least 4 of those 7 it looked in the
+wrong repository, in one it looked in the right one, and all 7 of its hints named everyday words such as `file` or `text`.
 
 The sessions come from one Windows computer, whose repositories lie inside WSL. In two days, 755 of their 818 shell calls
 with a search went through `wsl`, and most searched another repository than the one in which the session was opened.
@@ -17,7 +17,7 @@ A script gave every recorded command of 2026-12-15 to 2026-12-17 to both hints, 
 | About `code_trace` | 7 | 10 |
 | About `file_inspect` | 12 | 17 |
 
-With the new version, finding the names took 0.04 to 0.21 seconds, without the start of the hook.
+With the new version, finding the names took 0.03 to 0.24 seconds, without the start of the hook.
 
 - **Limits:** Worktrees that are gone were replaced by the main checkout of today. The old hint was given every
   command, although its hook does not start for each of them. One model read the hints. Whether agents follow them there, and
