@@ -1,5 +1,5 @@
 /** Reads a PowerPoint presentation as Markdown, with one section for each slide. */
-import { plural } from '../../code/outline.js';
+import { plural } from '../../tools/words.js';
 import { plainLine, tableText, type Converted } from './converted.js';
 import {
   attribute,

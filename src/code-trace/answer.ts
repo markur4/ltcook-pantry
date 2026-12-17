@@ -1,6 +1,7 @@
 /** Writes what is known about a name as text. A long answer gives up details, and counts them. */
 import { oneLine, type Block } from '../code/code.js';
-import { blockText, lengthOf, linesIn, plural, spanOf } from '../code/outline.js';
+import { blockText, lengthOf, linesIn, spanOf } from '../code/outline.js';
+import { plural } from '../tools/words.js';
 import { holdsSecrets, isLockFile, type Source } from '../code/sources.js';
 import type { Kind } from './kinds.js';
 import type { Definition, Found, Link, Mention, Places } from './places.js';

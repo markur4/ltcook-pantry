@@ -1,6 +1,6 @@
 /** Compares and names folders by the rules of the system that they belong to. */
 import path from 'node:path';
-import { type Place, windowsDrive } from './run.js';
+import { hostPath, type Place } from './run.js';
 
 /** The path rules of the place, which may be a Linux distribution below this Windows. */
 export function rules(place: Place) {
@@ -20,8 +20,6 @@ export function within(place: Place, directory: string, folder: string): boolean
 }
 
 /** How a Windows session opens the files of a repository in WSL. */
-export function windowsPath({ distro, directory }: Place) {
-  if (!distro) return {};
-  const share = `\\\\wsl.localhost\\${distro}${directory.replaceAll('/', '\\')}`;
-  return { windowsPath: windowsDrive(directory) ?? share };
+export function windowsPath(place: Place) {
+  return place.distro ? { windowsPath: hostPath(place) } : {};
 }

@@ -116,6 +116,14 @@ function webTools() {
   ];
 }
 
+/** What a hook sends. Nothing in a terminal, where somebody started the command by hand. */
+async function hookInput(): Promise<string> {
+  let input = '';
+  if (!process.stdin.isTTY)
+    for await (const text of process.stdin.setEncoding('utf8')) input += text;
+  return input;
+}
+
 /**
  * Prints the overview and the repository's state for the directory that the hook names on
  * standard input. A hook must not hold up or fail a session, so every problem ends in silence.
@@ -123,9 +131,7 @@ function webTools() {
 async function printSessionStart(): Promise<void> {
   setTimeout(() => process.exit(0), 13_000).unref();
   try {
-    let input = '';
-    if (!process.stdin.isTTY)
-      for await (const text of process.stdin.setEncoding('utf8')) input += text;
+    const input = await hookInput();
     let directory = workspace;
     let session: string | undefined;
     try {
@@ -165,8 +171,7 @@ async function printSearchHint(): Promise<void> {
   // > The agent waits for the hook, so a slow disk must not hold it up for long.
   setTimeout(() => process.exit(0), 4_000).unref();
   try {
-    let input = '';
-    for await (const text of process.stdin.setEncoding('utf8')) input += text;
+    const input = await hookInput();
     const additionalContext =
       (await searchHint(run, input, { signal: AbortSignal.timeout(3_500), workspace })) ??
       readHint(input, { workspace });
@@ -181,8 +186,7 @@ async function printSearchHint(): Promise<void> {
 
 /** Creates or removes a worktree for Claude Code's WorktreeCreate or WorktreeRemove hook. */
 async function answerWorktreeHook(event: string | undefined): Promise<void> {
-  let input = '';
-  for await (const text of process.stdin.setEncoding('utf8')) input += text;
+  const input = await hookInput();
   // !! Claude Code starts this command in the worktree that it asks to remove. Windows deletes no
   // !! folder in which a program runs.
   if (event === 'remove') process.chdir(homedir());

@@ -1,7 +1,7 @@
 /** Reads an Excel workbook: every sheet as a table, whose columns the first row names. */
 import { InspectParseError } from '../inspect/parse-error.js';
 import { looksLikeHeader } from '../inspect/csv.js';
-import { plural } from '../../code/outline.js';
+import { plural } from '../../tools/words.js';
 import { brief, type Converted } from './converted.js';
 import { named, quoted } from './sqlite.js';
 import {

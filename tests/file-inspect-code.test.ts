@@ -117,6 +117,26 @@ test('short functions leave their space to the long ones that are read with them
   expect(tight.length).toBeGreaterThan(5_000);
 });
 
+test('a class that comes back as a list leaves its space to the long function beside it', async () => {
+  const { write, ask } = inspected();
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, at) => `    // stir slowly, and count to ${at}`);
+  const stove = ['export class Stove {', '  warm() {', ...lines(400), '  }', '}'];
+  const cook = ['export function cook() {', ...lines(450), '}', ''];
+  write('src/oven.ts', [...stove, ...cook].join('\n'));
+  const both = await ask('src/oven.ts', { names: ['Stove', 'cook'] });
+  expect(both).toContain('too long to show, so this lists what it contains.');
+  expect(both).toContain('count to 449');
+  expect(both).not.toContain('is not shown');
+  // > The same holds for several files in one call.
+  write('src/stove.ts', stove.join('\n'));
+  write('src/cook.ts', cook.join('\n'));
+  const files = ['src/stove.ts:Stove', 'src/cook.ts:cook'];
+  const each = await ask(files as never, { maxOutputTokens: 8_000 });
+  expect(each).toContain('too long to show, so this lists what it contains.');
+  expect(each).toContain('count to 449');
+});
+
 test('text whose name tells no language is read by its lines, and takes no parts of code', async () => {
   const { write, ask } = inspected();
   write('notes', 'salt\n'.repeat(9_000));
@@ -506,6 +526,9 @@ test('a search keeps its line numbers and its size in unusual files', async () =
   write('.aws/credentials', 'pan = hot\n');
   expect(await ask('.aws', { match: 'pan' })).not.toContain('hot');
   expect(await ask('.aws', { question: 'Which pan?' })).toContain('Not searched: 1 file');
+  write('.aws/oven.ts', 'export const secretHeat = () => 180;\n');
+  for (const part of [{}, { mode: 'structure', match: 'heat' }])
+    expect(JSON.stringify(await ask('.aws', part))).not.toContain('secretHeat');
 });
 
 test('a question returns the parts of the named files that fit it', async () => {

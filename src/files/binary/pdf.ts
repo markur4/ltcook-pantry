@@ -1,6 +1,6 @@
 /** Reads the text of a PDF file as Markdown, with one section for each page. */
 import { getDocumentProxy } from 'unpdf';
-import { plural } from '../../code/outline.js';
+import { plural } from '../../tools/words.js';
 import { InspectParseError } from '../inspect/parse-error.js';
 import { brief, invalid, plainLine, type Converted } from './converted.js';
 

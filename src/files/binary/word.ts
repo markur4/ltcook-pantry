@@ -1,5 +1,5 @@
 /** Reads a Word document as Markdown: headings, lists, tables, links, notes and comments. */
-import { plural } from '../../code/outline.js';
+import { plural } from '../../tools/words.js';
 import { brief, plainLine, tableText, type Converted } from './converted.js';
 import {
   attribute,

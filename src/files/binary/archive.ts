@@ -2,7 +2,8 @@
 import { gunzipSync } from 'node:zlib';
 import { InspectParseError } from '../inspect/parse-error.js';
 import { holdsSecrets, pathFilter } from '../../code/sources.js';
-import { fitted, plural } from '../../code/outline.js';
+import { fitted } from '../../code/outline.js';
+import { plural } from '../../tools/words.js';
 import { invalid, sizeText } from './converted.js';
 import type { ZipEntry } from './zip.js';
 

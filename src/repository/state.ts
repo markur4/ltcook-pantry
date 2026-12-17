@@ -8,6 +8,7 @@ import { GitHub } from '../git/github.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
 import { within } from '../place/paths.js';
 import { busyAgents, type SessionFolder, sessionFolders } from './agents.js';
+import { plural } from '../tools/words.js';
 
 /** Keeps the text short, because every session pays for it. */
 const most = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
@@ -160,10 +161,10 @@ async function distance(
   const { ahead, behind } = counts;
   const least = newer ? 'at least ' : '';
   if (!ahead && !behind) return `${name} is ${newer ? 'behind' : 'up to date with'} ${toName}.`;
-  if (!ahead) return `${name} is ${least}${count(behind, 'commit')} behind ${toName}.`;
+  if (!ahead) return `${name} is ${least}${plural(behind, 'commit')} behind ${toName}.`;
   if (!behind)
-    return `${name} is ${count(ahead, 'commit')} ahead of ${toName}${newer ? ' and behind it' : ''}.`;
-  return `${name} is ${count(ahead, 'commit')} ahead of ${toName} and ${least}${behind} behind it.`;
+    return `${name} is ${plural(ahead, 'commit')} ahead of ${toName}${newer ? ' and behind it' : ''}.`;
+  return `${name} is ${plural(ahead, 'commit')} ahead of ${toName} and ${least}${behind.toLocaleString('en-US')} behind it.`;
 }
 
 // ===============================================================
@@ -192,7 +193,7 @@ async function worktreeLines(checkout: Checkout, now: Date, here: string): Promi
     'Worktrees, the most recently changed first:',
     ...worktrees.slice(0, most.worktrees).map(({ directory, branch, committed, changed }) => {
       const files = changed?.files
-        ? `, ${count(changed.files, 'uncommitted file')}` +
+        ? `, ${plural(changed.files, 'uncommitted file')}` +
           (changed.newest ? `, last changed ${ago(changed.newest, now)}` : '')
         : '';
       const own = directory === checkout.place.directory ? ` (${here})` : '';
@@ -274,7 +275,6 @@ async function agentLines(
 // == Words
 
 const two = (value: number) => String(value).padStart(2, '0');
-const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? '' : 's'}`;
 const rest = (amount: number, command?: string) =>
   amount > 0 ? [`- ${amount} more${command ? `, see \`${command}\`` : ''}`] : [];
 

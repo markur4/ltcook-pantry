@@ -1,0 +1,84 @@
+/** Reads one file or folder for `file_inspect`, with the reader that its content needs. */
+import { readCode } from '../code/code.js';
+import { BinaryFiles, notUnpacked, overviewOf, textsOf } from './binary-files.js';
+import type { FolderReader } from './code.js';
+import { checkCodeInputs, CODE_TOKENS, isSearch, roomFor, type Input } from './input.js';
+import { estimateCharacters } from './inspect/token-estimation.js';
+import { isArchive, kindOf, placeOf, sourceOf, type Call } from './parts.js';
+import type { Searched } from './search.js';
+import { DiskFile, MEGABYTE, Refusal } from './source.js';
+import type { TextFiles } from './text-files.js';
+
+/** A question ranks every part of a file, which takes longer than reading it. */
+const LARGEST_QUESTIONED = 2 * MEGABYTE;
+
+export class Explorer {
+  constructor(
+    private readonly folders: FolderReader,
+    private readonly texts: TextFiles,
+    private readonly binaries: BinaryFiles,
+  ) {}
+
+  async explore(request: Input, call: Call, share = Infinity): Promise<object | string> {
+    const { signal } = call;
+    const { file, names, around, lines, match, paths } = request;
+    const source = sourceOf(file, call);
+    if (await source.isFolder()) {
+      if (names || around !== undefined || lines)
+        throw new Refusal(
+          `${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`,
+        );
+      checkCodeInputs(request, true);
+      const place = placeOf(file, call.home);
+      const about = { folder: file, match, paths, most: roomFor(request, share) };
+      return match !== undefined && isSearch(request)
+        ? this.folders.search(place, { ...about, match }, signal)
+        : this.folders.read(place, about, signal);
+    }
+    // > No text under this number of characters has more bytes.
+    const size = await source.size();
+    const kind = request.options?.format ? undefined : await kindOf(source);
+    return kind
+      ? this.binaries.explore(source as DiskFile, size, kind, request, signal, share)
+      : this.texts.explore(source, request, signal, share);
+  }
+
+  /** The texts of a file or folder, for a question. */
+  async sourcesOf(
+    file: string,
+    paths: readonly string[] | undefined,
+    call: Call,
+  ): Promise<{ written: Searched[]; others: number } & ({} | { overview: string })> {
+    const source = sourceOf(file, call);
+    if (await source.isFolder()) {
+      const place = placeOf(file, call.home);
+      const found = await this.folders.sources(place, { folder: file, paths }, call.signal);
+      if ('problem' in found) throw new Refusal(found.problem);
+      return found;
+    }
+    const size = await source.size();
+    const kind = await kindOf(source);
+    if (kind && source instanceof DiskFile) {
+      const most = estimateCharacters(CODE_TOKENS);
+      // > `match` makes an archive give its texts. A question is no pattern, so its words are not used here.
+      const asked = isArchive(kind) ? { file, paths: paths && [...paths], match: '' } : { file };
+      const { reply } = await this.binaries.contentOf(source, size, kind, asked, most, call.signal);
+      if ('texts' in reply) {
+        const found = { written: textsOf(file, reply.texts), others: 0 };
+        if (reply.others === 0) return found;
+        return { ...found, overview: `${file}: ${notUnpacked(reply.others)}` };
+      }
+      if ('answer' in reply)
+        return { written: [], others: 0, overview: `${file}: ${reply.answer}` };
+      if ('member' in reply)
+        throw new Refusal(`${file} is one packed file. Open it without a question.`);
+      const { format, text } = reply.converted;
+      if (format === 'markdown') return { written: [{ file, text, isDocument: true }], others: 0 };
+      // > A question to a table starts with what the table holds.
+      return { written: [], others: 0, overview: overviewOf(file, reply.converted, most) };
+    }
+    const { bytes } = await source.read(LARGEST_QUESTIONED);
+    const text = new TextDecoder().decode(bytes);
+    return { written: [{ file, text, code: readCode(file, text) }], others: 0 };
+  }
+}

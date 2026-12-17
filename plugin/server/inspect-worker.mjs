@@ -14182,6 +14182,12 @@ function inspectResponseBudget({ budgetBytes, budgetCharacters }, reserve = 0) {
   };
 }
 
+// src/tools/words.ts
+var plural = (count, noun) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+
+// src/files/inspect/limits.ts
+var READ_LINES = ", or read its lines with Read";
+
 // src/files/inspect/engine.ts
 var MAX_QUERY_OPERATIONS = 200000000;
 var MAX_HINT_OPERATIONS = 1e6;
@@ -14289,7 +14295,6 @@ function walk(node, path, steps, position, work, filters, match, key) {
     }
   }
 }
-var count = (many, what) => `${many.toLocaleString("en-US")} ${what}${many === 1 ? "" : "s"}`;
 function condition({ steps, comparison, literal }) {
   const field = steps.map((step) => step.kind === "member" ? step.key : `[${step.index}]`);
   const value = literal.kind === "null" ? "null" : literal.kind === "string" || literal.kind === "written" ? JSON.stringify(literal.value) : String(literal.value);
@@ -14320,11 +14325,11 @@ function explainMissing(root, steps, filters) {
 }
 function describe(node) {
   if (node.kind === "array")
-    return `a list of ${count(node.items.length, "item")}`;
+    return `a list of ${plural(node.items.length, "item")}`;
   if (node.kind === "null")
     return "null";
   if (node.kind === "string")
-    return node.value.length <= SHORT_TEXT ? `the text ${JSON.stringify(node.value)}` : `a text of ${count(node.value.length, "character")}`;
+    return node.value.length <= SHORT_TEXT ? `the text ${JSON.stringify(node.value)}` : `a text of ${plural(node.value.length, "character")}`;
   if (node.kind !== "object")
     return `the ${node.kind} ${node.value}`;
   const keys = [];
@@ -14337,7 +14342,7 @@ function describe(node) {
   }
   const more = keys.length < node.entries.length ? " and more" : "";
   const list = keys.length ? `: ${keys.join(", ")}${more}` : "";
-  return `an object with ${count(node.entries.length, "key")}${list}`;
+  return `an object with ${plural(node.entries.length, "key")}${list}`;
 }
 function exactEntry(match, budget) {
   let remaining = budget;
@@ -14928,7 +14933,7 @@ function inspectDocuments(documents, options, notes = []) {
     result.outputOmitted = true;
     const diagnostic = {
       code: pathFits ? "result-budget" : "path-limit",
-      message: !pathFits ? "A selected path exceeds the selector limits." : longText !== undefined ? "The text exceeds the response limit. Raise maxOutputTokens, or read its lines with Read." : mode === "select" ? "A selected node exceeds the response limit. Name the fields to return." : mode === "find" ? "A found node exceeds the response limit. Search for a narrower text." : "A selected node exceeds the response limit. Narrow the path, or give mode structure with it for an overview.",
+      message: !pathFits ? "A selected path exceeds the selector limits." : longText !== undefined ? `The text exceeds the response limit. Raise maxOutputTokens${READ_LINES}.` : mode === "select" ? "A selected node exceeds the response limit. Name the fields to return." : mode === "find" ? "A found node exceeds the response limit. Search for a narrower text." : "A selected node exceeds the response limit. Narrow the path, or give mode structure with it for an overview.",
       ...pathFits ? { path } : {},
       ...match.document !== undefined ? { document: match.document } : {},
       ...longText !== undefined ? { length: longText.length, span: node.span } : {}

@@ -142,6 +142,7 @@ plugin/                      What a harness installs
 src/
 ├── tools/
 │   ├── tool.ts              Harness-neutral shape of a tool
+│   ├── words.ts             Words that several tools write in the same way
 │   └── once.ts              What the hooks share that add one line once in a session
 ├── place/
 │   ├── run.ts               Runs programs here or inside WSL, with the user's PATH
@@ -175,7 +176,15 @@ src/
 │   ├── list.ts              Reads the recipes and package scripts, and writes the list
 │   └── scripts.ts           Finds scripts in folders, and the commands of a Python project
 ├── files/
-│   ├── tool.ts              The `file_inspect` tool: reads the file and starts the parser
+│   ├── tool.ts              The `file_inspect` tool: its description, and which reader answers
+│   ├── input.ts             Its inputs, which of them go together, and how much room an answer gets
+│   ├── parts.ts             Reads what an entry of `file` names, such as `src/order.ts:save`
+│   ├── queue.ts             Lets a few calls read at once, and one large file at a time
+│   ├── explorer.ts          Reads one file or folder with the reader that it needs
+│   ├── text-files.ts        Text, code and data, through the parser or without it
+│   ├── binary-files.ts      Binary files, and what they became for the next question
+│   ├── several-files.ts     Several files in one answer, and the answer to a question
+│   ├── git-view.ts          What changed in Git, beside other files
 │   ├── code.ts              Its answers about source files and folders
 │   ├── search.ts            Its search and its answers to a question
 │   ├── source.ts            A file as the tool reads it, from the disk, a commit or an archive

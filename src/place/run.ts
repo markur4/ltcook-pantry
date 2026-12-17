@@ -282,7 +282,10 @@ export function createRun(
 export function hostPath(place: Place, ...parts: string[]): string {
   if (!place.distro) return path.join(place.directory, ...parts);
   const folders = [place.directory, ...parts].flatMap((part) => part.split('/')).filter(Boolean);
-  return windowsDrive(`/${folders.join('/')}`) ?? ['\\\\wsl$', place.distro, ...folders].join('\\');
+  return (
+    windowsDrive(`/${folders.join('/')}`) ??
+    ['\\\\wsl.localhost', place.distro, ...folders].join('\\')
+  );
 }
 
 /**

@@ -3,6 +3,22 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { totalmem } from 'node:os';
+import { MEGABYTE } from './source.js';
+
+/** A packaged program and what runs it. `seconds` shortens its time, for tests. */
+export interface Program {
+  node: string;
+  worker: string | undefined;
+  seconds?: number;
+}
+
+/** What the parser process may use. A large file gets more, and only one is read at a time. */
+export const SMALL = { megabytes: 1_024, seconds: 10 };
+export const LARGE = {
+  megabytes: Math.min(6_144, Math.floor(totalmem() / MEGABYTE / 2)),
+  seconds: 60,
+};
 
 /** The programs lie next to the packaged server. Tests run the same files from the source tree. */
 export function packagedProgram(name: string): string | undefined {

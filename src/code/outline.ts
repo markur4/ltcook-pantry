@@ -1,5 +1,6 @@
 /** Shows code in short: the declarations of a file or a folder, or one of them with its lines. */
 import { blockAt, oneLine, type Block, type Code } from './code.js';
+import { plural } from '../tools/words.js';
 import { isTest } from './sources.js';
 
 /** A value of fewer lines is no landmark in an outline. */
@@ -11,10 +12,33 @@ export interface CodeFile {
   code: Code;
 }
 
-export const plural = (count: number, noun: string) =>
-  `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
 export const spanOf = ({ start, end }: { start: number; end: number }) =>
   start === end ? `${start}` : `${start}-${end}`;
+
+/** The room for one of several texts. */
+export interface Share {
+  /** Which of the texts it is. */
+  at: number;
+  room: number;
+  /** The length of the text. Whoever makes it shorter writes the new length here. */
+  used: number;
+}
+
+/**
+ * Shares the room among texts of these lengths, the shortest first. What one leaves over goes to the
+ * longer ones, so that a short function beside a long one does not cost the reader another call.
+ */
+export function* shareRoom(lengths: readonly number[], room: number): Generator<Share, void> {
+  let left = room;
+  const shortestFirst = lengths.map((_, at) => at).sort((a, b) => lengths[a]! - lengths[b]!);
+  for (const [turn, at] of shortestFirst.entries()) {
+    const share = { at, room: Math.floor(left / (lengths.length - turn)), used: lengths[at]! };
+    yield share;
+    // > A long class can come back as a short list, so only now is it known what is left.
+    left -= share.used;
+  }
+}
+
 export const linesIn = (text: string) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
 
 /** The blocks that a name means: `save`, `Order.save`, or the name of a test. */

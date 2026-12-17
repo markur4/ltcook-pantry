@@ -1,5 +1,6 @@
 /** Finds what a name means to Git where no file has it: a comparison of two states, or a file in a commit. */
 import { readGit } from '../git/read.js';
+import { plural } from '../tools/words.js';
 import { checkoutRoot } from '../place/root.js';
 import {
   excerpt,
@@ -216,7 +217,7 @@ export class GitReader {
     const behind = Number(await this.git(['rev-list', '--count', start.id, `^${end.id}`]));
     const note =
       behind > 0
-        ? `${from} has ${behind} commit${behind === 1 ? '' : 's'} that ${to} lacks, and they count here as if ${to} had undone them. "${from}...${to}" leaves them out.`
+        ? `${from} has ${plural(behind, 'commit')} that ${to} lacks, and they count here as if ${to} had undone them. "${from}...${to}" leaves them out.`
         : undefined;
     const about = `what differs from ${from} to ${to}`;
     return { name, from: start.id, to: end.id, about, commits, ...(note ? { note } : {}) };

@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { readCode, type Block } from '../code/code.js';
 import {
+  shareRoom,
   aroundLine,
   blocksNamed,
   blockText,
@@ -10,11 +11,11 @@ import {
   linesIn,
   numbered,
   outlineOf,
-  plural,
   spanOf,
   treeOf,
   type CodeFile,
 } from '../code/outline.js';
+import { plural } from '../tools/words.js';
 import {
   CodeReader,
   holdsSecrets,
@@ -22,6 +23,7 @@ import {
   pathFilter,
   readSources,
   type Problem,
+  type Source,
 } from '../code/sources.js';
 import { readGit } from '../git/read.js';
 import type { Place, Run } from '../place/run.js';
@@ -57,20 +59,16 @@ export function aboutCode(file: string, text: string, part: Part, most: number):
   return shared(parts, most).join('\n\n');
 }
 
-/**
- * Each part with a share of the space. A part that needs less than its share leaves the rest to the
- * longer ones, so that a short function beside a long one does not cost the reader another call.
- */
+/** Each part whole, or as much of it as its share of the space holds. */
 function shared(parts: readonly ((room: number) => string)[], most: number): string[] {
-  const whole = parts.map((part) => part(Infinity));
-  const texts = [...whole];
-  let left = most;
-  const byLength = whole.map((_, at) => at).sort((a, b) => whole[a]!.length - whole[b]!.length);
-  byLength.forEach((at, done) => {
-    const room = Math.floor(left / (byLength.length - done));
-    if (whole[at]!.length + 2 > room) texts[at] = parts[at]!(room);
-    left -= texts[at]!.length + 2;
-  });
+  const texts = parts.map((part) => part(Infinity));
+  const lengthOf = (text: string) => text.length + 2; // < With the empty line behind it.
+  for (const share of shareRoom(texts.map(lengthOf), most)) {
+    const { at, room, used } = share;
+    if (used <= room) continue;
+    texts[at] = parts[at]!(room);
+    share.used = lengthOf(texts[at]!);
+  }
   return texts;
 }
 
@@ -182,28 +180,36 @@ export class FolderReader {
     return [...new Set(known!.stdout.split('\0'))].filter((file) => file && !gone.has(file));
   }
 
+  /** The text files of a folder, and which of them a person wrote and may be read. */
+  private async textsIn(place: Place, paths: readonly string[] | undefined, signal: AbortSignal) {
+    const sources = await readSources(this.run, place, signal, { loose: true });
+    if ('problem' in sources) return sources;
+    const allows = pathFilter(paths);
+    const wanted = sources.filter(({ file }) => allows(file));
+    // !! Git names the files from this folder on, so `credentials` in `.aws` is known only by the whole path.
+    const isOpen = (file: string) =>
+      !holdsSecrets(`${place.directory.replaceAll('\\', '/')}/${file}`);
+    const open = wanted.filter((source) => isWritten(source) && isOpen(source.file));
+    const key = `${place.distro ?? ''}\0${place.directory}`;
+    return { wanted, open, allows, codeOf: (source: Source) => this.reader.read(key, source) };
+  }
+
   /** The files that a person wrote, with how many others there are. */
   async sources(
     place: Place,
     { folder, paths }: { folder: string; paths?: readonly string[] | undefined },
     signal: AbortSignal,
   ): Promise<{ written: Searched[]; others: number } | Problem> {
-    const sources = await readSources(this.run, place, signal, { loose: true });
-    if ('problem' in sources) return sources;
-    const key = `${place.distro ?? ''}\0${place.directory}`;
-    const allows = pathFilter(paths);
-    const wanted = sources.filter(({ file }) => allows(file));
+    const texts = await this.textsIn(place, paths, signal);
+    if ('problem' in texts) return texts;
+    const { wanted, open, codeOf } = texts;
     const named = folder.replaceAll('\\', '/');
     // > `join` makes one slash of the two that start the name of a Windows share.
     const share = /^\/\/[^/]/.test(named) ? '/' : '';
-    // !! Git names the files from this folder on, so `credentials` in `.aws` is known only by the whole path.
-    const isOpen = (file: string) =>
-      !holdsSecrets(`${place.directory.replaceAll('\\', '/')}/${file}`);
-    const open = wanted.filter((source) => isWritten(source) && isOpen(source.file));
     const written = open.map((source) => ({
       file: share + path.posix.join(named, source.file),
       text: source.text,
-      code: this.reader.read(key, source),
+      code: codeOf(source),
     }));
     return { written, others: wanted.length - written.length };
   }
@@ -235,20 +241,18 @@ export class FolderReader {
     },
     signal: AbortSignal,
   ): Promise<string> {
-    const [sources, listed] = await Promise.all([
-      readSources(this.run, place, signal, { loose: true }),
+    const [texts, listed] = await Promise.all([
+      this.textsIn(place, paths, signal),
       match === undefined ? this.namesIn(place, signal) : undefined,
     ]);
-    if ('problem' in sources) return sources.problem;
-    const key = `${place.distro ?? ''}\0${place.directory}`;
-    const allows = pathFilter(paths);
-    const wanted = sources.filter((source) => allows(source.file));
-    const files = wanted.filter(isWritten).flatMap((source): CodeFile[] => {
-      const code = this.reader.read(key, source);
+    if ('problem' in texts) return texts.problem;
+    const { wanted, open, allows, codeOf } = texts;
+    const files = open.flatMap((source): CodeFile[] => {
+      const code = codeOf(source);
       return code ? [{ ...source, code }] : [];
     });
     if (files.length === 0)
-      return `${folder} has ${plural(wanted.length, 'text file')}${paths ? ' in these paths' : ''}, and none holds code${wanted.every(isWritten) ? '' : ' that a person wrote'}. List them with Glob.`;
+      return `${folder} has ${plural(wanted.length, 'text file')}${paths ? ' in these paths' : ''}, and none holds code${open.length === wanted.length ? '' : ' that a person wrote and that holds no secrets'}. List them with Glob.`;
     if (match === undefined) {
       const code = new Set(files.map(({ file }) => file));
       const others = listed?.filter((file) => !code.has(file) && allows(file));
