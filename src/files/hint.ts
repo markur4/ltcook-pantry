@@ -2,7 +2,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { locate } from '../place/run.js';
+import { hostPath, locate } from '../place/run.js';
 import { event, hasCalled, setMark } from '../tools/once.js';
 import { whatRan, type Ran } from '../tools/ran.js';
 import { withAlternatives } from './search.js';
@@ -103,7 +103,8 @@ function filesOf(commands: Ran[], cwd: string): { file: string; part: string }[]
       if (text === pattern || text.startsWith('-') || (isQuoted && !/[./]/.test(text))) continue;
       const file = text.startsWith('/') ? text : path.posix.join(folder, text);
       const isLinesOfData = part.startsWith(':') && DATA.test(file);
-      if (isFile(path.resolve(cwd, file))) found.push({ file, part: isLinesOfData ? '' : part });
+      if (isFile(hostPath(locate(path.resolve(cwd, file)))))
+        found.push({ file, part: isLinesOfData ? '' : part });
     }
   }
   return found;

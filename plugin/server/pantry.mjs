@@ -34938,34 +34938,54 @@ import { readFileSync as readFileSync2, statSync } from "node:fs";
 import path3 from "node:path";
 var HERE_TEXT = /<<-?\s*['"\\]?\w/;
 var SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
-var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*wsl(?:\.exe)?(?=\s)/g;
-var OPTION = /\s+(?:(-d|--distribution|-u|--user|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
+var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*(?:[\w:.\\/-]*[\\/])?wsl(?:\.exe)?(?=\s)/g;
+var OPTION = /\s+(?:(-d|--distribution|-u|--user|--shell-type|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
 var ONE_COMMAND = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\n;|&'"\\]|&(?!&))*/y;
+var MOST_CALLS = 20;
 var LONGEST_SCRIPT = 64 * 1024;
 function whatRan(command, cwd, platform = process.platform) {
   const text = withVariables(command);
   const calls = platform === "win32" ? callsOfWsl(text) : [];
   if (calls.length === 0)
-    return { cwd, commands: commandsOf(text) };
+    return { cwd, commands: commandsOf(text, "") };
   const home = locate(cwd, undefined, platform).distro;
   const distro = calls[0].distro ?? home;
   if (!distro)
     return { cwd, commands: [] };
-  const [, drive, below = ""] = /^([a-z]):[\\/]*(.*)$/i.exec(cwd) ?? [];
-  const start = drive ? `/mnt/${drive.toLowerCase()}/${below.replaceAll("\\", "/")}` : "";
   return {
     cwd: home === distro ? cwd : `\\\\wsl.localhost\\${distro}\\`,
-    commands: calls.filter((call) => (call.distro ?? home) === distro).flatMap((call) => commandsOf(call.command, call.folder ?? start))
+    commands: calls.filter((call) => (call.distro ?? home) === distro).flatMap((call) => commandsOf(call.command, call.folder ?? startOf(call.before, cwd, distro)))
   };
+}
+function startOf(before, cwd, distro) {
+  const folder = commandsOf(`${before}
+:`, "").at(-1).folder;
+  if (folder === undefined)
+    return;
+  const isAbsolute = /^(?:\/|[a-z]:)/i.test(folder);
+  const whole = (isAbsolute ? folder : [cwd, folder].filter(Boolean).join("/")).replaceAll("\\", "/");
+  const [, drive, below = ""] = /^\/?([a-z])(?::\/*|\/|$)(.*)$/i.exec(whole) ?? [];
+  if (drive)
+    return path3.posix.join(`/mnt/${drive.toLowerCase()}`, below);
+  const share = locate(whole.replace(/^\/{1,2}(?=wsl[.$])/i, "//"), undefined, "win32");
+  if (share.distro !== distro)
+    return;
+  return isAbsolute ? share.directory : folder;
 }
 function callsOfWsl(text) {
   const calls = [];
+  const written = hereTexts(text);
   let end = 0;
   for (const found of text.matchAll(WSL)) {
+    if (calls.length === MOST_CALLS)
+      break;
     if (found.index < end)
       continue;
+    if (written.some(({ from, to }) => found.index >= from && found.index < to))
+      continue;
     end = found.index + found[0].length;
-    const call = { command: "" };
+    const before = written.filter(({ to }) => to <= found.index).reduceRight((rest, { start, to }) => rest.slice(0, start) + rest.slice(to), text.slice(0, found.index));
+    const call = { command: "", before };
     for (;; ) {
       OPTION.lastIndex = end;
       const [all, name = "", double, single, plain, isLast] = OPTION.exec(text) ?? [];
@@ -35018,6 +35038,9 @@ var hereTexts = (text) => [
 ].map((found) => ({
   line: `${found[1]} ${found[4]}`,
   start: found.index + found[1].length,
+  from: found.index + found[0].indexOf(`
+`),
+  to: found.index + found[0].length,
   body: found[5]
 }));
 function withVariables(command) {
@@ -35026,19 +35049,17 @@ function withVariables(command) {
     text = text.replace(new RegExp(`\\$(?:${name}\\b|\\{${name}\\})`, "g"), () => folder);
   return text;
 }
-function commandsOf(command, start = "") {
+function commandsOf(command, start) {
   const [text = ""] = command.replace(/^\s*#.*$/gm, "").split(HERE_TEXT);
   const found = [];
   const after = (folder, to) => {
     if (/^[~-]|[$`]/.test(to))
       return;
-    if (to.startsWith("/"))
+    if (/^(?:\/|[a-z]:[\\/])/i.test(to))
       return to;
     return folder === undefined ? undefined : path3.posix.join(folder, to);
   };
-  let folder = after("", start);
-  if (start === "")
-    folder = "";
+  let folder = start === "" ? "" : after("", start ?? "~");
   for (const words of commandsIn(text)) {
     if (words[0]?.text === "cd")
       folder = after(folder, words[1]?.text ?? "~");
@@ -43498,7 +43519,7 @@ function filesOf2(commands, cwd) {
         continue;
       const file = text.startsWith("/") ? text : path5.posix.join(folder, text);
       const isLinesOfData = part.startsWith(":") && DATA.test(file);
-      if (isFile(path5.resolve(cwd, file)))
+      if (isFile(hostPath(locate(path5.resolve(cwd, file)))))
         found.push({ file, part: isLinesOfData ? "" : part });
     }
   }
@@ -46769,7 +46790,7 @@ async function sizeOf3(file, where) {
     throw new Refusal2(`${file} is not a file.`);
   return found.size;
 }
-async function startOf(where) {
+async function startOf2(where) {
   const handle = await open2(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(200), 0, 200, 0);
@@ -46902,7 +46923,7 @@ function createFileInspectTool({
     }
     const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
     const bytes = await sizeOf3(file, where);
-    const start = named || path9.extname(file) ? "" : await startOf(where);
+    const start = named || path9.extname(file) ? "" : await startOf2(where);
     const isCode = !named && Boolean(languageOf(file, start));
     const format = named ?? formatOf(file);
     const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;

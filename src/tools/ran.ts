@@ -23,18 +23,21 @@ const HERE_TEXT = /<<-?\s*['"\\]?\w/;
 const SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
 /** Where a shell starts `wsl`. In `grep wsl menu.md` it is only a word. */
 const WSL =
-  /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*wsl(?:\.exe)?(?=\s)/g;
+  /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*(?:[\w:.\\/-]*[\\/])?wsl(?:\.exe)?(?=\s)/g;
 /** An option of `wsl` itself. What follows `--`, `-e` or `--exec` belongs to the command inside. */
 const OPTION =
-  /\s+(?:(-d|--distribution|-u|--user|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
+  /\s+(?:(-d|--distribution|-u|--user|--shell-type|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
 /** One command up to its end, which a quoted `;` or line break is not. */
 const ONE_COMMAND = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\n;|&'"\\]|&(?!&))*/y;
+/** More calls of `wsl` in one command would take time and hardly tell more. */
+const MOST_CALLS = 20;
 /** A longer script is hardly a search. */
 const LONGEST_SCRIPT = 64 * 1024;
 
 /**
  * The commands of a shell call in their order. From Windows, agents reach a repository inside WSL
- * with `wsl`, so there the commands are those that run inside.
+ * with `wsl`, so there the commands are those that run inside. What runs on Windows beside them, or in a
+ * second distribution, is left out.
  * @param cwd The folder of the shell.
  * @returns The folder from which the folders of the commands are seen, and the commands.
  */
@@ -45,19 +48,38 @@ export function whatRan(
 ): { cwd: string; commands: Ran[] } {
   const text = withVariables(command);
   const calls = platform === 'win32' ? callsOfWsl(text) : [];
-  if (calls.length === 0) return { cwd, commands: commandsOf(text) };
+  if (calls.length === 0) return { cwd, commands: commandsOf(text, '') };
   const home = locate(cwd, undefined, platform).distro;
   const distro = calls[0]!.distro ?? home;
   if (!distro) return { cwd, commands: [] };
-  // > `wsl` starts in the folder of the shell, and it finds a drive of Windows below `/mnt`.
-  const [, drive, below = ''] = /^([a-z]):[\\/]*(.*)$/i.exec(cwd) ?? [];
-  const start = drive ? `/mnt/${drive.toLowerCase()}/${below.replaceAll('\\', '/')}` : '';
   return {
     cwd: home === distro ? cwd : `\\\\wsl.localhost\\${distro}\\`,
     commands: calls
       .filter((call) => (call.distro ?? home) === distro)
-      .flatMap((call) => commandsOf(call.command, call.folder ?? start)),
+      .flatMap((call) =>
+        commandsOf(call.command, call.folder ?? startOf(call.before, cwd, distro)),
+      ),
   };
+}
+
+/**
+ * The folder in which `wsl` starts: that of the shell, also after a `cd` there. It finds a drive of
+ * Windows below `/mnt`. An empty answer means the folder of the session, and none means unknown.
+ */
+function startOf(before: string, cwd: string, distro: string): string | undefined {
+  const folder = commandsOf(`${before}\n:`, '').at(-1)!.folder;
+  if (folder === undefined) return undefined;
+  const isAbsolute = /^(?:\/|[a-z]:)/i.test(folder);
+  const whole = (isAbsolute ? folder : [cwd, folder].filter(Boolean).join('/')).replaceAll(
+    '\\',
+    '/',
+  );
+  const [, drive, below = ''] = /^\/?([a-z])(?::\/*|\/|$)(.*)$/i.exec(whole) ?? [];
+  if (drive) return path.posix.join(`/mnt/${drive.toLowerCase()}`, below);
+  // > Git Bash joins the two slashes of a share when they stand in a longer path.
+  const share = locate(whole.replace(/^\/{1,2}(?=wsl[.$])/i, '//'), undefined, 'win32');
+  if (share.distro !== distro) return undefined;
+  return isAbsolute ? share.directory : folder;
 }
 
 interface WslCall {
@@ -65,16 +87,27 @@ interface WslCall {
   command: string;
   distro?: string;
   folder?: string;
+  /** What the shell on Windows ran before it, without the texts after `<<`. */
+  before: string;
 }
 
 function callsOfWsl(text: string): WslCall[] {
   const calls: WslCall[] = [];
+  const written = hereTexts(text);
   let end = 0;
   for (const found of text.matchAll(WSL)) {
     // > A `wsl` in the text that an earlier one runs belongs to that text.
+    if (calls.length === MOST_CALLS) break;
     if (found.index < end) continue;
+    if (written.some(({ from, to }) => found.index >= from && found.index < to)) continue;
     end = found.index + found[0].length;
-    const call: WslCall = { command: '' };
+    const before = written
+      .filter(({ to }) => to <= found.index)
+      .reduceRight(
+        (rest, { start, to }) => rest.slice(0, start) + rest.slice(to),
+        text.slice(0, found.index),
+      );
+    const call: WslCall = { command: '', before };
     for (;;) {
       OPTION.lastIndex = end;
       const [all, name = '', double, single, plain, isLast] = OPTION.exec(text) ?? [];
@@ -130,6 +163,8 @@ const hereTexts = (text: string) =>
   ].map((found) => ({
     line: `${found[1]} ${found[4]}`,
     start: found.index + found[1]!.length,
+    from: found.index + found[0].indexOf('\n'),
+    to: found.index + found[0].length,
     body: found[5]!,
   }));
 
@@ -141,16 +176,16 @@ function withVariables(command: string): string {
   return text;
 }
 
-function commandsOf(command: string, start = ''): Ran[] {
+/** @param start The folder of the first command, or `undefined` when it is not known. */
+function commandsOf(command: string, start: string | undefined): Ran[] {
   const [text = ''] = command.replace(/^\s*#.*$/gm, '').split(HERE_TEXT);
   const found: Ran[] = [];
   const after = (folder: string | undefined, to: string) => {
     if (/^[~-]|[$`]/.test(to)) return undefined;
-    if (to.startsWith('/')) return to;
+    if (/^(?:\/|[a-z]:[\\/])/i.test(to)) return to;
     return folder === undefined ? undefined : path.posix.join(folder, to);
   };
-  let folder = after('', start);
-  if (start === '') folder = '';
+  let folder = start === '' ? '' : after('', start ?? '~');
   for (const words of commandsIn(text)) {
     if (words[0]?.text === 'cd') folder = after(folder, words[1]?.text ?? '~');
     else found.push({ words, folder });

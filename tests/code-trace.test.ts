@@ -1325,6 +1325,22 @@ test('from Windows, the commands are those that run inside WSL', () => {
   // > The `-d` of another program names no distribution.
   expect(ran('wsl -- du -d 1 .')[0]).toBe(home);
   expect(ran('wsl -- ls\nwsl --cd /srv -- ls')).toEqual([home, ['', 'ls'], ['/srv', 'ls']]);
+  // > The shell on Windows changes the folder too.
+  for (const [before, folder] of [
+    ['cd "C:/Users/cook/menu" &&', '/mnt/c/Users/cook/menu'],
+    ['cd /d/menu;', '/mnt/d/menu'],
+    ["cd '//wsl.localhost/fedora/srv/menu' &&", '/srv/menu'],
+    ['cd src &&', 'src'],
+    ["cat > note.md <<'E'\ncd /c/gone\nE\ncd src\n", 'src'],
+    ['cd ~ &&', undefined],
+    ["cd '//wsl.localhost/debian/srv' &&", undefined],
+  ])
+    expect(ran(`${before} wsl -d fedora -- ls`)).toEqual([home, [folder, 'ls']]);
+  expect(ran('cd menu && wsl -d fedora -- ls', 'C:\\srv')[1]).toEqual(['/mnt/c/srv/menu', 'ls']);
+  expect(ran('/c/Windows/System32/wsl.exe --shell-type login -- ls')[1]).toEqual(['', 'ls']);
+  // > Here nothing runs inside WSL, because the command only writes the text.
+  const written = "cat > run.sh <<'E'\nwsl -d fedora -- rg saveOrder src\nE";
+  expect(ran(written)).toEqual([home, ['', 'cat', '>', 'run.sh']]);
   for (const folder of ['~/menu', '$(pwd)/menu', '$HOME'])
     expect(ran(`wsl -- zsh -c 'cd ${folder} && rg saveOrder src'`)[1]![0]).toBeUndefined();
   expect(ran('grep wsl a.ts')).toEqual([home, ['', 'grep', 'wsl', 'a.ts']]);
