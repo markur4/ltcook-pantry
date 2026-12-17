@@ -29969,7 +29969,8 @@ var package_default = {
     ]
   },
   patchedDependencies: {
-    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch"
+    "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch",
+    "turndown@7.2.5": "patches/turndown@7.2.5.patch"
   }
 };
 

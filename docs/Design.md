@@ -1141,14 +1141,18 @@ place in the pantry are in the
   table row and code block is compared on its own. It counts as dropped when one run of five
   words is missing. A block with fewer than five words counts as dropped when the text has no
   such line, or when a block beside it is dropped. So a state such as "Operational" stays with
-  its name.
+  its name. Short buttons that repeat, such as "Copy", do not count.
 - **Why 90 % for links:** of the saved pages, 65 stayed above the limit of 75 %. In them, blocks
   above 97 % were menus. Between 50 and 90 % stood the signatures of functions, the names of
-  authors and a paragraph of the BBC. Hardly any block lay between 90 and 97 %.
-- **Why long runs of spaces are shortened:** Turndown, which writes the Markdown, needs time
-  that grows with their square. In version 0.38.2, a page with 400,000 of them took longer than
-  15 seconds. At most 200 in a row stay now, also across line breaks, comments and elements, and
-  such a page takes less than one second.
+  authors and a paragraph of the BBC. Hardly any block lay between 90 and 97 %. Two exceptions
+  keep the name of a state: a table row with words outside its links, and a link of fewer than
+  five words directly before a short line.
+- **Why Turndown has a patch:** Turndown writes the Markdown, and its search for spaces at the
+  end took time that grew with the square of the longest run. In version 0.38.2, a page with
+  400,000 spaces took longer than 15 seconds. `patches/turndown@7.2.5.patch` replaces that one
+  search with `trimEnd()`, which gives the same result. Shortening the runs before Turndown was
+  tried first. The review found a way around it three times, for example with a hidden element
+  between the spaces.
 - **Why 2,000 letters and 1.5 times:** the news of the WHO come from a script, and the page had
   1,647 letters without them. Of eight short pages, four got text from a script, and the browser
   returned 1.8 to 3.4 times as many letters. The other four were complete, and it returned at
@@ -1165,9 +1169,9 @@ place in the pantry are in the
 - **Measured with the finished tool:** 114 public pages, read by 0.36.0 and by the changed
   version. 40 of them were chosen after the limits. Of the 105 pages with text, 31 came back
   whole or from the browser, and 46 more got the part that the reader had dropped. None returned
-  less. Those 46 grew by 2.8 % in the median and by 23 % at most. The manual of `git rebase`
-  grew from 12,870 to 44,669 letters. The browser was asked about 15 more pages. Four of them
-  were complete and took 2 to 9 seconds longer. The median time of a page rose from 0.43 to 0.64
+  less. Those 46 grew by 3 % in the median and by 23 % at most. The manual of `git rebase` grew
+  from 12,870 to 44,669 letters. The browser was asked about 16 more pages. Four of them were
+  complete and took 2 to 8 seconds longer. The median time of a page rose from 0.44 to 0.61
   seconds in the first 74 pages. Stack Overflow is not counted, because it refuses the browser
   only now and then.
 - **Rejected:** Defuddle, the second reader of the package, for pages that lost text. It kept
@@ -1177,7 +1181,8 @@ place in the pantry are in the
   tokens: half of the pages that came back whole became more than four times as long. The part
   at the end often holds only an advert, a survey or the name of the author. An image that the
   reader dropped is not named, and neither is a sentence that differs from a kept one only in a
-  sign, such as a minus. A script that adds a part to a long page stays unnoticed. Then `mode:
+  sign, such as a minus. A state outside a table can lose its name when that is a link of five
+  or more words. A script that adds a part to a long page stays unnoticed. Then `mode:
   "rendered"` helps. A page nested tens of thousands of levels deep comes back as before,
   without the comparison. A crafted page of 5 MB takes up to 15 seconds, twice as long as in
   0.36.0.

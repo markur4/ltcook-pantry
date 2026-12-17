@@ -13,10 +13,10 @@ index d05075b9da9955b5df951d90f55ed935d6ced44d..713b9d97f5e5da9d8c84350ab93603ed
  	} catch (err) {
  		if (signal?.aborted || isAbortException(err)) activityMonitor.logComplete(activityId, 0);
 diff --git a/extract.ts b/extract.ts
-index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1782377f8 100644
+index c958782dd414f0eb4176e27587ba9b14f389da74..9c07f97406a91f878e149eee1279301991cb62d7 100644
 --- a/extract.ts
 +++ b/extract.ts
-@@ -344,6 +344,203 @@ function getTurndown(): Promise<TurndownService> {
+@@ -344,6 +344,217 @@ function getTurndown(): Promise<TurndownService> {
  
  const fetchLimit = pLimit(CONCURRENT_LIMIT);
  
@@ -60,6 +60,16 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +	words: string[];
 +	letters: number;
 +	lettersInLinks: number;
++	isRow: boolean;
++	inButton: boolean;
++}
++
++/** ltcook-pantry: what a text stands in. A unit is a code block or a short table row. */
++interface Place {
++	link?: boolean;
++	button?: boolean;
++	row?: boolean;
++	unit?: "code" | "row";
 +}
 +
 +/** ltcook-pantry: words and pictographs, because a state can be a sign such as a check mark. */
@@ -71,7 +81,9 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +function linesOf(markdown: string): string[][] {
 +	return markdown.replace(/\]\([^)]{0,2000}\)/g, "]").split("\n").map((line) => wordsOf(line
 +		.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "")
-+		.replace(/\\(?=[\p{P}\p{S}])|[*`]+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")));
++		// > An escaped sign is part of the text, and stands between two words.
++		.replace(/\\[\p{P}\p{S}]/gu, " ")
++		.replace(/[*`]+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")));
 +}
 +
 +/**
@@ -89,32 +101,39 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +	let nodes: Text[] = [];
 +	let parts: string[] = [];
 +	let linked: string[] = [];
-+	const finish = () => {
++	const finish = ({ unit, button = false }: Place) => {
 +		const words = wordsOf(parts.join(""));
-+		if (nodes.length > 0) blocks.push({ nodes, words, letters: words.join("").length, lettersInLinks: wordsOf(linked.join("")).join("").length });
++		if (nodes.length > 0) blocks.push({ nodes, words, letters: words.join("").length, lettersInLinks: wordsOf(linked.join("")).join("").length, isRow: unit === "row", inButton: button });
 +		[nodes, parts, linked] = [[], [], []];
 +	};
-+	const read = (parent: Element, inLink: boolean, inUnit: boolean, inRow: boolean) => {
++	const read = (parent: Element, place: Place) => {
 +		for (const child of parent.childNodes as unknown as Iterable<Element & Text>) {
 +			if (child.nodeType === 3) {
 +				nodes.push(child);
++				// > A button to copy code stands inside of it, and the reader removes buttons.
++				if (place.unit === "code" && place.button) continue;
 +				parts.push(child.data);
-+				if (inLink) linked.push(child.data);
++				if (place.link) linked.push(child.data);
 +			} else if (child.nodeType === 1) {
 +				const tag = child.tagName.toUpperCase();
-+				// > The lines of a code block and the cells of a short table row belong together.
-+				const isUnit = inUnit || tag === "PRE" || (tag === "TR" && !inRow && isShortRow(child));
++				const inside: Place = {
++					link: place.link || tag === "A",
++					button: place.button || tag === "BUTTON",
++					row: tag === "TR" || (place.row && tag !== "TABLE"),
++					// > The lines of a code block and the cells of a short table row belong together.
++					unit: place.unit ?? (tag === "PRE" ? "code" : tag === "TR" && !place.row && isShortRow(child) ? "row" : undefined),
++				};
 +				const breaks = !IN_LINE.has(tag);
-+				if (breaks && inUnit) parts.push(" ");
-+				else if (breaks) finish();
-+				read(child, inLink || tag === "A", isUnit, tag === "TR" || (inRow && tag !== "TABLE"));
-+				if (breaks && inUnit) parts.push(" ");
-+				else if (breaks) finish();
++				if (breaks && place.unit) parts.push(" ");
++				else if (breaks) finish(place);
++				read(child, inside);
++				if (breaks && place.unit) parts.push(" ");
++				else if (breaks) finish(inside);
 +			}
 +		}
 +	};
-+	read(root, false, false, false);
-+	finish();
++	read(root, {});
++	finish({});
 +	return blocks;
 +}
 +
@@ -136,7 +155,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +
 +/**
 + * ltcook-pantry: removes from the page what the found text holds. Blocks that are nothing but
-+ * links go too, because they are menus and other stories.
++ * links go too, because they are menus and other stories. Names beside their states stay.
 + */
 +function keepLeftOut(page: Element, all: TextBlock[], title: string, found: string[][]): void {
 +	const blocks = all.filter(({ words }) => words.length > 0);
@@ -150,17 +169,26 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +	const isTitle = (line: string, words: string[]) =>
 +		line === heading || (words.length > 2 && ` ${heading} `.includes(` ${line} `));
 +	const isShort = (words: string[]) => words.length < 5;
-+	const isNew = blocks.map(({ words }) => {
++	const times = new Map<string, number>();
++	for (const { words } of blocks) times.set(words.join(" "), (times.get(words.join(" ")) ?? 0) + 1);
++	const isNew = blocks.map(({ words, inButton }) => {
 +		const line = words.join(" ");
 +		if (isTitle(line, words)) return false;
++		// > Buttons such as "Copy" or "Reply" repeat down a page. One that stands alone can be a question.
++		if (inButton && isShort(words) && times.get(line)! > 1) return false;
 +		return isShort(words) ? !lines.has(line) : runsOf(words).some((run) => !runs.has(run));
 +	});
 +	const seen = new Set<string>();
-+	blocks.forEach(({ nodes, words, letters, lettersInLinks }, at) => {
++	const isMenu = ({ words, letters, lettersInLinks, isRow }: TextBlock, next?: TextBlock) => {
++		if (lettersInLinks <= LINK_SHARE * letters || (isRow && lettersInLinks < letters)) return false;
++		return !(isShort(words) && next && isShort(next.words) && next.lettersInLinks === 0 && !next.inButton);
++	};
++	blocks.forEach((block, at) => {
++		const { nodes, words } = block;
 +		// > A short line such as a state belongs to the line beside it, also when the text has it elsewhere.
 +		const line = words.join(" ");
 +		const keep = (isNew[at] || (isShort(words) && !isTitle(line, words) && (isNew[at - 1] || isNew[at + 1])))
-+			&& lettersInLinks <= LINK_SHARE * letters && (isShort(words) || !seen.has(line));
++			&& !isMenu(block, blocks[at + 1]) && (isShort(words) || !seen.has(line));
 +		seen.add(line);
 +		if (!keep) for (const node of nodes) node.remove();
 +	});
@@ -174,34 +202,20 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +	}
 +}
 +
-+/**
-+ * ltcook-pantry: long runs of spaces cost Turndown time that grows with their square. A run can go on
-+ * across texts, because the parser makes a text of its own of each `&nbsp;`.
-+ */
-+function shortenSpaces(document: Document): void {
++/** ltcook-pantry: without very long runs of spaces, which tell nothing. The indent of the next line stays. */
++function shortenSpaces(markdown: string): string {
 +	const longest = 200;
-+	const walker = document.createTreeWalker(document as unknown as Node, 4);
-+	const texts: Text[] = [];
-+	while (walker.nextNode()) texts.push(walker.currentNode as Text);
-+	let before = 0;
-+	for (const node of texts) {
-+		const text = node.data.replace(/\s{200,}/g, (run) => run.includes("\n") ? "\n" : " ");
-+		const start = text.length - text.trimStart().length;
-+		const isBlank = start === text.length;
-+		const isTooLong = before + start > longest;
-+		if (isBlank && isTooLong) node.remove();
-+		else if (isTooLong) node.data = text.slice(start);
-+		else if (text !== node.data) node.data = text;
-+		if (!isBlank) before = text.length - text.trimEnd().length;
-+		else if (!isTooLong) before += start;
-+	}
++	return markdown.replace(/\s+/g, (run) => {
++		if (run.length < longest) return run;
++		const indent = run.slice(run.lastIndexOf("\n") + 1);
++		return run.includes("\n") ? `\n${indent.length < longest ? indent : ""}` : " ";
++	});
 +}
 +
 +/** ltcook-pantry: the page without its menus, and whether it runs scripts. */
 +async function readWholePage(html: string, baseAddress: string): Promise<{ page: Element; runsScripts: boolean }> {
 +	const { parseHTML } = await import("linkedom");
 +	const { document } = parseHTML(html);
-+	shortenSpaces(document as unknown as Document);
 +	const runsScripts = [...document.querySelectorAll("script")]
 +		.some((script) => isExecutableScriptType(script.getAttribute("type")));
 +	for (const node of document.querySelectorAll(AROUND_THE_TEXT)) node.remove();
@@ -220,7 +234,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
  export interface VideoFrame {
  	data: string;
  	mimeType: string;
-@@ -365,7 +562,11 @@ export interface ExtractedContent {
+@@ -365,7 +576,11 @@ export interface ExtractedContent {
  	status?: number;
  }
  
@@ -233,7 +247,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
  
  export interface ExtractOptions {
  	timeoutMs?: number;
-@@ -853,12 +1054,28 @@ export async function extractContent(
+@@ -853,12 +1068,28 @@ export async function extractContent(
  	const parseErrorResult = (message: string): ExtractedContent => httpResult
  		? { ...httpResult, error: message }
  		: { url, title: "", content: "", error: message };
@@ -264,7 +278,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
  		if (isNonRecoverableHttpError(httpResult.error) || httpResult.error === options?.rejectDirectImages) {
  			return httpResult;
  		}
-@@ -1127,7 +1344,7 @@ export async function extractContent(
+@@ -1127,7 +1358,7 @@ export async function extractContent(
  
  	if (signal?.aborted) return abortedResult(url);
  	const finalHttpResult = httpResult as ExtractedContent | null;
@@ -273,7 +287,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
  
  	// A definitive 404/410 from the origin means no extraction provider can
  	// retrieve the page, so the provider-configuration checklist below would
-@@ -1522,13 +1739,47 @@ async function extractViaHttp(
+@@ -1522,12 +1753,45 @@ async function extractViaHttp(
  
  		const { parseHTML } = await import("linkedom");
  		const { document } = parseHTML(text);
@@ -301,7 +315,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +				const blocks = textBlocksOf(page);
 +				const isWhole = lettersOf(kept) < KEPT_SHARE * lettersOf(blocks.map((block) => block.words));
 +				if (!isWhole) keepLeftOut(page, blocks, title, kept);
-+				const rest = (await getTurndown()).turndown(page.innerHTML).trim();
++				const rest = shortenSpaces((await getTurndown()).turndown(page.innerHTML).trim());
 +				if (isWhole) content = rest;
 +				else if (rest) content = `${found}\n\n${LEFT_OUT}\n\n${rest}`;
 +			} catch {
@@ -317,11 +331,9 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
 +			};
 +		};
  		const { Readability } = await import("@mozilla/readability");
-+		shortenSpaces(document as unknown as Document);
  		const reader = new Readability(document as unknown as Document);
  		const article = reader.parse();
- 
-@@ -1536,26 +1787,14 @@ async function extractViaHttp(
+@@ -1536,26 +1800,14 @@ async function extractViaHttp(
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
  				activityMonitor.logComplete(activityId, response.status);
@@ -350,7 +362,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
  			}
  
  			activityMonitor.logComplete(activityId, response.status);
-@@ -1582,25 +1821,13 @@ async function extractViaHttp(
+@@ -1582,25 +1834,13 @@ async function extractViaHttp(
  		if (markdown.length < MIN_USEFUL_CONTENT) {
  			const rscResult = extractRSCContent(text);
  			if (rscResult && rscResult.content.length >= MIN_USEFUL_CONTENT) {
@@ -378,7 +390,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
  			}
  			let error: string | null = "Page appears to be JavaScript-rendered (content loads dynamically)";
  			if (!isLikelyJSRendered(text)) {
-@@ -1619,6 +1846,7 @@ async function extractViaHttp(
+@@ -1619,6 +1859,7 @@ async function extractViaHttp(
  				else if (hasExecutableScript) error = `Extracted content appears incomplete: the page has only ${visibleChars} characters of visible text and runs scripts, so content may load dynamically`;
  				else error = extractedChars > 0 ? null : counts;
  			}
@@ -386,7 +398,7 @@ index c958782dd414f0eb4176e27587ba9b14f389da74..0b2bc7d157f8617ecd0afb577b1c09a1
  			return {
  				url,
  				title: article.title || documentTitle,
-@@ -1628,13 +1856,7 @@ async function extractViaHttp(
+@@ -1628,13 +1869,7 @@ async function extractViaHttp(
  			};
  		}
  

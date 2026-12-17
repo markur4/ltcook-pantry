@@ -1,0 +1,26 @@
+diff --git a/lib/turndown.cjs.js b/lib/turndown.cjs.js
+index e7a9dac80312b281fb51f40956412dd21f90aed9..f02669412bd9ad276f5045f1c5a14160d6f772a3 100644
+--- a/lib/turndown.cjs.js
++++ b/lib/turndown.cjs.js
+@@ -724,7 +724,7 @@ function postProcess(output) {
+       join(output, rule.append(self.options));
+     }
+   });
+-  return output.join('').replace(/^[\t\r\n]+/, '').replace(/[\t\r\n\s]+$/, '');
++  return output.join('').replace(/^[\t\r\n]+/, '').trimEnd(); // ltcook-pantry: the same result, without a time that grows with the square of a run of spaces
+ }
+ 
+ /**
+diff --git a/lib/turndown.es.js b/lib/turndown.es.js
+index 8b3796e6d1e33771c0b6ff6234998ca88edbcd6f..983e4149ca8847440466e9db05142f67d1c86829 100644
+--- a/lib/turndown.es.js
++++ b/lib/turndown.es.js
+@@ -722,7 +722,7 @@ function postProcess(output) {
+       join(output, rule.append(self.options));
+     }
+   });
+-  return output.join('').replace(/^[\t\r\n]+/, '').replace(/[\t\r\n\s]+$/, '');
++  return output.join('').replace(/^[\t\r\n]+/, '').trimEnd(); // ltcook-pantry: the same result, without a time that grows with the square of a run of spaces
+ }
+ 
+ /**

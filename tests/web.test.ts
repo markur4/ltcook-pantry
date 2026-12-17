@@ -724,6 +724,37 @@ test('signs between paragraphs do not count as left out', async () => {
   expect(after).toBe('');
 });
 
+test('a name that is a link stays beside its state', async () => {
+  const { after } = await leftOut(
+    `<table><tr><td><a href="/login">The service that checks who you are</a></td><td>Down</td></tr></table>
+     <div><a href="/mail">Mail service</a></div><div>Major outage</div>
+     <div><a href="/news">Seven more pots that every kitchen needs</a></div>`,
+  );
+  expect(after).toMatch(/The service that checks who you are[\s\S]*Down/);
+  expect(after).toMatch(/Mail service[\s\S]*Major outage/);
+  expect(after).not.toContain('Seven more pots');
+});
+
+test('buttons to copy known code do not bring it back', async () => {
+  const code = (stove: string) =>
+    `<h3>Use ${stove}</h3><div><button>Copy</button><pre><button>Copy</button><code>stove light ${stove} --heat low --time 10</code></pre></div>`;
+  const { before, after } = await leftOut(
+    '<h3><button>Is gas cheaper?</button></h3>',
+    code('one') + code('two') + code('three'),
+  );
+  expect(before).toContain('stove light two');
+  expect(after.trim()).toBe('### Is gas cheaper?');
+});
+
+test('very long gaps shrink, and the lines of code stay apart', async () => {
+  const gap = `${' '.repeat(150)}</span>\n${' '.repeat(60)}<span>`;
+  const { after } = await leftOut(
+    `<pre><span>left pot of soup${gap}right pot of soup</span></pre><p>a${'&nbsp;'.repeat(5_000)}b</p>`,
+  );
+  expect(after).toMatch(/left pot of soup\n {60}right pot of soup/);
+  expect(after).toContain('a b');
+});
+
 test('code in a list or with a fence of its own hides nothing that the reader dropped', async () => {
   for (const code of [
     '<ul><li><pre><code>stove --light</code></pre></li></ul>',
@@ -758,6 +789,9 @@ test('a page built to take long is read in seconds', async () => {
     `<pre>a${'\n\u00a0'.repeat(200_000)}b</pre>`,
     `<p>a${`${'\u00a0'.repeat(199)}<!---->`.repeat(2_000)}b</p>`,
     `<p>a${`${'\u00a0'.repeat(199)}<i></i>`.repeat(2_000)}b</p>`,
+    `<p>a${`${'\u00a0'.repeat(199)}<script>x</script>`.repeat(2_000)}b</p>`,
+    `<p>a${`${'\u00a0'.repeat(199)}<b hidden>x</b>`.repeat(2_000)}b</p>`,
+    `<table>${`${'\u00a0'.repeat(199)}<tr><td>.</td></tr>`.repeat(2_000)}</table>`,
     `<table>${'<tr><b>'.repeat(1_000)}${'. '.repeat(50_000)}</table>`,
     `<pre>${'\n'.repeat(400_000)}b</pre>`,
     `${'<div>'.repeat(2_000)}The deepest pot${'</div>'.repeat(2_000)}`,
