@@ -83,7 +83,7 @@ test('the packaged server merges a branch and describes the project directory', 
         /\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|repo_env|code|file|web)_[a-z_]+\b/g,
       );
     expect(named?.join(' ')).toBe(
-      'code_trace repo_env_overview git_worktree_create git_worktree_remove code_trace ' +
+      'code_trace file_inspect repo_env_overview git_worktree_create git_worktree_remove code_trace ' +
         'git_deliver_status file_inspect file_inspect file_inspect file_inspect web_search web_fetch web_content web_verify web_code_search web_code_fetch',
     );
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));

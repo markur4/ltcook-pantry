@@ -19,6 +19,7 @@
   - [See the overview of a repository](#see-the-overview-of-a-repository)
   - [Explore a large structured file](#explore-a-large-structured-file)
   - [Read code in parts](#read-code-in-parts)
+  - [See what changed in Git](#see-what-changed-in-git)
   - [Find who uses a function](#find-who-uses-a-function)
   - [Search and read the web](#search-and-read-the-web)
   - [Find public code](#find-public-code)
@@ -443,6 +444,56 @@ tools.ts 524 lines
 | Every line with a pattern, and the function or section around it | `match: "retry\|sleep"`, also for Markdown, other text and folders |
 | The parts of some files that fit a question | `question: "When does a retry stop?"` |
 | Parts of several files in one call | `file: ["justfile?retry\|sleep", "src/order.ts:save,load", "src/cli.py:40-80", "docs/guide.md#Setup", "package.json:version"]` |
+
+## See what changed in Git
+
+Ask what a branch does, what a commit changed, or what is not committed yet. The agent calls `file_inspect` with a name
+from Git in place of a path. This is the answer for `{ "file": "main...HEAD" }` in a small invented repository:
+
+```text
+main...HEAD, checkout /home/cook/pies (on hot): what HEAD changed since it left main at 4cc04140a. 1 commit, 1 file, +1 -1.
+
+Commits, the newest first
+bcee19e 2026-12-17 Cook: make the oven hotter
+    It was cold.
+
+Files
+src/oven.py +1 -1
+
+A line with + is new, and one with - is gone. The numbers are those of the new version.
+
+--- src/oven.py +1 -1
+6-9 Oven.warm
+5 | 
+6 |     def warm(self, to):
+7 |         start = self.heat
+-         self.heat = to
+8 +         self.heat = to * 2
+9 |         return start
+10 | 
+11 |     def cool(self):
+
+This is complete. `git log` and `git diff` have nothing to add.
+
+To see who uses what changed: code_trace {"names":["Oven.warm"]}
+```
+
+| You want | `file` |
+| --- | --- |
+| What this branch changed since it left `main` | `"main...HEAD"` |
+| What is not committed, with new files | `"changes"` |
+| What one commit changed | `"1a2b3c4"` or `"HEAD~1"` |
+| Only some files of it | `"main...HEAD:src/,docs/"`, and for one commit `"HEAD -- src/,docs/"` |
+| Only the commits, the files and the names of what changed | `"main...HEAD"` with `mode: "structure"` |
+| A file or a function as it was | `"main:src/oven.py"` or `"main:src/oven.py:warm"` |
+| The change, the old function and a document together | `["main...HEAD", "main:src/oven.py:warm", "docs/guide.md#Heat"]` |
+| The same in another worktree | also `checkout: "/home/cook/worktrees/pies-hot"` |
+
+- **What does not fit** is named at the end, together with the call that reads it.
+- **Two dots or three:** `main...HEAD` shows what this branch did. `main..HEAD` compares the two
+  states, so what happened on `main` since then looks undone, and the answer warns about it.
+- **Secrets:** Files such as `.env` and keys are listed without their lines.
+- **History of one line** and searches through the history still need `git blame` and `git log -S`.
 
 ## Find who uses a function
 

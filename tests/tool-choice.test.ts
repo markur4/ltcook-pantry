@@ -66,7 +66,7 @@ test('counts a search for a name as the job of code_trace', () => {
     expect(chosen([there, searched])).toEqual([`${name}: hand`]);
   for (const other of [
     'grep -rn salt src',
-    'git log | grep bakePie',
+    'git branch | grep bakePie',
     'echo "grep -rn bakePie src"',
   ])
     expect(chosen([there, bash(other)])).toEqual([]);
@@ -83,7 +83,35 @@ test('names the version with which a session started', () => {
     path.join(root, 'a.jsonl'),
     entries.map((entry) => JSON.stringify(entry)).join('\n'),
   );
-  expect(report(readCalls([root]))).toContain('| 0.9.0 | 1 | 0 of 1 | – | – |');
+  expect(report(readCalls([root]))).toContain('| 0.9.0 | 1 | 0 of 1 | – | – | – |');
+});
+
+test('counts what changed in Git only since the version that shows it', () => {
+  const job = 'See what changed in Git';
+  const session = (version: string, ...entries: object[]) =>
+    chosen([
+      { content: `/plugins/cache/ltcook-pantry/pantry/${version}/skills` },
+      connected('file_inspect'),
+      ...entries,
+    ]);
+  const inspect = (file: unknown) => call(pantry('file_inspect'), { file });
+  expect(session('0.39.2', bash('git diff main...HEAD'))).toEqual([`${job}: hand, no tool`]);
+  for (const byHand of ['git diff main...HEAD', 'git -C ../pies log -5', 'git show HEAD~1'])
+    expect(session('0.40.0', bash(byHand))).toEqual([`${job}: hand`]);
+  for (const other of ['git log --format=%H', 'git diff --check', 'git status'])
+    expect(session('0.40.0', bash(other))).toEqual([]);
+  for (const file of ['main...HEAD', 'changes', 'HEAD~2', '1a2b3c4', 'main:src/pie.ts', '...side'])
+    expect(session('0.40.0', inspect(file))).toEqual([`${job}: pantry`]);
+  for (const file of [
+    'src/pie.ts:bake',
+    '../pies/menu.md',
+    'C:/pies/menu.md',
+    'changes.md',
+    'src/../menu.md',
+    'Headings',
+  ])
+    expect(session('0.40.0', inspect(file))).toEqual([expect.not.stringContaining('Git')]);
+  expect(session('0.40.0', inspect(['main...HEAD', 'menu.md']))).toHaveLength(2);
 });
 
 test('stops counting the tool once the session removes it', () => {
@@ -157,7 +185,7 @@ test('finds a command inside a quoted text that a shell runs', () => {
     `wsl -d fedora -e zsh -lc 'cd /home/cook/pies && git push -q origin feat/main-menu'`,
     'powershell -Command "git push"',
     'echo "pushed: $(git push 2>&1 | tail -1)"',
-    "git log # the cook's log\ngit push",
+    "git branch # the cook's branch\ngit push",
   ])
     expect({ command, counts: byHand(command) }).toEqual({ command, counts: ['Push a branch'] });
   expect(byHand('gh -R cook/pies pr create --title Pie')).toEqual(['Open or edit a pull request']);
@@ -185,7 +213,7 @@ test('leaves out what the tools do not offer, and commands that are only mention
     '# git push\ngit log --grep commit',
     'echo "then run git push"',
     'grep -n "`gh pr checks` or `git push`" src/pie.ts',
-    'git log | head -3 > pie.md',
+    'git branch | head -3 > pie.md',
     "cat > guide.md <<'EOF'\ngit push\nEOF",
     "python3 - <<'PY'\ngit commit\nPY",
     "cat > guide.md <<'EOF'\r\ngit push\r\nEOF",

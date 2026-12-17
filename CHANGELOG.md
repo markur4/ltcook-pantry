@@ -17,6 +17,24 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.40.0] - 2026-12-17
+
+### ✨ Added
+
+- `file_inspect` shows what changed in Git. `file` takes `main...HEAD`, a commit, or `changes` for what is not committed, and the
+  answer holds the commits with their texts, the files, and each changed line inside its whole function. `main:src/order.ts:save`
+  reads a file or a function as it was. These names stand in the same list as paths. An existing file still wins over them.
+  In a small trial, Haiku 5.5 reviewed a branch in about 6.6 steps in place of 11.4 at the same cost, and Opus 5.5 saved nothing
+  ([results](evals/RESULTS.md#what-changed-in-git-2026-12-17)).
+- `file_inspect` takes `checkout`, the path of another checkout or worktree, as `code_trace` does.
+- `just tool-choice` counts looking at changes in Git as a job of its own.
+
+### 🛠️ Changed
+
+- A `maxOutputTokens` outside of 256 to 10,000 now counts as the nearest of the two. Before, `file_inspect` refused the call.
+- One wrong name in a list of files no longer costs the answers for the others. The answer begins with the problem.
+- The server instructions no longer advise plain `git log` and `git diff`, and name `file_inspect` for them.
+
 ## [0.39.2] - 2026-12-17
 
 ### 🐛 Fixed

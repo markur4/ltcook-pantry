@@ -65,9 +65,10 @@ keeps deferred work at the end. Follow the
 
 - **Problem:** Since version 0.38.0, one call of `file_inspect` searches and reads several files. In a small test, Opus 5.5 used it
   in 5 of 5 runs and Haiku 5.5 in 9 of 14. Haiku followed the hint after a shell command in only 1 of 6 runs, and
-  it searched for the declarations of a folder again in 8 of 8 older runs. Nobody has counted real sessions yet.
+  it searched for the declarations of a folder again in 8 of 8 older runs. Since version 0.40.0 the tool also shows what changed in Git.
+  In a small trial Haiku 5.5 needed fewer steps with it, and Opus 5.5 went on in the shell. Nobody has counted real sessions yet.
 - **Expected outcome:** Real sessions show that agents choose the tool for files that they can name, and do not search again after
-  its answer.
+  its answer. `just tool-choice` counts both jobs, reading files and looking at changes, by version.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/86
 
 <a id="issue-84"></a>

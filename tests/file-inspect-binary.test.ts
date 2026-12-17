@@ -339,20 +339,26 @@ test('an archive works like a folder, also for a file of another kind inside', a
 
 test('only the header of a weights file is read', async () => {
   const tensor = (shape: number[]) => ({ dtype: 'F16', shape, data_offsets: [0, 8] });
+  const weights = safetensorsOf({
+    __metadata__: { steps: '300' },
+    'layers.0.weight': tensor([4, 8]),
+    'layers.1.weight': tensor([4, 8]),
+    'head.bias': tensor([8]),
+  });
+  save('oven.safetensors', weights);
   save(
-    'oven.safetensors',
-    safetensorsOf({
-      __metadata__: { steps: '300' },
-      'layers.0.weight': tensor([4, 8]),
-      'layers.1.weight': tensor([4, 8]),
-      'head.bias': tensor([8]),
-    }),
+    'oven.zip',
+    zipOf({ 'oven.safetensors': weights, 'cut.safetensors': weights.subarray(0, 9) }),
   );
   const about = await ask('oven.safetensors');
   expect(about).toContain('3 tensors with 72 values, F16 ×3');
   expect(about).toContain('steps: 300');
   expect(about).toContain('layers.*.weight F16 ×2: [4, 8]');
   expect(about).toContain('head.bias F16 [8]');
+  expect(await ask('oven.zip:oven.safetensors')).toBe(
+    about.replace('oven.safetensors', 'oven.zip:oven.safetensors'),
+  );
+  expect(await ask('oven.zip:cut.safetensors')).toContain('not a complete safetensors file');
 });
 
 // -- Files that cannot be read
@@ -393,6 +399,16 @@ test('a table answers a question with what it holds, and many calls at once wait
   expect(await ask('orders.xlsx', { question })).toContain('Sheet "Open orders": 3 rows');
   const answers = await Promise.all(Array.from({ length: 9 }, () => ask('orders.xlsx:Notes')));
   for (const answer of answers) expect(answer).toContain('[1,7,8]');
+});
+
+test('a relative path and its part belong to the checkout that the call names', async () => {
+  const other = mkdtempSync(path.join(tmpdir(), 'pantry-binary-'));
+  try {
+    writeFileSync(path.join(other, 'elsewhere.xlsx'), orders);
+    expect(await ask('elsewhere.xlsx:Notes', { checkout: other })).toContain('[1,7,8]');
+  } finally {
+    rmSync(other, { recursive: true, force: true });
+  }
 });
 
 test('several files of different kinds are answered in one call', async () => {

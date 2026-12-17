@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.39.2",
+  version: "0.40.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -43295,7 +43295,7 @@ function matchesIn(sources, match, most) {
 }
 var MOST_IN_LINE = 100;
 function groupsOf(from, pattern) {
-  const regionOf = regions(from);
+  const regionOf = regionsOf(from.source, from.lines);
   const groups = [];
   for (const number of from.hits) {
     const region = regionOf(number);
@@ -43379,7 +43379,7 @@ function numbersOnly(title, files, isOnly, most) {
   ].join(`
 `);
 }
-function regions({ source, lines }) {
+function regionsOf(source, lines) {
   const { code } = source;
   if (source.isRows)
     return (line) => ({ start: line, end: line, title: "" });
@@ -46452,24 +46452,9 @@ function merged(data, left) {
 
 // src/files/tool.ts
 import { createHash as createHash3, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { isUtf8 } from "node:buffer";
-import { constants } from "node:fs";
-import { open as open2, stat } from "node:fs/promises";
+import { stat as stat2 } from "node:fs/promises";
 import { totalmem } from "node:os";
 import path10 from "node:path";
-
-// src/files/binary/converted.ts
-import { createHash as createHash2 } from "node:crypto";
-var UNITS = ["KB", "MB", "GB", "TB"];
-function sizeText(bytes, isExact = true) {
-  const exact = `${bytes.toLocaleString("en-US")} bytes`;
-  if (bytes < 1000)
-    return exact;
-  const power = Math.min(UNITS.length, Math.floor(Math.log10(bytes) / 3));
-  const short = `${(bytes / 1000 ** power).toFixed(1)} ${UNITS[power - 1]}`;
-  return isExact ? `${short} (${exact})` : short;
-}
-var checksum = (bytes) => `sha256: ${createHash2("sha256").update(bytes).digest("hex")}`;
 
 // src/files/binary/kinds.ts
 var START = 512;
@@ -46494,6 +46479,19 @@ function binaryKind(file, start) {
     return "safetensors";
   return;
 }
+
+// src/files/binary/converted.ts
+import { createHash as createHash2 } from "node:crypto";
+var UNITS = ["KB", "MB", "GB", "TB"];
+function sizeText(bytes, isExact = true) {
+  const exact = `${bytes.toLocaleString("en-US")} bytes`;
+  if (bytes < 1000)
+    return exact;
+  const power = Math.min(UNITS.length, Math.floor(Math.log10(bytes) / 3));
+  const short = `${(bytes / 1000 ** power).toFixed(1)} ${UNITS[power - 1]}`;
+  return isExact ? `${short} (${exact})` : short;
+}
+var checksum = (bytes) => `sha256: ${createHash2("sha256").update(bytes).digest("hex")}`;
 
 // src/files/binary/safetensors.ts
 var LONGEST_HEADER = 100 * 1024 * 1024;
@@ -46532,6 +46530,1064 @@ function runProgram(node, program, request, bytes, { megabytes, seconds, output 
 `);
     child.stdin?.end(bytes);
   });
+}
+
+// src/files/source.ts
+import { isUtf8 } from "node:buffer";
+import { constants } from "node:fs";
+import { lstat, open as open2, stat } from "node:fs/promises";
+class Refusal2 extends Error {
+}
+var MEGABYTE = 1024 * 1024;
+function checkText(file, bytes) {
+  const problem = !isUtf8(bytes) ? "is not UTF-8 text." : bytes.includes(0) ? "is not a text file." : undefined;
+  if (problem)
+    throw new Refusal2(`${file} ${problem} It has ${sizeText(bytes.length)}, ${checksum(bytes)}`);
+}
+var START2 = 200;
+var SEARCHED = "Search it with Grep, or read it with Read and offset and limit.";
+
+class DiskFile {
+  file;
+  key;
+  name;
+  constructor(file, key) {
+    this.file = file;
+    this.key = key;
+    this.name = file;
+  }
+  async isFolder() {
+    return (await stat(this.key).catch(() => {
+      return;
+    }))?.isDirectory() ?? false;
+  }
+  async isLink() {
+    return (await lstat(this.key).catch(() => {
+      return;
+    }))?.isSymbolicLink() ?? false;
+  }
+  async size() {
+    let found;
+    try {
+      found = await stat(this.key);
+    } catch (error) {
+      const { code } = error;
+      if (code === "ENOENT" || code === "ENOTDIR")
+        throw new Refusal2(`There is no file at ${this.file}.`);
+      throw new Refusal2(`${this.file} cannot be read.`);
+    }
+    if (!found.isFile())
+      throw new Refusal2(`${this.file} is not a file.`);
+    return found.size;
+  }
+  async start() {
+    return (await this.part(0, START2)).toString("utf8");
+  }
+  async part(from, length) {
+    const handle = await open2(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, from);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  }
+  async stamp() {
+    return (await this.state())?.stamp;
+  }
+  async state() {
+    const found = await stat(this.key, { bigint: true }).catch(() => {
+      return;
+    });
+    if (!found)
+      return;
+    const { dev, ino, size, mtimeNs, ctimeNs } = found;
+    return { stamp: [dev, ino, size, mtimeNs, ctimeNs].join(":"), size: Number(size) };
+  }
+  async read(largest) {
+    const snapshot = await this.bytes(largest, SEARCHED);
+    checkText(this.file, snapshot.bytes);
+    return snapshot;
+  }
+  async bytes(largest, hint = "") {
+    const { file } = this;
+    await this.size();
+    let bytes;
+    const before = await this.state();
+    if (!before)
+      throw new Refusal2(`${file} cannot be read.`);
+    const { size } = before;
+    if (size > largest)
+      throw new Refusal2(`${file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. ${hint}`.trim());
+    try {
+      const handle = await open2(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+      try {
+        if (!(await handle.stat()).isFile())
+          throw new Refusal2(`${file} is not a file.`);
+        bytes = Buffer.allocUnsafe(size + 1);
+        let end = 0;
+        for (;; ) {
+          const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
+          end += bytesRead;
+          if (bytesRead === 0 || end === bytes.length)
+            break;
+        }
+        bytes = bytes.subarray(0, end);
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      if (error instanceof Refusal2)
+        throw error;
+      throw new Refusal2(`${file} cannot be read.`);
+    }
+    if (await this.stamp() !== before.stamp || bytes.length !== size)
+      throw new Refusal2(`${file} changed while it was read. Try again.`);
+    return { bytes, ...before };
+  }
+}
+
+class InnerFile {
+  outer;
+  state;
+  file;
+  name;
+  content;
+  key;
+  format;
+  isRows;
+  constructor(outer, state, file, name, content, converted = {}) {
+    this.outer = outer;
+    this.state = state;
+    this.file = file;
+    this.name = name;
+    this.content = content;
+    this.key = `${outer.key}
+${file}`;
+    if (converted.format)
+      this.format = converted.format;
+    if (converted.isRows)
+      this.isRows = true;
+  }
+  async isFolder() {
+    return false;
+  }
+  async size() {
+    return this.content.length;
+  }
+  async start() {
+    return this.content.toString("utf8", 0, START2);
+  }
+  stamp() {
+    return this.outer.stamp();
+  }
+  async read(largest) {
+    const { content, file } = this;
+    const size = content.length;
+    if (size > largest)
+      throw new Refusal2(`${file} has ${sizeText(size)}, which is too much to read here.`);
+    checkText(file, content);
+    return { bytes: content, size, stamp: this.state };
+  }
+}
+
+// src/files/revision.ts
+var COMMIT = String.raw`[\w@](?:(?!\.\.)[\w./@^~+-]|\{[^{}]*\})*`;
+var RANGE = new RegExp(`^(${COMMIT})?(\\.{2,3})(${COMMIT})?(?:(:|\\s+--\\s+|\\s+)(.+))?$`);
+var ONE = new RegExp(`^(${COMMIT})(?:(\\s+--\\s+|\\s+)(.+))?$`);
+var FILE = new RegExp(`^(${COMMIT}):(.+)$`);
+var CHANGES = /^changes(?:(:|\s+--\s+|\s+)(.+))?$/;
+var FIXED = [
+  "core.quotePath=false",
+  "core.abbrev=auto",
+  "core.fsmonitor=false",
+  "diff.suppressBlankEmpty=false",
+  "diff.autoRefreshIndex=false"
+];
+var LARGEST_KEPT = 20 * MEGABYTE;
+var short = (commit) => commit.slice(0, 9);
+
+class GitReader {
+  run;
+  home;
+  signal;
+  top;
+  constructor(run, home, signal) {
+    this.run = run;
+    this.home = home;
+    this.signal = signal;
+  }
+  root() {
+    return this.top ??= checkoutRoot(this.home);
+  }
+  async git(args, { input, maxOutput = 8 * MEGABYTE } = {}) {
+    const place = await this.root() ?? this.home;
+    const own = [...FIXED.flatMap((setting) => ["-c", setting]), ...args];
+    const env = { GIT_DIFF_OPTS: "" };
+    const options = { signal: this.signal, timeoutSeconds: 30, maxOutput, env };
+    const result = await this.run(place, "git", ["--no-optional-locks", "--literal-pathspecs", ...own], input === undefined ? options : { ...options, input }).catch((error) => {
+      if (this.signal.aborted)
+        throw error;
+      throw new Refusal2(`Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`);
+    });
+    if (result.code === 127)
+      throw new Refusal2(`Git was not found. ${result.searched ?? ""}`.trim());
+    if (result.timedOut)
+      throw new Refusal2("Git did not answer within 30 seconds.");
+    if (result.code !== 0)
+      throw new Refusal2(`Git could not answer: ${excerpt(result) || `exit status ${result.code}`}`);
+    return result.stdout;
+  }
+  async onDisk(file) {
+    return new DiskFile(file, hostPath(await this.root() ?? this.home, file));
+  }
+  async objects(names) {
+    if (names.length === 0)
+      return [];
+    const input = names.map((name) => `${name}
+`).join("");
+    const lines = (await this.git(["cat-file", "--batch-check"], { input })).split(`
+`);
+    return names.map((_, at) => {
+      const found = /^([0-9a-f]{40,64}) (\w+) (\d+)$/.exec(lines[at] ?? "");
+      return found ? { id: found[1], type: found[2], size: Number(found[3]) } : undefined;
+    });
+  }
+  async commits(names) {
+    const found = await this.objects(names);
+    return this.objects(found.map((object) => `${object?.id ?? ""}^{commit}`));
+  }
+  text({ id, size }) {
+    return this.git(["cat-file", "blob", id], { maxOutput: size + 1000 });
+  }
+  async find(named) {
+    if (/[\r\n]/.test(named))
+      return;
+    const changes = CHANGES.exec(named);
+    const range = RANGE.exec(named);
+    const isRange = range && (range[1] ?? range[3]) !== undefined;
+    if (!await this.root()) {
+      if (!changes && !isRange)
+        return;
+      throw new Refusal2(`There is no file at ${named}, and ${this.home.directory} is in no Git checkout. Name one with \`checkout\`.`);
+    }
+    if (changes)
+      return { ...await this.uncommitted(), ...partsOf(changes[1], changes[2]) };
+    if (isRange) {
+      const [, from = "HEAD", dots, to = "HEAD", mark, paths] = range;
+      return { ...await this.between(named, from, dots, to), ...partsOf(mark, paths) };
+    }
+    const file = FILE.exec(named);
+    if (file)
+      return this.kept(named, file[1], file[2].replaceAll("\\", "/"));
+    const one = ONE.exec(named);
+    const commit = one && await this.commit(one[1]);
+    return commit ? { ...commit, ...partsOf(one[2], one[3]) } : undefined;
+  }
+  async uncommitted() {
+    const [head] = await this.commits(["HEAD"]);
+    if (!head)
+      throw new Refusal2("There is no commit yet, so nothing can be compared with it.");
+    const about = `what is not committed, compared with HEAD (${short(head.id)})`;
+    return { name: "changes", from: head.id, about, commits: [] };
+  }
+  async between(named, from, dots, to) {
+    const [start, end] = await this.commits([from, to]);
+    if (!start || !end) {
+      const unknown = [...start ? [] : [from], ...end ? [] : [to]].join(" and ");
+      const { directory } = await this.root();
+      throw new Refusal2(`There is no file at ${named}, and Git knows no commit ${unknown} in ${directory}.`);
+    }
+    const name = `${from}${dots}${to}`;
+    const commits = [end.id, `^${start.id}`];
+    if (dots === "...") {
+      const base = await this.git(["merge-base", start.id, end.id]).catch((error) => {
+        if (error instanceof Refusal2)
+          throw new Refusal2(`${from} and ${to} have no commit in common. Compare them with ${from}..${to}.`);
+        throw error;
+      });
+      const about = `what ${to} changed since it left ${from} at ${short(base)}`;
+      return { name, from: base.trim(), to: end.id, about, commits };
+    }
+    const behind = Number(await this.git(["rev-list", "--count", start.id, `^${end.id}`]));
+    const note = behind > 0 ? `${from} has ${behind} commit${behind === 1 ? "" : "s"} that ${to} lacks, and they count here as if ${to} had undone them. "${from}...${to}" leaves them out.` : undefined;
+    const about = `what differs from ${from} to ${to}`;
+    return { name, from: start.id, to: end.id, about, commits, ...note ? { note } : {} };
+  }
+  async commit(name) {
+    const [own] = await this.commits([name]);
+    if (!own)
+      return;
+    const [parent, second] = await this.objects([`${own.id}^1`, `${own.id}^2`]);
+    const isBranch = !/^[0-9a-f]{4,64}$|[~^{]|^HEAD$|^@$/.test(name);
+    const hint = `This is the last commit of ${name} alone. For all that HEAD changed since ${name}, name "${name}...HEAD".`;
+    const about = second ? `what the merge ${short(own.id)} brought in` : `what the commit ${short(own.id)} changed`;
+    return {
+      ...{ name, isOne: true, about, to: own.id },
+      from: parent?.id ?? (await this.git(["hash-object", "-t", "tree", "--stdin"], { input: "" })).trim(),
+      commits: [own.id, ...parent ? [`^${parent.id}`] : []],
+      ...isBranch ? { note: hint } : {}
+    };
+  }
+  async kept(named, commit, rest) {
+    const marks = [...rest.matchAll(/[:#?]/g)].filter(({ index }) => index > 0);
+    const paths = [rest, ...marks.map(({ index }) => rest.slice(0, index))];
+    const [known] = await this.commits([commit]);
+    if (!known)
+      return;
+    const found = await this.objects(paths.map((path) => `${known.id}:${path.replace(/\/+$/, "")}`));
+    const at = found.findIndex(Boolean);
+    const path = paths[at];
+    const object = found[at];
+    const isSubmodule = object ? object.type === "commit" : (await this.git(["ls-tree", known.id, "--", ...paths])).startsWith("160000 ");
+    if (isSubmodule)
+      throw new Refusal2(`${named} is a submodule. Name its folder with \`checkout\`.`);
+    if (!path || !object)
+      throw new Refusal2(`There is no file at ${named}: ${commit} has no ${paths[1] ?? path ?? rest}.`);
+    if (object.type === "tree") {
+      const inside = (await this.git(["ls-tree", "--name-only", "-z", object.id])).split("\x00");
+      const names = inside.filter(Boolean);
+      const more = names.length > 100 ? ` and ${names.length - 100} more` : "";
+      throw new Refusal2(`${commit}:${path} is a folder. Name one of its files: ${names.slice(0, 100).join(", ")}${more}.`);
+    }
+    if (object.type !== "blob")
+      throw new Refusal2(`${commit}:${path} is not a file.`);
+    const file = new KeptFile(this, `${commit}:${path}`, path, object);
+    const mark = at === 0 ? undefined : rest[path.length];
+    return mark === undefined ? { file } : { file, mark, part: rest.slice(path.length + 1).trim() };
+  }
+}
+function partsOf(mark = "", text = "") {
+  const range = /^(.+):(\d+)-(\d+)$/.exec(text);
+  const list = range?.[1] ?? text;
+  const paths = list.split(mark === ":" || list.includes(",") ? "," : /\s+/).map((path) => path.trim().replaceAll("\\", "/").replace(/^\.\//, "")).filter(Boolean);
+  if (!range)
+    return { paths };
+  const [start, end] = [Number(range[2]), Number(range[3])];
+  return { paths, lines: { start, end: Math.max(start, end) } };
+}
+var asGlob = (path) => path.replace(/^!|,/g, "?");
+function withPaths({ name, isOne }, paths) {
+  if (!isOne)
+    return `${name}:${paths}`;
+  const range = /:\d+-\d+$/.exec(paths)?.[0] ?? "";
+  const list = paths.slice(0, paths.length - range.length);
+  return `${name} -- ${list}${/\s/.test(list) && !list.includes(",") ? "," : ""}${range}`;
+}
+
+class KeptFile {
+  git;
+  file;
+  name;
+  object;
+  key;
+  text;
+  constructor(git, file, name, object) {
+    this.git = git;
+    this.file = file;
+    this.name = name;
+    this.object = object;
+    this.key = `git:${object.id}`;
+  }
+  async isFolder() {
+    return false;
+  }
+  async size() {
+    return this.object.size;
+  }
+  async start() {
+    return (await this.read(LARGEST_KEPT)).bytes.toString("utf8", 0, 200);
+  }
+  async stamp() {
+    return this.object.id;
+  }
+  async read(largest) {
+    const { size, id } = this.object;
+    const most = Math.min(largest, LARGEST_KEPT);
+    if (size > most)
+      throw new Refusal2(`${this.file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${most / MEGABYTE} MiB of it from Git.`);
+    const bytes = Buffer.from(await (this.text ??= this.git.text(this.object)));
+    if (bytes.length !== size)
+      throw new Refusal2(`${this.file} is not UTF-8 text. A binary file is read only from the disk, and not from a commit.`);
+    checkText(this.file, bytes);
+    return { bytes, size, stamp: id };
+  }
+}
+
+// src/files/changes.ts
+var LARGEST2 = 512 * 1024;
+var MOST_FILES2 = 100;
+var MOST_COMMITS = 300;
+var MOST_PATHS = 500;
+var NEAR2 = 3;
+var WHOLE = 6000;
+var WIDEST2 = 300;
+var WIDEST_CHANGE = 2000;
+var LEAST = 600;
+var MOST_NAMES4 = 12;
+var ROOM_FOR_HINTS = 2000;
+var ALL_LINES = 1e8;
+async function readChanges(git, comparison, { most, paths, isShape = false, checkout }) {
+  const { name, from, to, lines } = comparison;
+  const allows = [pathFilter(comparison.paths), pathFilter(paths)];
+  const isWanted = (path) => allows.every((allow) => allow(path));
+  const states = to === undefined ? [from] : [from, to];
+  const [raw, state] = await Promise.all([listed2(git, states), stateOf(git, to)]);
+  let all = raw;
+  let count = raw.length;
+  if (to === undefined) {
+    const changed = new Set(state.uncommitted);
+    const conflicts = new Set(state.conflicts);
+    const known = raw.filter(({ path }) => changed.has(path));
+    all = [...known, ...await newFiles(git, state.untracked.filter(isWanted))];
+    count = known.length + state.untracked.length;
+    for (const file of all)
+      if (conflicts.has(file.path))
+        file.notes.push("in a merge conflict");
+  }
+  const files = all.filter(({ path, from }) => allows.every((allow) => allow(path) || from !== undefined && allow(from))).sort((a, b) => rankOf(a.path) - rankOf(b.path));
+  const isFiltered = files.length < count;
+  const own = comparison.paths.map((path) => path + (lines ? `:${spanOf(lines)}` : ""));
+  const which = [...own, ...paths ?? []].join(", ");
+  const { directory } = await git.root();
+  const title = `${name}${which && ` in ${which}`}, checkout ${directory} (${state.branch}): ${comparison.about}.`;
+  const notes = notesOn(comparison, state);
+  if (files.length === 0)
+    return [
+      title,
+      isFiltered ? "Nothing changed in these paths. They are counted from the folder of the checkout." : "Nothing changed.",
+      ...notes
+    ].join(`
+`);
+  const { commits, isCut } = await commitsOf(git, comparison, isFiltered ? files : undefined);
+  const changed = await read(git, comparison, files);
+  const sum = (of) => files.reduce((all, file) => all + file[of], 0);
+  const counts = [
+    ...to === undefined ? [] : [(isCut ? "at least " : "") + plural(commits.length, "commit")],
+    ...[plural(files.length, "file"), `+${sum("added")} -${sum("removed")}`]
+  ].join(", ");
+  const log = commitText(commits, isCut, Math.floor(most / 4));
+  const list = fileList(files, isShape ? changed : new Map, Math.floor(most / 4));
+  const head = [
+    [`${title} ${counts}.`, ...notes].join(`
+`),
+    ...log.text ? [`Commits, the newest first
+${log.text}`] : [],
+    `Files
+${list.text}`
+  ];
+  const named = (path, range = "") => JSON.stringify(withPaths(comparison, asGlob(path) + range));
+  if (isShape) {
+    const open = files.find(({ closed }) => !closed) ?? files[0];
+    const hint = `Leave out the mode to see the changed lines, or name one file, as in ${named(open.path)}.`;
+    return [...head, hint].join(`
+
+`);
+  }
+  const closed = closedText(files, named, from);
+  const shown = linesOf3([...changed.values()], {
+    named,
+    several: (paths) => JSON.stringify(withPaths(comparison, paths.map(asGlob).join(",")))
+  }, most - [...head, ...closed].join(`
+
+`).length - Math.min(ROOM_FOR_HINTS, most / 4));
+  const isComplete = [log, list, shown].every(({ isWhole }) => isWhole) && lines === undefined && !files.some(({ closed }) => closed === "more" || closed === "unread");
+  const but = files.some(({ closed }) => closed) ? "Apart from the files that are only listed, this" : "This";
+  const others = to === undefined ? "`git status` and `git diff`" : "`git log` and `git diff`";
+  const names = [...changed.values()].flatMap((file) => file.declared());
+  const trace = { names: [...new Set(names)].slice(0, 8), ...checkout ? { checkout } : {} };
+  const isHere = to === undefined || to === state.head;
+  return [
+    ...head,
+    ...shown.parts,
+    ...closed,
+    ...isComplete ? [`${but} is complete. ${others} have nothing to add.`] : [],
+    ...names.length > 0 && isHere ? [`To see who uses what changed: code_trace ${JSON.stringify(trace)}`] : []
+  ].join(`
+
+`);
+}
+function notesOn({ to, note }, { uncommitted }) {
+  const isOpen = to !== undefined && uncommitted.length > 0;
+  const which = `${plural(uncommitted.length, "file")} with changes that are not committed (${firstOf2(uncommitted, 5)})`;
+  return [
+    ...note ? [note] : [],
+    ...isOpen ? [`Not part of this: ${which}. Name "changes" for them.`] : []
+  ];
+}
+function linesOf3(files, {
+  named,
+  several
+}, room) {
+  const { shown, left } = fitted2(files, room);
+  let isWhole = left.length === 0;
+  const parts = shown.map(({ file, limit }) => {
+    const { text, rest, isCut } = file.text(limit);
+    const head = `--- ${titleOf2(file.about)}
+${text}`;
+    if (isCut)
+      isWhole = false;
+    if (rest === undefined)
+      return head;
+    isWhole = false;
+    const next = named(file.about.path, `:${rest}-${Math.max(rest, file.last)}`);
+    return `${head}
+The rest, from line ${rest} on, is not shown. Read on with ${next}.`;
+  });
+  if (parts.length > 0)
+    parts.unshift("A line with + is new, and one with - is gone. The numbers are those of the new version.");
+  if (left.length > 0) {
+    const next = left.slice(0, MOST_NAMES4);
+    const why = room < LEAST ? "Not shown, because the answer has too little room. One more call for them alone, with a larger maxOutputTokens, reads them" : "Not shown, because the answer is full. One more call reads them";
+    parts.push([
+      `${why}: ${several(next.map(({ about }) => about.path))}`,
+      ...next.map((file) => titleOf2(file.about, file.names(), 4)),
+      ...left.length > next.length ? [`${left.length - next.length} more`] : []
+    ].join(`
+`));
+  }
+  return { parts, isWhole };
+}
+function rankOf(path) {
+  if (isTest(path))
+    return 2;
+  const isData = /\.(?:json[lc5]?|ndjson|ya?ml|toml|xml|csv|lock|svg|ini|cfg|patch|diff)$/i.test(path);
+  return isDocument2(path) || isData ? 1 : 0;
+}
+var firstOf2 = (names, most) => names.slice(0, most).join(", ") + (names.length > most ? ` and ${names.length - most} more` : "");
+var diff = (...args) => [
+  ...["diff", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative"],
+  ...["--diff-algorithm=default", "--indent-heuristic", "--inter-hunk-context=0", "-l1000"],
+  ...["-O/dev/null", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", ...args]
+];
+async function listed2(git, states) {
+  const output = await git.git(diff("--raw", "--numstat", "-z", "--no-abbrev", ...states, "--"), {
+    maxOutput: 32 * MEGABYTE
+  });
+  const fields = output.split("\x00");
+  const files = new Map;
+  const uncounted = new Set;
+  const idOf = (id) => /^0+$/.test(id) ? "" : id;
+  let at = 0;
+  while (fields[at]?.startsWith(":")) {
+    const [oldMode, mode, oldId, id, status] = fields[at++].slice(1).split(" ");
+    const first = fields[at++];
+    const isMoved = /^[RC]/.test(status);
+    const path = isMoved ? fields[at++] : first;
+    const known = files.get(path);
+    const notes = [
+      ...known?.notes ?? [],
+      ...status === "A" ? ["new"] : status === "D" ? ["deleted"] : [],
+      ...isMoved ? [`${status[0] === "C" ? "copied from" : "was"} ${first}`] : [],
+      ...status === "T" ? ["another kind of file"] : modeNote(oldMode, mode),
+      ...[oldMode, mode].includes("160000") ? ["submodule"] : []
+    ];
+    files.set(path, {
+      ...{ path, added: 0, removed: 0, notes, id: idOf(id), oldId: idOf(oldId) },
+      ...isMoved ? { from: first } : {},
+      ...status === "D" ? { closed: "deleted" } : {}
+    });
+    if (!known && status === "M" && oldMode === mode && mode !== "160000" && !idOf(id))
+      uncounted.add(path);
+  }
+  while (fields[at]) {
+    const [added, removed, ...rest] = fields[at++].split("\t");
+    const path = rest.join("\t");
+    const moved = path ? undefined : [fields[at++], fields[at++]];
+    const file = files.get(moved?.[1] ?? path);
+    if (!file)
+      continue;
+    uncounted.delete(file.path);
+    if (added === "-") {
+      file.notes.push("binary");
+      file.closed ??= "binary";
+    } else {
+      file.added = Number(added);
+      file.removed = Number(removed);
+    }
+  }
+  return [...files.values()].filter(({ path }) => !uncounted.has(path));
+}
+function modeNote(before, after) {
+  const isFile = (mode) => /^100/.test(mode);
+  if (before === after || !isFile(before) || !isFile(after))
+    return [];
+  return [after === "100755" ? "now executable" : "no longer executable"];
+}
+async function stateOf(git, to) {
+  const untracked = `--untracked-files=${to === undefined ? "all" : "normal"}`;
+  const args = ["status", "--porcelain=v1", "-z", "--branch", "--no-renames", untracked];
+  const [status, [head]] = await Promise.all([
+    git.git(args, { maxOutput: 32 * MEGABYTE }),
+    git.objects(["HEAD^{commit}"])
+  ]);
+  const [first = "", ...entries] = status.split("\x00").filter(Boolean);
+  const branch = /^## (?:No commits yet on )?(.+?)(?:\.\.\.|$)/.exec(first)?.[1] ?? "";
+  const isHere = to === undefined || to === head?.id;
+  return {
+    branch: /\(no branch\)/.test(branch) ? "on no branch" : `on ${branch}`,
+    ...head ? { head: head.id } : {},
+    uncommitted: isHere ? entries.map((entry) => entry.slice(3)) : [],
+    untracked: entries.filter((entry) => entry.startsWith("??")).map((entry) => entry.slice(3)),
+    conflicts: entries.filter((entry) => /^(?:U|.U|AA|DD)/.test(entry)).map((entry) => entry.slice(3))
+  };
+}
+async function newFiles(git, paths) {
+  const { directory } = await git.root();
+  return Promise.all(paths.map(async (path, at) => {
+    const notes = ["new, not added to Git"];
+    const file = { path, added: 0, removed: 0, notes, id: "", oldId: "" };
+    const uncounted = { ...file, notes: [...notes, "lines not counted"] };
+    if (path.endsWith("/"))
+      return { ...file, notes: ["a Git repository of its own, not added"], closed: "binary" };
+    if (isSecret(directory, path))
+      return { ...uncounted, closed: "secret" };
+    if (at >= MOST_FILES2)
+      return { ...uncounted, closed: "more" };
+    const rows = await newRows(git, path);
+    if (typeof rows === "string")
+      return { ...file, notes: [...file.notes, rows], closed: "binary" };
+    return { ...file, added: rows.length, rows };
+  }));
+}
+var isSecret = (directory, path) => holdsSecrets(`${directory.replaceAll("\\", "/")}/${path}`);
+async function newRows(git, path) {
+  const file = await git.onDisk(path);
+  if (await file.isLink())
+    return "a link";
+  try {
+    if (await file.size() > LARGEST2)
+      return "larger than 512 KiB";
+    const { bytes } = await file.read(LARGEST2);
+    const lines = bytes.toString("utf8").split(/\r?\n/);
+    if (lines.at(-1) === "")
+      lines.pop();
+    return lines.map((text, at) => {
+      return { mark: "+", text, line: at + 1, old: 1, isFirst: at === 0 };
+    });
+  } catch (error) {
+    if (error instanceof Refusal2)
+      return "no text";
+    throw error;
+  }
+}
+async function commitsOf(git, { commits }, files) {
+  const paths = files?.flatMap(({ path, from }) => [path, ...from ? [from] : []]);
+  if (commits.length === 0 || paths?.length === 0)
+    return { commits: [], isCut: false };
+  const args = [
+    ...["log", "--stdin", "-z", `--max-count=${MOST_COMMITS + 1}`, "--no-show-signature"],
+    ...["--no-color", "--no-follow", "--encoding=UTF-8", "--format=%h %as %an: %s%n%b"]
+  ];
+  const input = [...commits, "--", ...(paths ?? []).slice(0, MOST_PATHS)];
+  const output = await git.git(args, { input: input.map((text) => `${text}
+`).join("") });
+  const found = output.split("\x00").filter(Boolean).map((text) => {
+    const [title = "", ...body] = text.trimEnd().split(`
+`);
+    return { title, body: body.join(`
+`).trim() };
+  });
+  const isCut = found.length > MOST_COMMITS || (paths?.length ?? 0) > MOST_PATHS;
+  return { commits: found.slice(0, MOST_COMMITS), isCut };
+}
+function commitText(commits, isCut, most) {
+  let left = most;
+  const fits = (text) => {
+    if (text.length + 1 > left)
+      return false;
+    left -= text.length + 1;
+    return true;
+  };
+  const beyond = commits.findIndex(({ title }, at) => !fits(title) && at > 0);
+  const kept = beyond < 0 ? commits : commits.slice(0, beyond);
+  const texts = kept.map(({ title, body }) => {
+    const text = body.replace(/^(?=.)/gm, "    ");
+    return !body ? title : fits(text) ? `${title}
+${text}` : undefined;
+  });
+  const lines = texts.map((text, at) => text ?? kept[at].title);
+  const without = texts.filter((text) => text === undefined).length;
+  if (without > 0)
+    lines.push(`The text of ${plural(without, "commit")} is left out. Name one by its number to read it.`);
+  const more = commits.length - kept.length;
+  if (more > 0)
+    lines.push(`${plural(more, "older commit")} left out.`);
+  if (isCut)
+    lines.push("There can be more commits. Name a shorter range or fewer files.");
+  const isWhole = without === 0 && more === 0 && !isCut;
+  return { text: lines.join(`
+`), isWhole };
+}
+var titleOf2 = ({ path, added, removed, notes, closed }, names = [], most = MOST_NAMES4) => {
+  const counts = closed === "binary" ? "" : ` +${added} -${removed}`;
+  const what = names.length > 0 ? `: ${firstOf2(names, most)}` : "";
+  return `${path}${counts}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}${what}`;
+};
+function fileList(files, changed, most) {
+  const lines = [];
+  let length = 0;
+  for (const file of files) {
+    const line = titleOf2(file, changed.get(file.path)?.names());
+    if ((length += line.length + 1) > most && lines.length > 0)
+      break;
+    lines.push(line);
+  }
+  const left = files.length - lines.length;
+  if (left > 0)
+    lines.push(`${plural(left, "more file")}. Name a folder to see only its files.`);
+  return { text: lines.join(`
+`), isWhole: left === 0 };
+}
+function closedText(files, part, from) {
+  const of = (kind) => files.filter(({ closed }) => closed === kind).map(({ path }) => path);
+  const [deleted, generated, secret, more, unread] = [
+    of("deleted"),
+    of("generated"),
+    of("secret"),
+    of("more"),
+    of("unread")
+  ];
+  return [
+    ...deleted.length > 0 ? [
+      `Deleted files are only listed. Read one as it was with "${from.slice(0, 9)}:${deleted[0]}".`
+    ] : [],
+    ...generated.length > 0 ? [
+      `Only listed, because a program probably wrote them: ${firstOf2(generated, 10)}. To see the lines of one, name it, as in ${part(generated[0])}.`
+    ] : [],
+    ...secret.length > 0 ? [`Only listed, because they may hold secrets: ${firstOf2(secret, 10)}.`] : [],
+    ...more.length > 0 ? [
+      `Only listed, because there are so many: ${firstOf2(more, 10)}. To see the lines of one, name it, as in ${part(more[0])}.`
+    ] : [],
+    ...unread.length > 0 ? [
+      `Their lines could not be read, perhaps because they changed in the meantime: ${firstOf2(unread, 10)}.`
+    ] : []
+  ];
+}
+async function read(git, { from, to, paths, lines }, files) {
+  const states = to === undefined ? [from] : [from, to];
+  const { directory } = await git.root();
+  const isAsked = ({ path }) => paths.includes(path) || paths.includes(asGlob(path));
+  const open = files.filter((file) => {
+    const { path, from: old } = file;
+    if (isSecret(directory, path) || old && isSecret(directory, old))
+      file.closed = "secret";
+    else if (!file.closed && !isAsked(file) && isGenerated({ file: file.path, text: "" }))
+      file.closed = "generated";
+    return !file.closed;
+  });
+  const stored = open.filter(({ rows }) => !rows);
+  const sizes = await sizesOf(git, stored);
+  const [whole, few] = [[], []];
+  for (const file of stored) {
+    const isLarge = sizes.get(file) > LARGEST2;
+    if (isLarge && !isAsked(file))
+      file.closed = "generated";
+    else if (whole.length + few.length >= MOST_FILES2)
+      file.closed = "more";
+    else
+      (isLarge ? few : whole).push(file);
+  }
+  const rowsOf = async (some, near) => {
+    if (some.length === 0)
+      return [];
+    const named = some.flatMap(({ path, from }) => [path, ...from ? [from] : []]);
+    const args = diff("--patch", `--unified=${near}`, ...states, "--", ...named);
+    return [...rowsIn(await git.git(args, { maxOutput: 100 * MEGABYTE }))];
+  };
+  const rows = new Map([...await rowsOf(whole, ALL_LINES), ...await rowsOf(few, NEAR2)]);
+  const changed = new Map;
+  for (const file of open) {
+    const own = file.rows ?? rows.get(file.path);
+    if (file.closed)
+      continue;
+    if (!own?.length) {
+      if (file.added + file.removed > 0)
+        file.closed = "unread";
+      continue;
+    }
+    if (!file.rows)
+      file.notes.push(...endingNotes(own));
+    const text = own.flatMap(({ mark, text }) => mark === "-" ? [] : [text]).join(`
+`);
+    if (!isAsked(file) && isGenerated({ file: file.path, text }))
+      file.closed = "generated";
+    else
+      changed.set(file.path, new ChangedFile(file, own, few.includes(file) ? undefined : text, lines, from.slice(0, 9)));
+  }
+  return changed;
+}
+async function sizesOf(git, files) {
+  const ids = files.flatMap(({ id, oldId }) => [id, oldId]).filter(Boolean);
+  const objects = await git.objects(ids);
+  const known = new Map(ids.map((id, at) => [id, objects[at]?.size ?? 0]));
+  const sizes = new Map;
+  for (const file of files) {
+    const { id, oldId, path } = file;
+    const size = id ? known.get(id) : await (await git.onDisk(path)).size().catch(() => 0);
+    sizes.set(file, Math.max(size, known.get(oldId) ?? 0));
+  }
+  return sizes;
+}
+function rowsIn(output) {
+  const files = new Map;
+  let names = { old: "", new: "" };
+  let rows = [];
+  let [line, old, linesLeft, oldLeft] = [1, 1, 0, 0];
+  let isFirst = true;
+  for (const text of output.split(`
+`)) {
+    if (text[0] === "\\") {
+      const last = rows.at(-1);
+      if (last)
+        last.end = "none";
+      continue;
+    }
+    if (linesLeft > 0 || oldLeft > 0) {
+      const sign = text[0];
+      const mark = sign === "+" || sign === "-" ? sign : "|";
+      const isWindows = text.endsWith("\r");
+      rows.push({
+        ...{ mark, text: text.slice(1, isWindows ? -1 : undefined), line, old, isFirst },
+        ...isWindows ? { end: "CRLF" } : {}
+      });
+      isFirst = false;
+      if (mark !== "-")
+        [line, linesLeft] = [line + 1, linesLeft - 1];
+      if (mark !== "+")
+        [old, oldLeft] = [old + 1, oldLeft - 1];
+      continue;
+    }
+    if (text.startsWith("diff --git "))
+      names = { old: "", new: "" };
+    else if (text.startsWith("--- "))
+      names.old = unquoted(text.slice(4));
+    else if (text.startsWith("+++ "))
+      names.new = unquoted(text.slice(4));
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    if (!hunk)
+      continue;
+    [oldLeft, linesLeft] = [Number(hunk[2] ?? 1), Number(hunk[4] ?? 1)];
+    old = Number(hunk[1]) + (oldLeft === 0 ? 1 : 0);
+    line = Number(hunk[3]) + (linesLeft === 0 ? 1 : 0);
+    isFirst = true;
+    const path = (names.new === "/dev/null" ? names.old : names.new).slice(2);
+    rows = files.get(path) ?? [];
+    files.set(path, rows);
+  }
+  return files;
+}
+var escapes = {
+  ...{ a: "\x07", b: "\b", t: "\t", n: `
+`, v: "\v", f: "\f", r: "\r" }
+};
+function unquoted(name) {
+  const own = name.replace(/\t$/, "");
+  if (!own.startsWith('"'))
+    return own;
+  return own.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, sign) => sign.length === 3 ? String.fromCharCode(parseInt(sign, 8)) : escapes[sign] ?? sign);
+}
+function endingNotes(rows) {
+  const of = (mark) => rows.filter((row) => row.mark === mark);
+  const [gone, added] = [of("-"), of("+")];
+  if (gone.length === 0 || added.length === 0)
+    return [];
+  const has = (some, end) => some.some((row) => row.end === end);
+  const [wasWindows, isWindows] = [has(gone, "CRLF"), has(added, "CRLF")];
+  const [wasOpen, isOpen] = [has(gone, "none"), has(added, "none")];
+  return [
+    ...wasWindows === isWindows ? [] : [`changed lines ${isWindows ? "now" : "no longer"} end with CRLF`],
+    ...wasOpen === isOpen ? [] : [`${isOpen ? "no longer" : "now"} ends with a line break`]
+  ];
+}
+
+class ChangedFile {
+  about;
+  rows;
+  lines;
+  from;
+  changes = [];
+  shown = new Set;
+  places = new Map;
+  isCode = false;
+  constructor(about, rows, text, lines, from) {
+    this.about = about;
+    this.rows = rows;
+    this.lines = lines;
+    this.from = from;
+    const isChanged = ({ mark, line }) => mark !== "|" && (!lines || line >= lines.start && line <= lines.end);
+    rows.forEach((row, at) => {
+      if (row.mark !== "-")
+        this.places.set(row.line, at);
+      if (!isChanged(row))
+        return;
+      const last = this.changes.at(-1);
+      if (last?.end === at - 1 && !row.isFirst)
+        last.end = at;
+      else
+        this.changes.push({ start: at, end: at, regions: [] });
+    });
+    for (const { start, end } of this.changes)
+      for (let at = Math.max(0, start - NEAR2);at <= Math.min(rows.length - 1, end + NEAR2); at++)
+        if (rows[at].mark !== "-" || isChanged(rows[at]))
+          this.shown.add(at);
+    if (text === undefined)
+      return;
+    const code = languageOf(about.path, text.slice(0, 200)) && readCode(about.path, text);
+    this.isCode = Boolean(code);
+    const around = regionsOf({ file: about.path, code: code || undefined }, text.split(`
+`));
+    for (const change of this.changes)
+      change.regions = this.regionsIn(change, around);
+  }
+  regionsIn({ start, end }, around) {
+    const regions = [];
+    const rows = this.rows.slice(start, end + 1);
+    for (const { mark, line } of rows)
+      if (mark === "+" && line > (regions.at(-1)?.end ?? 0))
+        regions.push(around(line));
+    if (rows.some(({ mark }) => mark === "+"))
+      return regions;
+    const { line } = rows[0];
+    return [line - 1, line].filter((each) => this.places.has(each)).map(around).filter((region) => region.start < line && region.end >= line).slice(0, 1);
+  }
+  get last() {
+    return Math.max(1, ...this.rows.slice(-1).map(({ line }) => line));
+  }
+  names() {
+    const titles = this.changes.flatMap(({ regions }) => regions.map(({ title }) => title));
+    return [...new Set(titles.filter(Boolean))];
+  }
+  declared() {
+    const isTraced = this.isCode && rankOf(this.about.path) === 0;
+    return isTraced ? this.names().filter((name) => /^[\w$]+(?:\.[\w$]+)*$/.test(name)) : [];
+  }
+  widen(room) {
+    if (rankOf(this.about.path) !== 0)
+      return room;
+    const costOf = (places) => places.reduce((sum, at) => sum + this.lineAt(at).length + 1, 0);
+    const all = this.changes.flatMap((change) => change.regions);
+    const { start: first, end: last } = this.lines ?? { start: 1, end: Infinity };
+    const regions = [...new Map(all.map((each) => [spanOf(each), each])).values()].map(({ start, end }) => {
+      const places = [];
+      for (let line = Math.max(start, first);line <= Math.min(end, last); line++) {
+        const at = this.places.get(line);
+        if (at !== undefined)
+          places.push(at);
+      }
+      return { places, cost: costOf(places) };
+    }).filter(({ cost }) => cost <= WHOLE).sort((a, b) => a.cost - b.cost);
+    let left = room;
+    for (const { places } of regions) {
+      const more = places.filter((at) => !this.shown.has(at));
+      const cost = costOf(more);
+      if (cost > left)
+        continue;
+      for (const at of more)
+        this.shown.add(at);
+      left -= cost;
+    }
+    return left;
+  }
+  lineAt(at) {
+    const { mark, text, line } = this.rows[at];
+    const widest = mark === "|" ? WIDEST2 : WIDEST_CHANGE;
+    const shown = text.length > widest ? `${text.slice(0, widest)} [cut]` : text;
+    return mark === "-" ? `- ${shown}` : `${line} ${mark} ${shown}`;
+  }
+  goneText(start, end) {
+    const path = this.about.from ?? this.about.path;
+    const isData = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i.test(path);
+    const name = `${this.from}:${path}${isData ? "" : `:${start}-${end}`}`;
+    return `... ${plural(end - start + 1, "more line")} gone here. Read the old version with ${JSON.stringify(name)}.`;
+  }
+  text(most = Infinity) {
+    const lines = [];
+    const places = [...this.shown].sort((a, b) => a - b);
+    let length = 0;
+    let last = -1;
+    let title = "";
+    let isCut = false;
+    let hasChange = false;
+    let gone = 0;
+    for (let next = 0;next < places.length; next++) {
+      const at = places[next];
+      const row = this.rows[at];
+      const isNext = at > 0 && at === last + 1 && !row.isFirst;
+      const head = isNext ? undefined : this.headAt(at);
+      const heads = head === undefined || at === 0 && !head ? [] : [head && head !== title ? head : "..."];
+      title = head || title;
+      const added = [...heads, this.lineAt(at)];
+      const cost = added.reduce((sum, line) => sum + line.length + 1, 0);
+      const before = row.mark === "-" && isNext ? gone : 0;
+      gone = row.mark === "-" ? before + cost : 0;
+      if (before > 0 && gone > most / 2) {
+        while (places[next + 1] === places[next] + 1 && this.isGoneNext(places[next + 1]))
+          next++;
+        last = places[next];
+        const hint = this.goneText(row.old, this.rows[last].old);
+        lines.push(hint);
+        length += hint.length + 1;
+        [gone, isCut] = [0, true];
+        continue;
+      }
+      if (length + cost > most && hasChange)
+        return { text: lines.join(`
+`), rest: row.line, isCut };
+      lines.push(...added);
+      length += cost;
+      last = at;
+      if (row.mark !== "|") {
+        hasChange = true;
+        isCut ||= row.text.length > WIDEST_CHANGE;
+      }
+    }
+    return { text: lines.join(`
+`), isCut };
+  }
+  isGoneNext(at) {
+    const { mark, isFirst } = this.rows[at];
+    return mark === "-" && !isFirst;
+  }
+  headAt(at) {
+    const region = this.changes.find(({ end }) => end >= at)?.regions[0];
+    return region?.title ? `${spanOf(region)} ${region.title}` : "";
+  }
+}
+function fitted2(files, room) {
+  let left = room;
+  const entries = files.map((file) => {
+    const needed = file.text().text.length + titleOf2(file.about).length + 10;
+    return { file, needed, limit: 0 };
+  });
+  const give = (entry, most) => {
+    const limit = Math.min(entry.needed, entry.limit + most);
+    if (limit < Math.min(entry.needed, LEAST))
+      return;
+    left -= limit - entry.limit;
+    entry.limit = limit;
+  };
+  const isShort = ({ needed }) => needed <= LEAST;
+  for (const entry of entries.filter(isShort))
+    if (left > room / 2)
+      give(entry, left);
+  const others = entries.filter(({ limit }) => limit === 0);
+  others.forEach((entry, at) => {
+    const share = Math.max(Math.floor(left / (others.length - at)), Math.floor(room / 4));
+    give(entry, Math.min(share, left));
+  });
+  for (const entry of others)
+    give(entry, left);
+  for (const entry of entries) {
+    if (entry.limit < entry.needed)
+      continue;
+    left = entry.file.widen(left);
+    entry.limit = Infinity;
+  }
+  return {
+    shown: entries.filter(({ limit }) => limit > 0),
+    left: entries.filter(({ limit }) => limit === 0).map(({ file }) => file)
+  };
 }
 
 // src/files/code.ts
@@ -46741,17 +47797,16 @@ function inspectMemberPath(parent, key) {
 }
 
 // src/files/tool.ts
-var WHOLE = 4000;
+var WHOLE2 = 4000;
 var OPENED = 12000;
 var MAX_WORKERS = 4;
 var MOST_WAITING = 32;
 var SMALL_INPUT_BYTES = 2 * 1024 * 1024;
 var MAX_RESPONSE_BYTES = 16000;
 var CURSOR_SPACE = 128;
-var MEGABYTE = 1024 * 1024;
 var SMALL2 = { megabytes: 1024, seconds: 10 };
 var LARGE = { megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)), seconds: 60 };
-var LARGEST2 = {
+var LARGEST3 = {
   json: 400 * MEGABYTE,
   jsonl: 400 * MEGABYTE,
   csv: 400 * MEGABYTE,
@@ -46768,20 +47823,23 @@ var LARGEST_QUESTIONED = 2 * MEGABYTE;
 var TOKENS = 1000;
 var CODE_TOKENS = 4000;
 var PART_TOKENS = 8000;
-var MOST_NAMES4 = 30;
+var MOST_NAMES5 = 30;
 var SEVERAL_TOKENS = 13000;
-var MOST_FILES2 = 12;
+var MOST_FILES3 = 12;
 var MOST_PARTS2 = 48;
 var LEAST_TOKENS = 256;
+var MOST_TOKENS = 1e4;
+var CHANGES_TOKENS = 1e4;
 var MATCH_TOKENS = { one: 3000, several: 2000 };
 var selectors = array(string2().min(1).max(MAX_INSPECT_SELECTOR_LENGTH)).min(1).max(MAX_INSPECT_SELECTORS);
 var line = int().min(1);
 var path_ = string2().min(1).max(4096);
-var names = array(string2().trim().min(1).max(200)).min(1).max(MOST_NAMES4);
+var names = array(string2().trim().min(1).max(200)).min(1).max(MOST_NAMES5);
 var text2 = string2().min(1).max(1024);
 var lines = strictObject({ start: line, end: line });
 var input2 = strictObject({
-  file: union([path_, array(path_).min(1).max(MOST_FILES2)]).describe(`Path of a file or folder, or up to ${MOST_FILES2} in a list. Each may name its part: ` + '`["src/order.ts:save,load", "src/cli.py:40-80", "docs/guide.md#Setup", "package.json:version", ' + '"justfile?retry|sleep"]`. After `?` stands a pattern as for `match`. In a binary file, the ' + 'part is a sheet, a table, SQL, a heading or a file inside: `["plan.xlsx:Sheet1", ' + '"cook.sqlite:select name from cooks", "manual.pdf#Page 5", "app.whl:app/cli.py"]`.'),
+  file: union([path_, array(path_).min(1).max(MOST_FILES3)]).describe(`Path of a file or folder, or up to ${MOST_FILES3} in a list. Each may name its part: ` + '`["src/order.ts:save,load", "src/cli.py:40-80", "docs/guide.md#Setup", "package.json:version", ' + '"justfile?retry|sleep"]`. After `?` stands a pattern as for `match`. In a binary file, the ' + 'part is a sheet, a table, SQL, a heading or a file inside: `["plan.xlsx:Sheet1", ' + '"cook.sqlite:select name from cooks", "manual.pdf#Page 5", "app.whl:app/cli.py"]`. What Git ' + "knows goes into the same list: `main...HEAD`, `HEAD~3..HEAD:src/`, a commit, or `changes` for " + "what is not committed, and `main:src/order.ts:save` for a file as it was there."),
+  checkout: path_.optional().describe("Absolute path of another checkout or worktree. Relative paths and the names of Git then belong to it."),
   names: names.optional().describe("Code: all functions, classes or methods to read, in one call, such as `save` or `Order.save`."),
   around: line.optional().describe("Code: a line, to read the function or class around it."),
   mode: _enum(["auto", "structure", "get", "select", "find", "profile", "aggregate"]).optional().describe("Needed only for `structure` (shape without values), `select` (rows that a filter accepts, " + "with `fields`), `profile` (missing, empty, distinct and common values, numbers) and " + "`aggregate` (count, min, max, sum, mean). Otherwise it follows from the other inputs."),
@@ -46793,7 +47851,7 @@ var input2 = strictObject({
   lines: lines.optional().describe("Markdown and code: the lines to read."),
   depth: int().min(0).max(6).optional().describe("Levels of an overview. Defaults to 3."),
   limit: int().min(1).max(100).optional().describe("Most entries per answer. Defaults to 20."),
-  maxOutputTokens: int().min(256).max(1e4).optional().describe("Size of the answer. Defaults to 1000, to 4000 for code and folders, and to 8000 for `names`. Data stops at about 16 KB."),
+  maxOutputTokens: int().min(1).transform((tokens) => Math.min(Math.max(tokens, LEAST_TOKENS), MOST_TOKENS)).optional().describe("Size of the answer, from 256 to 10000. Defaults to 1000, to 4000 for code and folders, to 8000 for `names`, and to 10000 for what changed in Git. Data stops at about 16 KB."),
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
     format: _enum(["json", "jsonl", "yaml", "toml", "xml", "csv", "markdown"]).optional().describe("For a file whose name does not tell its format."),
@@ -46821,20 +47879,40 @@ function listIn(text) {
   }
 }
 var isBinaryDocument = (file) => /\.(?:pdf|docx|docm|dotx|pptx|pptm)$/i.test(file);
+var isArchive = (kind) => kind === "zip" || kind === "gzip" || kind === "tar";
+async function kindOf(source) {
+  if (!(source instanceof DiskFile) || languageOf(source.name) || formatOf(source.name))
+    return;
+  const isFile = await source.size().then(() => true, () => false);
+  if (!isFile)
+    return;
+  return binaryKind(source.name, await source.part(0, START).catch(() => Buffer.alloc(0)));
+}
+async function headerOf(source) {
+  const start = await source.part(0, 8);
+  const length = start.length === 8 ? Number(start.readBigUInt64LE()) : Infinity;
+  if (length > Math.min(LONGEST_HEADER, await source.size()))
+    throw new Refusal2(`${source.name} is not a complete safetensors file.`);
+  return source.part(8, length);
+}
 function partsOfBinary(file, part, kind) {
   const inner = isArchive(kind) ? /^([^:?#]+)([:?#])(.+)$/.exec(part) : null;
   if (!inner)
     return [{ file, part }];
-  const [, member = "", mark, rest = ""] = inner;
-  const parts = mark === ":" ? partsOf(member, rest) : [textPart(member, mark, rest)];
-  return parts.map((each) => ({ ...each, file, part: member }));
+  const [, member = "", mark = "", rest = ""] = inner;
+  return withPart(member, mark, rest).map((each) => ({ ...each, file, part: member }));
 }
-var isArchive = (kind) => kind === "zip" || kind === "gzip" || kind === "tar";
-var textPart = (file, mark, part) => mark === "?" ? { file, match: part } : { file, section: part.replace(/^#*\s*/, "") };
-function partsOf(file, part) {
-  if (isBinaryDocument(file) && !/^[\d\s,-]+$/.test(part))
+function withPart(file, mark, part, name = file) {
+  if (mark === "?")
+    return [{ file, match: part }];
+  if (mark === "#")
+    return [{ file, section: part.replace(/^#*\s*/, "") }];
+  return partsOf2(file, part, name);
+}
+function partsOf2(file, part, name) {
+  if (isBinaryDocument(name) && !/^[\d\s,-]+$/.test(part))
     return [{ file, section: part }];
-  const format = languageOf(file) ? undefined : formatOf(file);
+  const format = languageOf(name) ? undefined : formatOf(name);
   const isData = format !== undefined && format !== "markdown";
   if (isData && !/^\d+-\d+$/.test(part))
     return [{ file, paths: [part] }];
@@ -46844,7 +47922,7 @@ function partsOf(file, part) {
     if (!range)
       return [];
     const start = Math.max(1, Number(range[1]));
-    if (range[2] === undefined && languageOf(file))
+    if (range[2] === undefined && languageOf(name))
       return [{ file, around: start }];
     return [{ file, lines: { start, end: Math.max(start, Number(range[2] ?? start)) } }];
   });
@@ -46854,9 +47932,6 @@ function partsOf(file, part) {
   if (each.length === 0)
     return [{ file }];
   return [...names.length > 0 ? [{ file, names }] : [], ...ranges];
-}
-
-class Refusal2 extends Error {
 }
 function whenAborted(signal) {
   return new Promise((_, reject) => {
@@ -46923,15 +47998,15 @@ function checkCodeInputs({ mode, paths, fields, section, cursor, options }, isFo
   if (wrong.length > 0)
     throw new Refusal2(`${wrong.join(", ")} ${wrong.length > 1 ? "apply" : "applies"} only to data and Markdown. ` + (isFolder ? "A folder takes match and paths." : "Code takes names, around, lines and match."));
 }
-function placeOf2(file, workspace) {
-  const home = locate(workspace);
+function placeOf2(file, home) {
   if (/^(?:[a-z]:)?[\\/]/i.test(file))
     return locate(file, home);
   const join = home.distro ? path10.posix.join : path10.join;
   return { ...home, directory: join(home.directory, file) };
 }
-async function entriesOf(named, workspace) {
-  const exists = (file) => stat(hostPath(placeOf2(file, workspace))).then(() => true, () => false);
+var sourceOf = (file, { home, kept }) => kept.get(file) ?? new DiskFile(file, hostPath(placeOf2(file, home)));
+async function entriesOf(named, call) {
+  const exists = (file) => stat2(hostPath(placeOf2(file, call.home))).then(() => true, () => false);
   if (await exists(named))
     return [{ file: named }];
   const isDrive = /^[a-z]:[\\/]/i.test(named);
@@ -46941,18 +48016,23 @@ async function entriesOf(named, workspace) {
     const [file, part] = [named.slice(0, index), named.slice(index + 1).trim()];
     if (!file || !part || !await exists(file))
       continue;
-    if (mark !== ":")
-      return [textPart(file, mark, part)];
-    const kind = await kindOf(file, hostPath(placeOf2(file, workspace)));
-    return kind && !isBinaryDocument(file) ? partsOfBinary(file, part, kind) : partsOf(file, part);
+    const kind = mark === ":" ? await kindOf(sourceOf(file, call)) : undefined;
+    return kind && !isBinaryDocument(file) ? partsOfBinary(file, part, kind) : withPart(file, mark, part);
   }
-  return [{ file: named }];
+  const found = isDrive ? undefined : await call.git.find(named);
+  if (!found)
+    return [{ file: named }];
+  if (!("file" in found))
+    return found;
+  const { file: kept, mark, part } = found;
+  call.kept.set(kept.file, kept);
+  return mark && part ? withPart(kept.file, mark, part, kept.name) : [{ file: kept.file }];
 }
-async function withShared({ file, ...own }, shared, workspace) {
+async function withShared({ file, ...own }, shared, call) {
   if (Object.keys(own).length === 0)
     return { ...shared, file };
   const { names: _n, around: _a, lines: _l, section: _s, match: _m, paths, ...rest } = shared;
-  const isFiltered = paths !== undefined && await isFolder(hostPath(placeOf2(file, workspace)));
+  const isFiltered = paths !== undefined && await sourceOf(file, call).isFolder();
   return { ...rest, ...isFiltered ? { paths } : {}, ...own, file };
 }
 function withRest({ file, ...own }, request) {
@@ -46962,6 +48042,12 @@ function withRest({ file, ...own }, request) {
   return { ...request, ...own, file };
 }
 var roomFor = (request, share) => estimateCharacters(Math.min(request.maxOutputTokens ?? (request.names ? PART_TOKENS : isSearch(request) ? MATCH_TOKENS.one : CODE_TOKENS), share));
+function headerIn(file, content) {
+  const end = content.length < 8 ? Infinity : 8 + Number(content.readBigUInt64LE());
+  if (end > content.length)
+    throw new Refusal2(`${file} is not a complete safetensors file.`);
+  return content.subarray(8, end);
+}
 var textsOf = (file, texts) => texts.map(({ file: name, text }) => ({
   ...{ file: `${file}:${name}`, text },
   code: readCode(name, text)
@@ -46998,125 +48084,6 @@ function withoutLines(result) {
   };
 }
 var isSearch = ({ match, mode }) => match !== undefined && mode !== "structure";
-async function stampOf(where) {
-  const { dev, ino, size, mtimeNs, ctimeNs } = await stat(where, { bigint: true });
-  return { stamp: [dev, ino, size, mtimeNs, ctimeNs].join(":"), size: Number(size) };
-}
-async function isFolder(where) {
-  return (await stat(where).catch(() => {
-    return;
-  }))?.isDirectory() ?? false;
-}
-async function sizeOf3(file, where) {
-  let found;
-  try {
-    found = await stat(where);
-  } catch (error) {
-    const { code } = error;
-    if (code === "ENOENT" || code === "ENOTDIR")
-      throw new Refusal2(`There is no file at ${file}.`);
-    throw new Refusal2(`${file} cannot be read.`);
-  }
-  if (!found.isFile())
-    throw new Refusal2(`${file} is not a file.`);
-  return found.size;
-}
-async function startOf2(where, length, from = 0) {
-  const handle = await open2(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-  try {
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, from);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
-async function kindOf(file, where) {
-  if (languageOf(file) || formatOf(file))
-    return;
-  if (!(await stat(where).catch(() => {
-    return;
-  }))?.isFile())
-    return;
-  return binaryKind(file, await startOf2(where, START).catch(() => Buffer.alloc(0)));
-}
-async function readHeader(file, where) {
-  const state = await stampOf(where);
-  const length = Number((await startOf2(where, 8)).readBigUInt64LE());
-  if (length > Math.min(LONGEST_HEADER, state.size))
-    throw new Refusal2(`${file} is not a complete safetensors file.`);
-  return { bytes: await startOf2(where, length, 8), ...state };
-}
-var sourceOf = (file, where, size) => ({
-  ...{ file, where, size, name: file },
-  start: () => startOf2(where, START),
-  read: (largest) => readSnapshot(file, where, largest),
-  stamp: async () => (await stampOf(where).catch(() => {
-    return;
-  }))?.stamp
-});
-var sourceIn = ({ where, stamp }, { file, name, bytes }, state) => ({
-  ...{ file, where, name, stamp, size: bytes.length },
-  start: async () => bytes.subarray(0, START),
-  async read(largest) {
-    const problem = bytes.length > largest ? `has ${sizeText(bytes.length)}, which is too much to read here.` : textProblem(bytes);
-    if (problem)
-      throw new Refusal2(`${file} ${problem}`);
-    return { bytes, size: bytes.length, stamp: state };
-  }
-});
-var textHint = "Search it with Grep, or read it with Read and offset and limit.";
-async function readSnapshot(file, where, largest) {
-  const snapshot = await readBytes(file, where, largest, textHint);
-  const problem = textProblem(snapshot.bytes);
-  if (problem)
-    throw new Refusal2(`${file} ${problem} It has ${sizeText(snapshot.size)}, ${checksum(snapshot.bytes)}`);
-  return snapshot;
-}
-function textProblem(bytes) {
-  if (!isUtf8(bytes))
-    return "is not UTF-8 text.";
-  return bytes.includes(0) ? "is not a text file." : undefined;
-}
-async function readBytes(file, where, largest, hint) {
-  await sizeOf3(file, where);
-  let bytes;
-  const before = await stampOf(where).catch(() => {
-    return;
-  });
-  if (!before)
-    throw new Refusal2(`${file} cannot be read.`);
-  const { size } = before;
-  if (size > largest)
-    throw new Refusal2(`${file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. ${hint}`.trim());
-  try {
-    const handle = await open2(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-    try {
-      if (!(await handle.stat()).isFile())
-        throw new Refusal2(`${file} is not a file.`);
-      bytes = Buffer.allocUnsafe(size + 1);
-      let end = 0;
-      for (;; ) {
-        const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
-        end += bytesRead;
-        if (bytesRead === 0 || end === bytes.length)
-          break;
-      }
-      bytes = bytes.subarray(0, end);
-    } finally {
-      await handle.close();
-    }
-  } catch (error) {
-    if (error instanceof Refusal2)
-      throw error;
-    throw new Refusal2(`${file} cannot be read.`);
-  }
-  const after = await stampOf(where).catch(() => {
-    return;
-  });
-  if (after?.stamp !== before.stamp || bytes.length !== size)
-    throw new Refusal2(`${file} changed while it was read. Try again.`);
-  return { bytes, ...before };
-}
 async function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) {
   const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL2;
   const limits = {
@@ -47157,7 +48124,7 @@ function createFileInspectTool({
   let active = 0;
   let large = Promise.resolve();
   const waiting = [];
-  const kept = new Map;
+  const converted = new Map;
   function release() {
     const next = waiting.shift();
     if (next)
@@ -47188,45 +48155,54 @@ function createFileInspectTool({
     large = turn.catch(() => {});
     return Promise.race([turn, whenAborted(signal)]);
   }
-  async function explore(request, workspace, signal, share = Infinity) {
+  async function explore(request, call, share = Infinity) {
+    const { signal } = call;
     const { file, names, around, lines, match, paths } = request;
-    const place = placeOf2(file, workspace);
-    const where = hostPath(place);
-    if (await isFolder(where)) {
+    const source = sourceOf(file, call);
+    if (await source.isFolder()) {
       if (names || around !== undefined || lines)
         throw new Refusal2(`${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`);
       checkCodeInputs(request, true);
+      const place = placeOf2(file, call.home);
       const about = { folder: file, match, paths, most: roomFor(request, share) };
       return match !== undefined && isSearch(request) ? folders.search(place, { ...about, match }, signal) : folders.read(place, about, signal);
     }
-    const source = sourceOf(file, where, await sizeOf3(file, where));
-    const kind = request.options?.format ? undefined : await kindOf(file, where);
-    return kind ? exploreBinary(source, kind, request, signal, share) : exploreText(source, request, signal, share);
+    const size = await source.size();
+    const kind = request.options?.format ? undefined : await kindOf(source);
+    return kind ? exploreBinary(source, size, kind, request, signal, share) : exploreText(source, request, signal, share);
   }
-  async function contentOf({ file, name, where, size, stamp }, kind, { part, paths, match, limit, options, mode, fields }, most, signal, inside) {
+  async function contentOf(source, size, kind, { file, part, paths, match, limit, options, mode, fields }, most, signal) {
     if (!binaryWorker)
       throw new Error("The packaged reader for binary files is missing.");
     const header = options?.header;
     const program = binaryWorker;
     const isPlain = !mode && !match && !fields;
     const request = {
-      ...{ kind, where, name, size, most, header, limit, isPlain },
+      ...{ kind, where: source.key, name: source.name, size, most, header, limit, isPlain },
       ...isArchive(kind) && { member: part, isSearch: match !== undefined },
       paths: paths ?? (part === undefined ? undefined : [part])
     };
+    const bytesOf = async () => {
+      if (source instanceof InnerFile) {
+        if (kind === "sqlite")
+          throw new Refusal2(`${file} is a database in an archive. Unpack it first.`);
+        return kind === "safetensors" ? headerIn(file, source.content) : source.content;
+      }
+      if (kind === "sqlite")
+        return Buffer.alloc(0);
+      return kind === "safetensors" ? headerOf(source) : (await source.bytes(LARGEST_BINARY)).bytes;
+    };
     const read = async () => {
       signal.throwIfAborted();
-      const state = await stamp();
+      const state = await source.stamp();
       if (state === undefined)
         throw new Refusal2(`${file} cannot be read.`);
-      const key = JSON.stringify([where, state, file, header]);
-      const known = kept.get(key);
+      const key = JSON.stringify([source.key, state, header]);
+      const known = converted.get(key);
       const isAsked = known?.sheets && request.paths;
       if (known && !isAsked)
         return { reply: { converted: known }, state };
-      if (inside && kind === "sqlite")
-        throw new Refusal2(`${file} is a database in an archive. Unpack it first.`);
-      const bytes = inside ?? (kind === "sqlite" ? Buffer.alloc(0) : kind === "safetensors" ? (await readHeader(file, where)).bytes : (await readBytes(file, where, LARGEST_BINARY, "")).bytes);
+      const bytes = await bytesOf();
       const limits = {
         ...{ megabytes: LARGE.megabytes, output: LARGEST_CONVERTED },
         seconds: Math.min(LARGE.seconds, seconds)
@@ -47235,7 +48211,7 @@ function createFileInspectTool({
       signal.throwIfAborted();
       if (!reply)
         throw new Refusal2(`Reading ${file} took too much time or memory, so there is no answer.`);
-      if (await stamp() !== state)
+      if (await source.stamp() !== state)
         throw new Refusal2(`${file} changed while it was read. Try again.`);
       if ("problem" in reply)
         throw new Refusal2(`${file}: ${reply.problem}`);
@@ -47245,20 +48221,20 @@ function createFileInspectTool({
     };
     return inTurn(size, read, signal);
   }
-  function keep(key, converted) {
-    kept.set(key, converted);
-    let length = [...kept.values()].reduce((sum, { text }) => sum + text.length, 0);
-    for (const [oldest, { text }] of kept) {
-      if (kept.size <= KEPT2.files && length <= KEPT2.characters)
+  function keep(key, made) {
+    converted.set(key, made);
+    let length = [...converted.values()].reduce((sum, { text }) => sum + text.length, 0);
+    for (const [oldest, { text }] of converted) {
+      if (converted.size <= KEPT2.files && length <= KEPT2.characters)
         break;
-      kept.delete(oldest);
+      converted.delete(oldest);
       length -= text.length;
     }
   }
-  async function exploreBinary(source, kind, request, signal, share, inside) {
-    const { file } = source;
+  async function exploreBinary(source, size, kind, request, signal, share) {
+    const { file } = request;
     const most = roomFor(request, share);
-    const { reply, state } = await contentOf(source, kind, request, most, signal, inside);
+    const { reply, state } = await contentOf(source, size, kind, request, most, signal);
     if ("answer" in reply) {
       const { file: _, part, paths, limit, maxOutputTokens, options, mode, ...others } = request;
       const wrong = Object.entries(others).filter(([, value]) => value !== undefined);
@@ -47276,12 +48252,13 @@ function createFileInspectTool({
       const { name, content } = reply.member;
       const bytes = Buffer.from(content, "base64");
       const isWhole = kind === "gzip" && name === source.name.replace(/\.gz$/i, "");
-      const found = sourceIn(source, { file: isWhole ? file : `${file}:${name}`, name, bytes }, state);
+      const inside = isWhole ? file : `${file}:${name}`;
+      const found = new InnerFile(source, state, inside, name, bytes);
       const { part, paths, ...rest } = request;
       const isNamed = part !== undefined;
-      const next = isWhole ? { ...rest, ...paths && { paths }, ...isNamed && partsOf(name, part)[0], file } : { ...rest, ...isNamed && paths && { paths } };
+      const next = isWhole ? { ...rest, ...paths && { paths }, ...isNamed && withPart(name, ":", part)[0], file } : { ...rest, ...isNamed && paths && { paths }, file: inside };
       const inner = binaryKind(name, bytes.subarray(0, START));
-      return inner ? exploreBinary(found, inner, next, signal, share, bytes) : exploreText(found, next, signal, share);
+      return inner ? exploreBinary(found, bytes.length, inner, next, signal, share) : exploreText(found, next, signal, share);
     }
     const { format, text, isRows, sheets } = reply.converted;
     const { file: _, part, maxOutputTokens, options, ...query } = request;
@@ -47290,38 +48267,41 @@ function createFileInspectTool({
     if (isOverview)
       return overviewOf(file, reply.converted, most);
     const paths = sheets ? rowPaths(sheets, query, part) : query.paths ?? (part ? [part] : undefined);
-    const made = { file, name: file, bytes: Buffer.from(text) };
-    const converted = { ...sourceIn(source, made, state), format, isConverted: true, isRows };
-    return exploreText(converted, { ...query, file, maxOutputTokens, paths }, signal, share);
+    const made = new InnerFile(source, state, file, source.name, Buffer.from(text), {
+      format,
+      isRows
+    });
+    return exploreText(made, { ...query, file, maxOutputTokens, paths }, signal, share);
   }
   async function exploreText(source, request, signal, share) {
     const { options: { format: named, delimiter, header, numericColumns, document } = {} } = request;
-    const { file, name, where, size: bytes } = source;
-    const { file: _, maxOutputTokens, ...query } = request;
+    const { file, maxOutputTokens, ...query } = request;
     const { names, around, match, lines } = query;
+    const { name } = source;
+    const { format: made, isRows = false } = source instanceof InnerFile ? source : { format: undefined };
     const most = roomFor(request, share);
     const search = async () => {
       const snapshot = await source.read(LARGEST_CODE);
       const text = new TextDecoder().decode(snapshot.bytes);
       if (text.length === 0)
         return `${file} is empty.`;
-      const { isConverted = false, isRows = false } = source;
-      const isDocument = isConverted && source.format === "markdown";
-      const code = isConverted ? undefined : readCode(name, text);
+      const isDocument = made === "markdown";
+      const code = made ? undefined : readCode(name, text);
       return matchesIn([{ file, text, code, isDocument, isRows }], match, most);
     };
     const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
-    const format = named ?? source.format ?? formatOf(name);
-    const start = format || path10.extname(name) ? "" : (await source.start()).toString("utf8");
-    const isCode = !named && !source.format && Boolean(languageOf(name, start));
-    const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;
+    const bytes = await source.size();
+    const format = named ?? made ?? formatOf(name);
+    const start = format || path10.extname(name) ? "" : await source.start();
+    const isCode = !named && !made && Boolean(languageOf(name, start));
+    const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE2 * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
-      const { bytes } = await source.read(WHOLE * 4);
+      const { bytes } = await source.read(WHOLE2 * 4);
       const text = new TextDecoder().decode(bytes);
       if (text.length === 0)
         return `${file} is empty.`;
       const mayBeWhole = maxOutputTokens === undefined && share >= TOKENS;
-      if (text.length < WHOLE && (mayBeWhole || text.length <= budgetCharacters))
+      if (text.length < WHOLE2 && (mayBeWhole || text.length <= budgetCharacters))
         return text;
     }
     if (isCode || !format) {
@@ -47376,9 +48356,9 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
     };
     const parse = async () => {
       signal.throwIfAborted();
-      const snapshot = await source.read(LARGEST2[format]);
+      const snapshot = await source.read(LARGEST3[format]);
       const content = createHash3("sha256").update(snapshot.bytes).digest("base64url");
-      const scope = JSON.stringify([where, file, snapshot.stamp, content, options, csv]);
+      const scope = JSON.stringify([source.key, snapshot.stamp, content, options, csv]);
       const offset = pageOffset(secret, scope, cursor);
       const request = { options: { ...options, offset }, csv };
       const reply = await runWorker(node, worker, snapshot, request, signal, seconds);
@@ -47399,20 +48379,20 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
     if (isExpression && isAnywhere && result.totalMatches === 0 && bytes < LARGEST_CODE)
       return await search();
     const output = {
-      ...source.isConverted ? withoutLines(result) : result,
+      ...made ? withoutLines(result) : result,
       ...nextOffset === undefined ? {} : { cursor: pageToken(secret, scope, nextOffset) }
     };
     if (!inspectResponseBudget(limits).accepts(output))
       throw new Refusal2("The answer exceeds the requested size. Narrow the paths.");
     return output;
   }
-  async function exploreAll(entries, { maxOutputTokens = SEVERAL_TOKENS, ...shared }, workspace, signal) {
+  async function exploreAll(entries, { maxOutputTokens = SEVERAL_TOKENS, ...shared }, call) {
     if (shared.cursor !== undefined)
       throw new Refusal2("A cursor belongs to one file. Name only that one, and repeat its inputs.");
     const headOf = ({ file }) => `=== ${file}
 `;
     const read = async (request, share) => {
-      const answer = await explore(request, workspace, signal, share).catch((error) => {
+      const answer = await explore(request, call, share).catch((error) => {
         if (error instanceof Refusal2)
           return error.message;
         throw error;
@@ -47420,7 +48400,7 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
       const text = typeof answer === "string" ? answer : JSON.stringify(answer);
       return headOf(request) + text.trimEnd();
     };
-    const requests = await Promise.all(entries.map((entry) => withShared(entry, shared, workspace)));
+    const requests = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
     const answers = [];
     for (const request of requests)
       answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
@@ -47438,7 +48418,7 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
 
 `);
   }
-  async function answer(entries, question, request, workspace, signal) {
+  async function answer(entries, question, request, call) {
     const { mode, fields, cursor, options, names, around, lines, section, match } = request;
     const wrong = Object.entries({
       mode: mode === "auto" ? undefined : mode,
@@ -47455,12 +48435,12 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
     const maxOutputTokens = Math.ceil(own.length > 0 && open.length > 0 ? tokens / 2 : tokens);
     const answers = [];
     if (own.length > 0)
-      answers.push(await exploreAll(own, { ...request, maxOutputTokens }, workspace, signal));
+      answers.push(await exploreAll(own, { ...request, maxOutputTokens }, call));
     const sources = [];
     let others = 0;
     for (const { file } of open)
       try {
-        const found = await sourcesOf(file, request.paths, workspace, signal);
+        const found = await sourcesOf(file, request.paths, call);
         sources.push(...found.written);
         others += found.others;
         if ("overview" in found)
@@ -47482,21 +48462,21 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
 
 `);
   }
-  async function sourcesOf(file, paths, workspace, signal) {
-    const place = placeOf2(file, workspace);
-    const where = hostPath(place);
-    if (await isFolder(where)) {
-      const found = await folders.sources(place, { folder: file, paths }, signal);
+  async function sourcesOf(file, paths, call) {
+    const source = sourceOf(file, call);
+    if (await source.isFolder()) {
+      const place = placeOf2(file, call.home);
+      const found = await folders.sources(place, { folder: file, paths }, call.signal);
       if ("problem" in found)
         throw new Refusal2(found.problem);
       return found;
     }
-    const kind = await kindOf(file, where);
-    if (kind) {
-      const source = sourceOf(file, where, await sizeOf3(file, where));
+    const size = await source.size();
+    const kind = await kindOf(source);
+    if (kind && source instanceof DiskFile) {
       const most = estimateCharacters(CODE_TOKENS);
-      const asked = isArchive(kind) ? { paths: paths && [...paths], match: "" } : {};
-      const { reply } = await contentOf(source, kind, asked, most, signal);
+      const asked = isArchive(kind) ? { file, paths: paths && [...paths], match: "" } : { file };
+      const { reply } = await contentOf(source, size, kind, asked, most, call.signal);
       if ("texts" in reply)
         return { written: textsOf(file, reply.texts), others: 0 };
       if ("answer" in reply)
@@ -47508,29 +48488,92 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
         return { written: [{ file, text, isDocument: true }], others: 0 };
       return { written: [], others: 0, overview: overviewOf(file, reply.converted, most) };
     }
-    const { bytes } = await readSnapshot(file, where, LARGEST_QUESTIONED);
+    const { bytes } = await source.read(LARGEST_QUESTIONED);
     const text = new TextDecoder().decode(bytes);
     return { written: [{ file, text, code: readCode(file, text) }], others: 0 };
   }
+  async function withChanges(comparisons, entries, {
+    question,
+    checkout,
+    ...request
+  }, call) {
+    const { maxOutputTokens, mode, paths, ...others } = request;
+    const isAlone = entries.length === 0;
+    const tokens = (maxOutputTokens ?? CHANGES_TOKENS) / (isAlone || !maxOutputTokens ? 1 : 2);
+    const most = Math.floor(estimateCharacters(tokens) / comparisons.length);
+    const isShape = mode === "structure";
+    const answers = [];
+    for (const comparison of comparisons) {
+      const options = { most, isShape, checkout, ...isAlone ? { paths } : {} };
+      const text = await readChanges(call.git, comparison, options).catch((error) => {
+        if (error instanceof Refusal2)
+          return error.message;
+        throw error;
+      });
+      answers.push(isAlone && comparisons.length === 1 ? text : `=== ${comparison.name}
+${text}`);
+    }
+    if (!isAlone) {
+      const used = answers.join("").length / estimateCharacters(1);
+      const left = maxOutputTokens && Math.max(LEAST_TOKENS, Math.floor(maxOutputTokens - used));
+      const rest = { ...request, ...left ? { maxOutputTokens: left } : {} };
+      answers.push(question === undefined ? await exploreAll(entries, rest, call) : await answer(entries, question, rest, call));
+      return answers.join(`
+
+`);
+    }
+    const unused = Object.entries({
+      question,
+      mode: isShape || mode === "auto" ? undefined : mode,
+      ...others
+    }).filter(([, value]) => value !== undefined).map(([name]) => name);
+    if (unused.length > 0)
+      answers.push(`Without effect here: ${unused.join(", ")}. To search a file too, name it beside the changes, as in ["${comparisons[0].name}", "src/order.ts?retry|sleep"].`);
+    return answers.join(`
+
+`);
+  }
   return {
     name: "file_inspect",
-    description: "Opens and searches files and folders. Use it as the first look at a file whose size you do not " + "know, in place of `wc -l`, `cat`, `head` or Read, and in place of `grep` in files that you can " + "name. One call takes several files, each with its own part. Code or other text under " + `${OPENED.toLocaleString("en-US")} characters comes back whole, with line numbers. Longer code ` + "comes back as its length and its classes and functions with their lines: read the ones you " + "need in one more call with `names`, or the one around a line with `around`. Longer text " + "comes back from its first line, and `lines` reads on. `match` returns every line that fits a " + "pattern, with the whole function or section around it, so no second call has to read it. " + "`question` returns the functions and sections that fit it. Mode `structure` lists the functions " + "of a short code file too. A folder of code comes back as everything that each file declares " + "or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Data and Markdown under ${WHOLE.toLocaleString("en-US")} characters come back whole too. ` + "It also reads binary files, in place of a script with openpyxl, PIL or sqlite3: Excel and " + "SQLite (tables, columns, and rows with SQL), PDF, Word and PowerPoint (as Markdown), images " + "(pixel size, sha256, embedded text, EXIF), safetensors, and ZIP or tar archives with the " + "files inside. " + "It never writes. To edit a file, Read it first, as editing requires.",
+    description: "Opens and searches files and folders, and shows what changed in Git. In place of `git diff`, " + "`git log` and `git show`, name `main...HEAD`, a commit or `changes` in `file`. It returns the commits " + "with their texts, the files, and each changed line of code inside its whole function, so no second " + "call has to open the changed files. Use it as the first look at a file whose size you do not " + "know, in place of `wc -l`, `cat`, `head` or Read, and in place of `grep` in files that you can " + "name. One call takes several files, each with its own part. Code or other text under " + `${OPENED.toLocaleString("en-US")} characters comes back whole, with line numbers. Longer code ` + "comes back as its length and its classes and functions with their lines: read the ones you " + "need in one more call with `names`, or the one around a line with `around`. Longer text " + "comes back from its first line, and `lines` reads on. `match` returns every line that fits a " + "pattern, with the whole function or section around it, so no second call has to read it. " + "`question` returns the functions and sections that fit it. Mode `structure` lists the functions " + "of a short code file too. A folder of code comes back as everything that each file declares " + "or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Data and Markdown under ${WHOLE2.toLocaleString("en-US")} characters come back whole too. ` + "It also reads binary files, in place of a script with openpyxl, PIL or sqlite3: Excel and " + "SQLite (tables, columns, and rows with SQL), PDF, Word and PowerPoint (as Markdown), images " + "(pixel size, sha256, embedded text, EXIF), safetensors, and ZIP or tar archives with the " + "files inside. " + "It never writes. To edit a file, Read it first, as editing requires.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
     async invoke(raw, { workspace, signal }) {
-      const { file, question, ...request } = input2.parse(withFile(raw));
+      const { file, question, checkout, ...request } = input2.parse(withFile(raw));
       if (waiting.length >= MOST_WAITING)
         return "file_inspect is busy with other files. Try again.";
       await whenFree(signal);
       try {
+        const session = locate(workspace);
+        const home = checkout === undefined ? session : placeOf2(checkout, session);
+        const call = { home, signal, git: new GitReader(run, home, signal), kept: new Map };
         const named = typeof file === "string" ? [file] : file;
-        const entries = (await Promise.all(named.map((each) => entriesOf(each, workspace)))).flat();
+        const problems = [];
+        const found = await Promise.all(named.map((each) => entriesOf(each, call).catch((error) => {
+          if (named.length === 1 || !(error instanceof Refusal2))
+            throw error;
+          problems.push(`=== ${each}
+${error.message}`);
+          return [];
+        })));
+        const entries = found.flatMap((each) => Array.isArray(each) ? each : []);
+        const comparisons = found.flatMap((each) => Array.isArray(each) ? [] : [each]);
         if (entries.length > MOST_PARTS2)
           throw new Refusal2(`One call reads up to ${MOST_PARTS2} parts, and these are ${entries.length}.`);
-        if (question !== undefined)
-          return await answer(entries, question, request, workspace, signal);
-        return entries.length === 1 ? await explore(withRest(entries[0], request), workspace, signal) : await exploreAll(entries, request, workspace, signal);
+        const known = async () => {
+          if (comparisons.length > 0)
+            return withChanges(comparisons, entries, { ...request, question, checkout }, call);
+          if (question !== undefined)
+            return answer(entries, question, request, call);
+          return entries.length === 1 && problems.length === 0 ? explore(withRest(entries[0], request), call) : exploreAll(entries, request, call);
+        };
+        if (problems.length === 0)
+          return await known();
+        const others = entries.length + comparisons.length > 0 ? [await known()] : [];
+        return [...problems, ...others].join(`
+
+`);
       } catch (error) {
         if (error instanceof Refusal2)
           return error.message;
@@ -47550,9 +48593,9 @@ import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
 import path11 from "node:path";
 
 // src/dev-routines/scripts.ts
-import { readdir as readdir2, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+import { readdir as readdir2, readFile as readFile2, stat as stat3 } from "node:fs/promises";
 async function textOf(where) {
-  const small = await stat2(where).then(({ size }) => size <= 256 * 1024, () => false);
+  const small = await stat3(where).then(({ size }) => size <= 256 * 1024, () => false);
   return small ? readFile2(where, "utf8").catch(() => "") : "";
 }
 async function agentSource(root, folder) {
@@ -47918,7 +48961,7 @@ function render(source, level) {
 }
 
 // src/overview/docs.ts
-import { readdir as readdir4, readFile as readFile4, stat as stat3 } from "node:fs/promises";
+import { readdir as readdir4, readFile as readFile4, stat as stat4 } from "node:fs/promises";
 
 // node_modules/@lezer/markdown/dist/index.js
 class CompositeBlock {
@@ -49731,7 +50774,7 @@ var Emoji = {
 var EXACT_BUDGET = Symbol("exact-budget");
 
 // src/files/inspect/markdown.ts
-function linesOf3(text) {
+function linesOf4(text) {
   const lines = [];
   let start = 0;
   for (let index = 0;index < text.length; index++) {
@@ -49804,7 +50847,7 @@ function withoutFrontMatter(source) {
 function markdownHeadings(text) {
   const source = withoutFrontMatter(text.replace(/\r\n?/g, `
 `));
-  return headingsOf(source, linesOf3(source));
+  return headingsOf(source, linesOf4(source));
 }
 
 // src/overview/docs.ts
@@ -49836,7 +50879,7 @@ async function filesBelow(root, folder, depth = 0) {
 }
 async function headingsOf2(root, file) {
   const where = hostPath(root, file);
-  if ((await stat3(where)).size > most.bytes)
+  if ((await stat4(where)).size > most.bytes)
     return [];
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
   return markdownHeadings(await readFile4(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
@@ -49974,7 +51017,7 @@ async function linuxName(root) {
 }
 
 // src/overview/variables.ts
-import { access as access2, readdir as readdir6, readFile as readFile6, stat as stat4 } from "node:fs/promises";
+import { access as access2, readdir as readdir6, readFile as readFile6, stat as stat5 } from "node:fs/promises";
 import path13 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
@@ -49994,7 +51037,7 @@ async function readOne(root, file) {
   const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
-    const found = await stat4(where);
+    const found = await stat5(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
@@ -50281,10 +51324,10 @@ ${note}` : "";
 }
 
 // src/repository/state.ts
-import { stat as stat5 } from "node:fs/promises";
+import { stat as stat6 } from "node:fs/promises";
 
 // src/worktree/tools.ts
-import { lstat, readdir as readdir7, realpath, rmdir } from "node:fs/promises";
+import { lstat as lstat2, readdir as readdir7, realpath, rmdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import path14 from "node:path";
 var creation = strictObject({
@@ -50345,7 +51388,7 @@ async function create(checkout, { branch, base, via: via2 }, start = (on, remote
   const around = checkouts.find((folder) => within3(place, real, folder));
   if (around)
     stop2("blocked", "INSIDE_CHECKOUT", `${real} would lie inside ${around}.`);
-  const onDisk = () => lstat(hostPath({ ...place, directory })).catch(() => {
+  const onDisk = () => lstat2(hostPath({ ...place, directory })).catch(() => {
     return;
   });
   if (await onDisk())
@@ -50535,7 +51578,7 @@ async function removeEmptyParents(checkout, directory) {
 }
 async function isEmpty(file) {
   try {
-    const found = await lstat(file);
+    const found = await lstat2(file);
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir7(file))
@@ -50833,7 +51876,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat5(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat6(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -60908,8 +61951,9 @@ function formatSearch(all, address, read) {
 var instructions = [
   "Pantry tools for the repository of this session.",
   "- When you look for code and do not know its name, your first call is code_trace with only a `question` in plain words, before any Grep, Glob or Bash search. It answers with the functions that may fit. Then call it again with the name that fits.",
+  '- When you look at a branch, a commit or what is not committed yet, your first call is file_inspect with its Git name, before any `git log`, `git diff --stat` or `git diff`: `file: ["main...HEAD", "main:src/order.ts:save", "docs/guide.md#Setup"]`. It returns the commits with their texts, the files, and each changed line inside its whole function, so you do not have to open the changed files. `changes` is what is not committed, new files included. In another worktree, add `checkout`.',
   '- Before you write a script or a long shell command, read the dev routines shown at session start, or call repo_env_overview. Run an existing dev routine when one fits. It also names the installed programs, the variables that the repository uses, and the documents in docs/ with their headings. Before you rely on what others may have changed, call it with `parts: ["state"]`: it shows the distance from the remote, the worktrees, the open pull requests and the busy agents.',
-  "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified. Read with plain git: log, diff, blame.",
+  "- To commit, push, open a pull request, comment on it or merge, use the git_deliver_* tools. They commit only the paths you name, never force, and merge only the commit you verified.",
   "- For a new branch in its own worktree, use git_worktree_create. Once it is merged, git_worktree_remove removes it and refuses when something would be lost.",
   '- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and every other place, also in prose, paths and longer names. To understand how something works across several functions, give it your question, all names you know and `code: "whole"`: it returns their uncut code and lists the functions around them, and a second such call returns all that you chose from the list.',
   "- To look at a pull request, use git_deliver_status in place of gh pr view and gh pr checks. For this branch it answers state, checks, new comments and whether it merges without a conflict. Given a number or address, it answers the same for any pull request, and its text.",

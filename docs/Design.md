@@ -862,6 +862,35 @@ place in the pantry are in the
   ([results](../evals/RESULTS.md#file_inspect-in-auto-mode-2026-12-16)).
 - **Agreed by the owner** on 2026-12-16.
 
+### Show what changed in Git with `file_inspect`
+
+- **Context:** The owner asked for a feature that makes agents prefer `file_inspect`. In the recorded sessions of two days, it could
+  have replaced about half of the 1,092 shell calls that only read, and nearly all of them once it also knew Git. After `git diff`, agents
+  often opened a changed file next, because three lines around a change do not show what a function does.
+- **Decision:** `file` takes the names that Git has for changes and for files of a commit. A change in code comes with its whole
+  function, and the commits, old versions and other files can come in the same answer.
+- **No tool of its own.** Every further tool costs room in each session, and agents already know this one. Git's names also
+  mix with paths in one list, so one call shows the change, the old function and the document about it.
+- **The pantry's own parser finds the function.** `git diff -W` does it by the words of a line. It knows only the outermost
+  functions in many languages, and printed 120,498 characters where this answer has 26,798.
+- **An existing file wins** over a name from Git, as it does over a path with a part. So no call that worked before changes.
+- **It says when it is complete.** In the first trial, agents ran `git log` and `git diff --stat` after the answer to
+  check it. Now the answer names what it leaves out, or says that the two have nothing to add.
+- **Git only reads.** The user's settings for colors, prefixes, external programs and renames have no effect on the answer. `git diff` would
+  refresh the index on the way and `git status` would start the program in `core.fsmonitor`, so both are off. Names
+  reach Git through its input where possible, and a name that Git could take for an option is never one.
+- **Also changed:** A `maxOutputTokens` above the limit counts as the limit, and one wrong name in a list no longer costs the others.
+  Both cost agents a turn before, and nothing was gained by the refusal.
+- **Evidence:** With the final instructions, all 8 runs of Haiku 5.5 began with the tool and needed about 6.6 steps in place of 11.4, at the
+  same cost. Opus 5.5 began with it too and saved nothing. The answers agree with Git for 900 commits
+  ([results](../evals/RESULTS.md#what-changed-in-git-2026-12-17)).
+- **Alternatives ruled out with the [session logs](../evals/RESULTS.md#what-agents-read-in-the-shell):** Returning only what the agent has not seen yet would save 5 to 7 % of what it
+  reads. Rescuing shell output that is too large concerns 0.9 % of the shell calls.
+- **Limits:** The shell can combine reading with any other action in one command, so a tool that reads can win the first call
+  and not the rest. `git blame` and searches through the history stay in the shell.
+  A `clean` filter in a repository's own settings still runs, as in every `git status`, because Git LFS needs it.
+- **Decided by the owner** on 2026-12-17, when only the earlier draft had been tried and had saved nothing.
+
 ### Search and read several files with one call of `file_inspect`
 
 - **Context:** Agents that know which files matter search them with one `grep` pattern for each and then read around the matches with

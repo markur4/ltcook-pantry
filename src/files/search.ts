@@ -22,10 +22,10 @@ const NEAR = 4;
 /** A longer line is cut around its match. */
 const WIDEST = 240;
 
-const isProse = (source: Searched) => source.isDocument || isDocument(source.file);
+const isProse = (source: Omit<Searched, 'text'>) => source.isDocument || isDocument(source.file);
 
 /** What stands together: a function, a section of a document, or lines of one indentation. */
-interface Region {
+export interface Region {
   start: number;
   end: number;
   title: string;
@@ -133,7 +133,7 @@ export function matchesIn(sources: readonly Searched[], match: string, most: num
 const MOST_IN_LINE = 100;
 
 function groupsOf(from: Found, pattern: RE2JS): Group[] {
-  const regionOf = regions(from);
+  const regionOf = regionsOf(from.source, from.lines);
   const groups: Group[] = [];
   for (const number of from.hits) {
     const region = regionOf(number);
@@ -228,7 +228,10 @@ function numbersOnly(
 }
 
 /** Finds what stands around a line. */
-function regions({ source, lines }: Found): (line: number) => Region {
+export function regionsOf(
+  source: Omit<Searched, 'text'>,
+  lines: readonly string[],
+): (line: number) => Region {
   const { code } = source;
   if (source.isRows) return (line) => ({ start: line, end: line, title: '' });
   if (code) {
