@@ -90,9 +90,9 @@ test('reads a Windows drive that is named through WSL as the drive itself', () =
     'D:\\my menu\\agents\\dev\\weigh.sh',
   );
   expect(read('/mnt/c')).toBe('C:\\');
-  expect(read('/mnt/cellar/menu')).toBe('\\\\wsl$\\Fedora\\mnt\\cellar\\menu');
-  expect(read('/srv/mnt/c/menu')).toBe('\\\\wsl$\\Fedora\\srv\\mnt\\c\\menu');
-  expect(read('/')).toBe('\\\\wsl$\\Fedora');
+  expect(read('/mnt/cellar/menu')).toBe('\\\\wsl.localhost\\Fedora\\mnt\\cellar\\menu');
+  expect(read('/srv/mnt/c/menu')).toBe('\\\\wsl.localhost\\Fedora\\srv\\mnt\\c\\menu');
+  expect(read('/')).toBe('\\\\wsl.localhost\\Fedora');
 });
 
 test('keeps the inherited PATH when no lookup is wanted', async () => {

@@ -1,6 +1,7 @@
 /** Shows what differs between two states in Git. A change in code comes with its whole function. */
 import { languageOf, readCode } from '../code/code.js';
-import { plural, spanOf } from '../code/outline.js';
+import { spanOf } from '../code/outline.js';
+import { plural } from '../tools/words.js';
 import { holdsSecrets, isGenerated, isTest, pathFilter } from '../code/sources.js';
 import { isDocument } from '../code/pieces.js';
 import { asGlob, withPaths, type Comparison, type GitReader } from './revision.js';
@@ -362,7 +363,7 @@ async function newRows(git: GitReader, path: string): Promise<Row[] | string> {
   // > Its target can lie outside of the checkout, or be a file with secrets.
   if (await file.isLink()) return 'a link';
   try {
-    if ((await file.size()) > LARGEST) return 'larger than 512 KiB';
+    if ((await file.size()) > LARGEST) return `larger than ${LARGEST / 1024} KiB`;
     const { bytes } = await file.read(LARGEST);
     const lines = bytes.toString('utf8').split(/\r?\n/);
     if (lines.at(-1) === '') lines.pop();

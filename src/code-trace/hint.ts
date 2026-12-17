@@ -5,11 +5,10 @@ import path from 'node:path';
 import { CodeReader, readSources } from '../code/sources.js';
 import { checkoutRoot } from '../place/root.js';
 import { hostPath, locate, type Run } from '../place/run.js';
-import { event, hasCalled, setMark } from '../tools/once.js';
+import { event, openMark, SEARCH, setMark } from '../tools/once.js';
 import { whatRan } from '../tools/ran.js';
 import { Places } from './places.js';
 
-const SEARCH = /^(?:git\s+grep|grep|rg)\s/;
 /** Only so many words of a search are looked up. */
 const MOST_WORDS = 12;
 /** So many names the line gives. */
@@ -30,20 +29,15 @@ export async function searchHint(
     workspace,
   }: { signal: AbortSignal; marks?: string; workspace?: string },
 ): Promise<string | undefined> {
-  const { cwd, session_id, transcript_path, tool_name, tool_input } = event.parse(
-    JSON.parse(input),
-  );
+  const sent = event.parse(JSON.parse(input));
+  const { cwd, tool_name, tool_input } = sent;
   const searched =
     tool_name === 'Grep'
       ? { folder: path.resolve(cwd, tool_input.path ?? ''), words: wordsOf(tool_input.pattern) }
       : searchIn(tool_input.command ?? '', cwd);
   if (!searched || !isWorthwhile(searched.words)) return undefined;
-  const mark = path.join(marks, `pantry-search-hint-${session_id}`);
-  if (existsSync(mark)) return undefined;
-  if (transcript_path && hasCalled(transcript_path, 'code_trace')) {
-    setMark(mark);
-    return undefined;
-  }
+  const mark = openMark(marks, 'pantry-search-hint', sent, 'code_trace');
+  if (!mark) return undefined;
   // > Outside of a repository this would read a whole folder, such as a home folder, at each search.
   const place = locate(searched.folder);
   // > From a folder that is gone, the way up would lead to another repository.

@@ -1,7 +1,8 @@
 /** Answers SQL about a SQLite database, and about the sheets of a workbook. It never writes to a file. */
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
-import { fitted, plural } from '../../code/outline.js';
+import { fitted } from '../../code/outline.js';
+import { plural } from '../../tools/words.js';
 import { InspectParseError } from '../inspect/parse-error.js';
 import { sizeText } from './converted.js';
 import { isStatement } from './kinds.js';

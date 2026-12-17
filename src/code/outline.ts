@@ -1,5 +1,6 @@
 /** Shows code in short: the declarations of a file or a folder, or one of them with its lines. */
 import { blockAt, oneLine, type Block, type Code } from './code.js';
+import { plural } from '../tools/words.js';
 import { isTest } from './sources.js';
 
 /** A value of fewer lines is no landmark in an outline. */
@@ -11,10 +12,22 @@ export interface CodeFile {
   code: Code;
 }
 
-export const plural = (count: number, noun: string) =>
-  `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
 export const spanOf = ({ start, end }: { start: number; end: number }) =>
   start === end ? `${start}` : `${start}-${end}`;
+/**
+ * Shares the room among texts of these lengths. What a short one leaves over goes to the longer ones, so
+ * that a short function beside a long one does not cost the reader another call.
+ */
+export function shareRoom(lengths: readonly number[], room: number): number[] {
+  const given = lengths.map(() => 0);
+  let left = room;
+  const shortestFirst = lengths.map((_, at) => at).sort((a, b) => lengths[a]! - lengths[b]!);
+  shortestFirst.forEach((at, turn) => {
+    given[at] = Math.min(lengths[at]!, Math.floor(left / (lengths.length - turn)));
+    left -= given[at]!;
+  });
+  return given;
+}
 export const linesIn = (text: string) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
 
 /** The blocks that a name means: `save`, `Order.save`, or the name of a test. */

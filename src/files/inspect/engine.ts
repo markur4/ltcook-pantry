@@ -7,6 +7,8 @@ import {
   type InspectProfile,
 } from './advanced.js';
 import { inspectResponseBudget } from './response-budget.js';
+import { plural } from '../../tools/words.js';
+import { READ_LINES } from './limits.js';
 import {
   inspectIndexPath,
   inspectMemberPath,
@@ -20,8 +22,6 @@ import {
   type SingularStep,
 } from './selectors.js';
 
-export const MAX_INSPECT_DEPTH = 6;
-export const MAX_INSPECT_PAGE = 100;
 /** Enough to visit every value of the largest file. The time limit of the process comes first. */
 export const MAX_QUERY_OPERATIONS = 200_000_000;
 const MAX_HINT_OPERATIONS = 1_000_000;
@@ -236,9 +236,6 @@ function walk(
   }
 }
 
-const count = (many: number, what: string) =>
-  `${many.toLocaleString('en-US')} ${what}${many === 1 ? '' : 's'}`;
-
 /** What a filter asks for, such as `name = "salt"`. */
 function condition({ steps, comparison, literal }: InspectFilter): string {
   const field = steps.map((step) => (step.kind === 'member' ? step.key : `[${step.index}]`));
@@ -288,12 +285,12 @@ function explainMissing(
 }
 
 function describe(node: InspectNode): string {
-  if (node.kind === 'array') return `a list of ${count(node.items.length, 'item')}`;
+  if (node.kind === 'array') return `a list of ${plural(node.items.length, 'item')}`;
   if (node.kind === 'null') return 'null';
   if (node.kind === 'string')
     return node.value.length <= SHORT_TEXT
       ? `the text ${JSON.stringify(node.value)}`
-      : `a text of ${count(node.value.length, 'character')}`;
+      : `a text of ${plural(node.value.length, 'character')}`;
   if (node.kind !== 'object') return `the ${node.kind} ${node.value}`;
   const keys: string[] = [];
   let length = 0;
@@ -304,7 +301,7 @@ function describe(node: InspectNode): string {
   }
   const more = keys.length < node.entries.length ? ' and more' : '';
   const list = keys.length ? `: ${keys.join(', ')}${more}` : '';
-  return `an object with ${count(node.entries.length, 'key')}${list}`;
+  return `an object with ${plural(node.entries.length, 'key')}${list}`;
 }
 
 function exactEntry(match: Match, budget: number): ExactEntry | undefined {
@@ -1042,7 +1039,7 @@ export function inspectDocuments(
       message: !pathFits
         ? 'A selected path exceeds the selector limits.'
         : longText !== undefined
-          ? 'The text exceeds the response limit. Raise maxOutputTokens, or read its lines with Read.'
+          ? `The text exceeds the response limit. Raise maxOutputTokens${READ_LINES}.`
           : mode === 'select'
             ? 'A selected node exceeds the response limit. Name the fields to return.'
             : mode === 'find'

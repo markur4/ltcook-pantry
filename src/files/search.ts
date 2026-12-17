@@ -3,7 +3,8 @@ import { RE2JS, RE2JSSyntaxException } from 're2js';
 import { KeywordIndex } from '../code/keywords.js';
 import { isDocument, piecesOf, piecesOfCode, type Piece } from '../code/pieces.js';
 import { blockAt, type Code } from '../code/code.js';
-import { lengthOf, linesIn, numbered, plural, spanOf } from '../code/outline.js';
+import { lengthOf, linesIn, numbered, spanOf } from '../code/outline.js';
+import { plural } from '../tools/words.js';
 
 export interface Searched {
   file: string;

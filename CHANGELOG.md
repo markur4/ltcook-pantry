@@ -17,6 +17,19 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.44.3] - 2026-12-17
+
+### 🛠️ Changed
+
+- The code of `file_inspect` is split into files by what they read, and helpers that existed two or three times have one source.
+- Windows paths into WSL always begin with `\\wsl.localhost`. Before, the server read files through `\\wsl$`.
+- `code_trace` reads a template of a document, such as `AGENTS.md.tmpl`, as a document everywhere.
+- Large numbers in the repository state have a separator, as in "1,088 commits".
+
+### 🔒 Security
+
+- `file_inspect` on a folder for secrets, such as `.aws`, no longer lists what the files in it declare. Their names are still shown.
+
 ## [0.44.2] - 2026-12-17
 
 ### 🛠️ Changed

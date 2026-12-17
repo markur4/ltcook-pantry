@@ -3,7 +3,8 @@
  * a question also a short list of the functions around them, from which it chooses the next ones.
  */
 import type { Block } from '../code/code.js';
-import { lengthOf, linesIn, numbered, plural, spanOf } from '../code/outline.js';
+import { shareRoom, lengthOf, linesIn, numbered, spanOf } from '../code/outline.js';
+import { plural } from '../tools/words.js';
 import { isGenerated } from '../code/sources.js';
 import { KeywordIndex } from '../code/keywords.js';
 import { isDocument, type Piece } from '../code/pieces.js';
@@ -477,15 +478,9 @@ const isInside = ({ file, block }: Part, outer: Part) =>
   contains(outer.block, block) &&
   outer.block.end - outer.block.start < SHOWN_CLASS;
 
-/** Shares the room so that short code stays whole, and only long code gives way. */
-function shares(sizes: readonly number[]): number[] {
-  const wanted = sizes.map((size) => (size > HUGE ? PASSAGES : size));
-  const given = wanted.map(() => 0);
-  let left = CODE;
-  const shortestFirst = wanted.map((_, at) => at).sort((a, b) => wanted[a]! - wanted[b]!);
-  shortestFirst.forEach((at, turn) => {
-    given[at] = Math.min(wanted[at]!, Math.floor(left / (sizes.length - turn)));
-    left -= given[at]!;
-  });
-  return given;
-}
+/** Short code stays whole, and only long code gives way. */
+const shares = (sizes: readonly number[]): number[] =>
+  shareRoom(
+    sizes.map((size) => (size > HUGE ? PASSAGES : size)),
+    CODE,
+  );

@@ -1,9 +1,9 @@
 /** One line for a hook that runs after a shell command: one call of `file_inspect` can take over. */
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { hostPath, locate } from '../place/run.js';
-import { event, hasCalled, setMark } from '../tools/once.js';
+import { event, openMark, SEARCH, setMark } from '../tools/once.js';
 import { whatRan, type Ran } from '../tools/ran.js';
 import { withAlternatives } from './search.js';
 
@@ -12,7 +12,6 @@ const MOST_FILES = 6;
 /** A longer pattern would fill the line. */
 const LONGEST_PATTERN = 80;
 
-const SEARCHES = /^(?:git\s+grep|grep|rg)\s/;
 const READS = /^(?:cat|head|sed\s+-n|wc)\s/;
 /** `file_inspect` reads such a file by its paths, and not by its lines. */
 const DATA = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
@@ -26,21 +25,15 @@ export function readHint(
   input: string,
   { marks = tmpdir(), workspace }: { marks?: string; workspace?: string } = {},
 ): string | undefined {
-  const { session_id, transcript_path, tool_name, tool_input, ...sent } = event.parse(
-    JSON.parse(input),
-  );
+  const sent = event.parse(JSON.parse(input));
+  const { tool_name, tool_input } = sent;
   if (tool_name !== 'Bash') return undefined;
   const { cwd, commands } = whatRan(tool_input.command ?? '', sent.cwd);
   const files = filesOf(commands, cwd);
   const isSearch = files.some(({ part }) => part.startsWith('?'));
   if (!isSearch && new Set(files.map(({ file }) => file)).size < 2) return undefined;
-  const mark = path.join(marks, `pantry-read-hint-${session_id}`);
-  if (existsSync(mark)) return undefined;
-  if (transcript_path && hasCalled(transcript_path, 'file_inspect')) {
-    setMark(mark);
-    return undefined;
-  }
-  if (!setMark(mark)) return undefined;
+  const mark = openMark(marks, 'pantry-read-hint', sent, 'file_inspect');
+  if (!mark || !setMark(mark)) return undefined;
   const named = files
     .filter(({ file, part }) => part || !files.some((each) => each.file === file && each.part))
     .map(({ file, part }) => seenFrom(workspace ?? sent.cwd, cwd, file) + part);
@@ -78,7 +71,7 @@ function filesOf(commands: Ran[], cwd: string): { file: string; part: string }[]
   for (const { words, folder } of commands) {
     if (folder === undefined) continue;
     const own = words.map(({ text }) => text).join(' ');
-    const isSearch = SEARCHES.test(own);
+    const isSearch = SEARCH.test(own);
     if (!isSearch && !READS.test(own)) continue;
     // > A command that changes a file, such as `cat > menu.md`, reads nothing.
     const isInPlace = !isSearch && words.some(({ text }) => /^(?:-i|--in-place)/.test(text));

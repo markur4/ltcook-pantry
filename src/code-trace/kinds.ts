@@ -1,12 +1,11 @@
 /** Tells what a name is at the place where it stands, such as a symbol in backticks or a word of prose. */
 import { posix } from 'node:path';
 import type { Code } from '../code/code.js';
+import { isDocument } from '../code/pieces.js';
 import type { Source } from '../code/sources.js';
 
 /** `heading` is a link to a heading of a document, `address` one to the web. */
 export type Kind = 'symbol' | 'prose' | 'path' | 'heading' | 'address';
-
-const isDocument = (file: string) => /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(file);
 
 /** A name that nobody writes in a sentence: `save_order`, `saveOrder` or `--save-order`. */
 const codeLike = /[\p{L}\p{N}]_[\p{L}\p{N}]|^\p{Ll}[\p{Ll}\p{N}]*\p{Lu}|^--\p{L}/u;

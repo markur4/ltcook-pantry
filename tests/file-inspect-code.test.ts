@@ -506,6 +506,9 @@ test('a search keeps its line numbers and its size in unusual files', async () =
   write('.aws/credentials', 'pan = hot\n');
   expect(await ask('.aws', { match: 'pan' })).not.toContain('hot');
   expect(await ask('.aws', { question: 'Which pan?' })).toContain('Not searched: 1 file');
+  write('.aws/oven.ts', 'export const secretHeat = () => 180;\n');
+  for (const part of [{}, { mode: 'structure', match: 'heat' }])
+    expect(JSON.stringify(await ask('.aws', part))).not.toContain('secretHeat');
 });
 
 test('a question returns the parts of the named files that fit it', async () => {
