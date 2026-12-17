@@ -1,8 +1,9 @@
 /** The GitHub calls Deliver needs, made through the GitHub CLI and its login. */
 import { setTimeout } from 'node:timers/promises';
 import * as z from 'zod';
-import { type Checkout, stop } from './checkout.js';
-import { DeliverFailure } from './seam.js';
+import { type Checkout } from './checkout.js';
+import { stop } from './turns.js';
+import { DeliverFailure } from '../deliver/seam.js';
 import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
 
 const SECONDS = 60;

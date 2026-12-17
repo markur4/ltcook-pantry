@@ -1,4 +1,5 @@
 /** Finds what a name means to Git where no file has it: a comparison of two states, or a file in a commit. */
+import { readGit } from '../git/read.js';
 import { checkoutRoot } from '../place/root.js';
 import {
   excerpt,
@@ -55,15 +56,6 @@ const ONE = new RegExp(`^(${COMMIT})(?:(\\s+--\\s+|\\s+)(.+))?$`);
 const FILE = new RegExp(`^(${COMMIT}):(.+)$`);
 const CHANGES = /^changes(?:(:|\s+--\s+|\s+)(.+))?$/;
 
-/** The settings of a user must neither change what is read here, nor start a program or write. */
-const FIXED = [
-  'core.quotePath=false',
-  'core.abbrev=auto',
-  'core.fsmonitor=false', // < It can name a program, which `git status` would start.
-  'diff.suppressBlankEmpty=false',
-  'diff.autoRefreshIndex=false', // < `git diff` writes the index for it, also without optional locks.
-];
-
 /** Git hands a file over as one text, so the larger limits for data do not apply. */
 const LARGEST_KEPT = 20 * MEGABYTE;
 
@@ -109,13 +101,12 @@ export class GitReader {
     { input, maxOutput = 8 * MEGABYTE }: GitOptions = {},
   ): Promise<RunResult> {
     const place = (await this.root()) ?? this.home;
-    const own = [...FIXED.flatMap((setting) => ['-c', setting]), ...args];
     const env = { GIT_DIFF_OPTS: '' }; // < It would win over `--unified`.
     const options = { signal: this.signal, timeoutSeconds: 30, maxOutput, env };
-    const result = await this.run(
+    const result = await readGit(
+      this.run,
       place,
-      'git',
-      ['--no-optional-locks', '--literal-pathspecs', ...own],
+      ['--literal-pathspecs', ...args],
       input === undefined ? options : { ...options, input },
     ).catch((error: unknown) => {
       if (this.signal.aborted) throw error;

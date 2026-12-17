@@ -7,9 +7,10 @@ import {
   type PullRequestComment,
   readComments,
 } from './comments.js';
-import { Checkout, type Committed, createTurns, gitReason, some, Stop, stop } from './checkout.js';
-import { GitHub, type PullRequest, reasonOf } from './github.js';
-import { remoteHead, routeTo, unreachable, via } from './remote.js';
+import { Checkout, type Committed, gitReason, some } from '../git/checkout.js';
+import { createTurns, Stop, stop } from '../git/turns.js';
+import { GitHub, type PullRequest, reasonOf } from '../git/github.js';
+import { remoteHead, routeTo, unreachable, via } from '../git/remote.js';
 import { excerpt, locate, type Run, type RunResult } from '../place/run.js';
 import {
   defineDeliverAction,
@@ -834,10 +835,10 @@ async function mergeLocally(
     const own = place.detached();
     if (await own.commit('MERGE_HEAD')) {
       if (!(await isExpected(own))) return false;
-      await own.read(['merge', '--abort']);
+      await own.change(['merge', '--abort']);
     }
     if (place === checkout && (await own.commit('HEAD')) === tip)
-      await own.read(['switch', '--quiet', branch]);
+      await own.change(['switch', '--quiet', branch]);
     return true;
   };
 
@@ -871,7 +872,15 @@ async function mergeLocally(
     const { data } = success(recorded, addedByHooks);
     return finish({ ...data, target: into });
   }
-  if (await undo()) return { status: 'failure', ...recorded };
+  // > A problem while undoing must not hide why there is no merge, or that something may be left.
+  const undone = await undo().catch(() => undefined);
+  if (undone) return { status: 'failure', ...recorded };
+  if (undone === undefined)
+    return {
+      status: 'unknown',
+      code: 'MERGE_LEFT_OPEN',
+      message: `${place.place.directory} may still be on ${into} with an uncommitted merge, because Git did not confirm that it was undone.\n${recorded.message}`,
+    };
   return {
     status: 'partial',
     code: 'MERGE_LEFT_OPEN',
@@ -902,7 +911,8 @@ async function checkoutFor(
   if (switched.code !== 0) {
     const reason = gitReason(switched);
     // > A hook can fail after the switch, and a switch that was stopped may have replaced files.
-    if (switched.timedOut || (await checkout.branch()) === into)
+    // > Without an answer, the checkout may be on the target branch too.
+    if (switched.timedOut || (await checkout.branch().catch(() => into)) === into)
       throw new DeliverFailure(
         'SWITCH_FAILED',
         `${checkout.place.directory} may be on ${into} now. ${reason}`,

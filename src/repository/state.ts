@@ -3,10 +3,10 @@
  * the remote, where else work is going on, the newest open pull requests, and the busy agents.
  */
 import { stat } from 'node:fs/promises';
-import { Checkout } from '../deliver/checkout.js';
-import { GitHub } from '../deliver/github.js';
+import { Checkout } from '../git/checkout.js';
+import { GitHub } from '../git/github.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
-import { within } from '../worktree/tools.js';
+import { within } from '../place/paths.js';
 import { busyAgents, type SessionFolder, sessionFolders } from './agents.js';
 
 /** Keeps the text short, because every session pays for it. */

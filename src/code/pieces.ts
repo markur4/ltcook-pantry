@@ -1,5 +1,5 @@
 /** Splits files into functions, sections and blocks, so that each can be ranked on its own. */
-import type { Block, Code } from '../code/code.js';
+import type { Block, Code } from './code.js';
 
 export interface Piece {
   file: string;

@@ -1,7 +1,7 @@
 /** Comments and reviews on a pull request: what others wrote, and what the pantry wrote. */
 import * as z from 'zod';
-import { stop } from './checkout.js';
-import { answerOf, gh, type GitHubCaller } from './github.js';
+import { stop } from '../git/turns.js';
+import { answerOf, gh, type GitHubCaller } from '../git/github.js';
 
 // ===============================================================
 // == Reading

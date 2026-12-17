@@ -145,15 +145,19 @@ src/
 │   └── once.ts              What the hooks share that add one line once in a session
 ├── place/
 │   ├── run.ts               Runs programs here or inside WSL, with the user's PATH
+│   ├── paths.ts             Compares folders by the rules of their system
 │   ├── root.ts              Finds the root of the checkout around a folder
 │   └── wsl-helper.ts        The program that stays inside WSL, and how Windows talks to it
+├── git/
+│   ├── read.ts              Asks Git without starting a program that its settings name
+│   ├── checkout.ts          One checkout: local facts, commits and other commands
+│   ├── turns.ts             Runs changes one after another, and ends one with a result
+│   ├── remote.ts            The way to the remote, and why it does not answer
+│   └── github.ts            Pull requests through the GitHub CLI
 ├── deliver/
 │   ├── seam.ts              Contract for the Deliver tools
 │   ├── engine.ts            The six actions
-│   ├── comments.ts          Reads comments and reviews, and finds the pantry's own
-│   ├── checkout.ts          Local Git facts and commits
-│   ├── remote.ts            The way to the remote, and why it does not answer
-│   └── github.ts            Pull requests through the GitHub CLI
+│   └── comments.ts          Reads comments and reviews, and finds the pantry's own
 ├── worktree/
 │   ├── tools.ts             The `git_worktree_create` and `git_worktree_remove` tools
 │   └── hook.ts              The command for Claude Code's two worktree hooks
@@ -182,7 +186,9 @@ src/
 │   ├── binary/              Readers for binary files, one for each format, and their entry point `worker.ts`
 │   └── inspect/             LTCook's explorer: parsers, paths, queries and the parser's entry point
 ├── code/
-│   ├── repository.ts        Finds lines with `git grep`, reads files and keeps them while unchanged
+│   ├── sources.ts           Reads the source files of a folder, and keeps the parsed ones while unchanged
+│   ├── keywords.ts          Ranks by shared words
+│   ├── pieces.ts            Splits files into functions and sections, to rank them
 │   ├── code.ts              What a source file declares, uses and imports, and its language
 │   ├── script.ts            Reads JavaScript and TypeScript with Babel's parser
 │   ├── python.ts            Reads Python with Lezer's parser
@@ -202,9 +208,7 @@ src/
 │   ├── whole.ts             Writes the whole code of chosen names, and what is around them
 │   ├── hint.ts              Writes the hint after a search
 │   ├── similar.ts           Joins both rankings for a question
-│   ├── keywords.ts          Ranks by shared words
-│   ├── colgrep.ts           Ranks by meaning, with ColGREP
-│   └── pieces.ts            Splits files into functions and sections for both rankings
+│   └── colgrep.ts           Ranks by meaning, with ColGREP
 ├── web/
 │   ├── ltcook/              LTCook's web tools, copied: the program, its client and the search
 │   ├── public-code/         Search on grep.app and files from GitHub, copied too

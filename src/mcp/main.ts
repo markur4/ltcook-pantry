@@ -13,7 +13,7 @@ import manifest from '../../package.json' with { type: 'json' };
 import { searchHint } from '../code-trace/hint.js';
 import { readHint } from '../files/hint.js';
 import { createCodeTraceTool } from '../code-trace/tool.js';
-import { createTurns } from '../deliver/checkout.js';
+import { createTurns } from '../git/turns.js';
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { createFileInspectTool } from '../files/tool.js';

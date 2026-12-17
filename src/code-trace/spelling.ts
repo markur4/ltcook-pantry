@@ -1,7 +1,7 @@
 /** Finds a name in its other spellings, and the longer names that contain it. */
-import { holdsSecrets, isGenerated, type Source } from '../code/repository.js';
+import { holdsSecrets, isGenerated, type Source } from '../code/sources.js';
 import { lineCounter } from '../code/code.js';
-import { wordsIn } from './keywords.js';
+import { wordsIn } from '../code/keywords.js';
 
 export interface Spellings {
   /** The same words written in another way, such as `SAVE_ORDER`, with their lines by file. */

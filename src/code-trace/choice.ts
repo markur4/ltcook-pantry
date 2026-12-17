@@ -1,8 +1,8 @@
 /** Writes the answer to a question without a name: a short choice, from which the agent takes a name. */
 import { oneLine, type Block } from '../code/code.js';
 import { spanOf } from '../code/outline.js';
-import { terms } from './keywords.js';
-import { comment, type Piece } from './pieces.js';
+import { terms } from '../code/keywords.js';
+import { comment, type Piece } from '../code/pieces.js';
 import type { Places } from './places.js';
 import type { Fitting } from './similar.js';
 

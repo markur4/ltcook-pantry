@@ -316,6 +316,27 @@ place in the pantry are in the
 - **Refusal kept:** `git_deliver_commit` still refuses while other files are staged. The commit could leave them out, but
   staged files of somebody else in the same checkout are a sign that the agent should look first.
 
+### Read Git without starting programs from its settings
+
+- **Context:** Git starts the program in `core.fsmonitor` when it looks for changed files. Cloning does not copy such a setting,
+  but an unpacked archive with a `.git` folder can bring one. Tools that only read are marked so, and a harness may run them without
+  asking ([issue 120](https://github.com/markur4/ltcook-pantry/issues/120)).
+- **Decision:** `readGit` in `src/git/read.ts` makes every call that only reads. It fixes the settings that could start a program, write, or change
+  the output. Commands that change something keep the user's settings, because hooks and signing belong to them.
+- **Cost:** A very large repository that uses `fsmonitor` for speed is read more slowly.
+- **What can still start a program:** The state of a repository asks its remote, so Git may run the SSH command or the credential helper that
+  the settings name. Git also runs the `clean` filter of a changed file when the settings define one. In a partial clone, Git fetches an
+  object that is missing, and the settings name the programs for that too. There is no single option against all of this.
+
+### Keep general Git code apart from Deliver
+
+- **Context:** Four folders took their Git code from `src/deliver/`
+  ([issue 121](https://github.com/markur4/ltcook-pantry/issues/121)).
+- **Decision:** `src/git/` holds what every tool needs, and `src/deliver/` keeps the contract, the engine and the comments. `src/git/` takes
+  the types of results from the contract in `src/deliver/seam.ts`, because other programs import them from there.
+- **A late answer is no answer:** A lookup that runs out of time throws and is never "not found"
+  ([issue 129](https://github.com/markur4/ltcook-pantry/issues/129)). Whoever looks after a change has to say that something may be left.
+
 ### Run Git where the repository lives
 
 - **Context:** Claude Code can run on Windows while the repositories, the signer

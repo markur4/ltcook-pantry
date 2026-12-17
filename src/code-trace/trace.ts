@@ -11,7 +11,8 @@ import {
   readSources,
   sameSources,
   type Source,
-} from '../code/repository.js';
+} from '../code/sources.js';
+import { readGit } from '../git/read.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
 import {
   aboutFile,
@@ -79,7 +80,7 @@ export class Tracer {
   private async trace(place: Place, asked: Question, signal: AbortSignal): Promise<string> {
     const options = { signal, timeoutSeconds: 60 };
     const folders = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'];
-    const where = await this.run(place, 'git', folders, options);
+    const where = await readGit(this.run, place, folders, options);
     // > A missing folder fails just like a missing program.
     if (where.code === 127)
       return existsSync(hostPath(place))
@@ -131,7 +132,12 @@ export class Tracer {
     if (asked.lines && !whole) parts.push(...unsearched(sources, view, 'with `lines`'));
     if (question !== undefined && !whole) {
       // > Every clone of a repository names the same remote, so they can share one index.
-      const remote = await this.run(top, 'git', ['config', '--get', 'remote.origin.url'], options);
+      const remote = await readGit(
+        this.run,
+        top,
+        ['config', '--get', 'remote.origin.url'],
+        options,
+      );
       const repository = remote.stdout.trim() || shared || top.directory;
       parts.push(
         await this.aboutQuestion(question, names, {
@@ -273,7 +279,8 @@ export class Tracer {
     base: string,
     signal: AbortSignal,
   ): Promise<Set<string> | undefined> {
-    const git = (...args: string[]) => this.run(place, 'git', args, { signal, timeoutSeconds: 60 });
+    const git = (...args: string[]) =>
+      readGit(this.run, place, args, { signal, timeoutSeconds: 60 });
     const start = await git('merge-base', '--end-of-options', base, 'HEAD');
     if (start.code !== 0) return undefined;
     const [changed, added] = await Promise.all([

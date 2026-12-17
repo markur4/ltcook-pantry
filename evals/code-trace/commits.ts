@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { readCode, type Code } from '../../src/code/code.js';
-import { isTest, type Source } from '../../src/code/repository.js';
+import { isTest, type Source } from '../../src/code/sources.js';
 import { SimilarPlaces, type Fitting } from '../../src/code-trace/similar.js';
 
 /** So many commits of each kind and repository, spread over the whole history. */

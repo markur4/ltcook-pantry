@@ -8,7 +8,7 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { CodeReader, readSources } from '../../src/code/repository.js';
+import { CodeReader, readSources } from '../../src/code/sources.js';
 import { Places, type Definition } from '../../src/code-trace/places.js';
 import { testRoutes } from '../../src/code-trace/test-routes.js';
 import { createRun } from '../../src/place/run.js';

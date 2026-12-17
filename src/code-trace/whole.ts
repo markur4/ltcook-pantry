@@ -4,9 +4,9 @@
  */
 import type { Block } from '../code/code.js';
 import { lengthOf, linesIn, numbered, plural, spanOf } from '../code/outline.js';
-import { isGenerated } from '../code/repository.js';
-import { KeywordIndex } from './keywords.js';
-import { isDocument, type Piece } from './pieces.js';
+import { isGenerated } from '../code/sources.js';
+import { KeywordIndex } from '../code/keywords.js';
+import { isDocument, type Piece } from '../code/pieces.js';
 import type { Definition, Link, Places } from './places.js';
 import { isTrial, type Ranked } from './similar.js';
 import { patternOf } from './spelling.js';
@@ -89,7 +89,7 @@ class Whole {
     const once = [
       ...new Map(found.flatMap((each) => each.parts).map((part) => [keyOf(part), part])).values(),
     ];
-    const sizeOf = (part: Part) => lengthOf(this.linesOf(part));
+    const sizeOf = (part: Part) => lengthOf(this.codeLines(part));
     // > A method comes with its class, but not when the class itself does not fit.
     const tooLong = new Set<Part>();
     let parts = once;
@@ -109,7 +109,7 @@ class Whole {
     const code = parts.map((part, at) => {
       const own =
         sizes[at]! <= most[at]!
-          ? [this.titleOf(part), ...this.linesOf(part)]
+          ? [this.titleOf(part), ...this.codeLines(part)]
           : [this.passagesOf(part, most[at]!)];
       return [...own, ...this.linkLines(part)].join('\n');
     });
@@ -232,14 +232,14 @@ class Whole {
     return `${file}:${spanOf(block)} ${block.path}${declared ? '' : `, which contains ${name}`}`;
   }
 
-  private linesOf({ file, block }: Definition): string[] {
+  private codeLines({ file, block }: Definition): string[] {
     return numbered(this.places.textOf(file), block.start, block.end);
   }
 
   /** The passages of a long part that fit the question best, and which lines are left out. */
   private passagesOf(part: Part, most: number): string {
     const { file, block } = part;
-    const lines = this.linesOf(part);
+    const lines = this.codeLines(part);
     const title = `${this.titleOf(part)} (too long, so these are the passages that fit best)`;
     const kept = new Set<number>();
     let left = most - title.length;

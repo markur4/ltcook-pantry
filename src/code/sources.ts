@@ -1,4 +1,5 @@
 /** Reads the text files of a repository, and keeps the structure of those that were parsed. */
+import { readGit } from '../git/read.js';
 import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
 import { languageOf, readCode, type Code } from './code.js';
 
@@ -35,15 +36,15 @@ export async function readSources(
 ): Promise<Source[] | Problem> {
   const options = { signal, timeoutSeconds: 60, maxOutput: 400 * 1024 * 1024 };
   const read = (where: readonly string[], of = paths) =>
-    run(
+    readGit(
+      run,
       place,
-      'git',
       ['grep', ...where, '-I', '-n', '-z', '--heading', '--no-color', '', '--', ...of],
       options,
     );
   // > With `--untracked` alone, Git skips a tracked file that an ignore rule names too.
   const others = ['ls-files', '--others', '--exclude-standard', '-z', '--', ...paths];
-  const [tracked, listed] = await Promise.all([read([]), run(place, 'git', others, options)]);
+  const [tracked, listed] = await Promise.all([read([]), readGit(run, place, others, options)]);
   let result = tracked;
   if (result.code > 1 && loose && /not a git repository/i.test(result.stderr))
     result = await read(['--no-index', '--exclude-standard'], [...paths, ...unwanted]);

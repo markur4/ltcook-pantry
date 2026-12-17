@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CodeReader, readSources } from '../code/repository.js';
+import { CodeReader, readSources } from '../code/sources.js';
 import { checkoutRoot } from '../place/root.js';
 import { hostPath, locate, type Run } from '../place/run.js';
 import { event, hasCalled, setMark } from '../tools/once.js';

@@ -17,6 +17,24 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.44.2] - 2026-12-17
+
+### 🛠️ Changed
+
+- General Git code lives in `src/git/` and no longer in `src/deliver/`. The names in `exports` of `package.json` stay. A program that
+  imports internal files such as `src/deliver/checkout.ts` has to change its imports.
+
+### 🐛 Fixed
+
+- A Git lookup that runs out of time is reported as `GIT_NO_ANSWER`. Before, it counted as "not found", and the tools could say that a
+  branch is missing or not merged.
+- `code_trace` and `file_inspect` read correctly when the user's settings turn on `grep.column`.
+
+### 🔒 Security
+
+- Tools that only read no longer start the program that a repository names in `core.fsmonitor`, or in `gpg.program` together with
+  `log.showSignature`.
+
 ## [0.44.1] - 2026-12-17
 
 ### 🛠️ Changed

@@ -556,7 +556,7 @@ called by
     496: blockAt(code, line, ({ kind }) => kind !== 'field');
 imported in 5 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
 prose, 1 line
-  src/code-trace/pieces.ts:104: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
+  src/code/pieces.ts:104: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
 calls: size src/code/code.ts:140
 in generated files or data: plugin/server/pantry.mjs 7 lines
 ```

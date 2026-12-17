@@ -51,7 +51,7 @@ const isNode = (value: unknown): value is Node =>
   typeof value === 'object' && value !== null && typeof (value as Node).type === 'string';
 const nodes = (value: unknown): Node[] => (Array.isArray(value) ? value : [value]).filter(isNode);
 const lineOf = (node: Node) => node.loc.start.line;
-const linesOf = (node: Node): Lines => [node.loc.start.line, node.loc.end.line];
+const rangeOf = (node: Node): Lines => [node.loc.start.line, node.loc.end.line];
 const isFunction = (value: unknown): value is Node & { body: Node } =>
   isNode(value) && /^(?:Arrow)?Function(?:Expression|Declaration)$/.test(value.type);
 const skipped = /^(?:loc|extra|errors|tokens|.*Comments)$/;
@@ -288,7 +288,7 @@ class ScriptReader {
 
   /** Walks into a function, whose parameters and variables are its own. */
   private enter(node: Node, scope: Scope): void {
-    const inside: Scope = { ...scope, lines: linesOf(node), inType: false };
+    const inside: Scope = { ...scope, lines: rangeOf(node), inType: false };
     for (const parameter of nodes(node.params)) this.bind(parameter, inside);
     for (const part of [node.typeParameters, node.returnType, node.body])
       this.walk(part, inside, node);
@@ -305,7 +305,7 @@ class ScriptReader {
     ].filter(Boolean);
     const parts = [node.decorators, node.superClass, node.superTypeParameters, node.typeParameters];
     for (const part of [...parts.flatMap(nodes), ...contracts]) this.walk(part, scope, node);
-    this.walk(body, { ...inside, inClass: linesOf(node), inType: false }, node);
+    this.walk(body, { ...inside, inClass: rangeOf(node), inType: false }, node);
   }
 
   /** A function, a method, or a member that holds a function. */
@@ -504,13 +504,13 @@ class ScriptReader {
       case 'FunctionExpression':
         return this.enter(node, scope);
       case 'CatchClause':
-        this.bind(node.param, { ...scope, lines: scope.lines ?? linesOf(node) });
+        this.bind(node.param, { ...scope, lines: scope.lines ?? rangeOf(node) });
         return this.walk(node.body, scope, node);
       case 'BlockStatement':
       case 'ForStatement':
       case 'ForInStatement':
       case 'ForOfStatement':
-        return this.parts(node, { ...scope, lines: scope.lines ?? linesOf(node) });
+        return this.parts(node, { ...scope, lines: scope.lines ?? rangeOf(node) });
       case 'AssignmentExpression': {
         const target = chain(node.left);
         if (/^this\.[^.]+$/.test(target) && scope.inClass)

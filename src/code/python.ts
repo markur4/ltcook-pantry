@@ -43,7 +43,7 @@ class PythonReader {
   }
 
   private textOf = ({ from, to }: Node) => this.text.slice(from, to);
-  private linesOf = ({ from, to }: Node): Lines => [this.lineAt(from), this.lineAt(to - 1)];
+  private rangeOf = ({ from, to }: Node): Lines => [this.lineAt(from), this.lineAt(to - 1)];
 
   // -- Recording
 
@@ -54,7 +54,7 @@ class PythonReader {
 
   private declare(path: readonly string[], kind: BlockKind, at: Node, node: Node, body?: Node) {
     this.use(at, 'definition');
-    const [start, end] = this.linesOf(node);
+    const [start, end] = this.rangeOf(node);
     const decorators = node.getChildren('Decorator');
     const from = decorators.length > 0 ? decorators.at(-1)!.to : node.from;
     const signature = [
@@ -204,7 +204,7 @@ class PythonReader {
             own.bases.push(...[this.chain(child)].filter(Boolean));
         this.walk(bases, scope);
       }
-      const inClass = { path, lines: this.linesOf(node) };
+      const inClass = { path, lines: this.rangeOf(node) };
       if (body) this.children(body, { path, inClass });
       return;
     }
@@ -217,7 +217,7 @@ class PythonReader {
       const [start, end] = scope.lines;
       this.code.locals.push({ name, start, end, line: this.lineAt(at.from) });
     }
-    const inside = { ...scope, path, lines: this.linesOf(node) };
+    const inside = { ...scope, path, lines: this.rangeOf(node) };
     this.parameters(node.getChild('ParamList'), inside);
     for (const type of node.getChildren('TypeDef')) this.walk(type, scope);
     if (body) this.children(body, inside);
@@ -294,7 +294,7 @@ class PythonReader {
       case 'SetComprehensionExpression':
       case 'DictionaryComprehensionExpression': {
         const own = node.name !== 'ForStatement';
-        const inside = own ? { ...scope, lines: this.linesOf(node) } : scope;
+        const inside = own ? { ...scope, lines: this.rangeOf(node) } : scope;
         let target = false;
         for (const child of childrenOf(node)) {
           if (child.name === 'for') target = true;
@@ -305,7 +305,7 @@ class PythonReader {
         return;
       }
       case 'LambdaExpression': {
-        const inside = { ...scope, lines: this.linesOf(node) };
+        const inside = { ...scope, lines: this.rangeOf(node) };
         this.parameters(node.getChild('ParamList'), inside);
         for (const child of childrenOf(node))
           if (child.name !== 'ParamList') this.walk(child, inside);

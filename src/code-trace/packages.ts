@@ -1,6 +1,6 @@
 /** Where an import leads that names no path: a package of the same repository, or an alias. */
 import { posix } from 'node:path';
-import type { Source } from '../code/repository.js';
+import type { Source } from '../code/sources.js';
 
 /** A name with at most one `*`, and the paths that it stands for. */
 interface Alias {

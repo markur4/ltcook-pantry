@@ -1,7 +1,7 @@
 /** Searches files for a pattern or a question, and shows whole functions and sections in place of lines. */
 import { RE2JS, RE2JSSyntaxException } from 're2js';
-import { KeywordIndex } from '../code-trace/keywords.js';
-import { isDocument, piecesOf, piecesOfCode, type Piece } from '../code-trace/pieces.js';
+import { KeywordIndex } from '../code/keywords.js';
+import { isDocument, piecesOf, piecesOfCode, type Piece } from '../code/pieces.js';
 import { blockAt, type Code } from '../code/code.js';
 import { lengthOf, linesIn, numbered, plural, spanOf } from '../code/outline.js';
 
@@ -46,7 +46,7 @@ interface Group extends Region {
 }
 
 /** The lines of a text. One that Windows wrote has its `\r` left out, so that `end$` finds its lines. */
-function linesOf(text: string): string[] {
+function splitLines(text: string): string[] {
   const lines = text.split(/\r?\n/);
   if (text.endsWith('\n')) lines.pop(); // < Nothing stands after the last line.
   return lines;
@@ -84,7 +84,7 @@ const SHORTEST_HIT = 5;
 export function matchesIn(sources: readonly Searched[], match: string, most: number): string {
   const { pattern, isPlain } = searchPattern(match);
   const files = sources.flatMap((source): Found[] => {
-    const lines = linesOf(source.text);
+    const lines = splitLines(source.text);
     const hits = lines.flatMap((line, at) => (pattern.test(line) ? [at + 1] : []));
     return hits.length > 0 ? [{ source, lines, hits }] : [];
   });
@@ -342,7 +342,7 @@ function withPages({ isDocument }: Searched, lines: readonly string[], pieces: P
 export function partsFor(sources: readonly Searched[], question: string, most: number): string {
   const pieces = sources.flatMap((source): Piece[] => {
     const { file, text, code } = source;
-    const lines = linesOf(text);
+    const lines = splitLines(text);
     return code?.read === 'parsed'
       ? piecesOfCode(file, lines, code)
       : withPages(source, lines, piecesOf(file, lines, isProse(source)));
