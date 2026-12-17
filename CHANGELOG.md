@@ -17,6 +17,28 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.42.0] - 2026-12-17
+
+### ✨ Added
+
+- `code_trace` names the tests that reach a function through its callers, each with the calls that lead to it. Tests up to three
+  calls away are named, and those further away counted. The answer says that other tests may run the function unseen, for example through a
+  command. In a trial, Haiku 5.5 found the tests of a function in 21 % fewer turns, with slightly less accurate lists
+  ([results](evals/RESULTS.md#tests-that-run-a-function-2026-12-17)).
+- `evals/code-trace/tests.ts` compares the tests that `code_trace` names with those that really ran a Python function.
+
+### 🛠️ Changed
+
+- `code_trace` lists evals and examples in a group of their own in place of among the callers, and names them apart for a file that is
+  imported. When a name is declared only in an eval or example, its callers stay where they were.
+- When several things share a name, the definition of the code comes before those in evals, examples and tests.
+- With `steps`, a function that only tests call says so, in place of "nothing here calls it".
+
+### 🐛 Fixed
+
+- A Python file outside of a test folder that only ends like a test, such as `oven_test.py`, counts as a test only if it declares one. This
+  also holds for the list that `file_inspect` makes of a folder.
+
 ## [0.41.0] - 2026-12-17
 
 ### ✨ Added

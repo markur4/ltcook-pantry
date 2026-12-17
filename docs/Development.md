@@ -196,6 +196,7 @@ src/
 │   ├── packages.ts          Finds packages of the same repository, and the aliases of paths
 │   ├── spelling.ts          The other spellings of a name, and the longer names with it
 │   ├── kinds.ts             Tells a symbol from prose, a path and a link
+│   ├── test-routes.ts       Finds the tests that reach a name through its callers
 │   ├── answer.ts            Writes the answer within a number of characters
 │   ├── choice.ts            Writes the short choice for a question without a name
 │   ├── whole.ts             Writes the whole code of chosen names, and what is around them

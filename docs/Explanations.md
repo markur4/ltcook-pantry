@@ -512,9 +512,10 @@ the parts of such a name are common words. Then it reads the files with those li
 the lines by what they are:
 
 1. **The definition**, with its code and with what it calls.
-2. **The callers**, each with the function that the call stands in. Tests come apart.
-3. **Other uses and the files that import it.**
-4. **Every other place, by what the name is there:**
+2. **The callers**, each with the function that the call stands in. Evals and examples come apart, and so do tests.
+3. **The tests of its callers**, each with the calls that lead to the function.
+4. **Other uses and the files that import it.**
+5. **Every other place, by what the name is there:**
 
 | Group | What counts |
 | --- | --- |
@@ -533,7 +534,15 @@ a name on, and it uses the class of a variable where the code names it. So it ca
 a function of the same name elsewhere. Where the code does not say what `x.save()` means,
 the place stands under `may be called by`, or it gets a `?`. With `steps` it goes on to the callers of the callers.
 
-The list has every place. Where it would get too long, entries give up details, and the answer
+Most tests do not call a function themselves, but one of its callers. So the answer follows the callers and names the
+tests that are at most three calls away. Each stands behind the calls that lead to it, because such a test runs the function only if
+the caller gets that far. In two Python code bases, about two thirds of these tests really ran it. Tests further away are only
+counted, because most of them did not ([decision](Design.md#name-the-tests-of-callers-with-the-way-to-them)).
+
+This list is never complete. A test that starts a command, or that gets an object from a fixture, calls nothing that
+`code_trace` can follow. Therefore the answer says that other tests may run the function, and it never calls a function untested.
+
+The list of places has every one. Where it would get too long, entries give up details, and the answer
 counts what it shortened. The places by group do so first. They lose their text and keep the numbers of
 their lines. If that is still too long, longer names are only counted, and other spellings are listed or counted. An agent therefore does not need a second search to be sure.
 

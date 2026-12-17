@@ -72,6 +72,27 @@ repository, asks `code_trace` for the message in the state before the commit, an
 a place that the commit changed is among the first. It ranks by words only, so it needs no
 ColGREP. Three repositories take two to three minutes. Run it before and after a change to the ranking.
 
+## Compare the tests that `code_trace` names with those that ran
+
+This shows how far the [tests of callers](../docs/Explanations.md#code-tracing) can be trusted. It works for Python
+repositories with pytest and Python 3.12 or newer, and it calls no model.
+
+1. In the checkout, record which functions each test runs:
+
+   ```shell
+   RAN=/tmp/ran.json PYTHONPATH=<pantry>/evals/code-trace:src python -m pytest -p record_tests
+   ```
+
+   Turn off parallel workers, for example with `-n0`. What a test starts in another process is not recorded.
+
+2. In the pantry, compare:
+
+   ```shell
+   bun evals/code-trace/tests.ts <checkout> /tmp/ran.json
+   ```
+
+Run it before and after a change to how callers are found or how far they are followed.
+
 ## Compare the names of variables with Bash
 
 `bun evals/overview-variables/compare.ts 2000` calls no model. It writes 2,000 random `.envrc`
