@@ -29919,13 +29919,13 @@ class StdioServerTransport {
 }
 
 // src/mcp/main.ts
-import { readFileSync as readFileSync2 } from "node:fs";
+import { readFileSync as readFileSync3 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.38.2",
+  version: "0.39.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -29976,7 +29976,7 @@ var package_default = {
 // src/code-trace/hint.ts
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import path2 from "node:path";
+import path4 from "node:path";
 
 // src/code/lines.ts
 var modifiers = "(?:(?:export|default|public|private|protected|internal|static|final|abstract|sealed|async|" + 'override|open|data|pub(?:\\([^)]*\\))?|unsafe|extern(?:\\s+"[^"]*")?|inline|virtual|partial|' + "readonly|suspend|local|declare|implicit|case|mut)\\s+)*";
@@ -34520,6 +34520,10 @@ function globPattern(glob) {
   return new RegExp(`^${glob.includes("/") ? "" : "(?:.*/)?"}${parts.join("")}(?:/.*)?$`);
 }
 
+// src/place/root.ts
+import { access } from "node:fs/promises";
+import path2 from "node:path";
+
 // src/place/run.ts
 import { spawn as spawn2 } from "node:child_process";
 import path from "node:path";
@@ -34884,6 +34888,28 @@ function excerpt({ stdout, stderr }) {
 ${stderr}`.replace(/\/\/[^\s/]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b(token)\s+\S{20,}/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
 }
 
+// src/place/root.ts
+async function checkoutRoot(place) {
+  const { dirname } = place.distro ? path2.posix : path2;
+  let { directory } = place;
+  for (;; ) {
+    const here = { ...place, directory };
+    const isRoot = await access(hostPath(here, ".git")).then(() => true, () => false);
+    if (isRoot)
+      return here;
+    if (dirname(directory) === directory)
+      return;
+    directory = dirname(directory);
+  }
+}
+function relative(place, target) {
+  return (place.distro ? path2.posix : path2).relative(place.directory, target).replaceAll(path2.sep, "/");
+}
+function isMissing(error) {
+  const code = error.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 // src/tools/once.ts
 import { readFileSync, writeFileSync } from "node:fs";
 var event = object({
@@ -34891,7 +34917,11 @@ var event = object({
   session_id: string2().regex(/^[\w-]+$/),
   transcript_path: string2().optional(),
   tool_name: string2(),
-  tool_input: object({ pattern: string2().optional(), command: string2().optional() })
+  tool_input: object({
+    pattern: string2().optional(),
+    path: string2().optional(),
+    command: string2().optional()
+  })
 });
 var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync(transcript, "utf8"));
 function setMark(mark) {
@@ -34901,6 +34931,203 @@ function setMark(mark) {
   } catch {
     return false;
   }
+}
+
+// src/tools/ran.ts
+import { readFileSync as readFileSync2, statSync } from "node:fs";
+import path3 from "node:path";
+var HERE_TEXT = /<<-?\s*['"\\]?\w/;
+var SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
+var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*(?:[\w:.\\/-]*[\\/])?wsl(?:\.exe)?(?=\s)/g;
+var OPTION = /\s+(?:(-d|--distribution|-u|--user|--shell-type|--cd)\s+(?:"([^"]*)"|'([^']*)'|(\S+))|(--exec|--|-e)(?=\s)|--?[\w-]+)/y;
+var ONE_COMMAND = /(?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\n;|&'"\\]|&(?!&))*/y;
+var UNKNOWN = /^(?:(?:pushd|popd|eval|builtin)\b|(?:\{|then|do|else|!|time) cd\b)/;
+var MOST_CALLS = 20;
+var LONGEST_SCRIPT = 64 * 1024;
+function whatRan(command, cwd, platform = process.platform) {
+  const text = withVariables(command);
+  const calls = platform === "win32" ? callsOfWsl(text) : [];
+  if (calls.length === 0)
+    return { cwd, commands: commandsOf(text, "") };
+  const home = locate(cwd, undefined, platform).distro;
+  const distro = calls[0].distro ?? home;
+  if (!distro)
+    return { cwd, commands: [] };
+  return {
+    cwd: home === distro ? cwd : `\\\\wsl.localhost\\${distro}\\`,
+    commands: calls.filter((call) => (call.distro ?? home) === distro).flatMap((call) => commandsOf(call.command, call.folder === undefined ? startOf(call.before, cwd, distro) : absolute(call.folder)))
+  };
+}
+function startOf(before, cwd, distro) {
+  if (HERE_TEXT.test(before))
+    return;
+  const folder = commandsOf(`${before}
+:`, "").at(-1).folder;
+  if (folder === undefined)
+    return;
+  const isAbsolute = /^(?:\/|[a-z]:)/i.test(folder);
+  const whole = (isAbsolute ? folder : [cwd, folder].filter(Boolean).join("/")).replaceAll("\\", "/");
+  const [, drive, below = ""] = /^\/?([a-z])(?::\/*|\/|$)(.*)$/i.exec(whole) ?? [];
+  if (drive)
+    return path3.posix.join(`/mnt/${drive.toLowerCase()}`, below);
+  const share = locate(whole.replace(/^\/{1,2}(?=wsl[.$])/i, "//"), undefined, "win32");
+  if (share.distro !== distro)
+    return;
+  return isAbsolute ? share.directory : folder;
+}
+var absolute = (folder) => /^(?:\/|[a-z]:)/i.test(folder) ? folder : undefined;
+function callsOfWsl(text) {
+  const calls = [];
+  if (text.search(WSL) < 0)
+    return calls;
+  const written = hereTexts(text);
+  let end = 0;
+  for (const found of text.matchAll(WSL)) {
+    if (calls.length === MOST_CALLS)
+      break;
+    if (found.index < end)
+      continue;
+    if (written.some(({ from, to }) => found.index >= from && found.index < to))
+      continue;
+    end = found.index + found[0].length;
+    const before = written.filter(({ to }) => to <= found.index).reduceRight((rest, { start, to }) => rest.slice(0, start) + rest.slice(to), text.slice(0, found.index));
+    const call = { command: "", before };
+    for (;; ) {
+      OPTION.lastIndex = end;
+      const [all, name = "", double, single, plain, isLast] = OPTION.exec(text) ?? [];
+      if (all === undefined)
+        break;
+      end += all.length;
+      const value = double ?? single ?? plain;
+      if (/^-(?:d|-distribution)$/.test(name))
+        call.distro = value;
+      if (name === "--cd")
+        call.folder = value;
+      if (isLast)
+        break;
+    }
+    ONE_COMMAND.lastIndex = end;
+    const [line = ""] = ONE_COMMAND.exec(text) ?? [];
+    end += line.length;
+    call.command = shellTextOf(line, written, end);
+    calls.push(call);
+  }
+  return calls;
+}
+function shellTextOf(line, written, end) {
+  const [, single, double] = new RegExp(`${SHELL}-\\w*c\\s+(?:'((?:[^']|'\\\\'')*)'|"((?:[^"\\\\]|\\\\.)*)")`).exec(line) ?? [];
+  const inner = single?.replaceAll("'\\''", "'") ?? double?.replace(/\\(["\\$`])/g, "$1") ?? line.trim();
+  const script = new RegExp(`${SHELL}["']?([^\\s'"]+\\.(?:sh|zsh|bash))(?=["'\\s]|$)`).exec(inner);
+  if (script)
+    return withVariables(scriptOf(script[1], written));
+  if (new RegExp(`${SHELL.slice(0, -String.raw`\s+(?:-\w+\s+)*`.length)}\\b`).test(inner)) {
+    const here = written.find(({ start }) => start >= end - line.length && start <= end);
+    if (here)
+      return here.body;
+  }
+  return withVariables(inner);
+}
+function scriptOf(file, texts) {
+  const name = file.slice(file.lastIndexOf("/") + 1);
+  const written = texts.find(({ line }) => line.split(/[\s"'/\\>]+/).includes(name));
+  if (written)
+    return written.body;
+  try {
+    const here = process.platform === "win32" ? windowsDrive(file) : file;
+    return here && statSync(here).size <= LONGEST_SCRIPT ? readFileSync2(here, "utf8") : "";
+  } catch {
+    return "";
+  }
+}
+function hereTexts(text) {
+  const found = [];
+  const lines = text.split(`
+`);
+  const endsAt = new Map;
+  lines.forEach((line, at) => {
+    const name = line.trim();
+    if (!/^\w+$/.test(name))
+      return;
+    const ends = endsAt.get(name);
+    if (ends)
+      ends.lines.push(at);
+    else
+      endsAt.set(name, { lines: [at], next: 0 });
+  });
+  let place = 0;
+  let skipTo = 0;
+  lines.forEach((line, at) => {
+    const start = place;
+    place += line.length + 1;
+    const here = at < skipTo ? undefined : /<<-?[ \t]*(['"]?)\\?(\w+)\1/.exec(line);
+    const ends = here && endsAt.get(here[2]);
+    if (!ends)
+      return;
+    while (ends.lines[ends.next] <= at)
+      ends.next++;
+    const last = ends.lines[ends.next];
+    if (last === undefined)
+      return;
+    skipTo = last + 1;
+    const body = lines.slice(at + 1, last).join(`
+`);
+    const from = start + line.length;
+    found.push({
+      line: `${line.slice(0, here.index)} ${line.slice(here.index + here[0].length)}`,
+      body,
+      start: start + here.index,
+      from,
+      to: from + (last > at + 1 ? body.length + 1 : 0) + lines[last].length + 1
+    });
+  });
+  return found;
+}
+function withVariables(command) {
+  let text = command;
+  for (const [, name, folder] of command.matchAll(/(?:^|[\s;&])(\w+)=["']?(\/[^\s"';&]*)/g))
+    text = text.replace(new RegExp(`\\$(?:${name}\\b|\\{${name}\\})`, "g"), () => folder);
+  return text;
+}
+function commandsOf(command, start) {
+  const [text = ""] = command.replace(/^\s*#.*$/gm, "").split(HERE_TEXT);
+  const found = [];
+  const after = (folder, to) => {
+    if (/^[~-]|[$`]/.test(to))
+      return;
+    if (/^(?:\/|[a-z]:[\\/])/i.test(to))
+      return to;
+    return folder === undefined ? undefined : path3.posix.join(folder, to);
+  };
+  let folder = start === "" ? "" : after("", start ?? "~");
+  const outside = [];
+  for (const words of commandsIn(text)) {
+    const [{ text: program, isQuoted }] = words;
+    if (program === "(" && !isQuoted)
+      outside.push(folder);
+    else if (program === ")" && !isQuoted)
+      folder = outside.length > 0 ? outside.pop() : folder;
+    else if (program === "cd")
+      folder = after(folder, words[1]?.text ?? "~");
+    else if (UNKNOWN.test(words.map(({ text }) => text).join(" ")))
+      folder = undefined;
+    else
+      found.push({ words, folder });
+  }
+  return found;
+}
+function commandsIn(line) {
+  const commands = [[]];
+  for (const [, single, double, end, word] of line.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(&&|\|\||[;|\n()])|((?:[^\s'";|&()\\]|\\.|&(?!&))+)/g)) {
+    if (end === "(" || end === ")")
+      commands.push([{ text: end, isQuoted: false }], []);
+    else if (end)
+      commands.push([]);
+    else {
+      const text = single ?? double ?? word;
+      commands.at(-1).push({ text, isQuoted: word === undefined });
+    }
+  }
+  return commands.filter((words) => words.length > 0);
 }
 
 // src/code-trace/places.ts
@@ -35757,42 +35984,69 @@ function wholePattern(text) {
 }
 
 // src/code-trace/hint.ts
-var SEARCH = /(?:^\s*|[;&|(]\s*)(?:git\s+grep|grep|rg)\s/;
+var SEARCH = /^(?:git\s+grep|grep|rg)\s/;
 var MOST_WORDS = 12;
 var MOST_NAMES2 = 8;
-async function searchHint(run, input, { signal, marks = tmpdir() }) {
+async function searchHint(run, input, {
+  signal,
+  marks = tmpdir(),
+  workspace
+}) {
   const { cwd, session_id, transcript_path, tool_name, tool_input } = event.parse(JSON.parse(input));
-  const command = tool_input.command ?? "";
-  if (tool_name !== "Grep" && !SEARCH.test(command))
+  const searched = tool_name === "Grep" ? { folder: path4.resolve(cwd, tool_input.path ?? ""), words: wordsOf(tool_input.pattern) } : searchIn(tool_input.command ?? "", cwd);
+  if (!searched || !isWorthwhile(searched.words))
     return;
-  const words = wordsOf(tool_name === "Grep" ? tool_input.pattern : quoted(command));
-  if (words.length < 2 || !words.some(isCompound))
-    return;
-  const mark = path2.join(marks, `pantry-search-hint-${session_id}`);
+  const mark = path4.join(marks, `pantry-search-hint-${session_id}`);
   if (existsSync(mark))
     return;
   if (transcript_path && hasCalled(transcript_path, "code_trace")) {
     setMark(mark);
     return;
   }
-  const sources = await readSources(run, locate(cwd), signal);
+  const place = locate(searched.folder);
+  if (!existsSync(hostPath(place)))
+    return;
+  const home = locate(workspace ?? cwd);
+  const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);
+  if (!root)
+    return;
+  const sources = await readSources(run, root, signal);
   if ("problem" in sources)
     return;
-  const places = new Places(sources, new CodeReader, cwd);
-  const declared = words.filter((word) => places.definitionsOf(word).some(({ file, block }) => !isTest(file) && block.kind !== "field"));
-  if (declared.length < 2 || !declared.some(isCompound) || !setMark(mark))
+  const places = new Places(sources, new CodeReader, root.directory);
+  const isDeclared = (word) => places.definitionsOf(word).some(({ file, block }) => !isTest(file) && block.kind !== "field");
+  const names = searched.words.filter((word) => isCompound(word) && isDeclared(word)).slice(0, MOST_NAMES2);
+  if (names.length < 2 || !setMark(mark))
     return;
-  const names = declared.slice(0, MOST_NAMES2);
-  return `${names.join(", ")} are declared in this repository. To understand how they work together, one ` + `call of the code_trace tool with names: ${JSON.stringify(names)}, code: "whole" and your question ` + "as `question` returns their whole code, who calls them, what they call, and a list of the " + "functions around them. It can take the place of the next searches and reads.";
+  const isOther = root.directory !== own?.directory || root.distro !== own.distro;
+  const checkout = home.distro === root.distro ? root.directory : hostPath(root);
+  return `${names.join(", ")} are declared in this repository. To understand how they work together, one ` + `call of the code_trace tool with names: ${JSON.stringify(names)}, code: "whole"` + `${isOther ? `, checkout: ${JSON.stringify(checkout)}` : ""} and your question ` + "as `question` returns their whole code, who calls them, what they call, and a list of the " + "functions around them. It can take the place of the next searches and reads.";
 }
-var quoted = (command = "") => [...command.matchAll(/'([^']*)'|"([^"]*)"/g)].map(([, a, b]) => a ?? b).join("|");
+function searchIn(command, cwd) {
+  const ran = whatRan(command, cwd);
+  const patterns = new Map;
+  for (const { words, folder } of ran.commands) {
+    const isSearch = SEARCH.test(words.map(({ text }) => text).join(" "));
+    if (!isSearch || folder === undefined || words.some(({ text }) => /^-\w*v/.test(text)))
+      continue;
+    const quoted = words.filter(({ isQuoted }) => isQuoted).map(({ text }) => text);
+    patterns.set(folder, [...patterns.get(folder) ?? [], ...quoted]);
+  }
+  for (const [folder, texts] of patterns) {
+    const words = wordsOf(texts.join("|"));
+    if (isWorthwhile(words))
+      return { folder: path4.resolve(ran.cwd, folder), words };
+  }
+  return;
+}
+var isWorthwhile = (words) => words.filter(isCompound).length > 1;
 var wordsOf = (pattern = "") => [...new Set(pattern.replace(/\\[a-zA-Z]/g, " ").match(/[A-Za-z_$][\w$]{3,}/g) ?? [])].slice(0, MOST_WORDS);
 var isCompound = (word) => /[a-z\d][A-Z]|[A-Za-z\d]_[A-Za-z\d]/.test(word);
 
 // src/files/hint.ts
-import { existsSync as existsSync2, statSync } from "node:fs";
+import { existsSync as existsSync2, statSync as statSync2 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import path3 from "node:path";
+import path5 from "node:path";
 
 // node_modules/re2js/build/index.js
 /*!
@@ -43261,17 +43515,16 @@ var LONGEST_PATTERN = 80;
 var SEARCHES = /^(?:git\s+grep|grep|rg)\s/;
 var READS = /^(?:cat|head|sed\s+-n|wc)\s/;
 var DATA = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
-var HERE_TEXT = /<<-?\s*['"\\]?\w/;
 function readHint(input, { marks = tmpdir2(), workspace } = {}) {
-  const { cwd, session_id, transcript_path, tool_name, tool_input } = event.parse(JSON.parse(input));
+  const { session_id, transcript_path, tool_name, tool_input, ...sent } = event.parse(JSON.parse(input));
   if (tool_name !== "Bash")
     return;
-  const [command = ""] = (tool_input.command ?? "").split(HERE_TEXT);
-  const files = filesOf2(command, cwd);
+  const { cwd, commands } = whatRan(tool_input.command ?? "", sent.cwd);
+  const files = filesOf2(commands, cwd);
   const isSearch = files.some(({ part }) => part.startsWith("?"));
   if (!isSearch && new Set(files.map(({ file }) => file)).size < 2)
     return;
-  const mark = path3.join(marks, `pantry-read-hint-${session_id}`);
+  const mark = path5.join(marks, `pantry-read-hint-${session_id}`);
   if (existsSync2(mark))
     return;
   if (transcript_path && hasCalled(transcript_path, "file_inspect")) {
@@ -43280,29 +43533,26 @@ function readHint(input, { marks = tmpdir2(), workspace } = {}) {
   }
   if (!setMark(mark))
     return;
-  const named = files.filter(({ file, part }) => part || !files.some((each) => each.file === file && each.part)).map(({ file, part }) => seenFrom(workspace ?? cwd, cwd, file) + part);
+  const named = files.filter(({ file, part }) => part || !files.some((each) => each.file === file && each.part)).map(({ file, part }) => seenFrom(workspace ?? sent.cwd, cwd, file) + part);
   const file = [...new Set(named)].slice(0, MOST_FILES);
   const call = isSearch ? { file } : { file, question: "what you want to know about them" };
   return `Next call: file_inspect with ${JSON.stringify(call)}. ` + (isSearch ? "It searches and reads up to 12 files at once, and around each match it returns the whole function or section. " : "It returns the functions and sections of all these files that fit the question. ") + "So one call takes the place of the next `grep`, `cat` and `sed -n`. After `?` you can write any pattern.";
 }
 function seenFrom(workspace, cwd, file) {
+  const whole = path5.resolve(cwd, file);
   if (file.startsWith("/"))
-    return file;
-  const whole = path3.resolve(cwd, file);
-  const near = path3.relative(workspace, whole);
-  return near.startsWith("..") || path3.isAbsolute(near) ? whole : near.split(path3.sep).join("/");
+    return locate(workspace).distro === locate(cwd).distro ? file : whole;
+  const near = path5.relative(workspace, whole);
+  return near.startsWith("..") || path5.isAbsolute(near) ? whole : near.split(path5.sep).join("/");
 }
-function filesOf2(command, cwd) {
+var isBasic = (command) => /^(?:git\s+)?grep\s/.test(command) && !/\s(?:-\w*[EPF]|--(?:extended|perl|fixed))/.test(command);
+var fromBasic = (pattern) => pattern.replace(/\\([(){}+?])|[(){}+?]/g, (all, escaped) => escaped ?? `\\${all}`);
+function filesOf2(commands, cwd) {
   const found = [];
-  let folder = "";
-  for (const words of commandsIn(command)) {
-    const own = words.map(({ text }) => text).join(" ");
-    if (words[0]?.text === "cd" && words[1]) {
-      folder = path3.posix.join(folder, words[1].text);
-      if (words[1].text.startsWith("/"))
-        folder = words[1].text;
+  for (const { words, folder } of commands) {
+    if (folder === undefined)
       continue;
-    }
+    const own = words.map(({ text }) => text).join(" ");
     const isSearch = SEARCHES.test(own);
     if (!isSearch && !READS.test(own))
       continue;
@@ -43312,33 +43562,21 @@ function filesOf2(command, cwd) {
       continue;
     const pattern = isSearch ? (words.find(({ isQuoted }) => isQuoted) ?? words.slice(own.startsWith("git") ? 2 : 1).find(({ text }) => !/^-|^\d+$/.test(text)))?.text : words.map(({ text }) => /^(\d+),(\d+)p$/.exec(text)).find(Boolean);
     const isShort = typeof pattern !== "string" || pattern.length <= LONGEST_PATTERN;
-    const part = !pattern || !isShort ? "" : typeof pattern === "string" ? `?${withAlternatives(pattern)}` : `:${pattern[1]}-${pattern[2]}`;
+    const part = !pattern || !isShort ? "" : typeof pattern === "string" ? `?${withAlternatives(isBasic(own) ? fromBasic(pattern) : pattern)}` : `:${pattern[1]}-${pattern[2]}`;
     for (const { text, isQuoted } of words.slice(1)) {
       if (text === pattern || text.startsWith("-") || isQuoted && !/[./]/.test(text))
         continue;
-      const file = text.startsWith("/") ? text : path3.posix.join(folder, text);
+      const file = text.startsWith("/") ? text : path5.posix.join(folder, text);
       const isLinesOfData = part.startsWith(":") && DATA.test(file);
-      if (isFile(path3.resolve(cwd, file)))
+      if (isFile(hostPath(locate(path5.resolve(cwd, file)))))
         found.push({ file, part: isLinesOfData ? "" : part });
     }
   }
   return found;
 }
-function commandsIn(line) {
-  const commands = [[]];
-  for (const [, single, double, end, word] of line.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(&&|\|\||[;|\n()])|((?:[^\s'";|&()\\]|\\.|&(?!&))+)/g)) {
-    if (end)
-      commands.push([]);
-    else {
-      const text = single ?? double ?? word;
-      commands.at(-1).push({ text, isQuoted: word === undefined });
-    }
-  }
-  return commands.filter((words) => words.length > 0);
-}
 var isFile = (file) => {
   try {
-    return statSync(file).isFile();
+    return statSync2(file).isFile();
   } catch {
     return false;
   }
@@ -43348,7 +43586,7 @@ var isFile = (file) => {
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import path4 from "node:path";
+import path6 from "node:path";
 var PATIENCE = 3;
 var WORKERS = 4;
 var MOST = 20000;
@@ -43361,7 +43599,7 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
     if (cache)
       return cache;
     if (!place.distro)
-      return process.env.XDG_CACHE_HOME || path4.join(homedir(), ".cache");
+      return process.env.XDG_CACHE_HOME || path6.join(homedir(), ".cache");
     const script = 'printf %s "${XDG_CACHE_HOME:-$HOME/.cache}"';
     const { stdout } = await run({ ...place, directory: "/" }, "sh", ["-c", script], {
       signal,
@@ -43376,7 +43614,7 @@ function createColgrep(run, { patience = PATIENCE, cache } = {}) {
         return { problem: "ColGREP is not installed" };
       if (pieces.length > MOST)
         return { problem: `the repository has more than ${MOST.toLocaleString("en-US")} pieces` };
-      const join = place.distro ? path4.posix.join : path4.join;
+      const join = place.distro ? path6.posix.join : path6.join;
       const base = join(await cacheOf(place, signal), "ltcook-pantry", "code-trace");
       const title = slug(repository.replace(/\/?(?:\.git)?\/*$/, "").split(/[\\/:]/).at(-1));
       const folder = join(base, "pieces", `${title || "repository"}-${hash2(repository)}`);
@@ -44954,7 +45192,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
 // src/deliver/checkout.ts
 import { mkdtemp, readFile, rm as rm2 } from "node:fs/promises";
 import { tmpdir as tmpdir3 } from "node:os";
-import path5 from "node:path";
+import path7 from "node:path";
 class Stop extends Error {
   result;
   constructor(result) {
@@ -45054,12 +45292,12 @@ class Checkout {
     if (!folder)
       return this.git(args, options);
     try {
-      const trace = `${temporary.directory}/${path5.basename(folder)}/trace`;
+      const trace = `${temporary.directory}/${path7.basename(folder)}/trace`;
       const env = { ...options.env, GIT_TRACE2_EVENT: trace };
       const result = await this.git(args, { ...options, env });
       if (!result.timedOut)
         return result;
-      const waitedFor = await readFile(path5.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
+      const waitedFor = await readFile(path7.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
         return;
       });
       return { ...result, waitedFor };
@@ -46188,11 +46426,11 @@ import { isUtf8 } from "node:buffer";
 import { constants, existsSync as existsSync4 } from "node:fs";
 import { open as open2, stat } from "node:fs/promises";
 import { totalmem } from "node:os";
-import path7 from "node:path";
+import path9 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/files/code.ts
-import path6 from "node:path";
+import path8 from "node:path";
 function aboutCode(file, text, part, most) {
   const { names = [], around, lines, match } = part;
   const source = { file, text, code: readCode(file, text) };
@@ -46284,7 +46522,7 @@ class FolderReader {
     const isOpen = (file) => !holdsSecrets(`${place.directory.replaceAll("\\", "/")}/${file}`);
     const open = wanted.filter((source) => isWritten(source) && isOpen(source.file));
     const written = open.map((source) => ({
-      file: share + path6.posix.join(named, source.file),
+      file: share + path8.posix.join(named, source.file),
       text: source.text,
       code: this.reader.read(key, source)
     }));
@@ -46486,7 +46724,7 @@ function packagedWorker() {
 function formatOf(file) {
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
     return "toml";
-  switch (path7.extname(file).toLowerCase()) {
+  switch (path9.extname(file).toLowerCase()) {
     case ".json":
       return "json";
     case ".jsonl":
@@ -46544,7 +46782,7 @@ function placeOf2(file, workspace) {
   const home = locate(workspace);
   if (/^(?:[a-z]:)?[\\/]/i.test(file))
     return locate(file, home);
-  const join = home.distro ? path7.posix.join : path7.join;
+  const join = home.distro ? path9.posix.join : path9.join;
   return { ...home, directory: join(home.directory, file) };
 }
 async function entriesOf(named, workspace) {
@@ -46601,7 +46839,7 @@ async function sizeOf3(file, where) {
     throw new Refusal2(`${file} is not a file.`);
   return found.size;
 }
-async function startOf(where) {
+async function startOf2(where) {
   const handle = await open2(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(200), 0, 200, 0);
@@ -46658,7 +46896,7 @@ function runWorker(node, worker, { bytes, size }, request, signal, mostSeconds) 
   const { megabytes, seconds } = size > SMALL_INPUT_BYTES ? LARGE : SMALL2;
   return new Promise((resolve) => {
     const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", worker], {
-      cwd: path7.dirname(worker),
+      cwd: path9.dirname(worker),
       env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
       timeout: Math.min(seconds, mostSeconds) * 1000,
       maxBuffer: MAX_RESPONSE_BYTES + 512,
@@ -46734,7 +46972,7 @@ function createFileInspectTool({
     }
     const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
     const bytes = await sizeOf3(file, where);
-    const start = named || path7.extname(file) ? "" : await startOf(where);
+    const start = named || path9.extname(file) ? "" : await startOf2(where);
     const isCode = !named && Boolean(languageOf(file, start));
     const format = named ?? formatOf(file);
     const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;
@@ -46959,31 +47197,7 @@ import { access as access3 } from "node:fs/promises";
 
 // src/dev-routines/list.ts
 import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
-import path9 from "node:path";
-
-// src/place/root.ts
-import { access } from "node:fs/promises";
-import path8 from "node:path";
-async function checkoutRoot(place) {
-  const { dirname } = place.distro ? path8.posix : path8;
-  let { directory } = place;
-  for (;; ) {
-    const here = { ...place, directory };
-    const isRoot = await access(hostPath(here, ".git")).then(() => true, () => false);
-    if (isRoot)
-      return here;
-    if (dirname(directory) === directory)
-      return;
-    directory = dirname(directory);
-  }
-}
-function relative(place, target) {
-  return (place.distro ? path8.posix : path8).relative(place.directory, target).replaceAll(path8.sep, "/");
-}
-function isMissing(error) {
-  const code = error.code;
-  return code === "ENOENT" || code === "ENOTDIR";
-}
+import path10 from "node:path";
 
 // src/dev-routines/scripts.ts
 import { readdir as readdir2, readFile as readFile2, stat as stat2 } from "node:fs/promises";
@@ -47191,7 +47405,7 @@ function managerOf(files) {
   return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
 }
 async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path9.posix : path9).join(place.directory, name);
+  const join = (place, name) => (place.distro ? path10.posix : path10).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
   const title = folder ? `${folder}/${justfile}` : justfile;
   const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
@@ -47222,13 +47436,13 @@ function moduleFiles(place, folder, dump) {
     const top = moduleSchema.parse(JSON.parse(dump));
     if (!top.source)
       return files;
-    const { dirname } = place.distro ? path9.posix : path9;
+    const { dirname } = place.distro ? path10.posix : path10;
     const own = { ...place, directory: dirname(top.source) };
     const visit = ({ modules = {} }, above) => {
       for (const [name, module] of Object.entries(modules)) {
         const names = [...above, name];
         if (module.source)
-          files.set(names.join(" "), path9.posix.join(folder, relative(own, module.source)));
+          files.set(names.join(" "), path10.posix.join(folder, relative(own, module.source)));
         visit(module, names);
       }
     };
@@ -47258,7 +47472,7 @@ function parseJustList(list, folder, moduleFiles) {
       entries.push({
         ...{ kind: "module", depth },
         text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path9.posix.join(folder, ...modules)
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path10.posix.join(folder, ...modules)
       });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
@@ -49320,7 +49534,7 @@ function documentLines({ documents, more }, level, wanted) {
 
 // src/overview/programs.ts
 import { readdir as readdir5 } from "node:fs/promises";
-import path10 from "node:path";
+import path11 from "node:path";
 var common = [
   ...["git", "gh", "just", "make", "direnv"],
   ...["python3", "python", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno"],
@@ -49367,7 +49581,7 @@ async function onWindows(environment) {
   const folders = (environment.PATH ?? environment.Path ?? "").split(";").filter((folder) => folder && !/\\WindowsApps\\?$/i.test(folder));
   const listed = await Promise.all(folders.map((folder) => readdir5(folder).catch(() => [])));
   const names = listed.flat().filter((file) => /\.(?:exe|cmd|bat|com)$/i.test(file));
-  return new Map(names.map((file) => [path10.parse(file).name.toLowerCase(), file]));
+  return new Map(names.map((file) => [path11.parse(file).name.toLowerCase(), file]));
 }
 
 // src/overview/system.ts
@@ -49411,7 +49625,7 @@ async function linuxName(root) {
 
 // src/overview/variables.ts
 import { access as access2, readdir as readdir6, readFile as readFile6, stat as stat4 } from "node:fs/promises";
-import path11 from "node:path";
+import path12 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
@@ -49593,7 +49807,7 @@ function stepsIn(text) {
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
   const exists = async (given) => {
-    const target = path11.posix.join(path11.posix.dirname(file), given);
+    const target = path12.posix.join(path12.posix.dirname(file), given);
     if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
       return false;
     return access2(hostPath(root, target)).then(() => true, () => false);
@@ -49722,7 +49936,7 @@ import { stat as stat5 } from "node:fs/promises";
 // src/worktree/tools.ts
 import { lstat, readdir as readdir7, realpath, rmdir } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path12 from "node:path";
+import path13 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
   base: string2().regex(/^[^-]/).optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
@@ -49847,7 +50061,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path12.join(homedir2(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path13.join(homedir2(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -49975,7 +50189,7 @@ async function isEmpty(file) {
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir7(file))
-      if (!await isEmpty(path12.join(file, name)))
+      if (!await isEmpty(path13.join(file, name)))
         return false;
     return true;
   } catch {
@@ -50028,7 +50242,7 @@ async function requireMerged(checkout, named) {
   return stop2("blocked", "NOT_MERGED", `${into} does not contain ${branch ?? head} as far as this repository knows.${problem} If it was merged elsewhere, fetch first.`);
 }
 function rules(place) {
-  return place.distro ? path12.posix : path12;
+  return place.distro ? path13.posix : path13;
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
@@ -50057,10 +50271,10 @@ async function followLinks(folder) {
   const real = await realpath(folder).catch(() => {
     return;
   });
-  const above = path12.dirname(folder);
+  const above = path13.dirname(folder);
   if (real || above === folder)
     return real ?? folder;
-  return path12.join(await followLinks(above), path12.basename(folder));
+  return path13.join(await followLinks(above), path13.basename(folder));
 }
 function within3(place, directory, folder) {
   const { relative, isAbsolute, sep } = rules(place);
@@ -50081,7 +50295,7 @@ function some(files) {
 // src/repository/agents.ts
 import { readdir as readdir8, readFile as readFile7 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import path13 from "node:path";
+import path14 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -50091,8 +50305,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path13.join(homedir3(), ".claude");
-  const folders = [{ directory: path13.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path14.join(homedir3(), ".claude");
+  const folders = [{ directory: path14.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -50104,7 +50318,7 @@ async function sessionFolders(run, place, signal) {
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
     for (const user of await readdir8(users).catch(() => []))
-      folders.push({ directory: path13.join(users, user, ".claude", "sessions"), local: false });
+      folders.push({ directory: path14.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -50120,7 +50334,7 @@ async function busyIn({ directory, local }) {
   const files = (await readdir8(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile7(path13.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile7(path14.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -50834,7 +51048,7 @@ Fix that, ${instead}`
 import { rmSync } from "node:fs";
 import { mkdtemp as mkdtemp2, writeFile as writeFile2 } from "node:fs/promises";
 import { tmpdir as tmpdir4 } from "node:os";
-import path14 from "node:path";
+import path15 from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
@@ -59043,7 +59257,7 @@ class WebToolService {
   }
   async connect(signal) {
     const config = this.configuration();
-    const home = await mkdtemp2(path14.join(tmpdir4(), "pantry-web-"));
+    const home = await mkdtemp2(path15.join(tmpdir4(), "pantry-web-"));
     const remove = () => {
       process.off("exit", remove);
       try {
@@ -59051,7 +59265,7 @@ class WebToolService {
       } catch {}
     };
     process.on("exit", remove);
-    await writeFile2(path14.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
+    await writeFile2(path15.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
     const env = {
       PI_CODING_AGENT_DIR: home,
       ...{ TMPDIR: home, TEMP: home, TMP: home },
@@ -59081,7 +59295,7 @@ class WebToolService {
     }
   }
   async connection(context) {
-    const workspace = path14.resolve(context.workspaceRoot);
+    const workspace = path15.resolve(context.workspaceRoot);
     const { agentId } = context;
     let existing = this.agents.get(agentId);
     if (existing && existing.workspace !== workspace) {
@@ -59265,7 +59479,7 @@ function problemOf({ url, status, error }, browser = "The browser") {
 // src/web/searxng.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { existsSync as existsSync6 } from "node:fs";
-import path15 from "node:path";
+import path16 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
 var PORT = 8890;
@@ -59276,9 +59490,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync6(path15.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path15.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync6(path15.join(folder, name))));
+    return existsSync6(path16.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path16.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync6(path16.join(folder, name))));
 }
 function createSearxng({
   run,
@@ -60713,7 +60927,7 @@ else if (process.argv[2] === "search-hint")
 else if (process.argv[2] === "worktree-hook")
   await answerWorktreeHook(process.argv[3]);
 else {
-  const icon = readFileSync2(new URL("../assets/icon-128.png", import.meta.url));
+  const icon = readFileSync3(new URL("../assets/icon-128.png", import.meta.url));
   const inTurn = createTurns();
   const web = webAvailable();
   const server = createPantryServer({
@@ -60814,7 +61028,7 @@ async function printSearchHint() {
     let input = "";
     for await (const text of process.stdin.setEncoding("utf8"))
       input += text;
-    const additionalContext = await searchHint(run, input, { signal: AbortSignal.timeout(3500) }) ?? readHint(input, { workspace });
+    const additionalContext = await searchHint(run, input, { signal: AbortSignal.timeout(3500), workspace }) ?? readHint(input, { workspace });
     if (additionalContext)
       console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } }));
   } catch {}

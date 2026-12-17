@@ -5,13 +5,16 @@
  *   just tool-choice [--since 2026-12-01] [--until 2026-12-31] [folder with session logs ...]
  *
  * The times are in UTC, as in the logs.
+ * Inside WSL it reads the logs of Claude Code on Windows too.
  * It prints counts, dates, model names and the first characters of session IDs, never a command or
  * a text from a log.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { isCompound } from '../../src/code-trace/hint.js';
+import { whatRan } from '../../src/tools/ran.js';
 
 // ===============================================================
 // What counts as the same job
@@ -40,7 +43,7 @@ interface Job {
   tool: string;
   /** The same job in a shell. Left out is what the pantry's tool does not offer. */
   shell?: RegExp;
-  /** The same job with one of Claude Code's own tools. */
+  /** The same job by a rule that needs more than a pattern, or with one of Claude Code's own tools. */
   builtIn?: (call: Call) => boolean;
 }
 
@@ -105,6 +108,32 @@ const jobs: Job[] = [
       tool === 'Read' && /\.(?:jsonl?|ya?ml|toml|xml|csv|md)$/i.test(textOf(input.file_path)),
   },
 ];
+
+/** The job of `code_trace` that a log can show: a search for the name of something in the code. */
+const nameSearch: Job = {
+  name: 'Search for a name such as `saveOrder`',
+  tool: 'code_trace',
+  builtIn: ({ tool, input, folder }) => {
+    const hasName = (text: string) => (text.match(/[A-Za-z_$][\w$]{3,}/g) ?? []).some(isCompound);
+    if (tool === 'Grep') return hasName(textOf(input.pattern));
+    if (tool !== 'Bash') return false;
+    // > The logs of a Windows session can lie on Linux, where this count runs.
+    const command = textOf(input.command);
+    const platform = /\bwsl(?:\.exe)?\s/.test(command) ? 'win32' : process.platform;
+    return whatRan(command, folder || '/', platform).commands.some(({ words }) => {
+      const [program, action] = words.map(({ text }) => text);
+      const isSearch =
+        program === 'grep' || program === 'rg' || (program === 'git' && action === 'grep');
+      const given = words
+        .slice(program === 'git' ? 2 : 1)
+        .filter(({ text }) => !text.startsWith('-'));
+      // > Without a file it filters the output of another command.
+      const readsFiles = program !== 'grep' || given.length > 1;
+      return isSearch && readsFiles && hasName(given[0]?.text ?? '');
+    });
+  },
+};
+jobs.push(nameSearch);
 
 const devRoutine = new RegExp(
   `${start}${before}(?:just\\s+(?!-)|(?:bun|npm|pnpm)\\s+run\\s|(?:(?:ba|z)?sh\\s+)?(?:\\./)?agents/dev/)`,
@@ -174,6 +203,8 @@ interface Call {
   folder: string;
   /** The pantry tools that the agent had at this moment. */
   available: ReadonlySet<string>;
+  /** The pantry with which the session started. It keeps that one until it is restarted. */
+  version?: string;
 }
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -189,9 +220,15 @@ const pantryTool = (name: unknown) =>
 /** Every call in the logs, once, even if a second log should repeat it. */
 export function readCalls(folders: string[]): Call[] {
   const calls = new Map<string, Call>();
+  const versions = new Map<string, string>();
   for (const folder of folders)
     for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' }).sort())
-      if (file.endsWith('.jsonl')) readLog(path.join(folder, file), sessionOf(file), calls);
+      if (file.endsWith('.jsonl')) {
+        const session = sessionOf(file);
+        const version = readLog(path.join(folder, file), session, calls);
+        if (version && !versions.has(session)) versions.set(session, version);
+      }
+  for (const call of calls.values()) call.version = versions.get(call.session);
   return [...calls.values()].sort((one, other) => one.at.localeCompare(other.at));
 }
 
@@ -205,9 +242,11 @@ function sessionOf(file: string): string {
   return subagents > 0 ? parts[subagents - 1]! : (parts.at(-1) ?? file).replace(/\.jsonl$/, '');
 }
 
-function readLog(file: string, session: string, calls: Map<string, Call>): void {
+/** Returns the version of the pantry whose folder the log names first, if it names one. */
+function readLog(file: string, session: string, calls: Map<string, Call>): string | undefined {
   let available: ReadonlySet<string> = new Set();
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
+  const log = readFileSync(file, 'utf8');
+  for (const line of log.split('\n')) {
     const entry = parsed(line);
     if (!entry) continue;
     if (entry.attachment?.type === 'deferred_tools_delta') {
@@ -246,6 +285,7 @@ function readLog(file: string, session: string, calls: Map<string, Call>): void 
       }
     }
   }
+  return /ltcook-pantry[\\/]+pantry[\\/]+(\d+\.\d+\.\d+)/.exec(log)?.[1];
 }
 
 /** The format is Claude Code's own and not documented, so nothing about it is certain. */
@@ -287,7 +327,9 @@ export function choices(calls: Call[]): Choice[] {
       const choice = { job: name, refused: call.refused, own, call };
       if (called === tool) return [{ ...choice, by: 'pantry' }];
       if (!pattern?.test(runs) && !builtIn?.(call)) return [];
-      return [{ ...choice, by: call.available.has(tool) ? 'hand' : 'hand, no tool' }];
+      // > Claude Code loads `code_trace` at once, so no list in the log names it.
+      const isThere = call.available.has(tool === 'code_trace' ? 'file_inspect' : tool);
+      return [{ ...choice, by: isThere ? 'hand' : 'hand, no tool' }];
     });
   });
 }
@@ -355,6 +397,33 @@ export function report(calls: Call[], long = 10_000): string {
         ...models.map((model) => share(of(found, name).filter(({ call }) => call.model === model))),
       ]),
     ),
+    '## By version with which a session started',
+    table(
+      [
+        'Version',
+        'Sessions',
+        ...['file_inspect', 'code_trace', 'git_deliver_status'].map((tool) => `\`${tool}\``),
+      ],
+      [
+        ...new Set(
+          calls.filter(({ session }) => had.has(session)).map(({ version }) => version ?? ''),
+        ),
+      ]
+        .sort((one, other) => one.localeCompare(other, 'en', { numeric: true }))
+        .map((version) => {
+          const its = found.filter(({ call }) => (call.version ?? '') === version);
+          const inIt = calls.filter(
+            (call) => had.has(call.session) && (call.version ?? '') === version,
+          );
+          return [
+            version || 'not named',
+            new Set(inIt.map(({ session }) => session)).size,
+            ...['file_inspect', 'code_trace', 'git_deliver_status'].map((tool) =>
+              share(of(its, jobs.find((job) => job.tool === tool)!.name)),
+            ),
+          ];
+        }),
+    ),
     '## By session with the pantry',
     table(
       ['Session', 'First call', 'In the pantry', 'Elsewhere'],
@@ -371,7 +440,7 @@ export function report(calls: Call[], long = 10_000): string {
     table(
       ['What', 'Calls'],
       [
-        ...['code_trace', 'repo_env_overview', 'web_content', 'web_verify'].map((tool) => [
+        ...['repo_env_overview', 'web_content', 'web_verify'].map((tool) => [
           `\`${tool}\``,
           calls.filter((call) => pantryTool(call.tool) === tool).length,
         ]),
@@ -410,8 +479,23 @@ if (import.meta.main) {
     },
   });
   const configured = process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), '.claude');
-  const folders = positionals.length ? positionals : [path.join(configured, 'projects')];
-  console.log(
-    report(readCalls(folders).filter(({ at }) => at >= values.since && at < values.until)),
-  );
+  // > A session on Windows can work in a repository inside WSL, and its log stays on Windows.
+  const windows = process.env.WSL_DISTRO_NAME
+    ? readdirSync('/mnt/c/Users').map((user) => `/mnt/c/Users/${user}/.claude/projects`)
+    : [];
+  const folders = positionals.length
+    ? positionals
+    : [path.join(configured, 'projects'), ...windows.filter((each) => existsSync(each))];
+  const calls = readCalls(folders).filter(({ at }) => at >= values.since && at < values.until);
+  // > The test runs of this repository start in a temporary folder, and they are no real work.
+  const first = new Map(calls.toReversed().map(({ session, folder }) => [session, folder]));
+  const isTrial = ({ session }: Call) =>
+    /^(?:\/\/wsl[^/]*\/[^/]+)?\/(?:private\/)?tmp\//.test(
+      first.get(session)!.replaceAll('\\', '/'),
+    );
+  const trials = new Set(calls.filter(isTrial).map(({ session }) => session)).size;
+  const real = positionals.length ? calls : calls.filter((call) => !isTrial(call));
+  console.log(report(real));
+  if (real.length < calls.length)
+    console.log(`\nLeft out: ${trials} sessions that started in a temporary folder.`);
 }
