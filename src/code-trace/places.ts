@@ -57,6 +57,8 @@ export interface Link {
 
 /** One thing can have several names, as in `import { save as keep }`. This many are followed. */
 const MOST_NAMES = 8;
+/** With more names than this, the next question starts afresh, so a long session does not fill the memory. */
+const KEPT_NAMES = 500;
 
 export class Places {
   readonly resolver: Resolver;
@@ -64,6 +66,7 @@ export class Places {
   private readonly byFile: ReadonlyMap<string, Source>;
   private readonly found = new Map<string, Found>();
   private readonly defined = new Map<string, Definition[]>();
+  private readonly lines = new Map<Source, (index: number) => number>();
 
   /** Files that a person wrote. */
   private readonly written: readonly Source[];
@@ -82,6 +85,17 @@ export class Places {
       (file) => this.code(file),
       new Packages(this.written),
     );
+  }
+
+  /** Whether it holds too much to be kept for another question. */
+  get isFull(): boolean {
+    return this.found.size > KEPT_NAMES || this.defined.size > KEPT_NAMES;
+  }
+
+  private linesOf(source: Source): (index: number) => number {
+    const known = this.lines.get(source) ?? lineCounter(source.text);
+    this.lines.set(source, known);
+    return known;
   }
 
   /** The structure of a file. Nothing for one that may hold secrets, as `const key = '…'` shows one. */
@@ -206,7 +220,7 @@ export class Places {
     for (const source of this.sources) {
       const { file, text } = source;
       if (!text.includes(own)) continue;
-      const lineAt = lineCounter(text);
+      const lineAt = this.linesOf(source);
       if (!written.has(source)) {
         const lines = new Set([...text.matchAll(pattern)].map(({ index }) => lineAt(index)));
         if (lines.size > 0) found.generated.set(file, lines.size);

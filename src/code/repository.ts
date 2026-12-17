@@ -129,6 +129,12 @@ export const isExample = (file: string, text?: string) =>
   /(?:^|\/)(?:evals?|benchmarks?|examples?|fixtures?|playground)\//i.test(file) &&
   !isTest(file, text);
 
+/** Whether both lists have the same files with the same content. */
+export const sameSources = (one: readonly Source[], other: readonly Source[]) =>
+  one === other ||
+  (one.length === other.length &&
+    one.every(({ file, text }, at) => file === other[at]!.file && text === other[at]!.text));
+
 /** Kept for the next question: what was parsed, up to this many characters of source. */
 const KEPT = 40_000_000;
 
