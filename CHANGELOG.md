@@ -17,6 +17,16 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.43.0] - 2026-12-17
+
+### 🛠️ Changed
+
+- **Breaking:** 💥 The `goal` skill no longer asks for approval of its Plan. Your request to pursue a Goal is the approval, and it
+  also covers later changes of the Design and the Plan. The agent reports them and continues. It still asks before it changes the objective,
+  removes a feature, deletes your data, spends money, or publishes something you have not authorized. If you want to see the Plan before
+  the work starts, ask for a draft of the Goal ([guide](docs/How-To-User-Guides.md#design-plan-or-pursue-a-goal)).
+- In a Goal, only a limit that you name stops the work. Before, the agent had to set a maximum of attempts itself and asked you to extend it.
+
 ## [0.42.0] - 2026-12-17
 
 ### ✨ Added

@@ -1636,6 +1636,38 @@ place in the pantry are in the
 - **Rationale:** Requirement 4 lets LTCook depend on the pantry and never the
   reverse, so only the pantry can be the source.
 
+### Let a Goal run without approvals
+
+- **Context:** The goal skill asked for approval of the exact Plan and Goal, again after each
+  material change, and it required a maximum for repeated attempts. In one real Goal, Codex asked
+  twice within eight minutes, although its own permission prompts were off. First it asked for
+  approval of the Plan. Then it asked to go beyond three attempts, a limit that it had chosen
+  itself. In another Goal, it applied a limit of the user to work that the user had asked for later.
+- **Decision:** The request to pursue a Goal approves the Goal, its Plan and every later revision.
+  The agent changes its approach and reports that afterwards. Only limits that the user named bind
+  it. The [goal skill](../plugin/skills/goal/SKILL.md#work-without-asking-for-approval) lists the
+  changes that still need an answer.
+- **Rationale:** A Goal is for work that goes on without the user. What works is found out
+  on the way, so the Design and the Plan change after almost every result. "Material" has no clear
+  border, and a careful agent then asks too often.
+- **Alternatives:**
+  1. Approve the first Plan and leave later changes to the agent. The user still has to wait for
+     the first question, which they have already answered by starting the Goal.
+  2. Define "material". Every definition leaves cases open, and each one stops the work.
+  3. Leave it to each user to say "you need no approvals". The user in the case above did that, and
+     the limit still stood in the Goal's files afterwards.
+- **Unchanged:** A Plan outside a Goal needs approval as before, and so does the removal of a feature.
+- **Evidence:** Claude Haiku 5.5 read the old or the new text and eleven invented situations, five
+  times each, and said whether it goes on or asks. In the five where work should go on, the old text
+  stopped it 25 of 25 times and the new one never. In the six where it should ask, such as before it
+  deletes data or at a limit of the user, it asked 30 of 30 times with both texts. A draft still
+  stopped it in 2 of 5 runs when the user had approved a Plan before the Goal. The exception was then
+  moved to the main rule, and that situation was worded more clearly.
+- **Limits:** One small model described its next step. Nobody has measured a whole Goal yet.
+- **Trade-offs:** An agent can work longer in a wrong direction before the user notices. It
+  therefore reports each change, and it stops when different approaches bring no improvement. A
+  user who wants to see the Plan first has to say so.
+
 ### Define the work terms in one glossary
 
 - **Context:** Pass and Task were defined in the plan skill, in LTCook and in the
@@ -1746,7 +1778,8 @@ place in the pantry are in the
   with its source while the user decides. The Plan would then change right after it was
   approved. Without them, the user approves exactly the text that stays.
 - **Trade-off:** An approved Plan can change. Its revision number rises, the approved
-  revision stays retrievable, and a material change needs a new approval.
+  revision stays retrievable, and a material change needs a new approval, except
+  [in a Goal](#let-a-goal-run-without-approvals).
 - **Evidence:** Not measured with an eval. The two documents above are the only case.
 
 ### List every lost feature before a port
