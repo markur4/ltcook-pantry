@@ -10,15 +10,17 @@ default:
 build:
     bun run build
 
+# > The hosted checks use the same time limit, because some tests start many programs.
+
 # Run every check that needs no Claude Code installation
 check:
     bun run check
-    bun test
+    bun test --timeout 30000
 
 # Run the tests, or only those in the files you name
 [positional-arguments]
 test *args:
-    bun test "$@"
+    bun test --timeout 30000 "$@"
 
 # Format the source files
 format:
