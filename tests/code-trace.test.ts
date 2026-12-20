@@ -1336,6 +1336,18 @@ test('with a question, whole code also lists functions around it and the calls b
   expect(answer).toContain('give them in one call with the same question and code: "whole"');
 });
 
+test('in whole code, limit shortens the list, and a text joins through the function that holds it', async () => {
+  const { ask } = serving();
+  const question = 'How does an order get its dish cooked?';
+  const text = await ask({ names: ['takeOrder', 'heat > 100'], question, code: 'whole' });
+  expect(text).toContain('src/pan.ts:3-7 heatPan, which contains heat > 100');
+  expect(text).toContain('Calls that join them:\n  takeOrder > cookOrder > heatPan');
+  const one = await ask({ names: ['takeOrder', 'heatPan'], question, code: 'whole', limit: 1 });
+  const around = part(one, 'Functions around them');
+  expect(around[0]).toEndWith(', without 1 that fit less:');
+  expect(around.filter((line) => /^ {2}\d/.test(line))).toHaveLength(1);
+});
+
 test('a question with names still searches for other words when whole code is not asked for', async () => {
   const { ask } = serving();
   const answer = await ask({ names: ['heatPan'], question: 'warm the stove' });

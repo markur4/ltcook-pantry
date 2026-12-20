@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.45.2] - 2026-12-20
+
+### 🐛 Fixed
+
+- With `code: "whole"`, `limit` also shortens the list of functions around the chosen parts, and counts the rest. Before, it
+  shortened only the callers and calls.
+- With `code: "whole"`, an exact text joins the other parts through the function that contains it. A call with the text "Open
+  pull requests: none" and `printSessionStart` now shows `printSessionStart > repositoryState > pullRequestLines`.
+
 ## [0.45.1] - 2026-12-20
 
 ### 🐛 Fixed

@@ -966,6 +966,10 @@ The decisions are grouped by what they are about, and not by their date.
 - **Why not a map:** A first draft answered with a map of the parts and excerpts. Only 1 of 17 agents
   followed its advice to ask again, and they read the same files afterwards. Agents want code that they can
   read in one go.
+- **A text joins through its function:** An exact text in `names`, such as a message, stands for the functions that contain it,
+  so that the calls that join it to the other parts are shown too. A text that only tests contain joins nothing, because
+  tests are no callers here. Before version 0.45.2 it was shown, but not joined
+  ([issue 137](https://github.com/markur4/ltcook-pantry/issues/137)).
 - **An addition, and no change:** Every call without `code: "whole"` gives the same answer as before. In
   particular, `names` with a `question` still searches for places under other words.
 - **The list is in every answer to a question.** In the test it came only with the first call, and 14 of 30 agents
@@ -1169,6 +1173,11 @@ The decisions are grouped by what they are about, and not by their date.
 - **Where it does not help:** In the test of 2026-12-16, Haiku searched again in every run and read as much as before. On 2026-12-20, with version 0.45.0,
   it still searched again in 6 of 6 runs, but read 56 % less text than without the pantry. Its searches return whole
   signatures, which the list does not show ([results](../evals/RESULTS.md#three-reading-tasks-with-agents-2026-12-20)).
+- **Parameters did not change it:** A trial listed the names of the parameters of what other files can call, such as
+  `create(checkout, { branch, base, via }, …)`. Haiku 5.5 still searched again in 10 of 10 runs, as it did in 10 of 10 without
+  them, although it searched less often and read 7 % less. The lists of 145 folders became 12 % longer, so the change was not
+  merged. It is kept on the branch `feat/signatures-in-lists`
+  ([results](../evals/RESULTS.md#parameters-in-the-list-of-a-folder-2026-12-20)).
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
   parts first, so none of them lost methods or names. The instructions have 136 more characters.
 - **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were

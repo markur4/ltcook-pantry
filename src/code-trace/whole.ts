@@ -42,7 +42,7 @@ const JOINED = 5;
 interface Chosen {
   names: readonly string[];
   question?: string | undefined;
-  /** How many callers and calls are named at most. */
+  /** How many callers and calls of each part, and functions around them, are named at most. */
   limit: number;
   /** Whether the filter of the question lets a file through. */
   inPaths: (file: string) => boolean;
@@ -367,9 +367,9 @@ class Whole {
   /** The calls that lead from one part to another. */
   private joins(parts: readonly Part[]): string[] {
     const groups = new Map<string, Part[]>();
+    // > A text joins through the functions that contain it, as a name does through its declaration.
     for (const part of parts)
-      if (part.declared && !isFile(part))
-        groups.set(part.name, [...(groups.get(part.name) ?? []), part]);
+      if (!isFile(part)) groups.set(part.name, [...(groups.get(part.name) ?? []), part]);
     if (groups.size > JOINED) return [];
     const all = [...groups.values()];
     const ways = all.flatMap((from, at) =>
@@ -390,6 +390,7 @@ class Whole {
     const ranked = this.rankedAround(parts, whole);
     const files = new Map<string, Map<string, Block>>();
     let left = parts.length > FEW ? LIST.many : LIST.few;
+    let listed = 0;
     let rest = 0;
     for (const { file, name, line, end } of ranked) {
       const own = files.get(file);
@@ -400,23 +401,24 @@ class Whole {
       // > Constants and types would crowd out the functions that use them.
       if (!block || !['function', 'class', 'test'].includes(block.kind)) continue;
       const length = name.length + 16 + (own ? 0 : file.length + 2);
-      if (length > left) {
+      if (length > left || listed >= this.chosen.limit) {
         rest++;
         continue;
       }
+      listed++;
       left -= length;
       files.set(file, (own ?? new Map<string, Block>()).set(name, block));
     }
     if (files.size === 0) return [];
     const less = rest > 0 ? `, without ${rest} that fit less` : '';
-    const listed = [...files].flatMap(([file, own]) => [
+    const lines = [...files].flatMap(([file, own]) => [
       file,
       ...[...own]
         .sort(([, a], [, b]) => a.start - b.start)
         .map(([name, block]) => `  ${spanOf(block)} ${name}`),
     ]);
     return [
-      [`Functions around them that fit the question, the best file first${less}:`, ...listed].join(
+      [`Functions around them that fit the question, the best file first${less}:`, ...lines].join(
         '\n',
       ),
     ];

@@ -664,7 +664,8 @@ If you need more code, choose all names for it from the list, the callers and th
 - **The second call** has the same form, with all names that are still needed, up to 20. One call can return all of
   them, in place of one Read for each.
 - **Without a question**, the answer is only the code, the callers and the calls.
-- **Names can also be** settings that a function only contains, or the path of a file.
+- **Names can also be** settings or other texts that a function only contains, or the path of a file. A text then stands for that
+  function, also in the calls that join the parts, unless only tests contain it.
 - **In Claude Code**, in a Git repository, an agent that searches for several of your functions gets a hint about this call, once in a
   session.
 

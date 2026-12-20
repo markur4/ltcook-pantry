@@ -2,6 +2,37 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Parameters in the list of a folder, 2026-12-20
+
+**Names of parameters in the list of a folder did not keep agents from searching the folder again: all 10 runs did, as all
+10 did without them. The change was not merged.**
+
+[Issue 86](https://github.com/markur4/ltcook-pantry/issues/86) asked why agents search a folder again after its complete
+list. The guess was that their searches return the whole signatures, which the list did not show. A trial gave the
+exported functions and public methods the names of their parameters, without types or defaults and cut at 60 characters,
+such as `remove(run, place, session, { target, discard }, signal)`. When such a list did not fit, the list without them came
+back. The rules were written before the runs.
+
+| Arm | Runs | Searched again | Searches after the list | Names found | Turns | Characters read | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Version 0.45.0 | 10 | 10 of 10 | 4.0 | 10 of 10 | 8.3 | 21,749 | 1.0 ct |
+| With parameters | 10 | 10 of 10 | 2.6 | 10 of 10 | 7.4 | 20,328 | 1.0 ct |
+
+- **The task** was the case `file-inspect-overview`: name the exported functions, and the exported classes with their public
+  methods, of each file in one folder. The list already holds exactly this, so the searches did not look for anything it
+  lacked. In 8 of the 10 runs with parameters, the next call was Grep for `^export` in the folder, in 5 of them together
+  with a pattern for the lines of methods. The other 2 listed its files with `find`. The agents seem to check the list
+  rather than complete it. This is a guess.
+- **The rule** was that fewer than half of the runs search the folder again, they find at least 9.5 of 10 names, and they
+  read at most 10 % more text than with version 0.45.0. The first part is not met, so the change was not merged. It stays
+  on the branch `feat/signatures-in-lists`, commit `c868d72`.
+- **Length:** The lists of 145 folders of three repositories (this one, LTCook-classic and LTCook), with the default
+  size of an answer, became 12 % longer together. The median list grew by 14 %, and the longest growth was 55 %. 98 lists
+  had parameters, and the 47 others were the same as before.
+- **Limits:** One model, one folder, ten runs per arm. Six runs of version 0.45.0 are those of the
+  [test of the same day](#three-reading-tasks-with-agents-2026-12-20), and four more ran together with the new arm.
+- **Cost:** 14 new runs for $0.14, at list prices.
+
 ## Three reading tasks with agents, 2026-12-20
 
 **Without being told, every agent with the pantry began with `code_trace` or `file_inspect`, and read less than half the
