@@ -60,6 +60,8 @@ everything reusable follows a standard that other harnesses read too.
      - [Search and read several files with one call of `file_inspect`](#search-and-read-several-files-with-one-call-of-file_inspect)
      - [Show what changed in Git with `file_inspect`](#show-what-changed-in-git-with-file_inspect)
      - [Read binary files with `file_inspect`](#read-binary-files-with-file_inspect)
+   - [Image processing](#image-processing)
+     - [Keep pixel operations separate from the worker](#keep-pixel-operations-separate-from-the-worker)
    - [The web](#the-web)
      - [Search the web through a SearXNG container that the server starts](#search-the-web-through-a-searxng-container-that-the-server-starts)
      - [Use LTCook's web code in place of a rewrite](#use-ltcooks-web-code-in-place-of-a-rewrite)
@@ -1296,6 +1298,25 @@ The decisions are grouped by what they are about, and not by their date.
   Pages that are pictures, because that needs text recognition. Charts. A binary file in a commit, because the way to Git carries only text.
   A database inside an archive, because SQLite needs a file. The numbers of a list in Word are counted from 1, so they can differ from what Word shows.
 - **Asked for by the owner** on 2026-12-17, with PDF and Word although agents had nearly no such files so far.
+
+### Image processing
+
+#### Keep pixel operations separate from the worker
+
+- **Context** — A map reviewer needs to read several labels at the same scale. A chart reviewer
+  needs a count of changes outside a box. A single misplaced pixel can escape a visual check.
+- **Decision** — Two [internal Python functions](Development.md#work-with-decoded-images) work on
+  decoded Pillow images. The montage returns the sheet and the coordinates of each panel. The
+  comparison counts exact changes on the full grid, independently of any tolerance. NumPy
+  supplies the arithmetic. Neither function chooses paths, starts a process or speaks MCP.
+- **Alternative** — Putting the calculations in a server adapter would tie the image code to a
+  delivery format before a caller can try it. Keeping the core separate lets a worker reuse the
+  functions and choose how to bound decoding and return images.
+- **Evidence and limits** — Synthetic pixel tests check the results, including transparent pixels
+  and changes outside a selection. They do not measure an agent's choices or token cost. The
+  [montage](https://github.com/markur4/ltcook-pantry/issues/142) and
+  [comparison](https://github.com/markur4/ltcook-pantry/issues/143) still need integration and
+  the [component comparison](Development.md#add-a-component) before the plugin offers them.
 
 ### The web
 

@@ -5,6 +5,7 @@
 - [Work in the repository](#work-in-the-repository)
   - [Set up development](#set-up-development)
   - [Run checks](#run-checks)
+  - [Work with decoded images](#work-with-decoded-images)
   - [Check the packaging](#check-the-packaging)
   - [Check the plugin in Codex](#check-the-plugin-in-codex)
   - [Try a checkout](#try-a-checkout)
@@ -56,6 +57,55 @@ not formatted automatically.
 
 The tests also read the documentation: links and anchors, the outline of the pages in
 `docs/`, the JSON examples, and that no file names the home folder of a real person.
+
+## Work with decoded images
+
+The two functions in `src/pantry_images/` are internal. They take decoded Pillow images.
+A caller owns file access, byte and decode limits, orientation, color conversion, output
+encoding and the worker process. Resolve those choices before comparing samples. Neither
+function reads a path or changes its inputs.
+
+For these checks only, use a Python environment with Pillow and NumPy. The checks ran with
+Python 3.12, Pillow 13.0.0 and NumPy 2.5.5. From the repository root in a POSIX shell, run
+`PYTHONPATH=src python -B -m unittest discover -s tests/images`. The plugin has no Python
+requirement.
+
+With `src` on the Python import path, this example expects two same-size decoded images
+called `before` and `after`, both at least 64 × 32 pixels.
+
+```python
+from dataclasses import asdict
+
+from pantry_images.diff import diff
+from pantry_images.montage import Panel, montage
+
+box = (0, 0, 64, 32)
+sheet = montage([Panel(before, "A"), Panel(after, "B")], box=box)
+panels = [asdict(panel) for panel in sheet.panels]
+result = diff(before, after, allowed_box=box, threshold=1, heatmap=True)
+report = asdict(result.summary)
+```
+
+- **Inputs** — Use 8-bit `L`, `RGB` or `RGBA`. A box is an integer tuple of left, top, right
+  and bottom edges in pixels. Right and bottom are exclusive. Invalid arguments raise
+  `ValueError`. Convert JSON arrays to tuples before calling the functions.
+- **Montage** — `sheet.image` is an RGBA image. Each record in `panels` describes the source
+  box and the output box of its pixels, excluding the label. Use a shared box or an individual
+  `box` on each panel. Choose `row`, `column` or `grid` with `layout`. Set `scale` explicitly
+  to resize. By default, the sheet allows 256 panels, 200 characters per single-line
+  caption and 32 million output pixels including labels and empty cells. The output box
+  and source box give the actual scale on each axis after rounding.
+- **Comparison** — Supply the same mode and dimensions. `report` counts exact changes on
+  the full grid, including alpha and hidden RGB. A threshold affects only
+  `above_threshold_pixels`. For inside and outside counts, pass either an allowed box or
+  a same-size `L` mask with 255 for allowed and 0 elsewhere. Both counts are `None` if
+  neither is supplied. `result.heatmap` holds each pixel's largest absolute channel
+  difference as an `L` image when requested. Otherwise it is `None`. The default limit is
+  64 million pixels per input. Mean absolute error, root mean squared error and peak
+  signal-to-noise ratio include every channel. Identical images have no changed bounds,
+  worst position or finite signal-to-noise ratio. Those fields are `None`.
+- **Limits** — Pass `max_pixels` to either function to set a different pixel budget. The
+  caller still needs to limit decoded inputs and total memory across a request.
 
 ## Check the packaging
 
@@ -142,6 +192,11 @@ plugin/                      What a harness installs
     ├── web-lookup/, web-explore/  Check one source, or compare several
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
+├── pantry_images/           Internal Python code for decoded images
+│   ├── __init__.py          Package marker
+│   ├── _pixels.py           Validates image modes and pixel boxes
+│   ├── montage.py           Arranges labeled crops and returns their coordinates
+│   └── diff.py              Measures changes and optionally renders a heatmap
 ├── tools/
 │   ├── tool.ts              Harness-neutral shape of a tool
 │   ├── words.ts             Words that several tools write in the same way
