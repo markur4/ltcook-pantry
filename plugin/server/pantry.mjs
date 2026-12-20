@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.45.1",
+  version: "0.45.2",
   private: true,
   type: "module",
   license: "MIT",
@@ -44690,7 +44690,7 @@ class Whole {
   joins(parts) {
     const groups = new Map;
     for (const part of parts)
-      if (part.declared && !isFile(part))
+      if (!isFile(part))
         groups.set(part.name, [...groups.get(part.name) ?? [], part]);
     if (groups.size > JOINED)
       return [];
@@ -44707,6 +44707,7 @@ class Whole {
     const ranked = this.rankedAround(parts, whole);
     const files = new Map;
     let left = parts.length > FEW ? LIST.many : LIST.few;
+    let listed = 0;
     let rest = 0;
     for (const { file, name, line, end } of ranked) {
       const own = files.get(file);
@@ -44716,22 +44717,23 @@ class Whole {
       if (!block || !["function", "class", "test"].includes(block.kind))
         continue;
       const length = name.length + 16 + (own ? 0 : file.length + 2);
-      if (length > left) {
+      if (length > left || listed >= this.chosen.limit) {
         rest++;
         continue;
       }
+      listed++;
       left -= length;
       files.set(file, (own ?? new Map).set(name, block));
     }
     if (files.size === 0)
       return [];
     const less = rest > 0 ? `, without ${rest} that fit less` : "";
-    const listed = [...files].flatMap(([file, own]) => [
+    const lines = [...files].flatMap(([file, own]) => [
       file,
       ...[...own].sort(([, a], [, b]) => a.start - b.start).map(([name, block]) => `  ${spanOf(block)} ${name}`)
     ]);
     return [
-      [`Functions around them that fit the question, the best file first${less}:`, ...listed].join(`
+      [`Functions around them that fit the question, the best file first${less}:`, ...lines].join(`
 `)
     ];
   }
