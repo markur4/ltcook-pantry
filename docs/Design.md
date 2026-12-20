@@ -1166,7 +1166,7 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** With the new instructions, 8 of 8 runs of Haiku 5.5 and 3 of 3 of Opus 5.5 listed the folder
   with the tool. With version 0.29.1, 4 of 8 runs of Haiku did
   ([results](../evals/RESULTS.md#the-complete-list-of-a-folder-2026-12-16)).
-- **Where it does not help:** Haiku searched again in every run and read as much as before. On 2026-12-20, with version 0.45.0,
+- **Where it does not help:** In the test of 2026-12-16, Haiku searched again in every run and read as much as before. On 2026-12-20, with version 0.45.0,
   it still searched again in 6 of 6 runs, but read 56 % less text than without the pantry. Its searches return whole
   signatures, which the list does not show ([results](../evals/RESULTS.md#three-reading-tasks-with-agents-2026-12-20)).
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new

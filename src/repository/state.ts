@@ -24,12 +24,13 @@ function named(name: string, part: Promise<string[]>): Promise<string[]> {
 }
 
 /**
- * Only the message of a `DeliverFailure` is written for agents. Any other error can contain
- * credentials, so it is not shown.
+ * Only the message of a `DeliverFailure` is written for agents, and the output of Git or GitHub in
+ * it has its credentials masked. Any other error can contain credentials, so it is not shown.
  */
 function unreadable(name: string, error: unknown): string[] {
   if (!(error instanceof DeliverFailure)) return [`${name} could not be read.`];
-  return [`${name} could not be read: ${error.message.replace(/\.$/, '')}.`];
+  // > Git and GitHub messages can run over several lines, so the text is cut to one line too.
+  return [`${name} could not be read: ${oneLine(error.message).replace(/\.$/, '')}.`];
 }
 
 /**
@@ -81,13 +82,18 @@ async function distances(checkout: Checkout): Promise<string[]> {
   const remote = await checkout.remote(branch);
   const [target, upstream] = await Promise.all([
     checkout.target(remote).catch((error: unknown) => {
-      // > Without a target branch, such as a new repository, there is nothing to compare.
       if (error instanceof Stop && error.result.code === 'NO_TARGET') return undefined;
       throw error;
     }),
     branch && checkout.find(['rev-parse', '--abbrev-ref', '@{upstream}']),
   ]);
-  if (!target) return [];
+  if (!target) {
+    // > Without a remote or a commit, such as in a new repository, there is nothing to compare.
+    if (!remote || !(await checkout.commit('HEAD'))) return [];
+    return [
+      `${remote} names no default branch, and there is no main or master, so no distance is shown.`,
+    ];
+  }
   const compared = [`${remote}/${target}`, upstream].flatMap((name) =>
     name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : [],
   );
@@ -273,8 +279,8 @@ async function agentLines(
   const { run, place, signal } = checkout;
   const agents = await busyAgents(folders ?? (await sessionFolders(run, place, signal)), session);
   if (!agents.length) return [];
-  // > Only now, so that a broken worktree list is not reported a second time when nobody is busy.
-  const worktrees = await checkout.worktrees();
+  // > A broken list is for the worktrees to report. The sessions then come in their own order.
+  const worktrees = await checkout.worktrees().catch(() => []);
   const isHere = (directory: string) =>
     worktrees.some((worktree) => within(place, directory, worktree.directory));
   // > Sessions elsewhere are listed too, because the folder does not tell where a session works.

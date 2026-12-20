@@ -133,6 +133,39 @@ test('says which part could not be read, and the other parts stay', async () => 
   ]);
 });
 
+test('an unexpected error names the part, but not what the error says', async () => {
+  const place = kitchen({ remote: true });
+  const secret = new Error('https://cook:secret@example.invalid');
+  const run = withGit(place.run, 'worktree', () => Promise.reject(secret));
+  const lines = await stateOf(place, { run });
+  expect(lines).toContain('The worktrees could not be read.');
+  expect(lines.join('\n')).not.toContain('secret');
+});
+
+test('a broken worktree list leaves the busy sessions', async () => {
+  const place = kitchen();
+  const here = place.at('here');
+  mkdirSync(here, { recursive: true });
+  const session = { pid: process.pid, sessionId: 'Busy', cwd: '/home/cook', name: 'Busy' };
+  const busy = { ...session, status: 'busy', statusUpdatedAt: Date.now() - hour };
+  writeFileSync(path.join(here, 'Busy.json'), JSON.stringify(busy));
+  const run = withGit(place.run, 'worktree', () => Promise.resolve(late));
+  expect(await stateOf(place, { run, folders: [{ directory: here, local: true }] })).toEqual([
+    'The worktrees could not be read: git worktree did not finish within 30 seconds.',
+    'Other Claude Code sessions that are busy now. Each may work outside the folder it was started in:',
+    '- "Busy", busy for 4 h, started in /home/cook',
+  ]);
+});
+
+test('says when no branch can be compared', async () => {
+  const place = kitchen({ remote: true });
+  place.git('branch', '-m', 'main', 'trunk');
+  place.git('update-ref', '-d', 'refs/remotes/origin/main');
+  expect((await stateOf(place))[0]).toBe(
+    'origin names no default branch, and there is no main or master, so no distance is shown.',
+  );
+});
+
 test('says when the remote is not on GitHub and was not asked', async () => {
   const place = kitchen({ remote: true });
   place.git('remote', 'set-url', 'origin', 'https://gitlab.com/cook/menu.git');

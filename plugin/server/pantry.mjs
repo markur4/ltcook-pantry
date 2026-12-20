@@ -51501,7 +51501,7 @@ function named2(name, part) {
 function unreadable(name, error) {
   if (!(error instanceof DeliverFailure))
     return [`${name} could not be read.`];
-  return [`${name} could not be read: ${error.message.replace(/\.$/, "")}.`];
+  return [`${name} could not be read: ${oneLine2(error.message).replace(/\.$/, "")}.`];
 }
 async function repositoryState({
   run,
@@ -51544,8 +51544,13 @@ async function distances(checkout) {
     }),
     branch && checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"])
   ]);
-  if (!target)
-    return [];
+  if (!target) {
+    if (!remote || !await checkout.commit("HEAD"))
+      return [];
+    return [
+      `${remote} names no default branch, and there is no main or master, so no distance is shown.`
+    ];
+  }
   const compared = [`${remote}/${target}`, upstream].flatMap((name) => name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : []);
   const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch(() => {
     return;
@@ -51675,7 +51680,7 @@ async function agentLines(checkout, now, session, folders) {
   const agents = await busyAgents(folders ?? await sessionFolders(run, place, signal), session);
   if (!agents.length)
     return [];
-  const worktrees = await checkout.worktrees();
+  const worktrees = await checkout.worktrees().catch(() => []);
   const isHere = (directory) => worktrees.some((worktree) => within3(place, directory, worktree.directory));
   const sorted = [
     ...agents.filter(({ directory }) => isHere(directory)),
