@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath3 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.45.0",
+  version: "0.45.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -51495,6 +51495,14 @@ function isRunning(pid) {
 
 // src/repository/state.ts
 var most2 = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
+function named2(name, part) {
+  return part.catch((error) => unreadable(name, error));
+}
+function unreadable(name, error) {
+  if (!(error instanceof DeliverFailure))
+    return [`${name} could not be read.`];
+  return [`${name} could not be read: ${oneLine2(error.message).replace(/\.$/, "")}.`];
+}
 async function repositoryState({
   run,
   place,
@@ -51510,11 +51518,11 @@ async function repositoryState({
   if (!checkout)
     return;
   const parts = await Promise.all([
-    distances(checkout),
-    worktreeLines(checkout, now, here),
-    pullRequestLines(checkout, now),
-    agentLines(checkout, now, session, folders)
-  ].map((part) => part.catch(() => [])));
+    named2("The distance from the remote", distances(checkout)),
+    named2("The worktrees", worktreeLines(checkout, now, here)),
+    named2("The open pull requests", pullRequestLines(checkout, now)),
+    named2("The busy sessions", agentLines(checkout, now, session, folders))
+  ]);
   const lines = parts.flat();
   if (!lines.length)
     return;
@@ -51529,9 +51537,20 @@ async function distances(checkout) {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
   const [target, upstream] = await Promise.all([
-    checkout.target(remote),
+    checkout.target(remote).catch((error) => {
+      if (error instanceof Stop && error.result.code === "NO_TARGET")
+        return;
+      throw error;
+    }),
     branch && checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"])
   ]);
+  if (!target) {
+    if (!remote || !await checkout.commit("HEAD"))
+      return [];
+    return [
+      `${remote} names no default branch, and there is no main or master, so no distance is shown.`
+    ];
+  }
   const compared = [`${remote}/${target}`, upstream].flatMap((name) => name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : []);
   const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch(() => {
     return;
@@ -51599,6 +51618,8 @@ async function distance(checkout, name, from, to, toName = to, newer = false) {
 }
 async function worktreeLines(checkout, now, here) {
   const listed = (await checkout.worktrees()).filter(({ commit }) => commit !== undefined);
+  if (!listed.length)
+    return [];
   const commits = [...new Set(listed.map(({ commit }) => commit))];
   const log = await checkout.read(["log", "--no-walk=unsorted", "--format=%H %ct", ...commits]);
   const dates = new Map(log.split(`
@@ -51656,12 +51677,10 @@ async function pullRequestLines(checkout, now) {
 }
 async function agentLines(checkout, now, session, folders) {
   const { run, place, signal } = checkout;
-  const [agents, worktrees] = await Promise.all([
-    busyAgents(folders ?? await sessionFolders(run, place, signal), session),
-    checkout.worktrees()
-  ]);
+  const agents = await busyAgents(folders ?? await sessionFolders(run, place, signal), session);
   if (!agents.length)
     return [];
+  const worktrees = await checkout.worktrees().catch(() => []);
   const isHere = (directory) => worktrees.some((worktree) => within3(place, directory, worktree.directory));
   const sorted = [
     ...agents.filter(({ directory }) => isHere(directory)),

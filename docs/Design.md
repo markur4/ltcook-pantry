@@ -669,6 +669,10 @@ The decisions are grouped by what they are about, and not by their date.
   WSL side is read only when the repository or the hook runs in WSL, so a Windows session
   in a Windows repository does not list WSL sessions. Covering that case needs a way to
   find the WSL distribution from Windows, which is not built.
+- **A part that fails says so** in one line, such as "The worktrees could not be read", with the reason when Git or GitHub gave
+  one for agents. Left out without a word, the part made an agent believe that there was nothing to know
+  ([issue 135](https://github.com/markur4/ltcook-pantry/issues/135)). A part with nothing to say stays silent, as in a new
+  repository without a commit.
 - **Titles from outside:** Anyone can open a pull request in a public repository. Its title
   would enter every session without being asked for, so it is shown only for owners,
   members and collaborators.
@@ -919,6 +923,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **The server instructions begin with the advice to ask first:** At the end of a long paragraph, 1 of 8 agents followed
   it. As a line of its own at the top, 8 of 8 did, in a test that still kept the old sentence
   ([results](../evals/RESULTS.md#a-line-that-tells-agents-to-ask-first-2026-12-16)).
+- **Untold, agents now ask and save work:** With version 0.45.0, all 12 agents that were asked where a change belongs began
+  with `code_trace`, without a word about it in the prompt. They were right in 10 of 12 questions against 11 of 12
+  without the pantry, with 18 % fewer turns and 60 % less text ([results](../evals/RESULTS.md#three-reading-tasks-with-agents-2026-12-20)).
 - **Limits:** Only one model was tested, with one run for each question, and only with tasks that look for code. A
   commit message is not a question that somebody asked, and a function that a commit changed is not
   the only right one.
@@ -953,6 +960,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **The owner decided to keep it** on 2026-12-16, although it saved nothing certain in the test
   ([results](../evals/RESULTS.md#whole-code-for-names-that-an-agent-knows-2026-12-16)). It counts as a first
   step: agents chose the tool more often and used the second call.
+- **A later test showed the gain:** With version 0.45.0 and without a word about the tool in the prompt, all 12 agents
+  that explained how three named parts work together began with `code_trace`. They needed 45 % fewer turns and 61 % less
+  text than without the pantry, and their answers held 78 % of the expected facts against 67 % ([results](../evals/RESULTS.md#three-reading-tasks-with-agents-2026-12-20)).
 - **Why not a map:** A first draft answered with a map of the parts and excerpts. Only 1 of 17 agents
   followed its advice to ask again, and they read the same files afterwards. Agents want code that they can
   read in one go.
@@ -1156,7 +1166,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** With the new instructions, 8 of 8 runs of Haiku 5.5 and 3 of 3 of Opus 5.5 listed the folder
   with the tool. With version 0.29.1, 4 of 8 runs of Haiku did
   ([results](../evals/RESULTS.md#the-complete-list-of-a-folder-2026-12-16)).
-- **Where it does not help:** Haiku searched again in every run and read as much as before.
+- **Where it does not help:** In the test of 2026-12-16, Haiku searched again in every run and read as much as before. On 2026-12-20, with version 0.45.0,
+  it still searched again in 6 of 6 runs, but read 56 % less text than without the pantry. Its searches return whole
+  signatures, which the list does not show ([results](../evals/RESULTS.md#three-reading-tasks-with-agents-2026-12-20)).
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
   parts first, so none of them lost methods or names. The instructions have 136 more characters.
 - **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were
