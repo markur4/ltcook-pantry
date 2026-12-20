@@ -7,6 +7,9 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
+- Contributors can [arrange and compare decoded images in Python](docs/Development.md#work-with-decoded-images).
+  These functions are available in the checkout. The installed plugin is unchanged.
+
 ### 🛠️ Changed
 
 ### 🗑️ Deprecated
