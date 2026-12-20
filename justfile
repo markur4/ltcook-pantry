@@ -13,9 +13,16 @@ build:
 # > The hosted checks use the same time limit, because some tests start many programs.
 
 # Run every check that needs no Claude Code installation
-check:
+check: check-python
     bun run check
     bun test --timeout 30000
+
+# Check the Python side. The first run creates .venv, which the image tests use too.
+check-python:
+    uv run --frozen --extra dev ruff check
+    uv run --frozen --extra dev ruff format --check
+    uv run --frozen --extra dev pyright
+    uv run --frozen --extra dev pytest
 
 # Run the tests, or only those in the files you name
 [positional-arguments]

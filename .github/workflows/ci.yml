@@ -40,10 +40,19 @@ jobs:
         uses: extractions/setup-just@v4
         with:
           just-version: '1.56.0'
+      # > The image tools run Python packages that uv installs from uv.lock.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10
       - name: Install the locked packages
         run: bun install --frozen-lockfile
+      # > This also creates .venv, which the image tests use.
+      - name: Check the Python side
+        run: just check-python
       - name: Check the formatting and the types
         run: bun run check
       # > A test that starts many programs took longer than Bun's 5 s on GitHub's macOS.
       - name: Test
         run: bun test --timeout 30000
+        # > Also install the Python environment as the plugin does, from PyPI.
+        env:
+          PANTRY_TEST_INSTALL: '1'
