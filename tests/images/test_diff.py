@@ -126,6 +126,79 @@ class DiffTests(unittest.TestCase):
             (before.tobytes(), after.tobytes(), mask.tobytes()), input_bytes
         )
 
+    def test_bounds_of_changes_outside_a_box(self) -> None:
+        before = Image.new("L", (8, 6))
+        after = before.copy()
+        for position in ((1, 1), (6, 2), (3, 5)):
+            after.putpixel(position, 9)
+
+        summary = diff(before, after, allowed_box=(0, 0, 4, 4)).summary
+
+        self.assertEqual(summary.changed_pixels, 3)
+        self.assertEqual(summary.changed_bounds, (1, 1, 7, 6))
+        self.assertEqual(summary.outside_changed_pixels, 2)
+        self.assertEqual(summary.outside_changed_bounds, (3, 2, 7, 6))
+        encoded = json.loads(json.dumps(asdict(summary), allow_nan=False))
+        self.assertEqual(encoded["outside_changed_bounds"], [3, 2, 7, 6])
+
+    def test_bounds_of_changes_outside_a_mask(self) -> None:
+        before = Image.new("RGB", (5, 4))
+        after = before.copy()
+        for position in ((0, 0), (2, 1), (4, 3)):
+            after.putpixel(position, (0, 1, 0))
+        mask = Image.new("L", (5, 4))
+        mask.paste(255, (2, 0, 3, 2))
+
+        summary = diff(before, after, allowed_mask=mask).summary
+
+        self.assertEqual(summary.inside_changed_pixels, 1)
+        self.assertEqual(summary.outside_changed_pixels, 2)
+        self.assertEqual(summary.outside_changed_bounds, (0, 0, 5, 4))
+
+    def test_outside_bounds_cover_the_whole_extent_across_chunks(self) -> None:
+        size = (1024, 600)
+        before = Image.new("L", size)
+        after = before.copy()
+        after.putpixel((7, 3), 1)
+        after.putpixel((1000, 590), 1)
+        after.putpixel((500, 300), 1)
+
+        box = diff(before, after, allowed_box=(400, 200, 600, 400)).summary
+        mask = Image.new("L", size)
+        mask.paste(255, (400, 200, 600, 400))
+        masked = diff(before, after, allowed_mask=mask).summary
+
+        self.assertEqual(box.outside_changed_bounds, (7, 3, 1001, 591))
+        self.assertEqual(masked.outside_changed_bounds, (7, 3, 1001, 591))
+        self.assertEqual(box.inside_changed_pixels, 1)
+
+    def test_no_outside_bounds_without_a_region(self) -> None:
+        before = Image.new("L", (3, 3))
+        after = before.copy()
+        after.putpixel((1, 1), 5)
+
+        summary = diff(before, after).summary
+
+        self.assertEqual(summary.changed_pixels, 1)
+        self.assertIsNone(summary.outside_changed_bounds)
+
+    def test_no_outside_bounds_when_nothing_changed_outside(self) -> None:
+        before = Image.new("L", (4, 4))
+        after = before.copy()
+        after.putpixel((1, 1), 5)
+        mask = Image.new("L", (4, 4))
+        mask.paste(255, (1, 1, 2, 2))
+
+        by_box = diff(before, after, allowed_box=(1, 1, 2, 2)).summary
+        by_mask = diff(before, after, allowed_mask=mask).summary
+
+        for summary in (by_box, by_mask):
+            self.assertEqual(summary.inside_changed_pixels, 1)
+            self.assertEqual(summary.outside_changed_pixels, 0)
+            self.assertIsNone(summary.outside_changed_bounds)
+        identical = diff(before, before, allowed_box=(0, 0, 1, 1)).summary
+        self.assertIsNone(identical.outside_changed_bounds)
+
     def test_unchanged_with_requested_region(self) -> None:
         image = Image.new("L", (2, 2))
         summary = diff(image, image, allowed_box=(0, 0, 1, 1)).summary
