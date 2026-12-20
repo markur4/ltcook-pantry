@@ -42213,6 +42213,83 @@ var plural = (count, noun) => `${count.toLocaleString("en-US")} ${noun}${count =
 // src/code/outline.ts
 var LONG_VALUE = 4;
 var spanOf = ({ start, end }) => start === end ? `${start}` : `${start}-${end}`;
+var PARAMETERS = 60;
+function parametersOf({ name, signature }, python) {
+  const text = signature.replace(/\/\*[\s\S]*?\*\//g, " ");
+  const open = text.indexOf("(", Math.max(0, text.indexOf(name)));
+  const close = open < 0 ? -1 : closing2(text, open);
+  if (close < 0)
+    return "";
+  const names = splitTop(text.slice(open + 1, close)).flatMap((part) => {
+    const each = nameOf3(part);
+    return each === undefined ? [] : [each];
+  });
+  if (python && (names[0] === "self" || names[0] === "cls"))
+    names.shift();
+  if (names[0] === "this")
+    names.shift();
+  let shown = names.join(", ");
+  if (shown.length > PARAMETERS) {
+    const kept = [];
+    for (const each of names) {
+      if ([...kept, each].join(", ").length > PARAMETERS - 3)
+        break;
+      kept.push(each);
+    }
+    shown = [...kept, "…"].join(", ");
+  }
+  return `(${shown})`;
+}
+var pairs = { "(": ")", "[": "]", "{": "}" };
+function closing2(text, open) {
+  const stack = [];
+  for (let at = open;at < text.length; at++) {
+    const char = text[at];
+    if (`'"\``.includes(char)) {
+      const end = text.indexOf(char, at + 1);
+      if (end < 0)
+        return -1;
+      at = end;
+    } else if (pairs[char])
+      stack.push(pairs[char]);
+    else if (char === stack.at(-1)) {
+      stack.pop();
+      if (stack.length === 0)
+        return at;
+    }
+  }
+  return -1;
+}
+function splitTop(text) {
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  for (let at = 0;at < text.length; at++) {
+    const char = text[at];
+    if (`'"\``.includes(char)) {
+      const end = text.indexOf(char, at + 1);
+      at = end < 0 ? text.length : end;
+    } else if ("([{<".includes(char))
+      depth++;
+    else if (")]}".includes(char) || char === ">" && text[at - 1] !== "=")
+      depth--;
+    else if (char === "," && depth === 0) {
+      parts.push(text.slice(from, at));
+      from = at + 1;
+    }
+  }
+  return [...parts, text.slice(from)];
+}
+function nameOf3(part) {
+  const text = part.trim().replace(/^(?:(?:public|private|protected|readonly|override)\s+)+/, "");
+  if (text.startsWith("{") || text.startsWith("[")) {
+    const close = closing2(text, 0);
+    const inner = splitTop(text.slice(1, close < 0 ? undefined : close)).map((each) => each.trim().split(/\s*[:=]/)[0].trim()).filter(Boolean);
+    return text[0] === "{" ? `{ ${inner.join(", ")} }` : `[${inner.join(", ")}]`;
+  }
+  const match = /^(\.\.\.|\*\*|\*)?\s*([\p{L}_$][\p{L}\p{N}_$]*)(\?)?/u.exec(text);
+  return match ? `${match[1] ?? ""}${match[2]}${match[3] ?? ""}` : undefined;
+}
 function* shareRoom(lengths, room) {
   let left = room;
   const shortestFirst = lengths.map((_, at) => at).sort((a, b) => lengths[a] - lengths[b]);
@@ -42311,7 +42388,11 @@ function treeOf(folder, files, most, others) {
       "What is not exported, or private, is marked, and short constants of that kind are only counted."
     ] : []
   ].join(" ");
+  const callable = files.some(({ code }) => code.read === "parsed" && code.blocks.some(({ kind, inner }) => kind === "function" && !inner));
+  const signed = callable ? `${whole} Functions and methods that other files can call come with the names of their parameters.` : whole;
   const views = [
+    [files, `${signed}${guess}`, (file) => fileTree(folder, file, "signatures")],
+    [written, `${signed}${left}`, (file) => fileTree(folder, file, "signatures")],
     [files, `${whole}${guess}`, (file) => fileTree(folder, file, "all")],
     [written, `${whole}${left}`, (file) => fileTree(folder, file, "all")],
     [
@@ -42393,15 +42474,18 @@ function passedOn(name, { imports, renames }) {
 function fileTree(folder, { file, text, code }, detail) {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === "test").length;
-  const listed = (title, own) => own.length > 0 ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(", ")}`] : [];
+  const python = /\.pyi?$/.test(file);
+  const named = ({ name }) => name;
+  const callable = (block) => detail === "signatures" && code.read === "parsed" ? `${block.name}${parametersOf(block, python)}` : block.name;
+  const listed = (title, own, show = named) => own.length > 0 ? [`  ${title} ${own.map((block) => `${show(block)} ${spanOf(block)}`).join(", ")}`] : [];
   const open = (kind) => top.filter((block) => block.kind === kind && !block.inner);
-  const starts = (own) => own.map(({ name, start }) => `${name} ${start}`).join(", ");
+  const starts = (own, show = named) => own.map((block) => `${show(block)} ${block.start}`).join(", ");
   const classes = top.filter(({ kind }) => kind === "class").map((block) => {
     const own = code.blocks.filter(({ path, name, kind }) => kind === "function" && path === `${block.path}.${name}`);
     const bases = block.bases.length > 0 ? ` (${block.bases.join(", ")})` : "";
     const closed = own.filter(({ inner }) => inner);
     const parts = [
-      starts(own.filter(({ inner }) => !inner)),
+      starts(own.filter(({ inner }) => !inner), block.inner ? named : callable),
       closed.length > 0 ? `private ${starts(closed)}` : ""
     ].filter(Boolean);
     return `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? " (not exported)" : ""}` + (detail !== "names" && parts.length > 0 ? `: ${parts.join("; ")}` : "");
@@ -42409,10 +42493,10 @@ function fileTree(folder, { file, text, code }, detail) {
   return [
     `${file} ${plural(linesIn(text), "line")}`,
     ...classes,
-    ...listed("functions", open("function")),
+    ...listed("functions", open("function"), callable),
     ...listed("types", open("type")),
     ...listed("values", open("value")),
-    ...detail === "all" ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`) : [],
+    ...detail === "all" || detail === "signatures" ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`) : [],
     ...listed("not exported:", top.filter(({ inner, kind }) => inner && kind !== "class")),
     ...tests > 0 ? [`  ${plural(tests, "test")}`] : []
   ];
@@ -42879,7 +42963,7 @@ function declared2(definitions, { limit }) {
     ...repeated.length > 0 ? [`  The numbers do not tell apart what one file defines again: ${repeated.join(", ")}`] : []
   ];
 }
-var nameOf3 = (block) => {
+var nameOf4 = (block) => {
   if (!block)
     return "top level";
   return block.kind === "test" && /\W/.test(block.name) ? `"${oneLine(block.name, 60)}"` : block.path.length > 80 ? block.name : block.path;
@@ -42894,7 +42978,7 @@ function byFile(places, found, view, level) {
       return `${title}: ${plural(own.length, "line")}`;
     if (level === 1 && view.places.isTest(file))
       return `${title}: ${spans(own)}`;
-    const inside = groupBy(own, ({ inside }) => nameOf3(inside));
+    const inside = groupBy(own, ({ inside }) => nameOf4(inside));
     if (level === 2)
       return `${title}: ${[...inside.keys()].join(", ")}`;
     return `${title}: ${[...inside].map(([name, at]) => `${name} ${at.map((place) => marked(place, found, view)).join(", ")}`).join("; ")}`;
@@ -42907,7 +42991,7 @@ function withCalls(title, places, found, view) {
   const lines = files.flatMap(([file, own]) => {
     const text = view.places.textOf(file).split(`
 `);
-    return [...groupBy(own, ({ inside }) => nameOf3(inside))].flatMap(([name, at]) => [
+    return [...groupBy(own, ({ inside }) => nameOf4(inside))].flatMap(([name, at]) => [
       `  ${titled(file, view)}: ${name}`,
       ...at.map((place) => `    ${marked(place, found, view)}: ${holdsSecrets(file) ? "hidden" : oneLine(text[place.line - 1] ?? "", 120)}`)
     ]);
@@ -42965,7 +43049,7 @@ function routesOf(found, view, room) {
   return [title, ...lines, ...rest];
 }
 function routeText({ of, callers, tests }, view, withNames) {
-  const named = ({ block, sure }) => `${nameOf3(block)}${sure ? "" : "?"}`;
+  const named = ({ block, sure }) => `${nameOf4(block)}${sure ? "" : "?"}`;
   const files = sorted(groupBy(tests, ({ file }) => file), view);
   const texts = files.slice(0, ROUTE_FILES).map(([file, own]) => {
     const title = titled(file, view);
@@ -43136,7 +43220,7 @@ function tree({ definitions }, view) {
       const own = { file: link.file, block: link.block };
       const further = !again && link.block && step < steps ? next(own) : undefined;
       const end = up && further?.length === 0 ? ` (${isTested(own) ? "only tests call it" : "nothing here calls it"})` : "";
-      const text = up ? `${nameOf3(link.block)}${link.sure ? "" : "?"} ${link.file}:${link.lines.join(",")}` : calledText(link);
+      const text = up ? `${nameOf4(link.block)}${link.sure ? "" : "?"} ${link.file}:${link.lines.join(",")}` : calledText(link);
       return [
         `${"  ".repeat(step)}${text}${again ? " (see above)" : end}`,
         ...walk(further ?? [], step + 1)
@@ -44690,7 +44774,7 @@ class Whole {
   joins(parts) {
     const groups = new Map;
     for (const part of parts)
-      if (part.declared && !isFile(part))
+      if (!isFile(part))
         groups.set(part.name, [...groups.get(part.name) ?? [], part]);
     if (groups.size > JOINED)
       return [];
@@ -44707,6 +44791,7 @@ class Whole {
     const ranked = this.rankedAround(parts, whole);
     const files = new Map;
     let left = parts.length > FEW ? LIST.many : LIST.few;
+    let listed = 0;
     let rest = 0;
     for (const { file, name, line, end } of ranked) {
       const own = files.get(file);
@@ -44716,22 +44801,23 @@ class Whole {
       if (!block || !["function", "class", "test"].includes(block.kind))
         continue;
       const length = name.length + 16 + (own ? 0 : file.length + 2);
-      if (length > left) {
+      if (length > left || listed >= this.chosen.limit) {
         rest++;
         continue;
       }
+      listed++;
       left -= length;
       files.set(file, (own ?? new Map).set(name, block));
     }
     if (files.size === 0)
       return [];
     const less = rest > 0 ? `, without ${rest} that fit less` : "";
-    const listed = [...files].flatMap(([file, own]) => [
+    const lines = [...files].flatMap(([file, own]) => [
       file,
       ...[...own].sort(([, a], [, b]) => a.start - b.start).map(([name, block]) => `  ${spanOf(block)} ${name}`)
     ]);
     return [
-      [`Functions around them that fit the question, the best file first${less}:`, ...listed].join(`
+      [`Functions around them that fit the question, the best file first${less}:`, ...lines].join(`
 `)
     ];
   }

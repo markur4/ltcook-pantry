@@ -15,6 +15,100 @@ export interface CodeFile {
 export const spanOf = ({ start, end }: { start: number; end: number }) =>
   start === end ? `${start}` : `${start}-${end}`;
 
+/** How long the parameters of one function may be in the list of a folder. */
+const PARAMETERS = 60;
+
+/**
+ * The names of what a function takes, such as `(id, turn)`, or nothing when its declaration shows
+ * no list. Types and defaults are left out, because they would make every list several times longer.
+ */
+export function parametersOf({ name, signature }: Block, python: boolean): string {
+  const text = signature.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const open = text.indexOf('(', Math.max(0, text.indexOf(name)));
+  if (open < 0) return '';
+  const close = closing(text, open);
+  const parts = splitTop(text.slice(open + 1, close < 0 ? undefined : close));
+  // > A long declaration is cut in its signature, and its last parameter may be cut too.
+  if (close < 0) parts.pop();
+  const names = parts.flatMap((part) => {
+    const each = nameOf(part);
+    return each === undefined ? [] : [each];
+  });
+  // > `self`, `cls` and `this` are given by the call itself.
+  if (python && (names[0] === 'self' || names[0] === 'cls')) names.shift();
+  if (names[0] === 'this') names.shift();
+  let shown = [...names, ...(close < 0 ? ['…'] : [])].join(', ');
+  if (shown.length > PARAMETERS) {
+    const kept: string[] = [];
+    for (const each of names) {
+      if ([...kept, each].join(', ').length > PARAMETERS - 3) break;
+      kept.push(each);
+    }
+    shown = [...kept, '…'].join(', ');
+  }
+  return `(${shown})`;
+}
+
+const pairs: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+
+/** Where the bracket at `open` closes, or -1. Text in quotes does not count. */
+function closing(text: string, open: number): number {
+  const stack: string[] = [];
+  for (let at = open; at < text.length; at++) {
+    const char = text[at]!;
+    if (`'"\``.includes(char)) {
+      const end = text.indexOf(char, at + 1);
+      if (end < 0) return -1;
+      at = end;
+    } else if (pairs[char]) stack.push(pairs[char]);
+    else if (char === stack.at(-1)) {
+      stack.pop();
+      if (stack.length === 0) return at;
+    }
+  }
+  return -1;
+}
+
+/** Splits a list at the commas that no bracket, generic or quote encloses. */
+function splitTop(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at]!;
+    if (`'"\``.includes(char)) {
+      const end = text.indexOf(char, at + 1);
+      at = end < 0 ? text.length : end;
+    } else if ('([{<'.includes(char)) depth++;
+    // > The arrow of a function type is no bracket.
+    else if (')]}'.includes(char) || (char === '>' && text[at - 1] !== '=')) depth--;
+    else if (char === ',' && depth === 0) {
+      parts.push(text.slice(from, at));
+      from = at + 1;
+    }
+  }
+  return [...parts, text.slice(from)];
+}
+
+/** The name of one parameter, with `...`, `*` or `?` but without its type and default. */
+function nameOf(part: string): string | undefined {
+  const text = part.trim().replace(/^(?:(?:public|private|protected|readonly|override)\s+)+/, '');
+  if (text.startsWith('{') || text.startsWith('[')) {
+    const close = closing(text, 0);
+    const inner = splitTop(text.slice(1, close < 0 ? undefined : close))
+      .map((each) =>
+        each
+          .trim()
+          .split(/\s*[:=]/)[0]!
+          .trim(),
+      )
+      .filter(Boolean);
+    return text[0] === '{' ? `{ ${inner.join(', ')} }` : `[${inner.join(', ')}]`;
+  }
+  const match = /^(\.\.\.|\*\*|\*)?\s*([\p{L}_$][\p{L}\p{N}_$]*)(\?)?/u.exec(text);
+  return match ? `${match[1] ?? ''}${match[2]}${match[3] ?? ''}` : undefined;
+}
+
 /** The room for one of several texts. */
 export interface Share {
   /** Which of the texts it is. */
@@ -170,7 +264,18 @@ export function treeOf(
         ]
       : []),
   ].join(' ');
+  // > Agents that had the list still searched for the lines of methods, which show what they take.
+  const callable = files.some(
+    ({ code }) =>
+      code.read === 'parsed' &&
+      code.blocks.some(({ kind, inner }) => kind === 'function' && !inner),
+  );
+  const signed = callable
+    ? `${whole} Functions and methods that other files can call come with the names of their parameters.`
+    : whole;
   const views: [shown: readonly CodeFile[], note: string, view: (file: CodeFile) => string[]][] = [
+    [files, `${signed}${guess}`, (file) => fileTree(folder, file, 'signatures')],
+    [written, `${signed}${left}`, (file) => fileTree(folder, file, 'signatures')],
     [files, `${whole}${guess}`, (file) => fileTree(folder, file, 'all')],
     [written, `${whole}${left}`, (file) => fileTree(folder, file, 'all')],
     [
@@ -276,17 +381,24 @@ function passedOn(name: string, { imports, renames }: Code): string[] {
 function fileTree(
   folder: string,
   { file, text, code }: CodeFile,
-  detail: 'all' | 'members' | 'names',
+  detail: 'signatures' | 'all' | 'members' | 'names',
 ): string[] {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === 'test').length;
-  const listed = (title: string, own: readonly Block[]) =>
+  const python = /\.pyi?$/.test(file);
+  const named = ({ name }: Block) => name;
+  // > Only what other files can call, so that the list grows by as little as possible.
+  const callable = (block: Block) =>
+    detail === 'signatures' && code.read === 'parsed'
+      ? `${block.name}${parametersOf(block, python)}`
+      : block.name;
+  const listed = (title: string, own: readonly Block[], show = named) =>
     own.length > 0
-      ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(', ')}`]
+      ? [`  ${title} ${own.map((block) => `${show(block)} ${spanOf(block)}`).join(', ')}`]
       : [];
   const open = (kind: Block['kind']) => top.filter((block) => block.kind === kind && !block.inner);
-  const starts = (own: readonly Block[]) =>
-    own.map(({ name, start }) => `${name} ${start}`).join(', ');
+  const starts = (own: readonly Block[], show = named) =>
+    own.map((block) => `${show(block)} ${block.start}`).join(', ');
   const classes = top
     .filter(({ kind }) => kind === 'class')
     .map((block) => {
@@ -296,7 +408,10 @@ function fileTree(
       const bases = block.bases.length > 0 ? ` (${block.bases.join(', ')})` : '';
       const closed = own.filter(({ inner }) => inner);
       const parts = [
-        starts(own.filter(({ inner }) => !inner)),
+        starts(
+          own.filter(({ inner }) => !inner),
+          block.inner ? named : callable,
+        ),
         closed.length > 0 ? `private ${starts(closed)}` : '',
       ].filter(Boolean);
       return (
@@ -307,10 +422,10 @@ function fileTree(
   return [
     `${file} ${plural(linesIn(text), 'line')}`,
     ...classes,
-    ...listed('functions', open('function')),
+    ...listed('functions', open('function'), callable),
     ...listed('types', open('type')),
     ...listed('values', open('value')),
-    ...(detail === 'all'
+    ...(detail === 'all' || detail === 'signatures'
       ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`)
       : []),
     ...listed(
