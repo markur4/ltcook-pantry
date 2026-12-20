@@ -3,11 +3,13 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import path from 'node:path';
 import { createOverviewTool } from '../src/overview/tool.js';
 import { repositoryState } from '../src/repository/state.js';
-import { cleanKitchens, kitchen } from './kitchen.js';
+import type { RunResult } from '../src/place/run.js';
+import { cleanKitchens, kitchen, withGit } from './kitchen.js';
 
 afterAll(cleanKitchens);
 
 const hour = 3_600_000;
+const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
 
 /** The state of a kitchen three hours from now, without its first line. No agents by default. */
 async function stateOf(
@@ -118,6 +120,16 @@ test('says when the remote could not be asked', async () => {
   expect((await stateOf(place)).slice(0, 2)).toEqual([
     'main is up to date with origin/main.',
     'origin could not be asked, so this is as of the last fetch.',
+  ]);
+});
+
+test('says which part could not be read, and the other parts stay', async () => {
+  const place = kitchen({ remote: true });
+  const run = withGit(place.run, 'worktree', () => Promise.resolve(late));
+  expect(await stateOf(place, { run })).toEqual([
+    'main is up to date with origin/main.',
+    'The worktrees could not be read: git worktree did not finish within 30 seconds.',
+    'Open pull requests: none.',
   ]);
 });
 

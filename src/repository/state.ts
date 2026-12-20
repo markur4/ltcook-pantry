@@ -3,8 +3,10 @@
  * the remote, where else work is going on, the newest open pull requests, and the busy agents.
  */
 import { stat } from 'node:fs/promises';
+import { DeliverFailure } from '../deliver/seam.js';
 import { Checkout } from '../git/checkout.js';
 import { GitHub } from '../git/github.js';
+import { Stop } from '../git/turns.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
 import { within } from '../place/paths.js';
 import { busyAgents, type SessionFolder, sessionFolders } from './agents.js';
@@ -14,8 +16,25 @@ import { plural } from '../tools/words.js';
 const most = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
 
 /**
+ * One part of the state. A part that fails says so in one line, so that the session knows what
+ * is missing. A part that has nothing to say returns `[]` and stays silent.
+ */
+function named(name: string, part: Promise<string[]>): Promise<string[]> {
+  return part.catch((error) => unreadable(name, error));
+}
+
+/**
+ * Only the message of a `DeliverFailure` is written for agents. Any other error can contain
+ * credentials, so it is not shown.
+ */
+function unreadable(name: string, error: unknown): string[] {
+  if (!(error instanceof DeliverFailure)) return [`${name} could not be read.`];
+  return [`${name} could not be read: ${error.message.replace(/\.$/, '')}.`];
+}
+
+/**
  * The state as text, or undefined outside a Git checkout or when no part has anything to say.
- * A part that fails is left out.
+ * A part that fails says so in one line.
  */
 export async function repositoryState({
   run,
@@ -39,14 +58,12 @@ export async function repositoryState({
 }): Promise<string | undefined> {
   const checkout = await Checkout.open(run, place, signal).catch(() => undefined);
   if (!checkout) return undefined;
-  const parts = await Promise.all(
-    [
-      distances(checkout),
-      worktreeLines(checkout, now, here),
-      pullRequestLines(checkout, now),
-      agentLines(checkout, now, session, folders),
-    ].map((part) => part.catch(() => [])),
-  );
+  const parts = await Promise.all([
+    named('The distance from the remote', distances(checkout)),
+    named('The worktrees', worktreeLines(checkout, now, here)),
+    named('The open pull requests', pullRequestLines(checkout, now)),
+    named('The busy sessions', agentLines(checkout, now, session, folders)),
+  ]);
   const lines = parts.flat();
   if (!lines.length) return undefined; // < A header alone would tell the session nothing.
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
@@ -63,9 +80,14 @@ async function distances(checkout: Checkout): Promise<string[]> {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
   const [target, upstream] = await Promise.all([
-    checkout.target(remote),
+    checkout.target(remote).catch((error: unknown) => {
+      // > Without a target branch, such as a new repository, there is nothing to compare.
+      if (error instanceof Stop && error.result.code === 'NO_TARGET') return undefined;
+      throw error;
+    }),
     branch && checkout.find(['rev-parse', '--abbrev-ref', '@{upstream}']),
   ]);
+  if (!target) return [];
   const compared = [`${remote}/${target}`, upstream].flatMap((name) =>
     name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : [],
   );
@@ -172,6 +194,8 @@ async function distance(
 
 async function worktreeLines(checkout: Checkout, now: Date, here: string): Promise<string[]> {
   const listed = (await checkout.worktrees()).filter(({ commit }) => commit !== undefined);
+  // > Without a commit, such as in a new repository, `git log` would read HEAD and fail.
+  if (!listed.length) return [];
   const commits = [...new Set(listed.map(({ commit }) => commit!))];
   const log = await checkout.read(['log', '--no-walk=unsorted', '--format=%H %ct', ...commits]);
   const dates = new Map(
@@ -247,11 +271,10 @@ async function agentLines(
   folders: readonly SessionFolder[] | undefined,
 ): Promise<string[]> {
   const { run, place, signal } = checkout;
-  const [agents, worktrees] = await Promise.all([
-    busyAgents(folders ?? (await sessionFolders(run, place, signal)), session),
-    checkout.worktrees(),
-  ]);
+  const agents = await busyAgents(folders ?? (await sessionFolders(run, place, signal)), session);
   if (!agents.length) return [];
+  // > Only now, so that a broken worktree list is not reported a second time when nobody is busy.
+  const worktrees = await checkout.worktrees();
   const isHere = (directory: string) =>
     worktrees.some((worktree) => within(place, directory, worktree.directory));
   // > Sessions elsewhere are listed too, because the folder does not tell where a session works.

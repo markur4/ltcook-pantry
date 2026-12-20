@@ -17,6 +17,13 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.45.1] - 2026-12-20
+
+### 🐛 Fixed
+
+- The state of the repository says which part could not be read, such as the worktrees when Git does not answer. Before, the part
+  was missing without a word.
+
 ## [0.45.0] - 2026-12-17
 
 ### ✨ Added

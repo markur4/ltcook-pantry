@@ -669,6 +669,10 @@ The decisions are grouped by what they are about, and not by their date.
   WSL side is read only when the repository or the hook runs in WSL, so a Windows session
   in a Windows repository does not list WSL sessions. Covering that case needs a way to
   find the WSL distribution from Windows, which is not built.
+- **A part that fails says so** in one line, such as "The worktrees could not be read", with the reason when Git or GitHub gave
+  one for agents. Left out without a word, the part made an agent believe that there was nothing to know
+  ([issue 135](https://github.com/markur4/ltcook-pantry/issues/135)). A part with nothing to say stays silent, as in a new
+  repository without a commit.
 - **Titles from outside:** Anyone can open a pull request in a public repository. Its title
   would enter every session without being asked for, so it is shown only for owners,
   members and collaborators.
