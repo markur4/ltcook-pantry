@@ -967,7 +967,8 @@ The decisions are grouped by what they are about, and not by their date.
   followed its advice to ask again, and they read the same files afterwards. Agents want code that they can
   read in one go.
 - **A text joins through its function:** An exact text in `names`, such as a message, stands for the functions that contain it,
-  so that the calls that join it to the other parts are shown too. Before version 0.45.2 it was shown, but not joined
+  so that the calls that join it to the other parts are shown too. A text that only tests contain joins nothing, because
+  tests are no callers here. Before version 0.45.2 it was shown, but not joined
   ([issue 137](https://github.com/markur4/ltcook-pantry/issues/137)).
 - **An addition, and no change:** Every call without `code: "whole"` gives the same answer as before. In
   particular, `names` with a `question` still searches for places under other words.

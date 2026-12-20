@@ -31,7 +31,7 @@ back. The rules were written before the runs.
   had parameters, and the 47 others were the same as before.
 - **Limits:** One model, one folder, ten runs per arm. Six runs of version 0.45.0 are those of the
   [test of the same day](#three-reading-tasks-with-agents-2026-12-20), and four more ran together with the new arm.
-- **Cost:** 14 runs for $0.20, at list prices.
+- **Cost:** 14 new runs for $0.14, at list prices.
 
 ## Three reading tasks with agents, 2026-12-20
 
