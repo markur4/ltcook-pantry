@@ -2,6 +2,77 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Three reading tasks with agents, 2026-12-20
+
+**Without being told, every agent with the pantry began with `code_trace` or `file_inspect`, and read less than half the
+text of agents without it. For where-is questions and for how-together questions this met the rules set before the runs.
+For the list of a folder it did not: all agents searched the folder again afterwards.**
+
+Haiku 5.5 answered three kinds of tasks, once with version 0.45.0 of the pantry and once without it. No prompt named a
+tool. The arm with the pantry had the plugin with its hooks and server instructions, and the other arm had no MCP server.
+Each run started in a copy of its repository that had one commit and no history, so that no answer could be read from
+`git log`.
+
+| Task | Arm | Runs | Right | Turns | Characters read | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Where would this change be made? | Without | 12 | 11 of 12 | 10.0 | 98,138 | 1.7 ct |
+| | With the pantry | 12 | 10 of 12 | 8.3 | 36,961 | 1.0 ct |
+| How do these three parts work together? | Without | 12 | 67 % of the facts | 5.4 | 26,796 | 0.6 ct |
+| | With the pantry | 12 | 78 % of the facts | 3.0 | 10,345 | 0.5 ct |
+| List the exports of a folder | Without | 6 | 10 of 10 names | 11.7 | 60,493 | 1.4 ct |
+| | With the pantry | 6 | 10 of 10 names | 9.5 | 26,525 | 1.1 ct |
+
+The ratios below are the geometric means over the questions of the arm with the pantry against the arm without it.
+
+| Task | Turns | Characters read | Cost |
+| --- | --- | --- | --- |
+| Where | 0.82 | 0.40 | 0.59 |
+| How together | 0.55 | 0.39 | 0.85 |
+| Folder | 0.81 | 0.44 | 0.82 |
+
+- **Where would this change be made** ([issue 84](https://github.com/markur4/ltcook-pantry/issues/84)): 12 commits of
+  this repository from 2026-12-17 on, after the ranking was last tuned. They were drawn with a fixed seed by the rules of
+  `evals/code-trace/commits.ts`. The workspace was the state before the commit, and the commit message was the change. An
+  answer was right when it named, as code, a function that the commit changed. All 12 agents with the pantry began
+  with `code_trace`, and made 17 calls with only a question. On 2026-12-16 an agent that was not told asked a question in
+  1 of 22 runs. Since then, the server instructions begin with the advice to ask first. The two misses with the pantry
+  pointed to the patch of the web reader instead of the functions beside it, and to the folders of the overview for "an
+  unreadable folder". The one miss without the pantry named the patch in place of `src/web/tools.ts`.
+- **The rule for issue 84** was right in at least as many questions as without the pantry, minus one, and at least
+  10 % fewer turns or less text. It is met.
+- **How do these parts work together** ([issue 90](https://github.com/markur4/ltcook-pantry/issues/90)): six questions about
+  this repository at 0.45.0, each naming three functions, written for this test and used for no tuning. Each question had
+  five to seven facts, written before the runs. Claude Sonnet 5.5 judged each fact in each answer, without seeing the arm.
+  Two runs per question and arm. All 12 agents with the pantry began with `code_trace`, and 6 of them also opened files
+  with `file_inspect`. By question, the facts were 11 against 7 of 12 (the deliver tools), 10 against 7 of 12 (the
+  hints), 9 against 8 of 10 (several files), 9 against 12 of 14 (the session start), 5 against 2 of 12 (`code_trace`
+  with whole code) and 10 against 10 of 10 (WSL paths).
+- **The rule for issue 90** was that agents choose `code_trace` in at least half of the runs, the share of facts is at most
+  0.15 lower, and they need at least 10 % fewer turns or less text. It is met.
+- **An exact text as the start,** which issue 90 also asks for, was tried by hand with one call:
+  `names: ["Open pull requests: none", "printSessionStart"]` with a question and `code: "whole"`. The answer named
+  `pullRequestLines` as the function that contains the text and showed it whole. It did not show the calls that lead from
+  `printSessionStart` to it, which it did when `pullRequestLines` was named. `limit` shortened only the lines of callers and
+  calls, not the list of functions around them.
+- **List the exports of a folder** ([issue 86](https://github.com/markur4/ltcook-pantry/issues/86)): the case
+  `file-inspect-overview`, six runs per arm. All 6 agents with the pantry listed the folder with `file_inspect` first. Its
+  answer said that the list is complete, and it held all ten names that the grader looks for. Then all 6 searched the
+  folder again, 5 of them next with Grep for `^export` or for lines of methods, which return the whole signatures. The
+  list names methods without their parameters. Whether that is the reason is not tested.
+- **The rule for issue 86** was that most agents list the folder with the tool, fewer than half of them search it again,
+  and they find as many names. The second part is not met.
+- **No needless questions:** In the how-together and folder tasks, where the names were known or the folder was named, no
+  agent called `code_trace` with only a question.
+- **Limits:** One model, one run per where-is question and two per how-together question. The how-together questions and
+  their facts were written by the agent that built the test, and one model judged them. A commit can have more right
+  places than those it changed, and the grader counts only names written as code. The session start of the arm with the
+  pantry listed the other runs as busy sessions, which is not counted in the characters read. One check of the
+  repository's tests failed once while the 60 runs loaded the computer, and passed six times afterwards.
+- **Cost:** 60 runs for $0.59 and the judging for $0.18, at list prices.
+- **How:** `claude -p` of Claude Code 2.1.346 inside WSL, in a `bwrap` sandbox that hid the real repositories and the
+  questions, with `--strict-mcp-config` and the pantry's server named explicitly. A run counted only if the tool list of
+  its session matched its arm, which all 60 did. ColGREP was not installed, so `code_trace` ranked by words.
+
 ## The hint from the background, 2026-12-17
 
 **A hint that arrives from the background comes too late. No agent followed it when it would have helped, so the agent keeps waiting
