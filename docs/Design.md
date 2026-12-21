@@ -62,6 +62,13 @@ everything reusable follows a standard that other harnesses read too.
      - [Read binary files with `file_inspect`](#read-binary-files-with-file_inspect)
    - [Image processing](#image-processing)
      - [Keep pixel operations separate from the worker](#keep-pixel-operations-separate-from-the-worker)
+     - [Run the image functions in a short-lived Python worker](#run-the-image-functions-in-a-short-lived-python-worker)
+     - [Draw the boundary between TypeScript and Python](#draw-the-boundary-between-typescript-and-python)
+     - [Install the Python packages with uv on the first image call](#install-the-python-packages-with-uv-on-the-first-image-call)
+     - [List the image tools only where uv is found](#list-the-image-tools-only-where-uv-is-found)
+     - [Decode only six formats within a pixel budget](#decode-only-six-formats-within-a-pixel-budget)
+     - [Answer `image_diff` with text that says where stray changes lie](#answer-image_diff-with-text-that-says-where-stray-changes-lie)
+     - [Keep AppRC out of the image tools](#keep-apprc-out-of-the-image-tools)
    - [The web](#the-web)
      - [Search the web through a SearXNG container that the server starts](#search-the-web-through-a-searxng-container-that-the-server-starts)
      - [Use LTCook's web code in place of a rewrite](#use-ltcooks-web-code-in-place-of-a-rewrite)
@@ -99,7 +106,7 @@ everything reusable follows a standard that other harnesses read too.
 - **Purpose:** Keep using the best of LTCook while Claude Code is the main harness.
 - **Priorities:** Useful in daily work first, portable second, small always.
 - **Included now:** The Design, Plan and Goal methods and their glossary as skills, tools
-  for delivery, worktrees and the web, a list of the repository's dev routines, a
+  for delivery, worktrees, images and the web, a list of the repository's dev routines, a
   research subagent, and one plugin that packages them.
 - **Excluded now:** Changes to LTCook or to the dotfiles skills, and a release.
 - **Never included:** LTCook's Core, Teams and Paseo interface. They are LTCook.
@@ -1314,9 +1321,103 @@ The decisions are grouped by what they are about, and not by their date.
   functions and choose how to bound decoding and return images.
 - **Evidence and limits** — Synthetic pixel tests check the results, including transparent pixels
   and changes outside a selection. They do not measure an agent's choices or token cost. The
-  [montage](https://github.com/markur4/ltcook-pantry/issues/142) and
-  [comparison](https://github.com/markur4/ltcook-pantry/issues/143) still need integration and
-  the [component comparison](Development.md#add-a-component) before the plugin offers them.
+  comparison reaches agents as [`image_diff`](#run-the-image-functions-in-a-short-lived-python-worker).
+  The [montage](https://github.com/markur4/ltcook-pantry/issues/142) still needs integration and
+  the [component comparison](Development.md#add-a-component) before the plugin offers it.
+
+#### Run the image functions in a short-lived Python worker
+
+- **Context:** The image functions are in Python, while the server, its tool list and its hooks
+  are in TypeScript. Geometric transforms with SciPy and scikit-image are planned next.
+- **Decision:** TypeScript stays the only MCP server. Each image call reads its files on the
+  server's side and starts one Python worker, `python -E -s -B -m pantry_images`, as
+  `file_inspect` starts its parsers. The worker gets one JSON line with the operation, its
+  options and the length of each image, then the images' bytes. It answers with one JSON line,
+  a result or a problem, and image bytes may follow it. It never opens a path, sees none of the
+  user's variables, and keeps tracebacks and error messages to itself. At most two run at once.
+- **Rationale:** The pattern exists and is tested, a crash ends one call, the server starts as
+  fast as before, and file access, limits and WSL paths stay in one place.
+- **Alternatives:** A Python process that keeps running would save about 0.1 seconds per call,
+  but adds a lifecycle and recovery after crashes. A second MCP server in Python would show as
+  failed in every session without Python. wasm-vips would decode and resample in Node.js, but
+  offers none of the transforms that come next. Base64 in JSON was several times slower than
+  raw bytes in Python.
+- **Evidence:** Warm imports in Python 3.12 took 7 ms for the interpreter, 42 ms for NumPy and
+  21 ms for Pillow, and 171 and 229 ms for `scipy.ndimage` and scikit-image's transforms.
+- **Trade-off:** Each call pays for the start and the imports.
+
+#### Draw the boundary between TypeScript and Python
+
+- **Decision:** TypeScript keeps everything that must work before Python exists, and all
+  orchestration. Python takes numerical work on arrays of pixels or coordinates, where its
+  libraries are the reference. Every existing component stays in TypeScript. Moving one later
+  needs a list of lost features, the owner's approval and an eval.
+- **Rationale:** A review of every component found none that Python would do so much better
+  that a second runtime in its path would pay off. Moving all parsers would remove 11 direct npm
+  dependencies, but most of the npm risk lies in the web program and the MCP SDK.
+- **Trade-off:** Contributors work in two languages.
+
+#### Install the Python packages with uv on the first image call
+
+- **Context:** Pillow and NumPy have to be on every computer that uses the image tools.
+- **Decision:** The first image call runs `uv sync --frozen --no-build --no-dev
+  --no-install-project --compile-bytecode --link-mode copy` in `plugin/python`, with
+  `UV_PROJECT_ENVIRONMENT` set to `<data>/python/<hash>/`. `<data>` is `CLAUDE_PLUGIN_DATA`,
+  which Claude Code exports to the server, or else `~/.cache/ltcook-pantry`. `<hash>` is the
+  first 16 hexadecimal digits of the SHA-256 of `uv.lock`. A file `ready` marks a finished
+  environment, calls that arrive meanwhile wait for the same installation, and the two newest
+  environments stay. uv gets the server's environment, so proxies and mirrors work, and five
+  minutes.
+- **Rationale:** The lock fixes every version and hash. `--no-build` accepts only wheels, so no
+  package runs code while it is installed. The pantry's own Python code runs from the plugin
+  folder and is never installed. Copies keep the environment apart from uv's cache. The data
+  folder survives plugin updates, and the hash reuses an environment across versions with the
+  same lock.
+- **Alternatives:** An installation in the session-start hook would have 15 seconds and cost
+  every session. Wheels in the plugin would multiply its size by the platforms. The system's pip
+  has no hashes and changes the user's Python.
+- **Evidence:** With uv 0.13.15, a lock whose NumPy hashes were changed made `uv sync --frozen`
+  stop with a hash mismatch, from uv's cache and without it. The unchanged lock installed NumPy
+  2.5.5 and Pillow 13.0.0 from the cache in about 2 seconds.
+- **Trade-off:** The first call takes up to a minute and needs the network. Each lock takes
+  about 70 MB.
+
+#### List the image tools only where uv is found
+
+- **Decision:** At its start, the server looks for `uv` in `PATH`, `~/.local/bin` and
+  `~/.cargo/bin`, and outside Windows in `/opt/homebrew/bin` and `/usr/local/bin`. Without it, no
+  image tool and no line about them is listed.
+- **Rationale:** An agent never sees a tool that can only fail. The web tools do the same with
+  podman.
+- **Trade-off:** A uv installed during a session counts from the next session on.
+
+#### Decode only six formats within a pixel budget
+
+- **Decision:** Pillow opens only PNG, JPEG, WebP, GIF, BMP and TIFF. Another format is named by
+  Pillow's checks of the first bytes alone, so none of its other parsers reads the file. An image
+  above the pixel budget is refused from its header. The EXIF orientation is applied, so images
+  are compared as viewers show them. Modes 1, P, LA, CMYK and YCbCr become L, RGB or RGBA, and two
+  images in different modes are compared in the richer one. 16-bit and floating-point images are
+  refused. An animated image counts with its first frame, and the answer says so. On Linux, the
+  worker's address space is limited to 6 GB or half of the memory.
+- **Rationale:** Few decoders mean less exposure. Conversions that lose nothing visible are done,
+  and those that would are refused.
+- **Limits:** 64 MiB per file, 200 MiB per call, 60 seconds per call, and 64 million pixels for a
+  comparison.
+
+#### Answer `image_diff` with text that says where stray changes lie
+
+- **Decision:** `image_diff` answers with a short text: the changed pixels and their box, the
+  largest change, the changes inside and outside an allowed box or mask, and the box of those
+  outside. `DiffSummary` gained `outside_changed_bounds` for it.
+- **Rationale:** A count of 1 outside the box does not find the pixel. The exact report is useful
+  without an image, so the server's answers stay text until the montage needs images.
+
+#### Keep AppRC out of the image tools
+
+- **Decision:** The worker takes its options from the request and reads no settings.
+- **Rationale:** The tools need well-organized inputs, not configuration. AppRC can follow when
+  the Python side needs settings that users edit.
 
 ### The web
 
@@ -1985,8 +2086,11 @@ The decisions are grouped by what they are about, and not by their date.
   issues already had.
 - **Advice, not a gate:** A failure of GitHub or of an action should not stop a merge whose local
   checks passed. `RELEASE_REQUIRE_CI` in the [justfile](../justfile) records this.
-- **Left out of the scaffold:** The parts for Python and its configuration library AppRC, for
-  installers, PyPI and React, because the pantry has none of them. The worktree recipes, because
+- **Python since 0.46.0:** The image tools brought buildben's Python layout: `pyproject.toml` with
+  a `dev` extra for Ruff, Pyright and pytest, `uv.lock`, `.python-version`, the `uv_build` backend
+  and a `check-python` recipe that `just check` runs. The repository stays usable with pip.
+- **Left out of the scaffold:** The configuration library AppRC, and the parts for installers,
+  PyPI and React, because the pantry has none of them. The worktree recipes, because
   [two tools](#create-and-remove-worktrees-with-two-tools) do that job. The workflow that labels
   each issue of the owner as `accepted`, because agents open issues under the same account.
 - **Trade-off:** A new order of work now needs a commit, where the roadmap issue needed only an

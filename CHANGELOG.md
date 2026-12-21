@@ -7,9 +7,6 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
-- Contributors can [arrange and compare decoded images in Python](docs/Development.md#work-with-decoded-images).
-  These functions are available in the checkout. The installed plugin is unchanged.
-
 ### 🛠️ Changed
 
 ### 🗑️ Deprecated
@@ -19,6 +16,17 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### 🐛 Fixed
 
 ### 🔒 Security
+
+## [0.46.0] - 2026-12-21
+
+### ✨ Added
+
+- [`image_diff`](docs/References.md#image_diff-in-detail) compares two images pixel for pixel and says how many pixels changed
+  inside and outside an allowed box or mask, and where those outside lie. It reads PNG, JPEG, WebP, GIF, BMP and TIFF.
+- The image tools appear where [uv](https://docs.astral.sh/uv/) is installed. The first image call installs Pillow and NumPy with
+  uv from the plugin's lock file, which takes a few seconds and needs the network once.
+- Contributors can [arrange and compare decoded images in Python](docs/Development.md#work-with-decoded-images), and `just check`
+  runs Ruff, Pyright and pytest on the Python side.
 
 ## [0.45.2] - 2026-12-20
 
