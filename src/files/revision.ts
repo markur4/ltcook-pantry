@@ -175,7 +175,14 @@ export class GitReader {
 
   private async uncommitted(): Promise<Omit<Comparison, 'paths'>> {
     const [head] = await this.commits(['HEAD']);
-    if (!head) throw new Refusal('There is no commit yet, so nothing can be compared with it.');
+    if (!head) {
+      // > Git knows the tree without any file in every repository.
+      const empty = (
+        await this.git(['hash-object', '-t', 'tree', '--stdin'], { input: '' })
+      ).trim();
+      const about = 'what is not committed. There is no commit yet, so everything is new';
+      return { name: 'changes', from: empty, about, commits: [] };
+    }
     const about = `what is not committed, compared with HEAD (${short(head.id)})`;
     return { name: 'changes', from: head.id, about, commits: [] };
   }

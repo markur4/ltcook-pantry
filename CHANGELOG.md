@@ -17,6 +17,28 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.47.3] - 2026-12-21
+
+### ✨ Added
+
+- `file_inspect` reads a text file in UTF-16 that begins with its mark, as PowerShell and older Windows programs write it. A search
+  through a folder or an archive still leaves such files out, and so does a file of a commit.
+- `file_inspect` with `changes` lists the files of a repository that has no commit yet.
+
+### 🛠️ Changed
+
+- `git_deliver_status` refuses a `target` branch that exists neither here nor on the remote. Before, it answered `success` without
+  a distance.
+
+### 🐛 Fixed
+
+- `limit` works for a search with `match`. The answer says how many lines match in all.
+- `git_deliver_status` reads all checks of a commit with more than 100. Before, the others counted as pending, also failed ones.
+- `code_trace` leaves encoded texts such as Base64 out of the longer names. For a name that exists nowhere, it no longer names places
+  that share only everyday words with it.
+- The state of the repository says why it has nothing to show, for example because there is no commit yet.
+- `git_worktree_create` says when Git could not note the base of the new branch.
+
 ## [0.47.2] - 2026-12-21
 
 ### 🛠️ Changed

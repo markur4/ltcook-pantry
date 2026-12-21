@@ -1,6 +1,6 @@
 /** Writes what is known about a name as text. A long answer gives up details, and counts them. */
 import { oneLine, type Block } from '../code/code.js';
-import { blockText, lengthOf, linesIn, spanOf } from '../code/outline.js';
+import { blockText, lengthOf, spanOf } from '../code/outline.js';
 import { plural } from '../tools/words.js';
 import { holdsSecrets, isLockFile, type Source } from '../code/sources.js';
 import type { Kind } from './kinds.js';
@@ -132,7 +132,7 @@ export function aboutFile(file: string, view: View, most: number): string {
   const importers = all.filter(({ to }) => to === file);
   const into = importers.filter(({ from, line }) => allows(from, line));
   const out = all.filter(({ from, to }) => from === file && allows(to, 0));
-  const size = plural(linesIn(places.textOf(file)), 'line');
+  const size = plural(places.linesOf(file), 'line');
   const head = `${file} is a file of ${size}. file_inspect shows what it declares.`;
   const listed = (title: string, own: typeof all, side: 'from' | 'to', level: 0 | 1 | 2) => {
     const files = [...groupBy(own, (each) => each[side])].sort(

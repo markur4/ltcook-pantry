@@ -255,7 +255,10 @@ export class Checkout {
       if (await this.commit(`refs/heads/${name}`)) return name;
       if (remote && (await this.commit(`refs/remotes/${remote}/${name}`))) return name;
     }
-    return stop('blocked', 'NO_TARGET', 'The target branch is unclear. Name it in `target`.');
+    const reason = (await this.commit('HEAD'))
+      ? 'The target branch is unclear. Name it in `target`.'
+      : 'There is no commit yet, so there is no target branch. Make the first commit.';
+    return stop('blocked', 'NO_TARGET', reason);
   }
 
   /** Changed files as Git's two-letter state and path. */

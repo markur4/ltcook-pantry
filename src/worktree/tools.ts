@@ -182,11 +182,16 @@ export async function create(
       : { status: 'failure', code: 'NOT_CREATED', message: reason };
   }
   // > The author's own worktree script writes and needs the same note.
-  await checkout.git(['config', `branch.${branch}.agentWorktreeBase`, commit]);
+  const setting = `branch.${branch}.agentWorktreeBase`;
+  const noted = await checkout.git(['config', setting, commit]);
   const data = {
     ...{ checkout: directory, ...windowsPath({ ...place, directory }) },
     ...{ branch, base: from.name, commit },
   };
+  if (!problem && noted.code !== 0) {
+    const message = `The worktree is complete, but Git could not note its base in \`${setting}\`. ${excerpt(noted)}`;
+    return { status: 'partial', code: 'BASE_NOT_NOTED', message: message.trim(), data };
+  }
   if (!problem) return { status: 'success', data };
   const message = `The worktree exists, but files may be missing or a post-checkout hook may have failed. Check it before you use it.\n${problem}`;
   return { status: 'partial', code: 'CREATED_WITH_PROBLEM', message, data };

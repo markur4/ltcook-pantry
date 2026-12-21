@@ -114,7 +114,9 @@ export const input = z.strictObject({
     .min(1)
     .transform((entries) => Math.min(entries, MAX_INSPECT_PAGE))
     .optional()
-    .describe('Most entries per answer, up to 100. Defaults to 20, and for SQL to 100.'),
+    .describe(
+      'Most entries per answer, up to 100. Defaults to 20, and for SQL to 100. A search with `match` shows every line unless you give it, and reading code ignores it.',
+    ),
   maxOutputTokens: z
     .int()
     .min(1)

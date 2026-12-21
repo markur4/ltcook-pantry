@@ -33,6 +33,7 @@ export async function repositoryState({
   here = 'this session',
   now = new Date(),
   onUnexpectedError = () => {},
+  onNothing = () => {},
 }: {
   run: Run;
   place: Place;
@@ -46,6 +47,8 @@ export async function repositoryState({
   now?: Date;
   /** Receives what the state does not show, because it can contain credentials. */
   onUnexpectedError?: (error: unknown) => void;
+  /** Receives why there is no text, for a reader who asked for it. */
+  onNothing?: (reason: string) => void;
 }): Promise<string | undefined> {
   /** The message of an expected failure. Any other error goes to the log. */
   const reasonFor = (error: unknown) => {
@@ -54,7 +57,7 @@ export async function repositoryState({
     return expected?.message;
   };
   const checkout = await Checkout.open(run, place, signal).catch((error: unknown) => {
-    reasonFor(error);
+    onNothing(reasonFor(error) ?? 'The log of the pantry has the reason.');
     return undefined;
   });
   if (!checkout) return undefined;
@@ -68,7 +71,12 @@ export async function repositoryState({
     named('The busy sessions', agentLines(checkout, now, session, folders)),
   ]);
   const lines = parts.flat();
-  if (!lines.length) return undefined; // < A header alone would tell the session nothing.
+  // > A header alone would tell the session nothing.
+  if (!lines.length) {
+    const hasCommit = await checkout.commit('HEAD').catch(() => true);
+    onNothing(hasCommit ? 'There is nothing to compare yet.' : 'There is no commit yet.');
+    return undefined;
+  }
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   return [
     `State of this repository at ${time}. Others may be working in it too, so ask again before you rely on it: repo_env_overview with \`parts: ["state"]\`.`,

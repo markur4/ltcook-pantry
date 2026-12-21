@@ -34,7 +34,7 @@ export class Explorer {
       const place = placeOf(file, call.home);
       const about = { folder: file, match, paths, most: roomFor(request, share) };
       return match !== undefined && isSearch(request)
-        ? this.folders.search(place, { ...about, match }, signal)
+        ? this.folders.search(place, { ...about, match, limit: request.limit }, signal)
         : this.folders.read(place, about, signal);
     }
     // > No text under this number of characters has more bytes.

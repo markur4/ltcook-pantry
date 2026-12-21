@@ -53,6 +53,15 @@ export class KeywordIndex {
     return this.scored(question).map(({ piece }) => piece);
   }
 
+  /** The same, without the pieces that share only everyday words with the text. */
+  alike(text: string): Piece[] {
+    const most = Math.max(3, this.counted.length / 50);
+    const isRare = (word: string) => (this.having.get(word) ?? 0) <= most;
+    // > `rank` cuts the endings itself. Cut twice, `settings` would become `sett`.
+    const rare = wordsIn(text).filter((word) => terms(word).some(isRare));
+    return rare.length === 0 ? [] : this.rank(rare.join(' '));
+  }
+
   /** The same, with how well each of them fits. */
   scored(question: string): { piece: Piece; score: number }[] {
     const wanted = [...new Set(terms(question))].map((word) => [word, this.rarity(word)] as const);
