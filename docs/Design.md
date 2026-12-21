@@ -1473,9 +1473,12 @@ The decisions are grouped by what they are about, and not by their date.
   person. When the page cannot be written, the answer says so after the sheet's text.
 - **Alternatives:** Off by default, which agents would rarely turn on. A page in the workspace,
   which would show up in Git.
-- **Evidence and limits:** In a browser with phone emulation, clicks and taps stepped through
-  three panels and back to the first, and each panel ended exactly at its edge. Safari on a phone
-  is not tested.
+- **Evidence and limits:** In a browser with phone emulation, taps stepped through a grid of five
+  panels of different sizes and back to the first, and each panel ended exactly at its edge.
+  Safari on a phone is not tested. In a task where nobody asked to see the images, every agent
+  that called the tool turned the page off
+  ([results](../evals/RESULTS.md#image_montage-with-its-page-on-the-same-case-2026-12-21)). Whether agents
+  hand it over when a person wants to compare is not measured.
 
 #### Refuse an answer image above 1,568 pixels and name a size that fits
 

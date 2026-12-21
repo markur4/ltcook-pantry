@@ -200,7 +200,7 @@ What it does:
 - **Coordinates:** Its text gives the size of the sheet and the scale, then for each panel the region of its source and the place of its output on the sheet.
 - **Page:** With two or more panels it also writes a page, one HTML file that shows one panel at a time and steps to the next with a click or a tap, for a person who compares the images. The page goes to `<data>/pages/`, where `<data>` is the data folder [described for `image_diff`](#image_diff-in-detail). Each new page removes pages older than a day. The agent gets the path, never the page itself.
 
-When it beats the built-in way: [as exact as plain Claude Code, 4 % dearer and 15 % slower, measured on one case that plain Claude Code also solves](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21). It replaces a script that crops or enlarges images, and a Read of each crop.
+When it beats the built-in way: [as exact as plain Claude Code, 4 % dearer in one measurement and 35 % in the next because of one run without the tool, measured on one case that plain Claude Code also solves](../evals/RESULTS.md#image_montage-with-its-page-on-the-same-case-2026-12-21). It replaces a script that crops or enlarges images, and a Read of each crop.
 
 Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
 

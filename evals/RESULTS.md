@@ -2,6 +2,28 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_montage` with its page, on the same case, 2026-12-21
+
+**Version 0.48.0 scored 4 of 5, as did the runs without the pantry. Version 0.47.0 had scored 5 of 5. The run that lost
+the point never called `image_montage`. The four runs that called it all read the label, for 0.95 ct on average, 3 %
+more than 0.47.0. All of them passed `page: false`, so the case does not show how agents use the page.**
+
+| Arm | Runs | Score | Called `image_montage` | Turns | Seconds | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Without the pantry | 5 | 4 of 5 | – | 14.2 | 24.0 | 0.88 ct |
+| Version 0.48.0 | 5 | 4 of 5 | 4 of 5 | 12.8 | 41.0 | 1.19 ct |
+| Version 0.48.0, only the runs that called the tool | 4 | 4 of 4 | 4 of 4 | 10.3 | 20.0 | 0.95 ct |
+
+- **The task** was the case `image-montage`, as in the section below.
+- **The lost point with the pantry:** The agent cropped with a script of its own, and reading the crops was denied. It
+  then decoded the pixels as text and wrote `ASH3`. The grader asks for `ASH 3`. This run took 125 seconds and
+  cost 2.15 ct, which makes the average of the arm 35 % dearer than without the pantry.
+- **The lost point without the pantry:** The agent named the right revision and labels, but wrote its file to the wrong
+  folder.
+- **Limits:** One model (Haiku 5.5), one case, five runs per arm. Nobody in the task asks to see the images. Whether
+  agents write the page and hand it over when a person wants to compare is not measured.
+- **Cost:** 10 runs for $0.10, at list prices.
+
 ## `image_montage` for a small label in three revisions, 2026-12-21
 
 **With `image_montage`, agents read the changed label in all 5 runs, as all 5 did without the pantry, which cropped the
