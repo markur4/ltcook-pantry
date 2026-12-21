@@ -1,9 +1,9 @@
 /**
  * The pantry's entry point. Without an argument it is the MCP server, which the harness
  * starts over standard input and output. With `session-start` it prints the overview and the
- * state of the repository for a session-start hook. With `worktree-hook create` or `worktree-hook remove` it answers
- * Claude Code's WorktreeCreate or WorktreeRemove hook. With `search-hint` it answers the PostToolUse
- * hook after a search.
+ * state of the repository for a session-start hook. With `worktree-hook create` or `worktree-hook remove`
+ * it answers Claude Code's WorktreeCreate or WorktreeRemove hook. With `search-hint` it answers the
+ * PostToolUse hook after a search or a read.
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
@@ -33,7 +33,14 @@ import { createWebStore } from '../web/pages.js';
 import { createPublicCodeTools } from '../web/public-code/tools.js';
 import { createWebTools } from '../web/tools.js';
 import { createWorktreeTools } from '../worktree/tools.js';
-import { endAfter, hookInput, logError, printSearchHint, workspace } from './hooks.js';
+import {
+  endInTime,
+  HOOK_SECONDS,
+  hookInput,
+  logError,
+  printSearchHint,
+  workspace,
+} from './hooks.js';
 import { imageInstructions, instructions, webInstructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 
@@ -130,7 +137,8 @@ function webTools() {
  * standard input. A hook must not hold up or fail a session, so a problem only goes to the log.
  */
 async function printSessionStart(): Promise<void> {
-  endAfter(13, 'session-start');
+  endInTime('session-start');
+  const seconds = HOOK_SECONDS['session-start'];
   const without = (part: string) => (error: unknown) => logError(error, `session-start, ${part}`);
   try {
     const input = await hookInput();
@@ -145,12 +153,12 @@ async function printSessionStart(): Promise<void> {
     }
     const place = locate(directory);
     const { skip } = skippedParts(process.env[SKIP_VARIABLE]);
-    const signal = AbortSignal.timeout(10_500);
+    const signal = AbortSignal.timeout(seconds.work * 1000);
     // > The state waits for the network. The overview must not be lost with it.
     const state = skip.has('state')
       ? undefined
       : within(
-          11,
+          seconds.state,
           repositoryState({
             ...{ run, place, session, signal },
             onUnexpectedError: (error) => logError(error, 'session-start, state'),

@@ -4,6 +4,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { HOOK_SECONDS } from '../src/mcp/hooks.js';
+
+/** One command of `hooks.json`. */
+interface Hook {
+  args: string[];
+  timeout: number;
+}
 
 const plugin = path.join(import.meta.dir, '../plugin');
 const json = (file: string) => Bun.file(path.join(plugin, file)).json();
@@ -43,6 +50,26 @@ test('every icon that a manifest names ships inside the plugin as a square PNG',
     expect([icon, png.toString('latin1', 1, 4)]).toEqual([icon, 'PNG']);
     expect([icon, png.readUInt32BE(16)]).toEqual([icon, png.readUInt32BE(20)]); // < Square
   }
+});
+
+test('a hook ends its own work before Claude Code kills it', async () => {
+  const { hooks } = await json('hooks/hooks.json');
+  const limits = Object.values(hooks as Record<string, { hooks: Hook[] }[]>).flatMap((groups) =>
+    groups.flatMap((group) =>
+      group.hooks.map(({ args, timeout }): [string, number] => [
+        args.includes('session-start') ? 'session-start' : path.parse(args[0]!).name,
+        timeout,
+      ]),
+    ),
+  );
+  for (const [name, timeout] of limits.filter(([name]) => name in HOOK_SECONDS)) {
+    const own = Object.values(HOOK_SECONDS[name as keyof typeof HOOK_SECONDS]);
+    // > The limits are listed from the innermost to the outermost.
+    expect([name, own]).toEqual([name, own.toSorted((a, b) => a - b)]);
+    expect([name, own.at(-1)! < timeout]).toEqual([name, true]);
+  }
+  const named = new Set(limits.map(([name]) => name));
+  expect(Object.keys(HOOK_SECONDS).filter((name) => !named.has(name))).toEqual([]);
 });
 
 test('Claude Code, Codex and Pi read the skills from the same folder', async () => {

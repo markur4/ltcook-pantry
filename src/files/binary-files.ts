@@ -57,6 +57,9 @@ export const textsOf = (
     code: readCode(name, text),
   }));
 
+/** Kept free for `notUnpacked`. */
+const NOT_UNPACKED = 200;
+
 /** What a search in an archive left out. */
 export const notUnpacked = (others: number) =>
   `Not searched: ${plural(others, 'file')} inside, too large for a search, not readable, or likely to hold secrets. Open one with its path after a colon.`;
@@ -195,7 +198,7 @@ export class BinaryFiles {
       const found =
         texts.length === 0
           ? `${file} holds no text to search${request.paths ? ' in these paths' : ''}.`
-          : matchesIn(texts, request.match!, most - 200, request.limit);
+          : matchesIn(texts, request.match!, most - NOT_UNPACKED, request.limit);
       return reply.others === 0 ? found : `${found}\n${notUnpacked(reply.others)}`;
     }
     if ('member' in reply) {

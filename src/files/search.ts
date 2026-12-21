@@ -369,10 +369,10 @@ export function partsFor(sources: readonly Searched[], question: string, most: n
   });
   const ranked = new KeywordIndex(pieces).scored(question);
   // > One question often holds a topic for each file, so each of a few files gives its best part first.
-  const first = new Set<string>();
-  const leads = ranked.filter(
-    ({ piece: { file } }) => sources.length <= MOST_PARTS && !first.has(file) && first.add(file),
-  );
+  const best = new Map<string, (typeof ranked)[number]>();
+  if (sources.length <= MOST_PARTS)
+    for (const each of ranked) if (!best.has(each.piece.file)) best.set(each.piece.file, each);
+  const leads = [...best.values()];
   const ordered = [...leads, ...ranked.filter((each) => !leads.includes(each))];
   const what = sources.length === 1 ? sources[0]!.file : plural(sources.length, 'file');
   if (ranked.length === 0)
@@ -382,7 +382,7 @@ export function partsFor(sources: readonly Searched[], question: string, most: n
   );
   /** The lines that an answer holds already, so that a class does not repeat its functions. */
   const taken = new Set<string>();
-  const placeOf = ({ file, line, end, name }: Piece) =>
+  const spotOf = ({ file, line, end, name }: Piece) =>
     `${file}:${line}-${end}${name && ` ${name}`}`;
   const shown: string[] = [];
   const named: string[] = [];
@@ -393,7 +393,7 @@ export function partsFor(sources: readonly Searched[], question: string, most: n
     for (let line = piece.line; line <= piece.end; line++)
       if (!taken.has(`${piece.file}:${line}`)) own.push(line);
     if (own.length === 0) continue;
-    const text = [placeOf(piece)];
+    const text = [spotOf(piece)];
     own.slice(0, MOST_LINES).forEach((line, at) => {
       if (line !== (at === 0 ? piece.line : own[at - 1]! + 1)) text.push('...');
       text.push(numberedOf.get(piece.file)![line - 1] ?? '');
@@ -404,7 +404,7 @@ export function partsFor(sources: readonly Searched[], question: string, most: n
     const isGood = score >= ranked[0]!.score * WORST || leads.some((lead) => lead.piece === piece);
     const fits = shown.length < MOST_PARTS && isGood && length <= left;
     if (!fits) {
-      if (named.length < MOST_NAMED) named.push(placeOf(piece));
+      if (named.length < MOST_NAMED) named.push(spotOf(piece));
       continue;
     }
     for (const line of own.slice(0, MOST_LINES)) taken.add(`${piece.file}:${line}`);
@@ -416,7 +416,12 @@ export function partsFor(sources: readonly Searched[], question: string, most: n
       ? `${what}: the ${plural(shown.length, 'part')} that fit${shown.length === 1 ? 's' : ''} the question best, by shared words.`
       : `${what}: the parts that fit the question are too long for this answer.`;
   let room = left + forNames - head.length - 100;
-  const kept = named.filter((name) => (room -= name.length + 2) >= 0);
+  const kept: string[] = [];
+  for (const name of named) {
+    room -= name.length + 2;
+    if (room < 0) break;
+    kept.push(name);
+  }
   const more = named.length - kept.length;
   const others = [...kept, ...(more > 0 ? [`${more} more`] : [])];
   const rest =

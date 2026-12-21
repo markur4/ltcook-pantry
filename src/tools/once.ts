@@ -3,8 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod';
 
-/** What Claude Code sends to a PostToolUse hook, as far as it is needed here. */
-export const event = z.object({
+const event = z.object({
   cwd: z.string().min(1),
   session_id: z.string().regex(/^[\w-]+$/),
   transcript_path: z.string().optional(),
@@ -15,6 +14,11 @@ export const event = z.object({
     command: z.string().optional(),
   }),
 });
+
+/** What Claude Code sends to a PostToolUse hook, as far as it is needed here. */
+export type HookEvent = z.infer<typeof event>;
+
+export const readEvent = (input: string): HookEvent => event.parse(JSON.parse(input));
 
 /** A shell command that searches. */
 export const SEARCH = /^(?:git\s+grep|grep|rg)\s/;
@@ -33,7 +37,7 @@ const hasCalled = (transcript: string, tool: string) =>
 export function openMark(
   marks: string,
   name: string,
-  { session_id, transcript_path }: Pick<z.infer<typeof event>, 'session_id' | 'transcript_path'>,
+  { session_id, transcript_path }: Pick<HookEvent, 'session_id' | 'transcript_path'>,
   tool: string,
 ): string | undefined {
   const mark = path.join(marks, `${name}-${session_id}`);

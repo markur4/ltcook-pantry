@@ -1,5 +1,5 @@
 /** Runs actions one after another, and ends one with a result that the agent should see. */
-import { DeliverFailure, type DeliverResult } from '../deliver/seam.js';
+import { DeliverFailure, type DeliverResult } from '../tools/outcome.js';
 
 /** Ends an action with a result the agent should see. */
 export class Stop extends Error {

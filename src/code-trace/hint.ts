@@ -2,10 +2,11 @@
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { isCompound } from '../code/names.js';
 import { CodeReader, readSources } from '../code/sources.js';
 import { checkoutRoot } from '../place/root.js';
 import { hostPath, locate, type Run } from '../place/run.js';
-import { event, openMark, SEARCH, setMark } from '../tools/once.js';
+import { openMark, SEARCH, setMark, type HookEvent } from '../tools/once.js';
 import { whatRan } from '../tools/ran.js';
 import { Places } from './places.js';
 
@@ -22,14 +23,13 @@ const MOST_NAMES = 8;
  */
 export async function searchHint(
   run: Run,
-  input: string,
+  sent: HookEvent,
   {
     signal,
     marks = tmpdir(),
     workspace,
   }: { signal: AbortSignal; marks?: string; workspace?: string },
 ): Promise<string | undefined> {
-  const sent = event.parse(JSON.parse(input));
   const { cwd, tool_name, tool_input } = sent;
   const searched =
     tool_name === 'Grep'
@@ -98,6 +98,3 @@ const wordsOf = (pattern = '') =>
     0,
     MOST_WORDS,
   );
-
-/** `saveOrder` is the name of something. `build` and `test` stand in many other searches too. */
-export const isCompound = (word: string) => /[a-z\d][A-Z]|[A-Za-z\d]_[A-Za-z\d]/.test(word);

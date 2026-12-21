@@ -18,11 +18,24 @@ import { estimateCharacters } from './inspect/token-estimation.js';
 import { withShared, type Call } from './parts.js';
 import { Refusal, reasonOf } from '../tools/tool.js';
 
+/** What a call gets from files: the answer to its question, or what it names in each of them. */
+export function readOrAnswer(
+  explorer: Explorer,
+  entries: readonly Entry[],
+  question: string | undefined,
+  request: Omit<Input, 'file'>,
+  call: Call,
+): Promise<string> {
+  return question === undefined
+    ? exploreAll(explorer, entries, request, call)
+    : answer(explorer, entries, question, request, call);
+}
+
 /**
  * A file that cannot be read says so in its place, and the others are still answered. Only when none
  * can be read is the whole call refused.
  */
-export async function exploreAll(
+async function exploreAll(
   explorer: Explorer,
   entries: readonly Entry[],
   { maxOutputTokens = SEVERAL_TOKENS, ...shared }: Omit<Input, 'file'>,
@@ -69,7 +82,7 @@ export async function exploreAll(
  * The functions and sections that fit a question. A file that names its own part gives that part,
  * and the question goes to the others.
  */
-export async function answer(
+async function answer(
   explorer: Explorer,
   entries: readonly Entry[],
   question: string,

@@ -1484,10 +1484,7 @@ function searched() {
   const after = (tool_name: string, tool_input: object, session_id = 'one') =>
     searchHint(
       place.run,
-      JSON.stringify({
-        ...{ hook_event_name: 'PostToolUse', cwd: place.repo, session_id, transcript_path: record },
-        ...{ tool_name, tool_input },
-      }),
+      { cwd: place.repo, session_id, transcript_path: record, tool_name, tool_input },
       { signal: new AbortController().signal, marks: path.dirname(record) },
     );
   return { ...place, record, after };

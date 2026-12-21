@@ -136,81 +136,149 @@ export class TextFiles {
     signal: AbortSignal,
     share: number,
   ): Promise<object | string> {
-    const { options: { format: named, delimiter, header, numericColumns, document } = {} } =
-      request;
-    const { file, maxOutputTokens, ...query } = request;
-    const { names, around, match, lines } = query;
+    const { options: { format: named } = {} } = request;
     const { name } = source;
-    const { format: made, isRows = false } =
-      source instanceof InnerFile ? source : { format: undefined };
+    const { format: made } = source instanceof InnerFile ? source : { format: undefined };
     const most = roomFor(request, share);
-    const search = async () => {
-      const snapshot = await source.read(LARGEST_CODE);
-      const text = new TextDecoder().decode(snapshot.bytes);
-      if (text.length === 0) return `${file} is empty.`;
-      const isDocument = made === 'markdown';
-      const code = made ? undefined : readCode(name, text);
-      return matchesIn([{ file, text, code, isDocument, isRows }], match!, most, request.limit);
-    };
-    const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
+    const budgetCharacters = estimateCharacters(Math.min(request.maxOutputTokens ?? TOKENS, share));
     const bytes = await source.size();
     // > A script without an extension names its language in its first line.
     const format = named ?? made ?? formatOf(name);
     const start = format || path.extname(name) ? '' : await source.start();
     const isCode = !named && !made && Boolean(languageOf(name, start));
     const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;
-    if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
-      const { bytes } = await source.read(WHOLE * 4);
-      const text = new TextDecoder().decode(bytes);
-      if (text.length === 0) return `${file} is empty.`;
-      const mayBeWhole = maxOutputTokens === undefined && share >= TOKENS;
-      if (text.length < WHOLE && (mayBeWhole || text.length <= budgetCharacters)) return text;
+    if (mayBeSmall) {
+      const whole = await this.wholeIfSmall(source, request, share, budgetCharacters);
+      if (whole !== undefined) return whole;
     }
-    if (isCode || !format) {
-      // > Text with no known language is read by its lines, so parts of code would be ignored.
-      const isShape = request.mode === 'structure';
-      if (!isCode && (names || around !== undefined || isShape))
+    if (isCode || !format) return this.codeOrText(source, request, most, isCode);
+    if (format === 'markdown' && request.match !== undefined)
+      return this.searchMarkdown(source, request, most);
+    return this.parseData(source, request, signal, {
+      format,
+      made,
+      bytes,
+      most,
+      budgetCharacters,
+    });
+  }
+
+  /** The text of a short file, or nothing when the call asks for a part or the room is small. */
+  private async wholeIfSmall(
+    source: FileSource,
+    request: Input,
+    share: number,
+    budgetCharacters: number,
+  ): Promise<string | undefined> {
+    const { file, maxOutputTokens, ...query } = request;
+    if (!Object.values(query).every((value) => value === undefined)) return undefined;
+    const { bytes } = await source.read(WHOLE * 4);
+    const text = new TextDecoder().decode(bytes);
+    if (text.length === 0) return `${file} is empty.`;
+    const mayBeWhole = maxOutputTokens === undefined && share >= TOKENS;
+    if (text.length < WHOLE && (mayBeWhole || text.length <= budgetCharacters)) return text;
+    return undefined;
+  }
+
+  /** The lines of the whole text that match, with the function or section around them. */
+  private async search(source: FileSource, request: Input, most: number): Promise<string> {
+    const { file } = request;
+    const { name } = source;
+    const { format: made, isRows = false } =
+      source instanceof InnerFile ? source : { format: undefined };
+    const snapshot = await source.read(LARGEST_CODE);
+    const text = new TextDecoder().decode(snapshot.bytes);
+    if (text.length === 0) return `${file} is empty.`;
+    const isDocument = made === 'markdown';
+    const code = made ? undefined : readCode(name, text);
+    return matchesIn(
+      [{ file, text, code, isDocument, isRows }],
+      request.match!,
+      most,
+      request.limit,
+    );
+  }
+
+  /** Code, or text without a known format: the whole of it, its outline, a part, or a search. */
+  private async codeOrText(
+    source: FileSource,
+    request: Input,
+    most: number,
+    isCode: boolean,
+  ): Promise<string> {
+    const { file, names, around, match, lines } = request;
+    // > Text with no known language is read by its lines, so parts of code would be ignored.
+    const isShape = request.mode === 'structure';
+    if (!isCode && (names || around !== undefined || isShape))
+      throw new Refusal(
+        `${file} has no known format or language, so \`names\`, \`around\` and \`mode: structure\` do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`,
+      );
+    checkCodeInputs(request, isCode ? 'Code' : 'Text');
+    if (match !== undefined && !isShape) {
+      if (names || around !== undefined || lines)
         throw new Refusal(
-          `${file} has no known format or language, so \`names\`, \`around\` and \`mode: structure\` do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`,
+          '`match` searches the whole file. Leave out `names`, `around` and `lines`.',
         );
-      checkCodeInputs(request, isCode ? 'Code' : 'Text');
-      if (match !== undefined && !isShape) {
-        if (names || around !== undefined || lines)
-          throw new Refusal(
-            '`match` searches the whole file. Leave out `names`, `around` and `lines`.',
-          );
-        return await search();
-      }
-      const snapshot = await source.read(LARGEST_CODE);
-      const text = new TextDecoder().decode(snapshot.bytes);
-      if (text.length === 0) return `${file} is empty.`;
-      const isWhole =
-        (request.mode ?? 'auto') === 'auto' &&
-        [names, around, lines, match].every((value) => value === undefined);
-      if (isWhole && text.length < OPENED && text.length < most) return openText(file, text, most);
-      if (isCode) {
-        const answer = aboutCode(file, text, { names, around, lines, match }, most);
-        return isWhole
-          ? `${answer}\nRead all the functions you need in one call with \`names\`, such as ["save", "Order.load"].`
-          : answer;
-      }
-      const shown = openText(file, text, most, lines);
+      return await this.search(source, request, most);
+    }
+    const snapshot = await source.read(LARGEST_CODE);
+    const text = new TextDecoder().decode(snapshot.bytes);
+    if (text.length === 0) return `${file} is empty.`;
+    const isWhole =
+      (request.mode ?? 'auto') === 'auto' &&
+      [names, around, lines, match].every((value) => value === undefined);
+    if (isWhole && text.length < OPENED && text.length < most) return openText(file, text, most);
+    if (isCode) {
+      const answer = aboutCode(file, text, { names, around, lines, match }, most);
       return isWhole
-        ? `${shown}\nRead on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`
-        : shown;
+        ? `${answer}\nRead all the functions you need in one call with \`names\`, such as ["save", "Order.load"].`
+        : answer;
     }
-    if (format === 'markdown' && match !== undefined) {
-      const { mode: asked = 'auto', section, paths, cursor } = query;
-      if (asked !== 'auto' && asked !== 'find')
-        throw new Refusal(
-          `\`match\` searches a document by its lines. Leave out \`mode: ${asked}\`.`,
-        );
-      checkInputs(request, format)('find');
-      const wrong = given({ lines, section, paths, cursor });
-      if (wrong.length > 0)
-        throw new Refusal(`\`match\` searches the whole file. Leave out ${wrong.join(', ')}.`);
-      return await search();
-    }
+    const shown = openText(file, text, most, lines);
+    return isWhole
+      ? `${shown}\nRead on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`
+      : shown;
+  }
+
+  /** `match` in a Markdown document finds lines, and not values as in data. */
+  private async searchMarkdown(source: FileSource, request: Input, most: number): Promise<string> {
+    const { mode: asked = 'auto', lines, section, paths, cursor } = request;
+    if (asked !== 'auto' && asked !== 'find')
+      throw new Refusal(
+        `\`match\` searches a document by its lines. Leave out \`mode: ${asked}\`.`,
+      );
+    checkInputs(request, 'markdown')('find');
+    const wrong = given({ lines, section, paths, cursor });
+    if (wrong.length > 0)
+      throw new Refusal(`\`match\` searches the whole file. Leave out ${wrong.join(', ')}.`);
+    return await this.search(source, request, most);
+  }
+
+  /** Data, or a part of a Markdown document: the parser reads it in a program of its own, page by page. */
+  private async parseData(
+    source: FileSource,
+    request: Input,
+    signal: AbortSignal,
+    {
+      format,
+      made,
+      bytes,
+      most,
+      budgetCharacters,
+    }: {
+      format: InspectFormat;
+      made: InspectFormat | undefined;
+      bytes: number;
+      most: number;
+      budgetCharacters: number;
+    },
+  ): Promise<object | string> {
+    const {
+      file,
+      lines,
+      match,
+      options: { delimiter, header, numericColumns, document } = {},
+    } = request;
     const mode = modeOf(request);
     checkInputs(request, format)(mode);
     const { node, worker, seconds = Infinity } = this.program;
@@ -254,7 +322,7 @@ export class TextFiles {
     const isAnywhere = paths === undefined && document === undefined;
     const isExpression = match !== undefined && /[|\\*+?^$[\]()]/.test(match);
     if (isExpression && isAnywhere && result.totalMatches === 0 && bytes < LARGEST_CODE)
-      return await search();
+      return await this.search(source, request, most);
     const output = {
       ...(made ? withoutLines(result) : result),
       ...(nextOffset === undefined ? {} : { cursor: pageToken(this.secret, scope, nextOffset) }),

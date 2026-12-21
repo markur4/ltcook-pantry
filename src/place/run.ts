@@ -1,8 +1,8 @@
 /** Runs programs where a repository lives, including WSL from Windows. */
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { release } from 'node:os';
 import path from 'node:path';
-import { createWslHelper, taskkill, type WslHelper } from './wsl-helper.js';
+import { createWslHelper, taskkill, type WslCommand, type WslHelper } from './wsl-helper.js';
 
 export interface Place {
   directory: string;
@@ -79,6 +79,140 @@ export function locate(directory: string, workspace?: Place, platform = process.
   return { directory };
 }
 
+/** The variables that a command gets, and the inherited ones without those of a Git hook. */
+function environmentFor(
+  environment: NodeJS.ProcessEnv,
+  env: RunOptions['env'],
+  path: string | undefined,
+) {
+  const variables = {
+    LC_ALL: 'C.UTF-8',
+    GIT_TERMINAL_PROMPT: '0',
+    GH_PROMPT_DISABLED: '1',
+    ...(path !== undefined && { PATH: path }),
+    ...env,
+  };
+  const inherited = { ...environment };
+  // > A server started from a Git hook would otherwise act on that hook's repository.
+  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete inherited[name];
+  return { variables, inherited };
+}
+
+/** The command line that Linux runs inside WSL. */
+function wslCommandLine(
+  place: Place,
+  command: string,
+  args: readonly string[],
+  variables: NodeJS.ProcessEnv,
+  timeoutSeconds: number,
+): string[] {
+  return [
+    // > Linux keeps the time, so a command also ends when Windows loses track of it.
+    ...['timeout', '--kill-after=5s', `${timeoutSeconds}s`],
+    // > `wsl --cd` runs in `/` when a directory is missing. `env` refuses instead.
+    ...['env', `--chdir=${place.directory}`],
+    ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
+    command,
+    ...args,
+  ];
+}
+
+const ranOutOfTime = (code: number | null) => code === 124 || code === 137; // < As `timeout` says.
+const timing = (isLate: boolean, timeoutSeconds: number) =>
+  isLate ? { timedOut: true, seconds: timeoutSeconds } : { timedOut: false };
+
+/** Starts the program itself, inside WSL when the place is a distribution. */
+function spawnProgram(
+  place: Place,
+  command: string,
+  args: readonly string[],
+  inWsl: readonly string[],
+  inherited: NodeJS.ProcessEnv,
+  variables: NodeJS.ProcessEnv,
+): ChildProcessWithoutNullStreams {
+  return place.distro
+    ? spawn('wsl.exe', ['--distribution', place.distro, '--cd', '/', '--exec', ...inWsl], {
+        env: inherited,
+        windowsHide: true,
+      })
+    : spawn(command, args, {
+        cwd: place.directory,
+        env: { ...inherited, ...variables },
+        windowsHide: true,
+        detached: process.platform !== 'win32', // < Lets `stop` reach hooks and signers too.
+      });
+}
+
+/** Waits for the program to end. The time limit, the output limit and an abort stop it. */
+function waitForEnd(
+  child: ChildProcessWithoutNullStreams,
+  place: Place,
+  command: string,
+  { signal, timeoutSeconds, input, maxOutput }: WslCommand,
+): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    let overflow = false;
+    let insist: NodeJS.Timeout | undefined;
+    const signalAll = (name: 'SIGTERM' | 'SIGKILL') => {
+      try {
+        process.kill(-child.pid!, name);
+      } catch {
+        // > It ended on its own in the meantime.
+      }
+    };
+    const stop = () => {
+      if (!child.pid) return;
+      if (process.platform === 'win32') taskkill(child.pid);
+      else {
+        signalAll('SIGTERM'); // < Lets Git remove its lock files, as `timeout` does in WSL.
+        insist ??= setTimeout(() => signalAll('SIGKILL'), 5000);
+      }
+    };
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        stop();
+      },
+      (timeoutSeconds + (place.distro ? 10 : 0)) * 1000,
+    );
+    signal.addEventListener('abort', stop, { once: true });
+    const settle = () => {
+      clearTimeout(timer);
+      clearTimeout(insist);
+      signal.removeEventListener('abort', stop);
+    };
+
+    const output = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr'] as const) {
+      child[name].setEncoding('utf8').on('data', (text: string) => {
+        if (output[name].length + text.length > maxOutput) {
+          overflow = true;
+          stop();
+        } else output[name] += text;
+      });
+    }
+    child.stdin.on('error', () => {}); // < The command may end without reading its input.
+    child.stdin.end(input);
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      settle();
+      if (error.code === 'ENOENT') resolve({ code: 127, ...output, timedOut: false });
+      else reject(error);
+    });
+    child.on('close', (code) => {
+      settle();
+      if (signal.aborted) reject(signal.reason);
+      else if (overflow) reject(new TooMuchOutput(command));
+      else
+        resolve({
+          code: code ?? 1,
+          ...output,
+          ...timing(timedOut || Boolean(place.distro && ranOutOfTime(code)), timeoutSeconds),
+        });
+    });
+  });
+}
+
 /**
  * Commands get the PATH of the user's interactive shell, so that they find the
  * same programs as in a terminal. Pass `false` to keep the inherited PATH.
@@ -139,6 +273,25 @@ export function createRun(
     }
   }
 
+  /** The answer of the helper for a command inside WSL, or nothing when it gives none. */
+  async function askHelper(
+    distro: string,
+    inWsl: readonly string[],
+    command: string,
+    limits: WslCommand,
+    path: string | undefined,
+    inherited: NodeJS.ProcessEnv,
+  ): Promise<RunResult | undefined> {
+    let helper = helpers.get(distro);
+    if (!helper) helpers.set(distro, (helper = createWslHelper({ distro, path, env: inherited })));
+    const answer = await helper(inWsl, limits);
+    limits.signal.throwIfAborted();
+    if (answer?.overflow) throw new TooMuchOutput(command);
+    if (!answer) return undefined;
+    const { code, stdout, stderr } = answer;
+    return { code, stdout, stderr, ...timing(ranOutOfTime(code), limits.timeoutSeconds) };
+  }
+
   /** With `helped`, a command inside WSL goes through the helper, which needs the PATH first. */
   async function start(
     place: Place,
@@ -149,116 +302,16 @@ export function createRun(
     helped = false,
   ): Promise<RunResult> {
     signal.throwIfAborted();
-    const variables = {
-      LC_ALL: 'C.UTF-8',
-      GIT_TERMINAL_PROMPT: '0',
-      GH_PROMPT_DISABLED: '1',
-      ...(path !== undefined && { PATH: path }),
-      ...env,
-    };
-    const inherited = { ...environment };
-    // > A server started from a Git hook would otherwise act on that hook's repository.
-    for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete inherited[name];
-
-    const inWsl = [
-      // > Linux keeps the time, so a command also ends when Windows loses track of it.
-      ...['timeout', '--kill-after=5s', `${timeoutSeconds}s`],
-      // > `wsl --cd` runs in `/` when a directory is missing. `env` refuses instead.
-      ...['env', `--chdir=${place.directory}`],
-      ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
-      command,
-      ...args,
-    ];
-    const ranOutOfTime = (code: number | null) => code === 124 || code === 137; // < As `timeout` says.
-    const timing = (isLate: boolean) =>
-      isLate ? { timedOut: true, seconds: timeoutSeconds } : { timedOut: false };
+    const { variables, inherited } = environmentFor(environment, env, path);
+    const inWsl = wslCommandLine(place, command, args, variables, timeoutSeconds);
+    const limits = { signal, timeoutSeconds, input, maxOutput };
     if (place.distro && helped) {
-      const { distro } = place;
-      let helper = helpers.get(distro);
-      if (!helper)
-        helpers.set(distro, (helper = createWslHelper({ distro, path, env: inherited })));
-      const answer = await helper(inWsl, { signal, timeoutSeconds, input, maxOutput });
-      signal.throwIfAborted();
-      if (answer?.overflow) throw new TooMuchOutput(command);
-      if (answer) {
-        const { code, stdout, stderr } = answer;
-        return { code, stdout, stderr, ...timing(ranOutOfTime(code)) };
-      }
+      const answer = await askHelper(place.distro, inWsl, command, limits, path, inherited);
+      if (answer) return answer;
     }
 
-    const child = place.distro
-      ? spawn('wsl.exe', ['--distribution', place.distro, '--cd', '/', '--exec', ...inWsl], {
-          env: inherited,
-          windowsHide: true,
-        })
-      : spawn(command, args, {
-          cwd: place.directory,
-          env: { ...inherited, ...variables },
-          windowsHide: true,
-          detached: process.platform !== 'win32', // < Lets `stop` reach hooks and signers too.
-        });
-
-    return new Promise((resolve, reject) => {
-      let timedOut = false;
-      let overflow = false;
-      let insist: NodeJS.Timeout | undefined;
-      const signalAll = (name: 'SIGTERM' | 'SIGKILL') => {
-        try {
-          process.kill(-child.pid!, name);
-        } catch {
-          // > It ended on its own in the meantime.
-        }
-      };
-      const stop = () => {
-        if (!child.pid) return;
-        if (process.platform === 'win32') taskkill(child.pid);
-        else {
-          signalAll('SIGTERM'); // < Lets Git remove its lock files, as `timeout` does in WSL.
-          insist ??= setTimeout(() => signalAll('SIGKILL'), 5000);
-        }
-      };
-      const timer = setTimeout(
-        () => {
-          timedOut = true;
-          stop();
-        },
-        (timeoutSeconds + (place.distro ? 10 : 0)) * 1000,
-      );
-      signal.addEventListener('abort', stop, { once: true });
-      const settle = () => {
-        clearTimeout(timer);
-        clearTimeout(insist);
-        signal.removeEventListener('abort', stop);
-      };
-
-      const output = { stdout: '', stderr: '' };
-      for (const name of ['stdout', 'stderr'] as const) {
-        child[name].setEncoding('utf8').on('data', (text: string) => {
-          if (output[name].length + text.length > maxOutput) {
-            overflow = true;
-            stop();
-          } else output[name] += text;
-        });
-      }
-      child.stdin.on('error', () => {}); // < The command may end without reading its input.
-      child.stdin.end(input);
-      child.on('error', (error: NodeJS.ErrnoException) => {
-        settle();
-        if (error.code === 'ENOENT') resolve({ code: 127, ...output, timedOut: false });
-        else reject(error);
-      });
-      child.on('close', (code) => {
-        settle();
-        if (signal.aborted) reject(signal.reason);
-        else if (overflow) reject(new TooMuchOutput(command));
-        else
-          resolve({
-            code: code ?? 1,
-            ...output,
-            ...timing(timedOut || Boolean(place.distro && ranOutOfTime(code))),
-          });
-      });
-    });
+    const child = spawnProgram(place, command, args, inWsl, inherited, variables);
+    return waitForEnd(child, place, command, limits);
   }
 
   const run = async (

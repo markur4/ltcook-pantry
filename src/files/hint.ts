@@ -3,7 +3,7 @@ import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { hostPath, locate } from '../place/run.js';
-import { event, openMark, SEARCH, setMark } from '../tools/once.js';
+import { openMark, SEARCH, setMark, type HookEvent } from '../tools/once.js';
 import { whatRan, type Ran } from '../tools/ran.js';
 import { withAlternatives } from './search.js';
 
@@ -15,6 +15,7 @@ const LONGEST_PATTERN = 80;
 const READS = /^(?:cat|head|sed\s+-n|wc)\s/;
 /** `file_inspect` reads such a file by its paths, and not by its lines. */
 const DATA = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
+
 /**
  * The line for a command that searches a file, or reads two or more, with the call that does the same.
  * A session gets it at most once, and never after the agent has called `file_inspect`.
@@ -22,10 +23,9 @@ const DATA = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
  * @param workspace The folder from which `file_inspect` reads a path. The command may have run in another.
  */
 export function readHint(
-  input: string,
+  sent: HookEvent,
   { marks = tmpdir(), workspace }: { marks?: string; workspace?: string } = {},
 ): string | undefined {
-  const sent = event.parse(JSON.parse(input));
   const { tool_name, tool_input } = sent;
   if (tool_name !== 'Bash') return undefined;
   const { cwd, commands } = whatRan(tool_input.command ?? '', sent.cwd);

@@ -7,9 +7,10 @@
 import * as z from 'zod';
 import { Checkout } from '../git/checkout.js';
 import { expectedFailure, Stop, stop } from '../git/turns.js';
-import { type DeliverResult, UNEXPECTED } from '../deliver/seam.js';
+import { type DeliverResult, UNEXPECTED } from '../tools/outcome.js';
 import { locate, type Run } from '../place/run.js';
-import { create, newestTarget, remove, type Start } from './tools.js';
+import { create, newestTarget, type Start } from './create.js';
+import { remove } from './remove.js';
 
 /** What the command prints and how it ends. Claude Code reads the folder from `stdout`. */
 export interface HookOutcome {

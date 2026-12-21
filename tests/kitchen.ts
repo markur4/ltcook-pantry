@@ -18,6 +18,11 @@ import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 import { createRun, type Run, type RunResult } from '../src/place/run.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
 
+/** What comes back from a program that did not finish in time. */
+export const tooLate = (seconds = 30) => ({
+  ...{ code: 1, stdout: '', stderr: '', timedOut: true, seconds },
+});
+
 /** The same `run`, in which something else answers for one command of a program. */
 export function withGit(run: Run, command: string, reply: () => Promise<RunResult>): Run {
   return Object.assign(

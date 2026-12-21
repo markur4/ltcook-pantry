@@ -3,7 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 import * as z from 'zod';
 import { type Checkout } from './checkout.js';
 import { stop } from './turns.js';
-import { DeliverFailure } from '../deliver/seam.js';
+import { DeliverFailure } from '../tools/outcome.js';
 import { excerpt, type Place, type Run, type RunResult } from '../place/run.js';
 
 const SECONDS = 60;
@@ -68,15 +68,15 @@ export async function gh(
 }
 
 /** Why GitHub did not do what was asked. A request that ran out of time printed nothing. */
-export function reasonOf(result: RunResult): string {
+export function gitHubReason(result: RunResult): string {
   if (result.timedOut) return `GitHub did not answer within ${SECONDS} seconds.`;
   return excerpt(result) || `The GitHub CLI ended with exit status ${result.code}.`;
 }
 
 /** What GitHub answered to a request that must succeed. */
 export function answerOf<T>(schema: z.ZodType<T>, result: RunResult): T {
-  if (result.timedOut) throw new DeliverFailure('GITHUB_NO_ANSWER', reasonOf(result));
-  if (result.code !== 0) throw new DeliverFailure('GITHUB_UNAVAILABLE', reasonOf(result));
+  if (result.timedOut) throw new DeliverFailure('GITHUB_NO_ANSWER', gitHubReason(result));
+  if (result.code !== 0) throw new DeliverFailure('GITHUB_UNAVAILABLE', gitHubReason(result));
   let answer: unknown;
   try {
     answer = JSON.parse(result.stdout);

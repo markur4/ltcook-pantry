@@ -11,11 +11,11 @@ import { createFileInspectTool } from '../src/files/tool.js';
 import { type Run, type RunResult, TooMuchOutput } from '../src/place/run.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
 import { answering } from './answering.js';
-import { cleanKitchens, kitchen, withGit } from './kitchen.js';
+import { cleanKitchens, kitchen, tooLate, withGit } from './kitchen.js';
 
 afterEach(cleanKitchens);
 
-const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
+const late = tooLate();
 
 /** Deliver and the worktree tools, where `reply` answers for one command. */
 function withReply(

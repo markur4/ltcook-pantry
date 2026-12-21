@@ -1,14 +1,12 @@
 /** Tells what a name is at the place where it stands, such as a symbol in backticks or a word of prose. */
 import { posix } from 'node:path';
 import type { Code } from '../code/code.js';
+import { isNoProse } from '../code/names.js';
 import { isDocument } from '../code/pieces.js';
 import type { Source } from '../code/sources.js';
 
 /** `heading` is a link to a heading of a document, `address` one to the web. */
 export type Kind = 'symbol' | 'prose' | 'path' | 'heading' | 'address';
-
-/** A name that nobody writes in a sentence: `save_order`, `saveOrder` or `--save-order`. */
-const codeLike = /[\p{L}\p{N}]_[\p{L}\p{N}]|^\p{Ll}[\p{Ll}\p{N}]*\p{Lu}|^--\p{L}/u;
 
 interface Text {
   lines: string[];
@@ -91,7 +89,7 @@ export class Kinds {
     if (this.isPath(word.replace(/(?::\d+)*[.:!?]*$/, ''))) return 'path';
     if (severalWords) return 'prose';
 
-    if (form === declared || codeLike.test(`${dashes}${form}`)) return 'symbol';
+    if (form === declared || isNoProse(`${dashes}${form}`)) return 'symbol';
     const quoted = /`[^`]*$/.test(before.replace(/`[^`]*`/g, '')) && /^[^`\n]*`/.test(after);
     if (document || comment)
       return quoted || this.textOf(file).fenced.has(line - 1) ? 'symbol' : 'prose';

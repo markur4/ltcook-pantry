@@ -2,7 +2,7 @@
 import { readCode } from '../code/code.js';
 import { sizeText } from './binary/converted.js';
 import { BinaryFiles, notUnpacked, overviewOf, textsOf } from './binary-files.js';
-import type { FolderReader } from './code.js';
+import type { FolderReader } from './folder.js';
 import { checkCodeInputs, CODE_TOKENS, isSearch, roomFor, type Input } from './input.js';
 import { estimateCharacters } from './inspect/token-estimation.js';
 import { isArchive, kindOf, placeOf, sourceOf, type Call } from './parts.js';
@@ -13,6 +13,9 @@ import type { TextFiles } from './text-files.js';
 
 /** A question ranks every part of a file, which takes longer than reading it. */
 const LARGEST_QUESTIONED = 2 * MEGABYTE;
+
+/** An archive gives its texts only to a search, so a question asks with a pattern that fits them all. */
+const ALL_TEXTS = '';
 
 export class Explorer {
   constructor(
@@ -62,8 +65,9 @@ export class Explorer {
     const kind = await kindOf(source);
     if (kind && source instanceof DiskFile) {
       const most = estimateCharacters(CODE_TOKENS);
-      // > `match` makes an archive give its texts. A question is no pattern, so its words are not used here.
-      const asked = isArchive(kind) ? { file, paths: paths && [...paths], match: '' } : { file };
+      const asked = isArchive(kind)
+        ? { file, paths: paths && [...paths], match: ALL_TEXTS }
+        : { file };
       const { reply } = await this.binaries.contentOf(source, size, kind, asked, most, call.signal);
       if ('texts' in reply) {
         const found = { written: textsOf(file, reply.texts), others: 0 };
