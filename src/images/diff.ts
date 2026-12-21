@@ -4,23 +4,31 @@
  */
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
-import { DiskFile, MEGABYTE } from '../files/source.js';
-import { hostPath, locate, type Place } from '../place/run.js';
-import { Refusal, type Tool } from '../tools/tool.js';
-import type { ImageWorker, InputImage } from './worker.js';
-
-/** One file may have this many bytes, and so may all files of one call together. */
-export const MOST_FILE_BYTES = 64 * MEGABYTE;
-export const MOST_CALL_BYTES = 200 * MEGABYTE;
-
-const path_ = z.string().min(1).max(4_096);
+import { locate } from '../place/run.js';
+import { ImageAnswer, Refusal, type Tool } from '../tools/tool.js';
+import {
+  bounds,
+  boxSchema,
+  checkImages,
+  checkoutField,
+  count,
+  MOST_CALL_BYTES,
+  MOST_FILE_BYTES,
+  mebibytes,
+  noteLines,
+  notesOf,
+  path_,
+  pictureOf,
+  pixels,
+  type ImageLimits,
+  type InputFacts,
+} from './files.js';
+import type { ImageWorker } from './worker.js';
 
 const input = z.strictObject({
   before: path_.describe('Path of the image before the edit.'),
   after: path_.describe('Path of the image after the edit. It has the size of `before`.'),
-  allowedBox: z
-    .array(z.int().min(0))
-    .length(4)
+  allowedBox: boxSchema
     .optional()
     .describe(
       'Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom ' +
@@ -38,9 +46,17 @@ const input = z.strictObject({
     .max(255)
     .default(0)
     .describe('Counts the pixels whose largest channel difference is above this. Defaults to 0.'),
-  checkout: path_
+  heatmap: z
+    .boolean()
+    .default(false)
+    .describe('Adds an image of the changes, in gray. Defaults to false.'),
+  heatmapBox: boxSchema
     .optional()
-    .describe('Absolute path of another checkout or worktree. Relative paths then belong to it.'),
+    .describe(
+      'The part of the image that the heatmap shows: `[left, top, right, bottom]`, right and ' +
+        'bottom exclusive. Only with `heatmap`. It defaults to the whole image.',
+    ),
+  checkout: checkoutField,
 });
 
 type Box = [left: number, top: number, right: number, bottom: number];
@@ -64,86 +80,31 @@ export interface DiffSummary {
   psnr: number | null;
 }
 
-/** What the worker found out about one input file. `mode` is the mode before any conversion. */
-export interface InputFacts {
-  format: string;
-  mode: string;
-  frames: number;
-  oriented: boolean;
-}
-
 /** `inputs` has one entry for each image that was sent, the mask included. */
 export interface DiffResult {
   summary: DiffSummary;
   inputs: InputFacts[];
-}
-
-export interface ImageDiffLimits {
-  /** Bytes for one file. */
-  file: number;
-  /** Bytes for all files of one call. */
-  call: number;
-}
-
-const count = (value: number) => value.toLocaleString('en-US');
-const pixels = (value: number) => `${count(value)} ${value === 1 ? 'pixel' : 'pixels'}`;
-/** Coordinates stay plain digits, because `[1,024, 0]` could read as five numbers. */
-const bounds = (box: readonly number[]) => `[${box.join(', ')}]`;
-const mebibytes = (bytes: number) => `${bytes / MEGABYTE} MiB`;
-
-/**
- * Checks the files as the `file_inspect` tool does, so that a path means the same in both tools.
- * The sizes come first, so that no byte is read for a call that would be refused.
- * @returns A function that reads the bytes, for the worker to call once the call has its place.
- * @throws A `Refusal` for a missing file, one that is no file, or one beyond a limit.
- */
-async function checkImages(
-  names: string[],
-  home: Place,
-  limits: ImageDiffLimits,
-  signal: AbortSignal,
-): Promise<() => Promise<InputImage[]>> {
-  const files = names.map((name) => new DiskFile(name, hostPath(placeOf(name, home))));
-  const sizes = await Promise.all(files.map((file) => file.size()));
-  let total = 0;
-  for (const [index, size] of sizes.entries()) {
-    const name = names[index]!;
-    if (size > limits.file)
-      throw new Refusal(
-        `${name} has ${count(size)} bytes. ` +
-          `image_diff reads up to ${mebibytes(limits.file)} per file.`,
-      );
-    total += size;
-    if (total > limits.call)
-      throw new Refusal(
-        `${name} brings the images to ${count(total)} bytes. ` +
-          `image_diff reads up to ${mebibytes(limits.call)} per call.`,
-      );
-  }
-  return async () => {
-    signal.throwIfAborted();
-    const read = await Promise.all(files.map((file) => file.bytes(limits.file)));
-    return read.map(({ bytes }, index) => ({ name: names[index]!, bytes }));
-  };
+  /** The part of the image that the heatmap shows. Only a call with `heatmap` has it. */
+  heatmap_box?: Box;
 }
 
 /** What the agent was told about each input beyond the numbers. */
-function notesOf(
+function diffNotes(
   { summary, inputs }: DiffResult,
   names: { path: string; role: 'image' | 'mask' }[],
 ): string[] {
-  return names.flatMap(({ path, role }, index) => {
-    const facts = inputs[index];
-    if (!facts) return [];
-    // > The worker brings a mask to gray, and the two images to one common mode.
-    const compared = role === 'mask' ? 'L' : summary.mode;
-    const notes: string[] = [];
-    if (facts.mode !== compared)
-      notes.push(`${path} has the mode ${facts.mode} and was compared in ${compared}.`);
-    if (facts.oriented) notes.push(`${path} was turned upright by its EXIF orientation.`);
-    if (facts.frames > 1) notes.push(`${path} used its first of ${count(facts.frames)} frames.`);
-    return notes;
-  });
+  return notesOf(
+    names.map(({ path, role }, index) => {
+      const facts = inputs[index];
+      // > The worker brings a mask to gray, and the two images to one common mode.
+      const compared = role === 'mask' ? 'L' : summary.mode;
+      const converted =
+        facts && facts.mode !== compared
+          ? `${path} has the mode ${facts.mode} and was compared in ${compared}.`
+          : undefined;
+      return { path, facts, converted };
+    }),
+  );
 }
 
 /** The text that the agent reads, with every number that the worker measured. */
@@ -154,10 +115,9 @@ export function reportOf(
 ): string {
   const { summary: s } = result;
   const size = `${count(s.size[0])} × ${count(s.size[1])} pixels`;
-  const notes = notesOf(result, names);
-  const noteLines = notes.length > 0 ? ['Notes:', ...notes.map((note) => `- ${note}`)] : [];
+  const notes = noteLines(diffNotes(result, names));
   if (s.changed_pixels === 0)
-    return [`The images are identical: ${size}, ${s.mode}.`, ...noteLines].join('\n');
+    return [`The images are identical: ${size}, ${s.mode}.`, ...notes].join('\n');
 
   const where = s.changed_bounds ? `, within ${bounds(s.changed_bounds)}` : '';
   const lines = [
@@ -192,8 +152,19 @@ export function reportOf(
       ? []
       : [`PSNR ${s.psnr.toLocaleString('en-US', { maximumFractionDigits: 2 })} dB`]),
   ];
-  lines.push(`${figures.join(', ')}.`, ...noteLines);
+  lines.push(`${figures.join(', ')}.`, ...notes);
   return lines.join('\n');
+}
+
+/** The line that says which part of the image the heatmap shows, and how to read its grays. */
+function heatmapLine({ heatmap_box: shown }: DiffResult): string {
+  if (!shown) throw new Refusal('The image worker gave no heatmap box.');
+  const size = `${count(shown[2] - shown[0])} × ${count(shown[3] - shown[1])} pixels`;
+  return (
+    `Heatmap: the box ${bounds(shown)}, ${size}. Black is unchanged. A changed pixel is ` +
+    '64 + delta × 191 // 255, where delta is its largest channel change, so a change of 1 is ' +
+    'dark gray (64) and a change of 255 is white.'
+  );
 }
 
 /** The options are for tests: `limits` shortens the bytes that a call may read. */
@@ -202,7 +173,7 @@ export function createImageDiffTool({
   limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES },
 }: {
   worker: Pick<ImageWorker, 'run'>;
-  limits?: ImageDiffLimits;
+  limits?: ImageLimits;
 }): Tool {
   return {
     name: 'image_diff',
@@ -218,7 +189,11 @@ export function createImageDiffTool({
       '`[left, top, right, bottom]` in pixels, with right and bottom exclusive. `allowedMask` ' +
       'is the path of a grayscale image of the same size, with 255 where changes are allowed ' +
       'and 0 elsewhere. Give at most one of them. `threshold` is from 0 to 255 and defaults ' +
-      'to 0. Relative paths start in the workspace, or in `checkout`. It reads PNG, JPEG, ' +
+      'to 0. With `heatmap`, the answer also holds a gray PNG of the changes, in which black ' +
+      'is unchanged and a changed pixel is brighter the larger its change, so that a change ' +
+      'of 1 stays visible; `heatmapBox` limits it to a box and needs `heatmap`. The heatmap ' +
+      'may have 1,568 pixels on its long side, and a larger one is refused with a box that ' +
+      'fits. Relative paths start in the workspace, or in `checkout`. It reads PNG, JPEG, ' +
       'WebP, GIF, BMP and TIFF files with 8 bits per channel, takes the first frame of an ' +
       'animation, and turns an image upright by its EXIF orientation. Images in different ' +
       'modes are compared in the richer one, and the report says so. Limits: ' +
@@ -228,9 +203,11 @@ export function createImageDiffTool({
     readOnly: true,
 
     async invoke(raw, { workspace, signal }) {
-      const { before, after, allowedBox, allowedMask, threshold, checkout } = input.parse(raw);
+      const { before, after, allowedBox, allowedMask, threshold, heatmap, heatmapBox, checkout } =
+        input.parse(raw);
       if (allowedBox && allowedMask)
         throw new Refusal('Give either allowedBox or allowedMask, not both.');
+      if (heatmapBox && !heatmap) throw new Refusal('Give heatmapBox only together with heatmap.');
       const session = locate(workspace);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [
@@ -239,19 +216,21 @@ export function createImageDiffTool({
         ...(allowedMask === undefined ? [] : [{ path: allowedMask, role: 'mask' as const }]),
       ];
       const read = await checkImages(
+        'image_diff',
         names.map(({ path }) => path),
         home,
         limits,
         signal,
       );
       // > Only the bytes go to the worker. It never sees a path, and it reads them in its turn.
-      const { result } = await worker.run<DiffResult>(
-        'diff',
-        { allowedBox: allowedBox ?? null, threshold },
-        read,
-        signal,
-      );
-      return reportOf(result, names, { box: allowedBox, mask: allowedMask });
+      const options = {
+        ...{ allowedBox: allowedBox ?? null, threshold },
+        ...{ heatmap, heatmapBox: heatmapBox ?? null },
+      };
+      const { result, images } = await worker.run<DiffResult>('diff', options, read, signal);
+      const report = reportOf(result, names, { box: allowedBox, mask: allowedMask });
+      if (!heatmap) return report;
+      return new ImageAnswer(`${report}\n${heatmapLine(result)}`, [pictureOf(images)]);
     },
   };
 }

@@ -79,7 +79,7 @@ test('the packaged server merges a branch and describes the project directory', 
       ),
       ...['git_worktree_create', 'git_worktree_remove', 'repo_env_overview', 'file_inspect'],
       'code_trace',
-      ...(hasUv ? ['image_diff'] : []),
+      ...(hasUv ? ['image_diff', 'image_montage'] : []),
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
       ...['web_code_search', 'web_code_fetch'],
     ]);
@@ -91,7 +91,8 @@ test('the packaged server merges a branch and describes the project directory', 
     // > Claude Code cuts a longer description.
     for (const { description } of tools) expect(description!.length).toBeLessThan(4_096);
     // > The instructions reach every session. A tool they name must exist.
-    expect(client.getInstructions()?.includes('image_diff')).toBe(hasUv);
+    for (const name of ['image_diff', 'image_montage'])
+      expect(client.getInstructions()?.includes(name)).toBe(hasUv);
     // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
     const named = client
       .getInstructions()

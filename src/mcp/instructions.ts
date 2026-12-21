@@ -22,5 +22,7 @@ export const webInstructions =
   '- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.';
 
 /** Added when uv is found, and the image tools are listed. */
-export const imageInstructions =
-  '- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.';
+export const imageInstructions = [
+  '- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.',
+  '- Before you write a script that crops, enlarges or combines images to look at them, call image_montage. It shows labeled regions of one or more image files as one sheet, at one scale, with the source and output box of each panel.',
+].join('\n');

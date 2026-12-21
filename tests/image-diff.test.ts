@@ -1,12 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { MEGABYTE } from '../src/files/source.js';
 import { createImageDiffTool } from '../src/images/diff.js';
 import { createImageWorker, type ImageWorker } from '../src/images/worker.js';
-import type { Tool } from '../src/tools/tool.js';
+import { ImageAnswer, type Tool } from '../src/tools/tool.js';
 
 // > These tests run the real Python worker, with the environment that `just check-python` creates.
 const root = path.join(import.meta.dir, '..');
@@ -14,10 +14,11 @@ const python =
   process.platform === 'win32'
     ? path.join(root, '.venv', 'Scripts', 'python.exe')
     : path.join(root, '.venv', 'bin', 'python');
-beforeAll(() => {
-  if (!existsSync(python))
-    throw new Error(`There is no Python environment at ${python}. Run \`just check-python\`.`);
-});
+// > Without the environment, these tests are skipped, and one warning says why.
+const hasPython = existsSync(python);
+if (!hasPython)
+  console.warn(`Skipped: there is no Python environment at ${python}. Run \`just check-python\`.`);
+const withWorker = describe.skipIf(!hasPython);
 
 const places: string[] = [];
 afterAll(() => places.forEach((place) => rmSync(place, { recursive: true, force: true })));
@@ -97,7 +98,7 @@ function setup(files: Record<string, Buffer>) {
   return { workspace, call };
 }
 
-describe('the report', () => {
+withWorker('the report', () => {
   test('identical images get one sentence', async () => {
     const { call } = setup({ 'a.png': png(4, 3, cake), 'b.png': png(4, 3, cake) });
     expect(await call({ before: 'a.png', after: 'b.png' })).toBe(
@@ -197,7 +198,7 @@ describe('the report', () => {
   });
 });
 
-describe('where the files are', () => {
+withWorker('where the files are', () => {
   test('a relative path with checkout belongs to the checkout', async () => {
     const { workspace: checkout } = setup({ 'a.png': png(4, 3, cake), 'b.png': png(4, 3, cake) });
     const { call } = setup({});
@@ -214,7 +215,7 @@ describe('where the files are', () => {
   });
 });
 
-describe('refusals', () => {
+withWorker('refusals', () => {
   /** A worker that fails the test when a call reaches it. */
   const untouched: Pick<ImageWorker, 'run'> = {
     run: () => Promise.reject(new Error('The worker must not be called.')),
@@ -303,5 +304,186 @@ describe('refusals', () => {
     expect(tool.inputSchema).toMatchObject({ required: ['before', 'after'] });
     expect(tool.readOnly).toBe(true);
     expect(tool.alwaysVisible).toBeUndefined();
+  });
+});
+
+/** The size of an answer image, read from its header, after the signature and the length. */
+function sizeOf(bytes: Uint8Array): [number, number] {
+  const data = Buffer.from(bytes);
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  expect(data.subarray(0, 8)).toEqual(signature);
+  expect(data.toString('ascii', 12, 16)).toBe('IHDR');
+  return [data.readUInt32BE(16), data.readUInt32BE(20)];
+}
+
+/** The gray levels of an 8-bit gray PNG, row by row. */
+function levelsOf(bytes: Uint8Array): number[][] {
+  const data = Buffer.from(bytes);
+  const [width, height] = sizeOf(data);
+  // < Bit depth 8 and color type 0 are gray.
+  expect([data[24], data[25]]).toEqual([8, 0]);
+  const parts: Buffer[] = [];
+  for (let at = 8; at < data.length; at += data.readUInt32BE(at) + 12)
+    if (data.toString('ascii', at + 4, at + 8) === 'IDAT')
+      parts.push(data.subarray(at + 8, at + 8 + data.readUInt32BE(at)));
+  const raw = inflateSync(Buffer.concat(parts));
+  const rows: number[][] = [];
+  for (let y = 0; y < height; y++) {
+    const start = y * (width + 1);
+    const above = rows[y - 1] ?? new Array<number>(width).fill(0);
+    const row: number[] = [];
+    for (let x = 0; x < width; x++) {
+      const left = row[x - 1] ?? 0;
+      const corner = above[x - 1] ?? 0;
+      const predicted = [
+        0,
+        left,
+        above[x]!,
+        (left + above[x]!) >> 1,
+        paeth(left, above[x]!, corner),
+      ][raw[start]!]!;
+      row.push((raw[start + 1 + x]! + predicted) & 255);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function paeth(left: number, above: number, corner: number): number {
+  const estimate = left + above - corner;
+  const distances = [left, above, corner].map((value) => Math.abs(estimate - value));
+  return [left, above, corner][distances.indexOf(Math.min(...distances))]!;
+}
+
+/** The level that the heatmap gives a change, as the Design states it. */
+const level = (delta: number) => (delta === 0 ? 0 : 64 + Math.floor((delta * 191) / 255));
+
+const HEAT_LEGEND =
+  'Black is unchanged. A changed pixel is 64 + delta × 191 // 255, where delta is its largest ' +
+  'channel change, so a change of 1 is dark gray (64) and a change of 255 is white.';
+
+withWorker('the heatmap', () => {
+  /** Gray images of 6 × 4, with three changes of 1, 10 and 255. */
+  const gray: Pixel = (x) => [x === 4 ? 0 : 100];
+  const changes = { '2,1': [101], '0,0': [110], '4,3': [255] };
+  const files = { 'a.png': png(6, 4, gray), 'b.png': png(6, 4, edited(gray, changes)) };
+  const expected = Array.from({ length: 4 }, (_, y) =>
+    Array.from({ length: 6 }, (_, x) => {
+      const change = changes[`${x},${y}` as keyof typeof changes];
+      return change ? level(Math.abs(change[0]! - gray(x, y)[0]!)) : 0;
+    }),
+  );
+
+  test('shows the whole image, and every change as a level above black', async () => {
+    const { call } = setup(files);
+    const request = { before: 'a.png', after: 'b.png', heatmap: true };
+    const answer = await call(request);
+    expect(answer).toBeInstanceOf(ImageAnswer);
+    const { text, images } = answer as unknown as ImageAnswer;
+    const plain = await call({ before: 'a.png', after: 'b.png' });
+    expect(text).toBe(`${plain}\nHeatmap: the box [0, 0, 6, 4], 6 × 4 pixels. ${HEAT_LEGEND}`);
+    expect(images).toHaveLength(1);
+    expect(images[0]!.mimeType).toBe('image/png');
+    expect(sizeOf(images[0]!.data)).toEqual([6, 4]);
+    expect(levelsOf(images[0]!.data)).toEqual(expected);
+    // < A change of 1 is dark gray, one of 10 is lighter, and one of 255 is white.
+    expect([expected[1]![2], expected[0]![0], expected[3]![4]]).toEqual([64, 71, 255]);
+  });
+
+  test('shows only the box, and names it', async () => {
+    const { call } = setup(files);
+    const answer = (await call({
+      ...{ before: 'a.png', after: 'b.png', heatmap: true },
+      heatmapBox: [1, 1, 5, 4],
+    })) as ImageAnswer;
+    expect(answer.text).toEndWith(`Heatmap: the box [1, 1, 5, 4], 4 × 3 pixels. ${HEAT_LEGEND}`);
+    expect(sizeOf(answer.images[0]!.data)).toEqual([4, 3]);
+    expect(levelsOf(answer.images[0]!.data)).toEqual(
+      expected.slice(1, 4).map((row) => row.slice(1, 5)),
+    );
+  });
+
+  test('is black for images that are identical', async () => {
+    const { call } = setup({ 'a.png': png(6, 4, gray), 'b.png': png(6, 4, gray) });
+    const answer = (await call({ before: 'a.png', after: 'b.png', heatmap: true })) as ImageAnswer;
+    expect(answer.text).toStartWith('The images are identical: 6 × 4 pixels, L.\nHeatmap:');
+    const black = Array.from({ length: 4 }, () => Array<number>(6).fill(0));
+    expect(levelsOf(answer.images[0]!.data)).toEqual(black);
+  });
+
+  test('sends exactly the options heatmap and heatmapBox to the worker', async () => {
+    const { call } = setup(files);
+    const seen: object[] = [];
+    const recording: Pick<ImageWorker, 'run'> = {
+      run: (operation, options, read, signal) => {
+        seen.push(options);
+        return worker.run(operation, options, read, signal);
+      },
+    };
+    const using = createImageDiffTool({ worker: recording });
+    await call({ before: 'a.png', after: 'b.png' }, using);
+    await call({ before: 'a.png', after: 'b.png', heatmap: true, heatmapBox: [0, 0, 2, 2] }, using);
+    expect(seen).toEqual([
+      { allowedBox: null, threshold: 0, heatmap: false, heatmapBox: null },
+      { allowedBox: null, threshold: 0, heatmap: true, heatmapBox: [0, 0, 2, 2] },
+    ]);
+  });
+
+  test('refuses a heatmap above the limit, and names the box that shows every change', async () => {
+    const wide: Pixel = () => [50];
+    const { call } = setup({
+      'a.png': png(1_600, 2, wide),
+      'b.png': png(1_600, 2, edited(wide, { '1500,1': [60], '1502,0': [70] })),
+    });
+    await expect(call({ before: 'a.png', after: 'b.png', heatmap: true })).rejects.toThrow(
+      'The heatmap would be 1600 × 2 pixels, above the limit of 1,568 on the long side. ' +
+        'Use heatmapBox [1500, 0, 1503, 2], which shows every change.',
+    );
+  });
+
+  test('refuses a heatmap above the limit for identical images', async () => {
+    const same = png(1_600, 2, () => [50]);
+    const { call } = setup({ 'a.png': same, 'b.png': same });
+    await expect(call({ before: 'a.png', after: 'b.png', heatmap: true })).rejects.toThrow(
+      'The heatmap would be 1600 × 2 pixels, above the limit of 1,568 on the long side. ' +
+        'The images are identical, so leave out the heatmap.',
+    );
+  });
+
+  test('refuses a box that leaves the image, and a box without a heatmap', async () => {
+    const { call } = setup(files);
+    await expect(
+      call({ before: 'a.png', after: 'b.png', heatmap: true, heatmapBox: [0, 0, 7, 4] }),
+    ).rejects.toThrow(
+      'The option heatmapBox must be a nonempty box inside the image, which is 6 × 4.',
+    );
+    await expect(
+      call({ before: 'a.png', after: 'b.png', heatmapBox: [0, 0, 2, 2] }),
+    ).rejects.toThrow('Give heatmapBox only together with heatmap.');
+    await expect(
+      call({ before: 'a.png', after: 'b.png', heatmap: true, heatmapBox: [0, 0, 2] }),
+    ).rejects.toThrow();
+  });
+
+  test('refuses an answer from the worker that holds no image', async () => {
+    const { call } = setup(files);
+    const empty: Pick<ImageWorker, 'run'> = {
+      // > Only the missing image matters here, so the result is cut short.
+      run: async () =>
+        ({
+          images: [],
+          result: {
+            heatmap_box: [0, 0, 6, 4],
+            summary: { size: [6, 4], mode: 'L', changed_pixels: 0 },
+            inputs: [],
+          },
+        }) as never,
+    };
+    await expect(
+      call(
+        { before: 'a.png', after: 'b.png', heatmap: true },
+        createImageDiffTool({ worker: empty }),
+      ),
+    ).rejects.toThrow('The image worker gave no image.');
   });
 });
