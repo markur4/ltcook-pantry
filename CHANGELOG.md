@@ -7,6 +7,10 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
+- [`image_montage`](docs/References.md#image_montage-in-detail) also writes a page for two or more panels: one HTML file that shows one
+  panel at a time and steps to the next with a click or a tap, so that a person can flip between before and after on a desktop or a
+  phone. `page: false` leaves it out.
+
 ### 🛠️ Changed
 
 ### 🗑️ Deprecated
@@ -14,6 +18,9 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### 🔥 Removed
 
 ### 🐛 Fixed
+
+- `image_montage` names the largest scale that fits also for a scale so large that the sheet exceeds the pixel budget, and its refusal
+  sentences end with a period.
 
 ### 🔒 Security
 
