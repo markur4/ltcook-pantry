@@ -38,5 +38,6 @@ claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "
   mcp__plugin_pantry_pantry__code_trace mcp__plugin_pantry_pantry__file_inspect \
   mcp__plugin_pantry_pantry__web_search mcp__plugin_pantry_pantry__web_fetch \
   mcp__plugin_pantry_pantry__web_content mcp__plugin_pantry_pantry__web_verify \
+  mcp__plugin_pantry_pantry__image_diff \
   ${EVAL_KEEP:+--keep-temp} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"
