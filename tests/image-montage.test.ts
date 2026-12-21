@@ -1,5 +1,13 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -261,6 +269,77 @@ withWorker('a sheet above the limit', () => {
   });
 });
 
+withWorker('the page', () => {
+  const two = [{ file: 'a.png', label: 'before' }, { file: 'b.png' }];
+  const base64Of = (answer: ImageAnswer) => Buffer.from(answer.images[0]!.data).toString('base64');
+
+  test('is written for two panels, and the last line of the text names it', async () => {
+    const pages = path.join(folder(), 'pages');
+    const { call } = pair();
+    const answer = (await call(
+      { panels: two },
+      createImageMontageTool({ worker, pages }),
+    )) as ImageAnswer;
+    expect(answer.images).toHaveLength(1);
+    const lines = answer.text.split('\n');
+    const last = lines.at(-1)!;
+    expect(last).toStartWith(`Page: ${pages}${path.sep}montage-`);
+    const file = last.slice('Page: '.length);
+    expect(readdirSync(pages)).toEqual([path.basename(file)]);
+    // < The page holds the sheet that the agent got, and no line of the text before it changed.
+    const html = readFileSync(file, 'utf8');
+    expect(html).toContain(`url(data:image/png;base64,${base64Of(answer)})`);
+    expect(lines.at(-2)).toStartWith('2. b.png: source [0, 0, 7, 9], output [');
+  });
+
+  test('names each panel by its label, or else by the base name of its file', async () => {
+    const pages = folder();
+    const { call, workspace } = pair();
+    const absolute = path.join(workspace, 'b.png');
+    const answer = (await call(
+      { panels: [{ file: 'a.png', label: 'before' }, { file: absolute }] },
+      createImageMontageTool({ worker, pages }),
+    )) as ImageAnswer;
+    const html = readFileSync(answer.text.split('\n').at(-1)!.slice('Page: '.length), 'utf8');
+    expect(html).toContain('<span>1/2 · before · tap for next</span>');
+    expect(html).toContain('<span>2/2 · b.png · tap for next</span>');
+  });
+
+  test('is left out for one panel, with `page: false` and without a folder', async () => {
+    const pages = folder();
+    const { sheet } = pair();
+    const plain = (await sheet({ panels: two })).text;
+    const writing = createImageMontageTool({ worker, pages });
+    const one = await sheet({ panels: [{ file: 'a.png' }] }, writing);
+    const off = await sheet({ panels: two, page: false }, writing);
+    const without = await sheet({ panels: two }, tool);
+    expect(readdirSync(pages)).toEqual([]);
+    expect(one.text).not.toContain('Page');
+    expect(off.text).toBe(plain);
+    expect(without.text).toBe(plain);
+    expect(plain).not.toContain('Page');
+  });
+
+  test('is no refusal when it cannot be written, and the sheet is answered', async () => {
+    const blocker = path.join(folder(), 'file');
+    writeFileSync(blocker, '');
+    const { call } = pair();
+    const failing = createImageMontageTool({ worker, pages: path.join(blocker, 'pages') });
+    const answer = (await call({ panels: two }, failing)) as ImageAnswer;
+    expect(answer.images).toHaveLength(1);
+    expect(answer.text.split('\n').at(-1)).toMatch(
+      /^No page: it could not be written \([A-Z]+\)\.$/,
+    );
+  });
+
+  test('is an input of the tool that defaults to true, and the tool stays read-only', () => {
+    expect(tool.inputSchema).toMatchObject({
+      properties: { page: { type: 'boolean', default: true } },
+    });
+    expect(tool.readOnly).toBe(true);
+  });
+});
+
 withWorker('refusals', () => {
   test('a box that leaves its image is refused with the name of its file', async () => {
     const { call } = pair();
@@ -335,6 +414,7 @@ describe('refusals before the worker', () => {
       { panels: [panel], box: [0, 0, 1.5, 1] },
       { panels: [panel], scale: 0 },
       { panels: [panel], scale: -1 },
+      { panels: [panel], page: 'yes' },
       { panels: [panel], size: 3 },
     ])
       await expect(call(bad, guarded)).rejects.toThrow();
