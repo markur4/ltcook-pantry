@@ -133,6 +133,8 @@ export class BinaryFiles {
     const lookUp = async () => {
       const state = await source.stamp();
       if (state === undefined) throw changedMeanwhile(file); // < It was there a moment ago.
+      // > What came out of an older archive must not be kept for the newer one.
+      if (source instanceof InnerFile && source.state !== state) throw changedMeanwhile(file);
       const key = JSON.stringify([source.key, state, header]);
       const known = this.converted.get(key);
       // > SQL is answered by the program, and not from the text of the workbook.

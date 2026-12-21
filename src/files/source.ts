@@ -200,7 +200,7 @@ export class InnerFile implements FileSource {
   /** @param file How the agent names it. @param state The stamp of the outer file when it was read. */
   constructor(
     private readonly outer: FileSource,
-    private readonly state: string,
+    readonly state: string,
     readonly file: string,
     readonly name: string,
     readonly content: Buffer,

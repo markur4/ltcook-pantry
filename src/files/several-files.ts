@@ -21,7 +21,10 @@ import { Refusal, reasonOf } from '../tools/tool.js';
 /** So many files of one call are read at once. More would only wait in the queue. */
 const AT_ONCE = 4;
 
-/** Does the same for each entry, a few at once, and returns the results in the order of the entries. */
+/**
+ * Does the same for each entry, a few at once, and returns the results in the order of the entries.
+ * After an error, such as that of a call that was given up, it begins no further entry.
+ */
 async function sideBySide<Entry, Result>(
   entries: readonly Entry[],
   work: (entry: Entry) => Promise<Result>,
@@ -34,7 +37,11 @@ async function sideBySide<Entry, Result>(
       results[at] = await work(entries[at]!);
     }
   };
-  await Promise.all(Array.from({ length: AT_ONCE }, goOn));
+  try {
+    await Promise.all(Array.from({ length: AT_ONCE }, goOn));
+  } finally {
+    next = entries.length;
+  }
   return results;
 }
 

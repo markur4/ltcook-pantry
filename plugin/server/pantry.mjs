@@ -20145,7 +20145,7 @@ async function readAll(run, place, signal, { paths = [], loose = false }) {
 }
 async function filesWith(run, place, texts, signal) {
   const asked = texts.flatMap((text) => ["-e", text]);
-  const lists = await Promise.all([[], ["--untracked"]].map((where) => readGit(run, place, ["grep", ...where, "-I", "-l", "-z", "-F", ...asked], {
+  const lists = await Promise.all([[], ["--untracked"]].map((where) => readGit(run, place, ["grep", ...where, "-I", "-l", "-z", "--no-color", "-F", ...asked], {
     ...{ signal, timeoutSeconds: 60 }
   })));
   if (lists.some(({ code, timedOut }) => code > 1 || timedOut))
@@ -47709,6 +47709,8 @@ class BinaryFiles {
       const state = await source.stamp();
       if (state === undefined)
         throw changedMeanwhile(file);
+      if (source instanceof InnerFile && source.state !== state)
+        throw changedMeanwhile(file);
       const key = JSON.stringify([source.key, state, header]);
       const known = this.converted.get(key);
       const isAsked = known?.sheets && request.paths;
@@ -48956,7 +48958,11 @@ async function sideBySide(entries, work) {
       results[at] = await work(entries[at]);
     }
   };
-  await Promise.all(Array.from({ length: AT_ONCE }, goOn));
+  try {
+    await Promise.all(Array.from({ length: AT_ONCE }, goOn));
+  } finally {
+    next = entries.length;
+  }
   return results;
 }
 function readOrAnswer(explorer, entries, question, request, call) {

@@ -344,7 +344,8 @@ export function createRun(
  * The same for a program that an agent waits for. It looks for a command on the inherited PATH first,
  * and starts the interactive shell only when it is not there, because that takes longer than most commands.
  * !! Only for commands that change nothing and that every version answers alike, such as `git grep`. One that
- * ends with 127 itself runs a second time.
+ * ends with 127 itself runs a second time. A program on the inherited PATH wins also when it does not work, such
+ * as `/usr/bin/git` on a Mac without the developer tools.
  */
 export function createQuickRun(
   environment: NodeJS.ProcessEnv = process.env,

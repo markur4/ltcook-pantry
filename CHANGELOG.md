@@ -27,8 +27,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🐛 Fixed
 
-- `file_inspect` answers about a binary file that it has read before at once. Before, the answer waited until the large files of other
-  calls were read.
+- `file_inspect` answers at once about a workbook, document or picture that it has read before. Before, the answer waited until the
+  large files of other calls were read. SQL, a single sheet and an archive still wait.
 
 ## [0.49.1] - 2026-12-21
 

@@ -3,7 +3,10 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { Explorer } from '../src/files/explorer.js';
+import type { Call } from '../src/files/parts.js';
 import { Queue, SMALL_INPUT_BYTES } from '../src/files/queue.js';
+import { readOrAnswer } from '../src/files/several-files.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { isFirst, markOf, readEvent } from '../src/tools/once.js';
 import { answering } from './answering.js';
@@ -297,6 +300,24 @@ test('several files come back in the order of the call, whichever is read first'
   );
   for (const [at, name] of ['slow', ...quick].entries())
     expect(parts[at]!.slice(1).join('')).toContain(`"${name}"`);
+});
+
+test('after an error, such as an abort, no further file of the call is read', async () => {
+  const begun: string[] = [];
+  const explorer = {
+    async explore({ file }: { file: string }) {
+      begun.push(file);
+      if (begun.length === 1) throw new Error('given up');
+      await Bun.sleep(1);
+      return 'soup';
+    },
+  } as unknown as Explorer;
+  const entries = Array.from({ length: 9 }, (_, at) => ({ file: `${at}.json` }));
+  await expect(readOrAnswer(explorer, entries, undefined, {}, {} as Call)).rejects.toThrow(
+    'given up',
+  );
+  await Bun.sleep(20);
+  expect(begun).toHaveLength(4);
 });
 
 test('a call beyond the most at once waits until another one ends', async () => {

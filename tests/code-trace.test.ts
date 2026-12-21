@@ -1524,6 +1524,14 @@ test('the hint reads only the files that hold the names, and the record only for
   await expect(after('Grep', { pattern: 'takeOrder|cookOrder' })).rejects.toThrow('ENOENT');
 });
 
+test('the hint finds the files also when Git is set to color every output', async () => {
+  const { after, git } = searched();
+  git('config', 'color.ui', 'always');
+  expect(await after('Grep', { pattern: 'takeOrder|cookOrder' })).toStartWith(
+    'takeOrder, cookOrder',
+  );
+});
+
 test('names that very many files hold still get a hint', async () => {
   const { after, asked, write } = searched();
   for (let at = 0; at < 250; at++) write(`src/${'shelf/'.repeat(25)}${at}.ts`, 'takeOrder();\n');

@@ -5,6 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { BinaryFiles } from '../src/files/binary-files.js';
+import { Queue } from '../src/files/queue.js';
+import { DiskFile, InnerFile } from '../src/files/source.js';
+import { TextFiles } from '../src/files/text-files.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import {
   jpegOf,
@@ -74,6 +78,20 @@ test('a workbook that was read before does not wait for a large file', async () 
   // > A changed file is read anew.
   save('kept.xlsx', workbookOf({ Menu: row(1, cell('A1', 'Dish')) }));
   expect(await ask('kept.xlsx')).toContain('Sheet "Menu"');
+});
+
+test('a workbook from an archive that changed since is not kept for the new one', async () => {
+  save('box.zip', 'the new archive');
+  const queue = new Queue();
+  const program = { node: 'node', worker: 'never started' };
+  const files = new BinaryFiles(program, queue, new TextFiles(program, queue));
+  const box = new DiskFile('box.zip', path.join(workspace, 'box.zip'));
+  const file = 'box.zip:orders.xlsx';
+  const inner = new InnerFile(box, 'an older state', file, 'orders.xlsx', orders);
+  const { signal } = new AbortController();
+  await expect(
+    files.contentOf(inner, orders.length, 'zip', { file }, 1_000, signal),
+  ).rejects.toThrow('changed while it was read');
 });
 
 test('a workbook shows its sheets and columns, and a sheet its rows', async () => {

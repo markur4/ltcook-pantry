@@ -121,7 +121,7 @@ export async function filesWith(
   // > Two commands, for the reason that `readAll` gives.
   const lists = await Promise.all(
     [[], ['--untracked']].map((where) =>
-      readGit(run, place, ['grep', ...where, '-I', '-l', '-z', '-F', ...asked], {
+      readGit(run, place, ['grep', ...where, '-I', '-l', '-z', '--no-color', '-F', ...asked], {
         ...{ signal, timeoutSeconds: 60 },
       }),
     ),
