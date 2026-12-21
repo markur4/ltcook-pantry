@@ -8,7 +8,14 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from pantry_images.montage import MAX_LABEL_LENGTH, MAX_PANELS, Panel, montage
+from pantry_images.montage import (
+    MAX_LABEL_LENGTH,
+    MAX_PANELS,
+    EmptyPanelRefusal,
+    Panel,
+    canvas_size,
+    montage,
+)
 
 
 class MontageTests(unittest.TestCase):
@@ -225,6 +232,42 @@ class MontageTests(unittest.TestCase):
                     montage([panel], **options)
             with self.assertRaises(ValueError):
                 montage([labeled], max_pixels=4)
+
+    def test_canvas_size_matches_the_montage_without_allocating(self):
+        panels = [
+            Panel(Image.new("RGB", (40, 10)), "A longer caption"),
+            Panel(Image.new("RGBA", (10, 30))),
+            Panel(Image.new("L", (25, 25)), "B"),
+        ]
+        options: tuple[dict[str, Any], ...] = (
+            {},
+            {"layout": "column", "scale": 0.5},
+            {"layout": "grid", "columns": 2, "scale": 1.5},
+            {"box": (0, 0, 8, 8), "scale": 3},
+        )
+        for kwargs in options:
+            with self.subTest(options=kwargs):
+                expected = montage(panels, **kwargs).image.size
+                with (
+                    patch.object(Image, "new", side_effect=AssertionError("Allocated")),
+                    patch.object(
+                        Image.Image, "crop", side_effect=AssertionError("Cropped")
+                    ),
+                ):
+                    self.assertEqual(canvas_size(panels, **kwargs), expected)
+
+    def test_canvas_size_refuses_what_the_montage_refuses(self):
+        panel = Panel(Image.new("RGB", (4, 4)))
+        with self.assertRaises(EmptyPanelRefusal):
+            canvas_size([panel], scale=0.01)
+        with self.assertRaises(ValueError):
+            canvas_size([panel], scale=1000, max_pixels=100)
+        with self.assertRaises(ValueError):
+            canvas_size([panel], layout="stack")
+        # < A budget above the default lets a caller measure a large sheet.
+        self.assertEqual(
+            canvas_size([panel], scale=10_000, max_pixels=2**62), (40_000, 40_000)
+        )
 
     def test_invalid_inputs(self):
         valid = Panel(Image.new("RGB", (2, 2)))
