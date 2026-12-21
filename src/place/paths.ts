@@ -1,4 +1,5 @@
 /** Compares and names folders by the rules of the system that they belong to. */
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { hostPath, type Place } from './run.js';
 
@@ -17,6 +18,16 @@ export function within(place: Place, directory: string, folder: string): boolean
   const { relative, isAbsolute, sep } = rules(place);
   const way = relative(folder, directory);
   return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+/** Why a place cannot be read, or nothing when it is a folder. An agent can mistype a checkout. */
+export async function missingFolder(place: Place): Promise<string | undefined> {
+  const found = await stat(hostPath(place)).catch((error: NodeJS.ErrnoException) => error);
+  if (!(found instanceof Error))
+    return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
+  if (found.code === 'ENOENT' || found.code === 'ENOTDIR')
+    return `${place.directory} does not exist.`;
+  return `${place.directory} cannot be read${found.code ? ` (${found.code})` : ''}.`;
 }
 
 /** How a Windows session opens the files of a repository in WSL. */

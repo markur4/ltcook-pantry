@@ -1,14 +1,16 @@
 /** What an agent reads when Git or GitHub fails: the real reason, the same in every tool. */
 import { afterEach, expect, test } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { chmodSync, truncateSync, writeFileSync } from 'node:fs';
 import { createColgrep } from '../src/code-trace/colgrep.js';
 import { createCodeTraceTool } from '../src/code-trace/tool.js';
 import { createTurns } from '../src/git/turns.js';
 import { createDeliverEngine } from '../src/deliver/engine.js';
 import { unreachable } from '../src/git/remote.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
-import type { Run, RunResult } from '../src/place/run.js';
+import { createFileInspectTool } from '../src/files/tool.js';
+import { type Run, type RunResult, TooMuchOutput } from '../src/place/run.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
+import { answering } from './answering.js';
 import { cleanKitchens, kitchen, withGit } from './kitchen.js';
 
 afterEach(cleanKitchens);
@@ -107,6 +109,26 @@ test('a cleanup step that ran out of time is left and not called done', async ()
       left: expect.arrayContaining(['update local main: Git did not finish within 30 seconds.']),
     },
   });
+});
+
+test('an unexpected error in a cleanup step goes to the log and not to the agent', async () => {
+  const place = kitchen();
+  const head = place.cook('pie');
+  const errors: unknown[] = [];
+  const secret = new Error('https://me:hunter2@host');
+  const run = withGit(place.run, '--delete', () => Promise.reject(secret));
+  const engine = createDeliverEngine({ run, onUnexpectedError: (error) => errors.push(error) });
+  const result = await engine.merge!.prepare({ head })({
+    ...{ scope: undefined, workspace: place.repo, signal: new AbortController().signal },
+    beforeMutation: async () => {},
+  });
+  expect(result).toMatchObject({
+    ...{ status: 'partial', code: 'MERGED_CLEANUP_LEFT' },
+    data: {
+      left: ["delete the local branch: An unexpected error. Its details are in the server's log."],
+    },
+  });
+  expect(errors).toEqual([secret]);
 });
 
 test('a hook that fails after the switch does not make the merge a plain failure', async () => {
@@ -253,4 +275,74 @@ test('code_trace says why it does not know what changed', async () => {
     expect(answer).toContain(reason);
     expect(answer).toContain('oven.ts:1');
   }
+});
+
+/** Both reading tools, which answer with the text of a refusal. */
+function readers(place: ReturnType<typeof kitchen>, run = place.run) {
+  const inspect = answering(createFileInspectTool({ run, node: Bun.which('node')! }));
+  const trace = answering(createCodeTraceTool(run, createColgrep(run)));
+  const context = { workspace: place.repo, signal: new AbortController().signal };
+  return {
+    inspect: (input: object) => inspect.invoke(input, context),
+    trace: (input: object) => trace.invoke(input, context),
+  };
+}
+
+test('a folder with too much text is refused with the limit and a smaller choice', async () => {
+  const place = kitchen();
+  const run = withGit(place.run, 'grep', () => Promise.reject(new TooMuchOutput('git')));
+  const { inspect, trace } = readers(place, run);
+  const refusal = `${place.repo} holds more than 400 MiB of text, which is too much for one call. Search one of its folders with file_inspect.`;
+  expect(await inspect({ file: '.' })).toBe(refusal);
+  expect(await inspect({ file: '.', match: 'salt' })).toBe(refusal);
+  expect(await inspect({ file: '.', question: 'where is the salt?' })).toBe(refusal);
+  expect(await trace({ names: ['salt'] })).toBe(refusal);
+});
+
+test('a checkout that is no folder is named, and not the file in it', async () => {
+  const place = kitchen();
+  const { inspect, trace } = readers(place);
+  place.write('pie.md', 'pie');
+  const [gone, file] = [place.at('gone'), place.at('menu/pie.md')];
+  const next = 'Name a folder in `checkout`, or leave it out.';
+  expect(await inspect({ file: 'pie.md', checkout: gone })).toBe(`${gone} does not exist. ${next}`);
+  expect(await inspect({ file: 'pie.md', checkout: file })).toBe(
+    `${file} is a file and no folder. ${next}`,
+  );
+  expect(await place.deliver('status', { checkout: gone })).toEqual({
+    ...{ status: 'blocked', code: 'NOT_A_CHECKOUT' },
+    message: `${gone} does not exist. Name another folder with \`checkout\`.`,
+  });
+  expect(await trace({ names: ['pie'], checkout: gone })).toBe(`${gone} does not exist.`);
+  expect(await trace({ names: ['pie'], checkout: file })).toBe(`${file} is a file and no folder.`);
+});
+
+test('a file that cannot be read says why', async () => {
+  const place = kitchen();
+  const { inspect } = readers(place);
+  place.write('locked.txt', 'pie');
+  chmodSync(place.at('menu/locked.txt'), 0);
+  // > The user root may read everything.
+  if (process.getuid?.() !== 0)
+    expect(await inspect({ file: 'locked.txt' })).toBe(
+      'locked.txt cannot be read: the user of the pantry has no permission for it.',
+    );
+  place.write('long.ts', '');
+  truncateSync(place.at('menu/long.ts'), 3 * 1024 * 1024);
+  expect(await inspect({ file: 'long.ts', question: 'where is the salt?' })).toContain(
+    'and a question reads up to 2 MiB of a file. Search it with `match`.',
+  );
+  const header = Buffer.alloc(8);
+  header.writeBigUInt64LE(101n * 1024n * 1024n);
+  writeFileSync(place.at('menu/big.safetensors'), header);
+  truncateSync(place.at('menu/big.safetensors'), 102 * 1024 * 1024);
+  expect(await inspect({ file: 'big.safetensors' })).toContain('reads up to 100 MiB of it.');
+});
+
+test('a question beside an input that already names a part says which one', async () => {
+  const place = kitchen();
+  const { inspect } = readers(place);
+  place.write('oven.ts', 'export function heat() {\n  return 180;\n}\n');
+  const answer = await inspect({ file: 'oven.ts', names: ['heat'], question: 'how hot?' });
+  expect(answer).toEndWith('The question was not used, because names already says what to read.');
 });

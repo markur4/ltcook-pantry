@@ -10,6 +10,7 @@ import {
   type Run,
   type RunResult,
 } from '../place/run.js';
+import { missingFolder } from '../place/paths.js';
 import { DeliverFailure } from '../deliver/seam.js';
 import { readGit } from './read.js';
 import { stop } from './turns.js';
@@ -104,6 +105,10 @@ export class Checkout {
   ) {}
 
   static async open(run: Run, place: Place, signal: AbortSignal): Promise<Checkout> {
+    // > Git reports a missing folder in other words on every system, or as a missing program.
+    const missing = await missingFolder(place);
+    if (missing)
+      stop('blocked', 'NOT_A_CHECKOUT', `${missing} Name another folder with \`checkout\`.`);
     const found = await readGit(run, place, ['rev-parse', '--show-toplevel'], {
       signal,
       timeoutSeconds: 30,
@@ -112,7 +117,7 @@ export class Checkout {
       stop(
         'blocked',
         'GIT_UNAVAILABLE',
-        `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ''}`.trim(),
+        `Git was not found on the PATH the pantry uses. ${found.searched ?? ''}`.trim(),
       );
     if (found.timedOut)
       stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);

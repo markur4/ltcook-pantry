@@ -1,5 +1,6 @@
 /** The `file_inspect` tool: its description, and which reader answers a call. */
 import * as z from 'zod';
+import { missingFolder } from '../place/paths.js';
 import { createRun, locate, type Run } from '../place/run.js';
 import { BinaryFiles } from './binary-files.js';
 import { FolderReader } from './code.js';
@@ -72,6 +73,9 @@ export function createFileInspectTool({
       try {
         const session = locate(workspace);
         const home = checkout === undefined ? session : placeOf(checkout, session);
+        const missing = checkout === undefined ? undefined : await missingFolder(home);
+        if (missing)
+          throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
         const call: Call = { home, signal, git: new GitReader(run, home, signal), kept: new Map() };
         const named = typeof file === 'string' ? [file] : file;
         // > One wrong name among several must not cost the agent the others.

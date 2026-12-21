@@ -1,6 +1,7 @@
 /** The `repo_env_overview` tool. */
 import * as z from 'zod';
 import { listDevRoutines } from '../dev-routines/list.js';
+import { missingFolder } from '../place/paths.js';
 import { locate, type Run } from '../place/run.js';
 import { repositoryState } from '../repository/state.js';
 import { Refusal, type Tool } from '../tools/tool.js';
@@ -47,7 +48,12 @@ const input = z.strictObject({
 });
 
 /** The overview for an agent that asks, where the session-start hook shows it unasked. */
-export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = process.env): Tool {
+export function createOverviewTool(
+  run: Run,
+  environment: NodeJS.ProcessEnv = process.env,
+  /** Receives an unexpected error that only leaves a gap in the state. */
+  onUnexpectedError: (error: unknown, tool: string) => void = () => {},
+): Tool {
   return {
     name: 'repo_env_overview',
     description:
@@ -72,6 +78,8 @@ export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = pr
       const { checkout, parts: named, filter } = input.parse(raw);
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
+      const missing = await missingFolder(place);
+      if (missing) throw new Refusal(missing);
       const switched = skippedParts(environment[SKIP_VARIABLE]);
       // > The variable keeps a part out of every session. It does not refuse one that is asked for.
       const skip = named ? new Set(parts.filter((part) => !named.includes(part))) : switched.skip;
@@ -79,7 +87,10 @@ export function createOverviewTool(run: Run, environment: NodeJS.ProcessEnv = pr
       const [overview, state] = await Promise.all([
         readOverview({ run, place, signal, skip }),
         named?.includes('state')
-          ? repositoryState({ run, place, signal, here }).catch(() => undefined)
+          ? repositoryState({
+              ...{ run, place, signal, here },
+              onUnexpectedError: (error) => onUnexpectedError(error, 'repo_env_overview'),
+            }).catch(() => undefined)
           : undefined,
       ]);
       if (!overview) throw new Refusal(`${place.directory} is no folder that can be read.`);

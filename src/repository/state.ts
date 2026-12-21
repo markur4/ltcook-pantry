@@ -3,10 +3,9 @@
  * the remote, where else work is going on, the newest open pull requests, and the busy agents.
  */
 import { stat } from 'node:fs/promises';
-import { DeliverFailure } from '../deliver/seam.js';
 import { Checkout } from '../git/checkout.js';
 import { GitHub } from '../git/github.js';
-import { Stop } from '../git/turns.js';
+import { expectedFailure, Stop } from '../git/turns.js';
 import { hostPath, type Place, type Run } from '../place/run.js';
 import { within } from '../place/paths.js';
 import { busyAgents, type SessionFolder, sessionFolders } from './agents.js';
@@ -15,22 +14,10 @@ import { plural } from '../tools/words.js';
 /** Keeps the text short, because every session pays for it. */
 const most = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
 
-/**
- * One part of the state. A part that fails says so in one line, so that the session knows what
- * is missing. A part that has nothing to say returns `[]` and stays silent.
- */
-function named(name: string, part: Promise<string[]>): Promise<string[]> {
-  return part.catch((error) => unreadable(name, error));
-}
-
-/**
- * Only the message of a `DeliverFailure` is written for agents, and the output of Git or GitHub in
- * it has its credentials masked. Any other error can contain credentials, so it is not shown.
- */
-function unreadable(name: string, error: unknown): string[] {
-  if (!(error instanceof DeliverFailure)) return [`${name} could not be read.`];
-  // > Git and GitHub messages can run over several lines, so the text is cut to one line too.
-  return [`${name} could not be read: ${oneLine(error.message).replace(/\.$/, '')}.`];
+/** Why a part could not be read, in one line. A message of Git or GitHub can have several. */
+function unreadable(name: string, reason: string | undefined): string {
+  if (!reason) return `${name} could not be read.`;
+  return `${name} could not be read: ${oneLine(reason).replace(/\.$/, '')}.`;
 }
 
 /**
@@ -45,6 +32,7 @@ export async function repositoryState({
   folders,
   here = 'this session',
   now = new Date(),
+  onUnexpectedError = () => {},
 }: {
   run: Run;
   place: Place;
@@ -56,9 +44,18 @@ export async function repositoryState({
   /** What the checkout at `place` is to the reader, who may have asked about another one. */
   here?: string;
   now?: Date;
+  /** Receives what the state does not show, because it can contain credentials. */
+  onUnexpectedError?: (error: unknown) => void;
 }): Promise<string | undefined> {
   const checkout = await Checkout.open(run, place, signal).catch(() => undefined);
   if (!checkout) return undefined;
+  /** A part that fails says so. One that has nothing to say returns `[]` and stays silent. */
+  const named = (name: string, part: Promise<string[]>) =>
+    part.catch((error: unknown) => {
+      const expected = expectedFailure(error);
+      if (!expected && !signal.aborted) onUnexpectedError(error);
+      return [unreadable(name, expected?.message)];
+    });
   const parts = await Promise.all([
     named('The distance from the remote', distances(checkout)),
     named('The worktrees', worktreeLines(checkout, now, here)),

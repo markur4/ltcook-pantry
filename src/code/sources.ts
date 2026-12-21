@@ -1,6 +1,13 @@
 /** Reads the text files of a repository, and keeps the structure of those that were parsed. */
 import { readGit } from '../git/read.js';
-import { excerpt, inItsTime, type Place, type Run, type RunResult } from '../place/run.js';
+import {
+  excerpt,
+  inItsTime,
+  type Place,
+  type Run,
+  type RunResult,
+  TooMuchOutput,
+} from '../place/run.js';
 import { languageOf, readCode, type Code } from './code.js';
 
 /** A text file, relative to the folder that was read. */
@@ -23,6 +30,14 @@ const unwanted = ['node_modules', '.*'].map((folder) => `:(exclude,glob)**/${fol
 /** With more new files than this, one command reads them together with all others. */
 const MOST_NEW_FILES = 200;
 
+/** So many characters of text are read at once. */
+const MOST_TEXT = 400 * 1024 * 1024;
+
+interface Reading {
+  paths?: readonly string[];
+  loose?: boolean;
+}
+
 /**
  * Reads every text file that Git tracks or does not ignore, with few commands, also through WSL.
  * A folder outside of a repository is read too, when `loose` allows it.
@@ -32,9 +47,26 @@ export async function readSources(
   run: Run,
   place: Place,
   signal: AbortSignal,
-  { paths = [], loose = false }: { paths?: readonly string[]; loose?: boolean } = {},
+  reading: Reading = {},
 ): Promise<Source[] | Problem> {
-  const options = { signal, timeoutSeconds: 60, maxOutput: 400 * 1024 * 1024 };
+  try {
+    return await readAll(run, place, signal, reading);
+  } catch (error) {
+    if (!(error instanceof TooMuchOutput)) throw error;
+    const most = MOST_TEXT / 1024 / 1024;
+    return {
+      problem: `${place.directory} holds more than ${most} MiB of text, which is too much for one call. Search one of its folders with file_inspect.`,
+    };
+  }
+}
+
+async function readAll(
+  run: Run,
+  place: Place,
+  signal: AbortSignal,
+  { paths = [], loose = false }: Reading,
+): Promise<Source[] | Problem> {
+  const options = { signal, timeoutSeconds: 60, maxOutput: MOST_TEXT };
   const read = (where: readonly string[], of = paths) =>
     readGit(
       run,

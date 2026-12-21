@@ -7,7 +7,7 @@ import * as z from 'zod';
 import { locate, type Run } from '../../place/run.js';
 import { Refusal, type Tool } from '../../tools/tool.js';
 import { pageOf, type WebStore } from '../pages.js';
-import { fetchFile, search, type CommandRunner } from './client.js';
+import { fetchFile, resolveTarget, search, type CommandRunner } from './client.js';
 
 /** Turns both tools off with `off`, because searches go to a service that others run. */
 export const PUBLIC_CODE_VARIABLE = 'PANTRY_PUBLIC_CODE_SEARCH';
@@ -89,10 +89,10 @@ export function createPublicCodeTools(
           text = await search(input, signal);
         } catch (error) {
           signal.throwIfAborted();
-          const slow = /HTTP 50[234]/.test(String(error))
-            ? '. Its first answer is often too slow: search once more.'
+          const again = /HTTP 50[234]/.test(String(error))
+            ? '. This often passes: search once more.'
             : '';
-          throw new Refusal(`${failure('grep.app gave no results', error)}${slow}`);
+          throw new Refusal(`${failure('The search on grep.app failed', error)}${again}`);
         }
         if (text === 'No results found.') return `No public code on grep.app holds ${input.query}`;
         return pageOf(store.add('search', input.query, text), 0);
@@ -110,6 +110,11 @@ export function createPublicCodeTools(
 
       async invoke(raw, { workspace, signal }) {
         const input = fetchInput.parse(raw);
+        try {
+          resolveTarget(input);
+        } catch (error) {
+          throw new Refusal(failure('No file can be read with this input', error));
+        }
         const gh: CommandRunner = {
           exec: async (command, args, { timeout }) => {
             const done = await run(locate(workspace), command, args, {
