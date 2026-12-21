@@ -44,6 +44,36 @@ test('fetches first, so that a stale main is named', async () => {
   expect(place.git('tag')).toBe('');
 });
 
+test('leaves the branches of a submodule alone', async () => {
+  const place = kitchen({ remote: true });
+  const { at, git, repo } = place;
+  git('clone', '--quiet', at('remote.git'), at('spices'));
+  const spices = path.join(repo, 'spices');
+  git('clone', '--quiet', at('spices'), spices);
+  /** Records in a checkout which commit of the submodule belongs to it, and pushes that. */
+  const season = (checkout: string) => {
+    const commit = git('-C', at('spices'), 'rev-parse', 'HEAD');
+    const inside = (...args: string[]) => git('-C', checkout, ...args);
+    inside('update-index', '--add', '--cacheinfo', `160000,${commit},spices`);
+    inside('commit', '--quiet', '-m', 'season');
+    inside('push', '--quiet', 'origin', 'main');
+  };
+  writeFileSync(
+    path.join(repo, '.gitmodules'),
+    `[submodule "spices"]\n\tpath = spices\n\turl = ${at('spices')}\n`,
+  );
+  git('add', '.gitmodules');
+  git('config', 'submodule.spices.url', at('spices'));
+  season(repo);
+  git('clone', '--quiet', at('remote.git'), at('elsewhere'));
+  git('-C', at('spices'), 'commit', '--quiet', '--allow-empty', '-m', 'pepper');
+  season(at('elsewhere'));
+  const known = () => git('-C', spices, 'rev-parse', 'origin/main');
+  const before = known();
+  expect((await stateOf(place))[0]).toBe('main is 1 commit behind origin/main.');
+  expect(known()).toBe(before);
+});
+
 test('an agent can ask for the state again, also for another checkout', async () => {
   const place = kitchen({ remote: true });
   const workspace = place.repo;

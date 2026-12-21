@@ -189,7 +189,7 @@ The decisions are grouped by what they are about, and not by their date.
 - **Context:** In LTCook's pilot, Deliver was as correct as plain Git and cost more.
   [Issue 9](https://github.com/markur4/ltcook-pantry/issues/9) therefore asked for ten
   real deliveries, to see which tools earn their place.
-- **Decision:** All five stay. Each one kept a rule that an agent otherwise carries in
+- **Decision:** All five stay. `git_deliver_comment` came later and is the sixth. Each one kept a rule that an agent otherwise carries in
   its instructions, and none stood in the way after two corrections.
 
 | Tool | Calls | The rule it keeps | Decision |
@@ -242,9 +242,8 @@ The decisions are grouped by what they are about, and not by their date.
   in every session, and the final text came close without it.
 - **Alternative:** A separate tool for other pull requests. It would be one more name to
   know, with nearly the same answer.
-- **Open:** Real sessions mix such a lookup with other commands in one script.
-  [Issue 65](https://github.com/markur4/ltcook-pantry/issues/65) stays open until
-  `just tool-choice` has counted sessions with this version.
+- **In real sessions**, agents chose the tool in 27 of 45 cases, after 3 of 40 before
+  ([results](../evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).
 
 #### Read and write pull request comments
 
@@ -665,7 +664,9 @@ The decisions are grouped by what they are about, and not by their date.
   leaves out the session whose process has started it.
 - **Marked as read-only:** The tool changes no file of the checkout. `state` updates the
   remote-tracking branches that it compares, as the hook does at every session start without
-  asking. An approval for each look would keep agents from looking.
+  asking. An approval for each look would keep agents from looking. The description says what the
+  fetch changes, because a harness may skip its question for a tool with this mark. The owner confirmed
+  this on 2026-12-21 ([issue 153](https://github.com/markur4/ltcook-pantry/issues/153)).
 - **Ask first, then fetch:** The hook first asks the remote for the newest commit of each
   branch, which took 0.8 s for a repository of 280 MB. It then fetches only the branches that
   it compares, for at most 5 s. In that repository the fetch of `main` alone took 25 s, so no
@@ -1223,8 +1224,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** Both runs of Opus and all five of Haiku 5.5 started with the tool, before 0 of 1 and 1 of 3. In the one
   file that Opus read with both versions, it needed 6 steps in place of 10 and read half as much
   ([results](../evals/RESULTS.md#file_inspect-as-the-first-look-at-a-long-file-2026-12-16)).
-- **Limits:** Few runs and two files. Opus used the list as a map and read the functions with `sed`. Whether agents choose the
-  tool in real sessions is [to be counted](https://github.com/markur4/ltcook-pantry/issues/65).
+- **Limits:** Few runs and two files. Opus used the list as a map and read the functions with `sed`. In recorded sessions, agents
+  chose the tool for 398 of 418 data and Markdown files, of which 314 are probably from tests of the pantry ([results](../evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).
+  Code is not counted.
 - **Agreed by the owner** on 2026-12-16.
 
 #### Search and read several files with one call of `file_inspect`
@@ -1246,8 +1248,10 @@ The decisions are grouped by what they are about, and not by their date.
   that the agent names.
 - **The name stays.** `file_grep` was considered. It fits the search only, and not opening files, listing functions or
   reading data.
-- **The hint** after a shell command gives the fitting call once in a session. The hook starts only after a search and after `wc`,
-  because the agent waits about 0.1 seconds for it each time.
+- **The hint** after a shell command gives the fitting call once in a session. The hook starts after a search and, since version
+  0.48.0, after every command that reads files: `cat`, `head`, `sed` and `wc`. Before, it saw the first three only through `wsl`, so 5 of
+  47 sessions recorded before the hint existed would have missed it. The agent waits about 0.08 seconds for it each time, which makes 0.4 seconds in
+  an average session ([count](../evals/RESULTS.md#sessions-that-miss-the-hint-after-reading-files-2026-12-21)).
 - **What changed:** `match` in code and folders listed only declarations. With `mode: "structure"` it still does.
 - **Evidence:** Opus 5.5 used the tool in 5 of 5 runs and needed about 4 steps in place of 6. Haiku 5.5 used it in 9 of 14. The
   hint was followed in 1 of 6 runs ([results](../evals/RESULTS.md#file_inspect-for-several-files-2026-12-17)).

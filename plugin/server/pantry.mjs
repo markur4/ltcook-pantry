@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath5 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.47.3",
+  version: "0.48.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -52308,7 +52308,10 @@ async function refresh(checkout, remote, branches) {
   const behind = await outdated();
   if (!behind.length)
     return [];
-  const quietly = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
+  const quietly = [
+    ...["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"],
+    "--no-recurse-submodules"
+  ];
   const wanted = behind.map((branch) => `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
   await checkout.git([...login, "fetch", ...quietly, "--", remote, ...wanted], {
     timeoutSeconds: 5
@@ -52433,7 +52436,7 @@ var input5 = strictObject({
 function createOverviewTool(run, environment = process.env, onUnexpectedError = () => {}) {
   return {
     name: "repo_env_overview",
-    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file, and `state` only fetches the branches that it compares. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
+    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file of the checkout. `state` fetches the branches that it compares, " + "which updates only their remote-tracking branches. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
     inputSchema: { ...toJSONSchema(input5, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {

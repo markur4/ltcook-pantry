@@ -69,7 +69,8 @@ export function createOverviewTool(
       'commits on the remote, worktrees, open pull requests and busy agents. It beats ' +
       'looking yourself: modules are resolved, private recipes are hidden, no secret is shown, ' +
       'and no code of the repository runs. It only lists: start a dev routine with your shell ' +
-      'tool. It changes no file, and `state` only fetches the branches that it compares. For the ' +
+      'tool. It changes no file of the checkout. `state` fetches the branches that it compares, ' +
+      'which updates only their remote-tracking branches. For the ' +
       'state of one branch with its pull request, checks and comments, use git_deliver_status.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
