@@ -121,9 +121,11 @@ export function createImageMontageTool({
   return {
     name: 'image_montage',
     description:
-      'Shows labeled regions of one or more image files as one PNG sheet. Use it in place of ' +
-      'a script that crops, enlarges or places images side by side in order to look at them, ' +
-      'and to read small details of several images at the same scale. `panels` has 1 to ' +
+      'Shows regions of one or more image files, enlarged and side by side, as one PNG image ' +
+      'in the answer. Use it to look closely at small text or fine details, and to compare ' +
+      'the same region in several images: give the region as `box` and a `scale` above 1. ' +
+      'One call replaces a script that crops or enlarges images and a Read of each crop. ' +
+      '`panels` has 1 to ' +
       `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` +
       'as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right ' +
       'and bottom exclusive. The same file may appear in several panels, and is read once. ' +
