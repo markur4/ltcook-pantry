@@ -1437,6 +1437,12 @@ The decisions are grouped by what they are about, and not by their date.
   second call.
 - **Alternative:** Writing the sheet to a file would need a write and a second read, and leaves a
   file in the repository.
+- **Evidence:** Haiku 5.5 read a label 7 pixels high in three revisions as often as without the
+  pantry, at 4 % more cost. That misses the rule of 10 %. The tool stays, because the difference
+  is smaller than the spread between runs and plain Claude Code solves the case with a script too.
+  A description that leads with the occasion, small text or the same region in several images,
+  raised the share of runs that used the tool from 2 of 5 to 4 of 5
+  ([results](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21)).
 
 #### Refuse an answer image above 1,568 pixels and name a size that fits
 

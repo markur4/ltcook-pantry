@@ -2,6 +2,34 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_montage` for a small label in three revisions, 2026-12-21
+
+**With `image_montage`, agents read the changed label in all 5 runs, as all 5 did without the pantry, which cropped the
+region with a script and read the crops. With the final wording of its description, agents called the tool in 4 of 5
+runs, and the runs cost 4 % more and took 15 % longer. That misses the rule for keeping a component. The tool was kept
+anyway, because it matched the score, the difference is smaller than the spread between runs, and the cheapest run of
+the case used it: 0.66 ct in 15 seconds and 8 turns. Plain Claude Code solves this case too.**
+
+| Arm | Runs | Labels read | Called `image_montage` | Turns | Seconds | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Without the pantry, first run | 5 | 5 of 5 | – | 14.8 | 25.8 | 0.91 ct |
+| Version 0.47.0, first wording | 5 | 5 of 5 | 2 of 5 | 13.6 | 28.4 | 0.98 ct |
+| Without the pantry, second run | 5 | 5 of 5 | – | 14.8 | 24.6 | 0.89 ct |
+| Version 0.47.0, final wording | 5 | 5 of 5 | 4 of 5 | 14.2 | 28.2 | 0.92 ct |
+
+- **The task** was the case `image-montage`: three PNG maps of 3200 × 2000 pixels. In one revision, the digit of a
+  label 7 pixels high changed. The agent writes what the label reads in each revision and names the one that differs.
+- **Two wordings:** The first description said to use the tool in place of a script that crops or enlarges images.
+  Agents called it in 2 of 5 runs, and those two were the cheapest of that run (0.77 and 0.75 ct, 20 seconds). The
+  other three cropped with Bash and read the crops. The final wording leads with the occasion: to look closely at small
+  text or fine details, or at the same region in several images. It names `box` and a `scale` above 1. The costliest
+  runs with the tool also called `image_diff` up to 8 times to confirm which revision differs.
+- **Limits:** One model (Haiku 5.5), one case, five runs per arm and wording. With the tool, a run cost between 0.66 and
+  1.10 ct, a wider spread than the difference between the arms. The images are plain 8-bit RGB PNG files. Claude Code
+  loads the pantry's tools on demand, so every run that used an image tool spent one call on ToolSearch.
+- **Cost:** 30 runs for $0.27, at list prices. The first 10 could not be scored, because a grader used a pattern that
+  JavaScript refuses.
+
 ## `image_diff` for stray changes, 2026-12-21
 
 **With `image_diff`, agents found the 17 stray pixels and their box in all 5 runs, as all 5 did without the pantry. The
