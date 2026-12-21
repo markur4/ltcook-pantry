@@ -40,11 +40,11 @@ check-codex:
 
 # Compare Claude Code with and without the pantry on every case. This uses your Claude plan.
 eval model="claude-haiku-5-5" runs="5" ceiling="1":
-    evals/run.sh '*' {{model}} {{runs}} {{ceiling}}
+    bash evals/run.sh '*' {{model}} {{runs}} {{ceiling}}
 
 # Run the cases whose name matches a pattern, for example 'dev-routine-hidden-*'
 eval-case pattern model="claude-haiku-5-5" runs="3" ceiling="0.25":
-    evals/run.sh '{{pattern}}' {{model}} {{runs}} {{ceiling}}
+    bash evals/run.sh '{{pattern}}' {{model}} {{runs}} {{ceiling}}
 
 # Count how often agents chose the pantry's tools, from Claude Code's session logs. This calls no model.
 [positional-arguments]
