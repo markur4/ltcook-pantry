@@ -55,6 +55,7 @@ files and the web in small portions.
 | 🌐 [`web_search`, `web_fetch`, `web_content`, `web_verify`](docs/How-To-User-Guides.md#search-and-read-the-web): search through your own SearXNG, read pages as Markdown, with a browser where they need JavaScript, and check quotes | Ready, LTCook's code since 0.25.0, compared only through the research subagent |
 | 🐙 [`web_code_search`, `web_code_fetch`](docs/How-To-User-Guides.md#find-public-code): find code in public repositories and read files from GitHub | Ready, LTCook's tools, not compared |
 | 🔭 [`web-lookup`, `web-explore`](docs/How-To-User-Guides.md#search-and-read-the-web): skills for checking one source and for comparing several | Ready, LTCook's skills, not compared |
+| 🖼️ [`image_diff`](docs/References.md#image_diff-in-detail): compare two images pixel for pixel and report where the changes lie. The image tools need [uv](https://docs.astral.sh/uv/) | Ready, not compared with plain Claude Code |
 | 🔎 [`web-researcher`](docs/How-To-User-Guides.md#research-a-question-with-checked-quotes): a Claude Code subagent that answers with quotes found in the pages | Ready, [as correct as Claude Code's subagent with `WebFetch` in 9 questions, one run each, for less than half the cost](evals/RESULTS.md#web-research-subagent-2026-12-15) |
 
 <br>
@@ -89,7 +90,7 @@ files and the web in small portions.
 The tools need Node.js 22.19 or newer and Git 2.38 or newer. Pull requests need the
 [GitHub CLI](https://cli.github.com), and recipes need [`just`](https://just.systems).
 The web tools need podman or Docker, or the address of your own SearXNG instance. For a
-repository in WSL, install them inside WSL. The
+repository in WSL, install them inside WSL. The image tools need [uv](https://docs.astral.sh/uv/). The
 [full table](docs/References.md#requirements) says what happens when one is missing.
 
 ## Claude Code

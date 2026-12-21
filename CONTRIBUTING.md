@@ -45,6 +45,9 @@ bun run check
 bun test
 ```
 
+The Python checks that `just check` runs need [uv](https://docs.astral.sh/uv/) as well. The first
+run creates `.venv` from `uv.lock`.
+
 Commit the files that `bun run build` writes together with the source change. After
 changing anything under `plugin/` or `.claude-plugin/`, also
 [check the packaging](docs/Development.md#check-the-packaging).

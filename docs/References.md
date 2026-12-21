@@ -51,6 +51,7 @@ work. Update this page in the same change that closes an issue.
 | Worktree hook command | Pantry, for Claude Code settings | Ready | Gives Claude Code's own worktrees the rules of the two tools, when the user's settings name it. | Not compared. It is a second way to reach the two tools above. The plugin registers no hook, because a hook replaces Claude Code's way for everybody. |
 | `file_inspect` | Both. The pantry's is LTCook's `ltcook_explore_file`, adapted | Ready, [to be counted](https://github.com/markur4/ltcook-pantry/issues/65) | Opens any file, also several at once, and shows what changed in Git. [All it does](#file_inspect-in-detail). | Mostly measured with Haiku 5.5, which began with it and needed fewer steps. Opus 5.5 saved little. [All results](#file_inspect-in-detail). |
 | `code_trace` | Pantry, after the rules and tests of LTCook's `ltcook_repo_locate`, which held Locate and Trace, and of `ltcook_repo_search` | Ready | Shows where a name is defined and used, and how functions are connected. [All it does](#code_trace-in-detail). | Opus 5.5 and Haiku 5.5 needed fewer turns with it. No gain when the name was unknown, and little for renames. [All results](#code_trace-in-detail). |
+| `image_diff` | Pantry. Pixels are compared in a Python worker with Pillow and NumPy | Ready | Compares two images pixel for pixel, inside and outside an allowed box or mask, and answers with a text report. [All it does](#image_diff-in-detail). | Not measured in this change. It replaces a script that an agent would write with PIL or NumPy each time, and it needs uv. |
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Both, LTCook's code since 0.25.0: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content`. `web_verify` is the pantry's | Ready | Search through SearXNG and read pages as Markdown, with Lightpanda where they need a browser. The server runs both in containers when no address is set. Read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
 | `web_code_search`, `web_code_fetch` | Both, LTCook's `codesearch` and `codefetch` | Ready | Find code in public repositories through grep.app, and read a file from GitHub. | Not compared. LTCook offered them by default ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). |
 | `web-lookup`, `web-explore` skills | Both, LTCook's `ltcook-lookup` and `ltcook-explore` | Ready | Say how to check one known source, and how to compare several when the question is open. | Not compared. |
@@ -110,6 +111,70 @@ When it beats the built-in way:
 - **Tests of callers, since 0.42.0:** Asked which tests run a function, Haiku 5.5 needed 21 % fewer turns with it, and its lists
   were slightly less accurate ([results](../evals/RESULTS.md#tests-that-run-a-function-2026-12-17)).
 
+### `image_diff` in detail
+
+What it does:
+
+- **Two images:** It compares `before` and `after` pixel for pixel, in the richer of their two modes. A pixel counts as changed when
+  any channel differs, alpha included.
+- **Regions:** It counts the changes inside an allowed box or an allowed mask, and the changes outside it, with their bounds.
+- **A report:** It answers with text that gives the sizes, the counts, the positions and the error figures. The answer below shows one.
+
+When it beats the built-in way: It has not been measured in this change. It replaces a script that an agent would write with PIL or
+NumPy each time.
+
+Requirement: `uv` on `PATH`, in `~/.local/bin` or `~/.cargo/bin`, or outside Windows in `/opt/homebrew/bin` or `/usr/local/bin`. A uv
+installed during a session counts from the next session.
+
+Inputs, where `*` marks a required one:
+
+- **`before`\*:** Path of the image before the edit.
+- **`after`\*:** Path of the image after the edit. It has the same size as `before`.
+- **`allowedBox`:** `[left, top, right, bottom]` in pixels, where right and bottom are exclusive. Not together with `allowedMask`.
+- **`allowedMask`:** Path of a grayscale image of the same size, with 255 where changes are allowed and 0 elsewhere. Not together with
+  `allowedBox`.
+- **`threshold`:** From 0 to 255, default 0. Counts the pixels whose largest channel change is above it.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`. Relative paths then belong to it.
+
+Answer, for a pair of images with one changed area:
+
+```text
+800 × 200 pixels, compared in RGB.
+Changed: 4,048 pixels, within [70, 36, 608, 105] (left, top, right, bottom; right and bottom are exclusive).
+Largest change: 205 of 255 in one channel, at x=112, y=36.
+Inside the allowed box [40, 30, 200, 110]: 4,031 pixels changed. Outside it: 17 pixels changed, within [603, 41, 608, 46].
+Above the threshold 0 (a channel differs by more than that): 4,048 pixels.
+MAE 3.162, RMSE 22.92, PSNR 20.93 dB.
+```
+
+Identical images give one line: `The images are identical: 4 × 3 pixels, RGB.` A note follows the answer for an image in another mode
+than the comparison, for an image turned upright by its EXIF orientation, and for an animation of which only the first frame was used.
+
+Formats and modes:
+
+- **Formats:** PNG, JPEG, WebP, GIF, BMP and TIFF with 8 bits per channel. Another format is refused with its name.
+- **Modes:** Modes 1, P, LA, PA, CMYK and YCbCr become L, RGB or RGBA. Two images in different modes are compared in the richer one.
+- **Refused:** 16-bit and floating-point images.
+
+Limits:
+
+- **Bytes:** 64 MiB per file and 200 MiB per call.
+- **Pixels:** 64 million pixels per image.
+- **Time:** 60 seconds per call.
+- **Calls:** At most two image calls at once. Others wait for their turn.
+- **Memory:** On Linux, the worker's address space is limited to 6 GB or half of the memory, whichever is smaller.
+
+Python environment:
+
+- **Folder:** `<data>/python/<hash>/`. `<data>` is `CLAUDE_PLUGIN_DATA`, which Claude Code sets, and otherwise `~/.cache/ltcook-pantry`.
+  `<hash>` is the first 16 hex digits of the SHA-256 of `uv.lock`.
+- **Finished:** The file `ready` marks a finished installation. The two newest environments stay, and older ones are removed.
+- **Install:** The first call runs `uv sync --frozen --no-build --no-dev --no-install-project --compile-bytecode --link-mode copy --no-progress`
+  in `plugin/python`. It has 5 minutes. It needs the network the first time, for PyPI, and for a Python download when no Python 3.12 or
+  newer is installed. uv gets the server's variables, so proxies and mirrors work.
+- **Fresh install:** Remove the folder to force a fresh install.
+- **Variable:** `CLAUDE_PLUGIN_DATA`, as above.
+
 ## Planned
 
 Each of these is built only when a measurement or a comparison speaks for it. The
@@ -159,6 +224,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
+| [uv](https://docs.astral.sh/uv/) | `image_diff`, which installs its Python packages on the first call. Its [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the server leaves the web tools out. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
@@ -219,6 +285,7 @@ defaults to `main`.
 | `web_verify` | `quotes`\*, one to ten, each with the `id` of its page and the `quote` | No |
 | `web_code_search` | `query`\*, `regex`, `caseSensitive`, `wholeWords`, `repo`, `path`, `lang` | No. The query goes to grep.app. |
 | `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
+| `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `checkout`. [Details](#image_diff-in-detail) | No |
 
 A call that did not do what it was asked carries MCP's `isError`, so a harness can count it as failed. That holds for every
 refusal, and for every `status` below other than `success`. An answer that nothing was found is no error, and neither is one about
@@ -252,6 +319,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | `PANTRY_WEB_ALLOW_RANGES` | Private address ranges that `web_fetch` may read, separated by commas, such as `127.0.0.0/8`. | None |
 | `PANTRY_PUBLIC_CODE_SEARCH` | `off` removes `web_code_search` and `web_code_fetch`. | On |
 | `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
+| `CLAUDE_PLUGIN_DATA` | Folder for the Python environment of the image tools, as [described](#image_diff-in-detail). Claude Code sets it. | `~/.cache/ltcook-pantry` |
 
 ## Commands of the server
 
@@ -308,6 +376,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
+| `image_diff` | 64 MiB per file, 200 MiB per call, 64 million pixels per image, 60 seconds per call, two calls at once, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. [Details](#image_diff-in-detail) |
 
 <br>
 
