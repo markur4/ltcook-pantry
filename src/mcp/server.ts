@@ -8,7 +8,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
-import { UNEXPECTED } from '../deliver/seam.js';
+import { UNEXPECTED } from '../tools/outcome.js';
 import { ImageAnswer, Refusal, type Tool } from '../tools/tool.js';
 
 /**

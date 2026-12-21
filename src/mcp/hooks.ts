@@ -2,6 +2,7 @@
 import { searchHint } from '../code-trace/hint.js';
 import { readHint } from '../files/hint.js';
 import { createRun, excerpt } from '../place/run.js';
+import { readEvent } from '../tools/once.js';
 
 export const workspace = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 
@@ -11,8 +12,21 @@ export const logError = (error: unknown, where: string) => {
   console.error(`${where}: ${excerpt({ stdout: '', stderr: text })}`);
 };
 
+/**
+ * Seconds that a hook may take. The programs that it starts get `work`, and the hook itself ends after
+ * `whole`. Both must stay below its `timeout` in `plugin/hooks/hooks.json`, where Claude Code kills it
+ * and nothing reaches the log.
+ */
+export const HOOK_SECONDS = {
+  /** `state` ends the wait for the network, so that the overview is printed also without the state. */
+  'session-start': { work: 10.5, state: 11, whole: 13 },
+  // > A slow disk must not hold up the agent for long.
+  'search-hint': { work: 3.5, whole: 4 },
+};
+
 /** Ends a hook that takes too long, as if it had nothing to say. */
-export function endAfter(seconds: number, hook: string): void {
+export function endInTime(hook: keyof typeof HOOK_SECONDS): void {
+  const seconds = HOOK_SECONDS[hook].whole;
   setTimeout(() => {
     logError(`It did not finish within ${seconds} seconds.`, hook);
     process.exit(0);
@@ -29,13 +43,12 @@ export async function hookInput(): Promise<string> {
 
 /** Tells an agent that searches for several names about `code_trace`, or about `file_inspect`. */
 export async function printSearchHint(): Promise<void> {
-  endAfter(4, 'search-hint'); // < A slow disk must not hold up the agent for long.
+  endInTime('search-hint');
   try {
-    const input = await hookInput();
-    const signal = AbortSignal.timeout(3_500);
+    const sent = readEvent(await hookInput());
+    const signal = AbortSignal.timeout(HOOK_SECONDS['search-hint'].work * 1000);
     const additionalContext =
-      (await searchHint(createRun(), input, { signal, workspace })) ??
-      readHint(input, { workspace });
+      (await searchHint(createRun(), sent, { signal, workspace })) ?? readHint(sent, { workspace });
     if (additionalContext)
       console.log(
         JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }),

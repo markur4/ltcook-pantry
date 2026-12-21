@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { Queue, SMALL_INPUT_BYTES } from '../src/files/queue.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { answering } from './answering.js';
 
@@ -235,7 +236,41 @@ test('YAML keeps number keys as written and names the tags that it leaves out', 
   });
 });
 
-test('several large files are read one after the other, and each gets its answer', async () => {
+test('large files are read one after the other, and small ones do not wait for them', async () => {
+  const queue = new Queue();
+  const { signal } = new AbortController();
+  const order: string[] = [];
+  const read = (name: string, size: number) =>
+    queue.inTurn(
+      size,
+      async () => {
+        order.push(`${name} starts`);
+        await Bun.sleep(5);
+        order.push(`${name} ends`);
+      },
+      signal,
+    );
+  const large = SMALL_INPUT_BYTES + 1;
+  await Promise.all([read('soup', large), read('stew', large), read('salt', 1)]);
+  expect(order.filter((each) => !each.startsWith('salt'))).toEqual([
+    ...['soup starts', 'soup ends', 'stew starts', 'stew ends'],
+  ]);
+  expect(order.indexOf('salt starts')).toBeLessThan(order.indexOf('soup ends'));
+});
+
+test('a call beyond the most at once waits until another one ends', async () => {
+  const queue = new Queue(2);
+  const { signal } = new AbortController();
+  await Promise.all([queue.whenFree(signal), queue.whenFree(signal)]);
+  let isFree = false;
+  const third = queue.whenFree(signal).then(() => (isFree = true));
+  await Bun.sleep(5);
+  expect(isFree).toBe(false);
+  queue.release();
+  expect(await third).toBe(true);
+});
+
+test('several large files at once each get their answer', async () => {
   const workspace = place();
   const names = ['a.json', 'b.json', 'c.json'];
   for (const name of names)

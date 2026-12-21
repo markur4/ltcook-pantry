@@ -583,10 +583,10 @@ test('a command over several files gets one line with the call that does the sam
   write('record.jsonl', '{"tools":[{"name":"mcp__pantry__file_inspect"}]}\n');
   const after = (command: string, session_id: string) =>
     readHint(
-      JSON.stringify({
+      {
         ...{ cwd: repo, session_id, transcript_path: `${repo}/record.jsonl` },
         ...{ tool_name: 'Bash', tool_input: { command } },
-      }),
+      },
       { marks: repo },
     );
   const command = `cd src && grep -nE "salt\\|pepper" a.py; cd .. && sed -n '1,5p' justfile | head -20; cat docs/b.md 2>/dev/null`;
@@ -617,9 +617,7 @@ test('a command over several files gets one line with the call that does the sam
   // > The tool reads paths from the folder of the project, and the command ran in another one.
   const below = { cwd: `${repo}/src`, session_id: 'seven', tool_name: 'Bash' };
   const input = { ...below, tool_input: { command: 'grep -n salt a.py' } };
-  expect(readHint(JSON.stringify(input), { marks: repo, workspace: repo })).toContain(
-    '{"file":["src/a.py?salt"]}',
-  );
+  expect(readHint(input, { marks: repo, workspace: repo })).toContain('{"file":["src/a.py?salt"]}');
   write('record.jsonl', '{"type":"tool_use","id":"t1","name":"mcp__pantry__file_inspect"}\n');
   expect(after(command, 'three')).toBeUndefined();
 });

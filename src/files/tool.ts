@@ -3,7 +3,7 @@ import * as z from 'zod';
 import { missingFolder } from '../place/paths.js';
 import { createRun, locate, type Run } from '../place/run.js';
 import { BinaryFiles } from './binary-files.js';
-import { FolderReader } from './code.js';
+import { FolderReader } from './folder.js';
 import { Explorer } from './explorer.js';
 import { withChanges } from './git-view.js';
 import { input, MOST_PARTS, withFile, withRest } from './input.js';
@@ -11,7 +11,7 @@ import { entriesOf, placeOf, type Call } from './parts.js';
 import { packagedProgram } from './program.js';
 import { Queue } from './queue.js';
 import { GitReader } from './revision.js';
-import { answer, exploreAll } from './several-files.js';
+import { readOrAnswer } from './several-files.js';
 import { Refusal, reasonOf, type Tool } from '../tools/tool.js';
 import { OPENED, TextFiles, WHOLE } from './text-files.js';
 
@@ -104,10 +104,10 @@ export function createFileInspectTool({
               { ...request, question, checkout },
               call,
             );
-          if (question !== undefined) return answer(explorer, entries, question, request, call);
-          return entries.length === 1 && problems.length === 0
+          // > One file alone can answer with data, and it takes all inputs.
+          return question === undefined && entries.length === 1 && problems.length === 0
             ? explorer.explore(withRest(entries[0]!, request), call)
-            : exploreAll(explorer, entries, request, call);
+            : readOrAnswer(explorer, entries, question, request, call);
         };
         if (problems.length === 0) return await known();
         if (found.every((each) => Array.isArray(each) && each.length === 0))

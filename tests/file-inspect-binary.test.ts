@@ -502,7 +502,7 @@ test('a file that is packed twice, or unpacks to itself, ends with an answer', a
   expect(await ask('twice.gz')).toContain('packed twice with gzip');
 });
 
-test('a table answers a question with what it holds, and many calls at once wait', async () => {
+test('a table answers a question with what it holds, also when many calls come at once', async () => {
   const question = 'which dish costs most';
   expect(await ask('orders.xlsx', { question })).toContain('Sheet "Open orders": 3 rows');
   const answers = await Promise.all(Array.from({ length: 9 }, () => ask('orders.xlsx:Notes')));

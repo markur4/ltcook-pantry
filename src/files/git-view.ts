@@ -5,7 +5,7 @@ import { CHANGES_TOKENS, given, LEAST_TOKENS, type Entry, type Input } from './i
 import { estimateCharacters } from './inspect/token-estimation.js';
 import type { Call } from './parts.js';
 import type { Comparison } from './revision.js';
-import { answer, exploreAll } from './several-files.js';
+import { readOrAnswer } from './several-files.js';
 import { Refusal, reasonOf } from '../tools/tool.js';
 
 /** What changed in Git first, and then the files that were named beside it. */
@@ -41,10 +41,7 @@ export async function withChanges(
     const used = answers.join('').length / estimateCharacters(1);
     const left = maxOutputTokens && Math.max(LEAST_TOKENS, Math.floor(maxOutputTokens - used));
     const rest = { ...request, ...(left ? { maxOutputTokens: left } : {}) };
-    const beside =
-      question === undefined
-        ? exploreAll(explorer, entries, rest, call)
-        : answer(explorer, entries, question, rest, call);
+    const beside = readOrAnswer(explorer, entries, question, rest, call);
     answers.push(await beside.catch(reason));
     if (refused > comparisons.length) throw new Refusal(answers.join('\n\n'));
     return answers.join('\n\n');

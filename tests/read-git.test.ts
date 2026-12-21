@@ -7,16 +7,16 @@ import { createFileInspectTool } from '../src/files/tool.js';
 import { createDeliverEngine } from '../src/deliver/engine.js';
 import { createTurns } from '../src/git/turns.js';
 import { createOverviewTool } from '../src/overview/tool.js';
-import type { Run, RunResult } from '../src/place/run.js';
+import type { Run } from '../src/place/run.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 import { createWorktreeTools } from '../src/worktree/tools.js';
-import { cleanKitchens, kitchen } from './kitchen.js';
+import { cleanKitchens, kitchen, tooLate } from './kitchen.js';
 import { answering } from './answering.js';
 
 afterEach(cleanKitchens);
 
 const { signal } = new AbortController();
-const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
+const late = tooLate();
 
 test('a look at a repository starts no program that its settings name', async () => {
   const { run, repo, at, git, write, script, deliver } = kitchen();

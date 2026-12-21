@@ -335,8 +335,10 @@ The decisions are grouped by what they are about, and not by their date.
 
 - **Context:** Four folders took their Git code from `src/deliver/`
   ([issue 121](https://github.com/markur4/ltcook-pantry/issues/121)).
-- **Decision:** `src/git/` holds what every tool needs, and `src/deliver/` keeps the contract, the engine and the comments. `src/git/` takes
-  the types of results from the contract in `src/deliver/seam.ts`, because other programs import them from there.
+- **Decision:** `src/git/` holds what every tool needs, and `src/deliver/` keeps the contract, the engine and the comments. `src/git/` imports
+  nothing from `src/deliver/`. The types of results and failures lie in `src/tools/outcome.ts`
+  ([issue 156](https://github.com/markur4/ltcook-pantry/issues/156)). `src/deliver/seam.ts` exports them too, because other programs import
+  them from there.
 - **A late answer is no answer:** A lookup that runs out of time throws and is never "not found"
   ([issue 129](https://github.com/markur4/ltcook-pantry/issues/129)). Whoever looks after a change has to say that something may be left.
 

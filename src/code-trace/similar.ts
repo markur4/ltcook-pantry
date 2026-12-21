@@ -32,7 +32,7 @@ export interface Similar {
   how: string;
 }
 
-/** Tests, examples, evals and benchmarks. */
+/** Whether a file only tries something out: a test, an example, an eval or a benchmark. */
 export const isTrial = (file: string, text?: string) => isTest(file, text) || isExample(file, text);
 
 interface Where {
@@ -80,12 +80,12 @@ export class SimilarPlaces {
       { pieces: 'pieces' in byMeaning ? byMeaning.pieces.filter(holds) : [], weight: MEANING },
     ]);
     const texts = new Map(sources.map(({ file, text }) => [file, text]));
-    const isAside = ({ file }: Piece) => isTrial(file, texts.get(file));
+    const triesOut = ({ file }: Piece) => isTrial(file, texts.get(file));
     const written = all.filter(({ file }) => !isDocument(file));
     return {
-      code: written.filter((piece) => !isAside(piece)),
+      code: written.filter((piece) => !triesOut(piece)),
       documents: all.filter(({ file }) => isDocument(file)),
-      tests: written.filter(isAside),
+      tests: written.filter(triesOut),
       how: howFound(byMeaning),
     };
   }

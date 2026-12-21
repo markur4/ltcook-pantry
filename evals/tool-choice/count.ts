@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { isCompound } from '../../src/code-trace/hint.js';
+import { isCompound } from '../../src/code/names.js';
 import { whatRan } from '../../src/tools/ran.js';
 
 // ===============================================================

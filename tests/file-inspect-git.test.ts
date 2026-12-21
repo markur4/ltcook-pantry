@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createFileInspectTool } from '../src/files/tool.js';
-import { cleanKitchens, kitchen, withGit } from './kitchen.js';
+import { cleanKitchens, kitchen, tooLate, withGit } from './kitchen.js';
 import { Refusal } from '../src/tools/tool.js';
 import { answering } from './answering.js';
 
@@ -305,7 +305,7 @@ test('only branches without a common commit are said to have none', async () => 
     answering(
       createFileInspectTool({ run: withGit(run, command, reply), node: Bun.which('node')! }),
     ).invoke({ file: 'main...pie' }, { workspace: repo, signal: new AbortController().signal });
-  const late = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
+  const late = tooLate();
   expect(await answer('merge-base', () => Promise.resolve(late))).toBe(
     'Git did not finish within 30 seconds.',
   );
@@ -520,9 +520,8 @@ test('a call is refused only when nothing of it could be read', async () => {
 test('a folder that Git cannot read is refused', async () => {
   const { repo, run, write } = kitchen();
   write('oven.ts', 'export const heat = 180;\n');
-  const late = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 60 };
   const tool = createFileInspectTool({
-    run: withGit(run, 'grep', () => Promise.resolve(late)),
+    run: withGit(run, 'grep', () => Promise.resolve(tooLate(60))),
     node: Bun.which('node')!,
   });
   for (const more of [{}, { match: 'heat' }, { question: 'how hot is the oven' }]) {

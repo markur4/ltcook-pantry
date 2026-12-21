@@ -3,13 +3,12 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import path from 'node:path';
 import { createOverviewTool } from '../src/overview/tool.js';
 import { repositoryState } from '../src/repository/state.js';
-import type { RunResult } from '../src/place/run.js';
-import { cleanKitchens, kitchen, withGit } from './kitchen.js';
+import { cleanKitchens, kitchen, tooLate, withGit } from './kitchen.js';
 
 afterAll(cleanKitchens);
 
 const hour = 3_600_000;
-const late: RunResult = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
+const late = tooLate();
 
 /** The state of a kitchen three hours from now, without its first line. No agents by default. */
 async function stateOf(
@@ -120,9 +119,7 @@ test('says that a checkout is outdated, also when the new commits cannot be fetc
   pushElsewhere(place);
   const run: typeof place.run = Object.assign(
     (...[at, command, args, options]: Parameters<typeof place.run>) =>
-      args.includes('fetch')
-        ? Promise.resolve({ code: 124, stdout: '', stderr: '', timedOut: true })
-        : place.run(at, command, args, options),
+      args.includes('fetch') ? Promise.resolve(late) : place.run(at, command, args, options),
     { commandLine: place.run.commandLine },
   );
   const advice =

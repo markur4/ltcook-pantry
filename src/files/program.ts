@@ -31,7 +31,7 @@ export function packagedProgram(name: string): string | undefined {
     .find((file) => existsSync(file));
 }
 
-export interface ProgramLimits {
+interface ProgramLimits {
   megabytes: number;
   seconds: number;
   /** Bytes that the answer may have. */
@@ -39,7 +39,7 @@ export interface ProgramLimits {
 }
 
 /** What a started command may use, and where it runs. */
-export interface CommandLimits {
+interface CommandLimits {
   seconds: number;
   /** Bytes that the answer may have. */
   output: number;

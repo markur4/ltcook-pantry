@@ -227,6 +227,7 @@ src/
 │   └── diff.py              Measures changes and optionally renders a heatmap
 ├── tools/
 │   ├── tool.ts              Harness-neutral shape of a tool
+│   ├── outcome.ts           How a call that changes something ends, and its failures
 │   ├── words.ts             Words that several tools write in the same way
 │   ├── ran.ts               Reads which commands a line of shell runs, and in which folder
 │   └── once.ts              What the hooks share that add one line once in a session
@@ -237,16 +238,28 @@ src/
 │   └── wsl-helper.ts        The program that stays inside WSL, and how Windows talks to it
 ├── git/
 │   ├── read.ts              Asks Git without starting a program that its settings name
-│   ├── checkout.ts          One checkout: local facts, commits and other commands
+│   ├── checkout.ts          One checkout: local facts and commands
+│   ├── commit.ts            Makes and signs a commit, and says when it goes without a signature
+│   ├── reason.ts            Why a Git command failed, in words for the agent
 │   ├── turns.ts             Runs changes one after another, and ends one with a result
 │   ├── remote.ts            The way to the remote, and why it does not answer
 │   └── github.ts            Pull requests through the GitHub CLI
 ├── deliver/
 │   ├── seam.ts              Contract for the Deliver tools
-│   ├── engine.ts            The six actions
+│   ├── engine.ts            The six actions with their inputs, each carried out by a file below
+│   ├── status.ts            Shows the branch and its pull request, with checks and comments
+│   ├── commit.ts            Commits only the named files
+│   ├── push.ts              Pushes the branch, and confirms that it arrived
+│   ├── pull-request.ts      Opens or updates a pull request, and comments on it
+│   ├── merge.ts             Merges the verified commit, through GitHub or here
+│   ├── clean-up.ts          Removes the merged branch
+│   ├── shared.ts            What several of these files need
 │   └── comments.ts          Reads comments and reviews, and finds the pantry's own
 ├── worktree/
 │   ├── tools.ts             The `git_worktree_create` and `git_worktree_remove` tools
+│   ├── create.ts            Creates a branch in its own worktree
+│   ├── remove.ts            Removes a worktree, unless work would be lost
+│   ├── folders.ts           Where worktrees lie, and their folders without links
 │   └── hook.ts              The command for Claude Code's two worktree hooks
 ├── repository/
 │   ├── state.ts             Writes the repository state for the session-start hook
@@ -271,11 +284,16 @@ src/
 │   ├── binary-files.ts      Binary files, and what they became for the next question
 │   ├── several-files.ts     Several files in one answer, and the answer to a question
 │   ├── git-view.ts          What changed in Git, beside other files
-│   ├── code.ts              Its answers about source files and folders
+│   ├── code.ts              Its answers about one source file or document
+│   ├── folder.ts            Its answers about a folder
 │   ├── search.ts            Its search and its answers to a question
 │   ├── source.ts            A file as the tool reads it, from the disk, a commit or an archive
 │   ├── revision.ts          Finds what a name means to Git, and reads files of a commit
-│   ├── changes.ts           Writes what changed between two states, with the function around it
+│   ├── changes.ts           Writes what changed between two states, from the parts below
+│   ├── changed-files.ts     What Git says about each changed file, and its changed lines
+│   ├── changed-file.ts      The lines of one file with the function around them, and its room
+│   ├── change-lists.ts      The list of files, and what is not shown and why
+│   ├── commits.ts           The commits with their texts
 │   ├── hint.ts              The line after a shell command over files
 │   ├── program.ts           Starts the two programs that read files, with their limits
 │   ├── binary/              Readers for binary files, one for each format, and their entry point `worker.ts`
@@ -284,6 +302,7 @@ src/
 │   ├── sources.ts           Reads the source files of a folder, and keeps the parsed ones while unchanged
 │   ├── keywords.ts          Ranks by shared words
 │   ├── pieces.ts            Splits files into functions and sections, to rank them
+│   ├── names.ts             Tells names of code from ordinary words
 │   ├── code.ts              What a source file declares, uses and imports, and its language
 │   ├── script.ts            Reads JavaScript and TypeScript with Babel's parser
 │   ├── python.ts            Reads Python with Lezer's parser
@@ -292,13 +311,22 @@ src/
 ├── code-trace/
 │   ├── tool.ts              The `code_trace` tool
 │   ├── trace.ts             Answers one call from the parts below
+│   ├── filter.ts            Chooses places by paths and lines
 │   ├── places.ts            Sorts the places of a name, and finds callers
 │   ├── resolve.ts           Follows an import or a variable to what it means
 │   ├── packages.ts          Finds packages of the same repository, and the aliases of paths
 │   ├── spelling.ts          The other spellings of a name, and the longer names with it
 │   ├── kinds.ts             Tells a symbol from prose, a path and a link
 │   ├── test-routes.ts       Finds the tests that reach a name through its callers
-│   ├── answer.ts            Writes the answer within a number of characters
+│   ├── answer.ts            Writes the answer about a name within a number of characters
+│   ├── definitions.ts       Its declarations and their code
+│   ├── place-lists.ts       Its callers and uses, by file, in full or in short
+│   ├── test-lists.ts        The tests that reach it only through its callers
+│   ├── text-lists.ts        Its places outside of code
+│   ├── spelling-lists.ts    Its other spellings, and the longer names
+│   ├── steps.ts             Callers of callers, or calls of calls
+│   ├── way.ts               The calls that lead from one name to another
+│   ├── file-answer.ts       Writes the answer about a file: what imports it, and what it imports
 │   ├── choice.ts            Writes the short choice for a question without a name
 │   ├── whole.ts             Writes the whole code of chosen names, and what is around them
 │   ├── hint.ts              Writes the hint after a search
@@ -318,7 +346,7 @@ src/
 └── mcp/
     ├── main.ts              Starts the server, or answers a hook
     ├── search-hint.ts       The small program that answers the hook after a search or a read
-    ├── hooks.ts             What both share: the hint, the input of a hook and the log
+    ├── hooks.ts             What both share: the hint, the input of a hook, its time limits and the log
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
 .github/                     The checks that GitHub runs, and the form for new issues

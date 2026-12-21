@@ -193,9 +193,9 @@ class Whole {
         if (block) holders.set(keyOf({ file, block }), { name, declared: false, file, block });
       });
     }
-    const aside = ({ file }: Part) => Number(isTrial(file, this.places.textOf(file)));
+    const trialsLast = ({ file }: Part) => Number(isTrial(file, this.places.textOf(file)));
     return [...holders.values()].sort(
-      (a, b) => aside(a) - aside(b) || this.fitOf(b) - this.fitOf(a),
+      (a, b) => trialsLast(a) - trialsLast(b) || this.fitOf(b) - this.fitOf(a),
     );
   }
 
@@ -437,7 +437,7 @@ class Whole {
     const [oneStep, twoSteps] = [named(first), named(best.flatMap(near))];
     const ownFiles = new Set(parts.map(({ file }) => file));
     const nearFiles = new Set(first.map(({ file }) => file));
-    const asksTests = /\b(?:tests?|fixtures?|evals?|benchmarks?)\b/i.test(this.words);
+    const isAboutTrials = /\b(?:tests?|fixtures?|evals?|benchmarks?)\b/i.test(this.words);
     const closeness = ({ file, name }: Piece) => {
       const key = `${file}\0${name}`;
       if (ownFiles.has(file) || oneStep.has(key)) return 3;
@@ -450,8 +450,8 @@ class Whole {
       .filter(({ piece }) => piece.name && !isShown(piece))
       .map(({ piece, score }) => {
         const { file } = piece;
-        const aside = isTrial(file, this.places.textOf(file)) && !asksTests ? 0.2 : 1;
-        return { piece, value: score * closeness(piece) * aside };
+        const less = isTrial(file, this.places.textOf(file)) && !isAboutTrials ? 0.2 : 1;
+        return { piece, value: score * closeness(piece) * less };
       })
       .sort((a, b) => b.value - a.value)
       .map(({ piece }) => piece);

@@ -15,6 +15,11 @@ export interface CodeFile {
 export const spanOf = ({ start, end }: { start: number; end: number }) =>
   start === end ? `${start}` : `${start}-${end}`;
 
+/** Kept free for the line that says what is left out. */
+const NOTE = 80;
+/** Kept free for the head of a block and that line. */
+const HEAD_AND_NOTE = 200;
+
 /** The room for one of several texts. */
 export interface Share {
   /** Which of the texts it is. */
@@ -27,6 +32,8 @@ export interface Share {
 /**
  * Shares the room among texts of these lengths, the shortest first. What one leaves over goes to the
  * longer ones, so that a short function beside a long one does not cost the reader another call.
+ * Changed files are shared out by `divideRoom` in `src/files/changed-file.ts`, which leaves out what
+ * would become too short to help.
  */
 export function* shareRoom(lengths: readonly number[], room: number): Generator<Share, void> {
   let left = room;
@@ -355,7 +362,7 @@ export function cutLines(
   start: number,
   most: number,
 ): string {
-  let length = head.length + 80;
+  let length = head.length + NOTE;
   const end = lines.findIndex((line) => (length += line.length + 1) > most);
   if (end < 0) return [head, ...lines].join('\n');
   // > A first line longer than the room is cut too, so one minified line cannot fill the answer.
@@ -390,7 +397,8 @@ export function aroundLine(file: CodeFile, line: number, most: number): string {
     line,
     ({ kind, start, end }) => kind !== 'field' && (kind !== 'value' || end > start),
   );
-  const fits = block && lengthOf(numbered(file.text, block.start, block.end)) + 200 <= most;
+  const fits =
+    block && lengthOf(numbered(file.text, block.start, block.end)) + HEAD_AND_NOTE <= most;
   if (block && fits) return blockText(file, block, most);
   // > A long block is cut to the lines near the one asked for.
   const last = linesIn(file.text);

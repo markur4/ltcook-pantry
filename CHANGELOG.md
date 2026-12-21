@@ -17,6 +17,14 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.49.1] - 2026-12-21
+
+### 🛠️ Changed
+
+- The code of Deliver, `code_trace`, the worktree tools and the view of what changed in Git is split into files by feature, and rules
+  that existed several times have one source. No answer changes. The names in `exports` of `package.json` stay. A program that
+  imports internal files has to change its imports, for example `gitReason` now comes from `src/git/reason.js`.
+
 ## [0.49.0] - 2026-12-21
 
 ### ✨ Added
