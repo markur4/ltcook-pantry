@@ -89,6 +89,11 @@ export interface PythonEnvironmentOptions {
   seconds?: number;
 }
 
+/** @returns The folder that Claude Code offers for the plugin's data, or else a cache folder. */
+export function dataFolder(environment: NodeJS.ProcessEnv = process.env): string {
+  return environment.CLAUDE_PLUGIN_DATA || path.join(homedir(), '.cache', 'ltcook-pantry');
+}
+
 /** The plugin has its project in `python/` next to `server/`, and a checkout at its root. */
 function projectFolder(): string {
   const candidates = ['../python', '../..'].map((relative) =>
@@ -135,7 +140,7 @@ export function createPythonEnvironment({
   uv,
   environment = process.env,
   platform = process.platform,
-  data = environment.CLAUDE_PLUGIN_DATA || path.join(homedir(), '.cache', 'ltcook-pantry'),
+  data = dataFolder(environment),
   project = projectFolder(),
   run = runUv,
   seconds = 300,

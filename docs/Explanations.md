@@ -630,6 +630,8 @@ an example answer.
 `image_montage` shows labeled regions of one or more images as one PNG sheet, at one scale. It is
 for reading small details of several images at the same scale. The [reference](References.md#image_montage-in-detail) lists its inputs and an example answer.
 
+The page is the HTML file that a montage of two or more panels also writes. It shows one panel at a time and steps to the next with a click or a tap, so that a person can flip between versions of an image, on a desktop or a phone. It is for the person, and only its path reaches the agent.
+
 A call runs in four steps:
 
 1. The server reads all images as [file inspection](#file-inspection) does, and refuses a file
@@ -640,13 +642,14 @@ A call runs in four steps:
    numbers as one line of JSON. For a montage or a heatmap it may also write a PNG after that line.
    It exits when it has written its answer.
 4. The server answers with the text that the agent reads and, for a montage or a heatmap, with the
-   PNG as an image.
+   PNG as an image. For a montage of two or more panels, the server also writes the page.
 
 An answer image has at most 1,568 pixels on its long side. A larger one is refused with a scale or
 a box that fits.
 
 The Design records the decisions for the answer images:
 [one answer with one image and its coordinates](Design.md#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates),
+[the page that flips between the panels](Design.md#write-a-page-for-a-person-that-flips-between-the-montage-panels),
 [the refusal above 1,568 pixels with a size that fits](Design.md#refuse-an-answer-image-above-1568-pixels-and-name-a-size-that-fits),
 [every change shown in the heatmap](Design.md#show-every-change-in-the-heatmap),
 [only the image functions' own sentences passed on](Design.md#pass-on-only-the-image-functions-own-sentences) and

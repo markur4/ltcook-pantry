@@ -29921,11 +29921,12 @@ class StdioServerTransport {
 // src/mcp/main.ts
 import { readFileSync as readFileSync4 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
+import path26 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.48.1",
+  version: "0.49.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -49358,6 +49359,9 @@ var runUv = (command, args, { cwd, env, seconds }) => new Promise((resolve) => {
     resolve({ ok: false, timedOut: error.killed === true, stderr: text });
   });
 });
+function dataFolder(environment = process.env) {
+  return environment.CLAUDE_PLUGIN_DATA || path10.join(homedir2(), ".cache", "ltcook-pantry");
+}
 function projectFolder() {
   const candidates = ["../python", "../.."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
   return candidates.find((folder) => existsSync2(path10.join(folder, "uv.lock"))) ?? candidates[0];
@@ -49386,7 +49390,7 @@ function createPythonEnvironment({
   uv,
   environment = process.env,
   platform = process.platform,
-  data = environment.CLAUDE_PLUGIN_DATA || path10.join(homedir2(), ".cache", "ltcook-pantry"),
+  data = dataFolder(environment),
   project = projectFolder(),
   run = runUv,
   seconds = 300
@@ -49428,6 +49432,70 @@ ${lastLines(outcome.stderr)}`);
 }
 
 // src/images/montage.ts
+import path12 from "node:path";
+
+// src/images/page.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { mkdir as mkdir3, readdir as readdir3, rm as rm4, stat as stat5, writeFile as writeFile3 } from "node:fs/promises";
+import path11 from "node:path";
+var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
+var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
+var share2 = (offset, inside, whole) => whole === inside ? 0 : offset / (whole - inside) * 100;
+function pageOf(sheet, size, panels) {
+  const [sheetWidth, sheetHeight] = size;
+  const count = panels.length;
+  const radios = panels.map((_, n) => `<input type="radio" name="panel" id="p${n}"${n === 0 ? " checked" : ""}>`).join("");
+  const rules = panels.map((_, n) => `#p${n}:checked~main #v${n}{display:block}`).join(`
+`);
+  const views = panels.map(({ name, box: [left, top, right, bottom] }, n) => {
+    const width = right - left;
+    const height = bottom - top;
+    const style = `width:min(100%,calc((100svh - 3em)*${width}/${height}));aspect-ratio:${width}/${height};` + `background-size:${sheetWidth / width * 100}% auto;` + `background-position:${share2(left, width, sheetWidth)}% ${share2(top, height, sheetHeight)}%`;
+    return `<label for="p${(n + 1) % count}" id="v${n}"><div style="${style}"></div>` + `<span>${n + 1}/${count} · ${escaped(name)} · tap for next</span></label>`;
+  });
+  return `<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>image_montage · ${count} panels</title>
+<style>
+body{margin:0;background:#1e1e1e;font:16px system-ui,sans-serif}
+input{display:none}
+main>label{display:none;min-height:100svh;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+main div{background-image:url(data:image/png;base64,${sheet.toString("base64")});background-repeat:no-repeat;image-rendering:pixelated}
+main span{display:block;padding:8px 10px;color:#fff;overflow-wrap:anywhere}
+${rules}
+</style>
+${radios}
+<main>
+${views.join(`
+`)}
+</main>
+`;
+}
+async function removeOld2(folder) {
+  try {
+    const limit = Date.now() - KEPT_MILLISECONDS;
+    const pages = (await readdir3(folder)).filter((name) => /^montage-.*\.html$/.test(name));
+    await Promise.all(pages.map(async (name) => {
+      const file = path11.join(folder, name);
+      try {
+        if ((await stat5(file)).mtimeMs < limit)
+          await rm4(file, { force: true });
+      } catch {}
+    }));
+  } catch {}
+}
+async function writePage(folder, html) {
+  await mkdir3(folder, { recursive: true });
+  const time = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  const file = path11.resolve(folder, `montage-${time}-${randomBytes2(4).toString("hex")}.html`);
+  await writeFile3(file, html, { flag: "wx", mode: 384 });
+  await removeOld2(folder);
+  return file;
+}
+
+// src/images/montage.ts
 var MOST_PANELS = 24;
 var MOST_LABEL = 200;
 var input4 = strictObject({
@@ -49440,6 +49508,7 @@ var input4 = strictObject({
   columns: int().min(1).optional().describe("The columns of a grid, up to the number of panels. Only with `grid`."),
   box: boxSchema.optional().describe("One region for every panel that has no `box` of its own."),
   scale: number2().positive().default(1).describe("Size factor of every panel. Defaults to 1. Above 1 enlarges, below 1 shrinks."),
+  page: boolean2().default(true).describe("Writes a page for a person that shows one panel at a time and steps to the next with " + "a click or a tap. Needs two or more panels."),
   checkout: checkoutField
 });
 var KEPT_MODES = new Set(["L", "RGB", "RGBA"]);
@@ -49465,15 +49534,16 @@ function textOf(result, panels, files) {
 }
 function createImageMontageTool({
   worker,
-  limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES }
+  limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES },
+  pages
 }) {
   return {
     name: "image_montage",
-    description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. It never writes.",
+    description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. With two or more panels it also writes a page for a person, which " + "flips between the panels with a click or a tap, and the text ends with its path; " + "`page: false` leaves it out. When a person wants to compare the images, give them that " + "page, for example by sending the file. It changes no file of the workspace, because the " + "page goes to the pantry's data folder, which keeps it for at least a day.",
     inputSchema: { ...toJSONSchema(input4, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { panels, layout, columns, box, scale, checkout } = input4.parse(raw);
+      const { panels, layout, columns, box, scale, page, checkout } = input4.parse(raw);
       if (columns !== undefined && layout !== "grid")
         throw new Refusal("Give columns only together with the layout grid.");
       const session = locate(workspace);
@@ -49500,21 +49570,31 @@ function createImageMontageTool({
         ...{ layout, columns: columns ?? null, box: box ?? null, scale }
       };
       const { result, images } = await worker.run("montage", options, read, signal);
-      return new ImageAnswer(textOf(result, panels, files), [pictureOf(images)]);
+      const picture = pictureOf(images);
+      const text = textOf(result, panels, files);
+      if (!page || pages === undefined || result.panels.length < 2)
+        return new ImageAnswer(text, [picture]);
+      const html = pageOf(images[0].bytes, result.size, result.panels.map(({ label, output_box }, index) => ({
+        name: label || path12.basename(panels[index].file),
+        box: output_box
+      })));
+      const note = await writePage(pages, html).then((file) => `Page: ${file}`, (error) => `No page: it could not be written (${error.code ?? "unknown error"}).`);
+      return new ImageAnswer(`${text}
+${note}`, [picture]);
     }
   };
 }
 
 // src/images/worker.ts
 import { existsSync as existsSync3 } from "node:fs";
-import path11 from "node:path";
+import path13 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var MOST_AT_ONCE = 2;
 var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
 var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
 function modulesFolder() {
   const candidates = ["../python", ".."].map((relative) => fileURLToPath3(new URL(relative, import.meta.url)));
-  const holds = (folder) => existsSync3(path11.join(folder, "pantry_images", "__main__.py"));
+  const holds = (folder) => existsSync3(path13.join(folder, "pantry_images", "__main__.py"));
   return candidates.find(holds) ?? candidates[0];
 }
 var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
@@ -49595,20 +49675,20 @@ function createImageWorker({
 import { access as access3 } from "node:fs/promises";
 
 // src/dev-routines/list.ts
-import { readdir as readdir4, readFile as readFile3 } from "node:fs/promises";
-import path12 from "node:path";
+import { readdir as readdir5, readFile as readFile3 } from "node:fs/promises";
+import path14 from "node:path";
 
 // src/dev-routines/scripts.ts
-import { readdir as readdir3, readFile as readFile2, stat as stat5 } from "node:fs/promises";
+import { readdir as readdir4, readFile as readFile2, stat as stat6 } from "node:fs/promises";
 async function textOf2(where) {
-  const small = await stat5(where).then(({ size }) => size <= 256 * 1024, () => false);
+  const small = await stat6(where).then(({ size }) => size <= 256 * 1024, () => false);
   return small ? readFile2(where, "utf8").catch(() => "") : "";
 }
 async function agentSource(root, folder) {
   const title = folder ? `${folder}/agents/dev/` : "agents/dev/";
   let files;
   try {
-    files = await readdir3(hostPath(root, title), { withFileTypes: true });
+    files = await readdir4(hostPath(root, title), { withFileTypes: true });
   } catch (error) {
     return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
   }
@@ -49640,7 +49720,7 @@ async function scriptSources(root, folder, { python, manager, callers }) {
   };
   const perFolder = await Promise.all(scriptFolders.map(async (name) => {
     const here = folder ? `${folder}/${name}` : name;
-    const files = await readdir3(hostPath(root, here), { withFileTypes: true }).catch(() => []);
+    const files = await readdir4(hostPath(root, here), { withFileTypes: true }).catch(() => []);
     const candidates = files.filter((file) => file.isFile() && starts[extension(file.name)] !== undefined).map((file) => file.name).filter((file) => !/^[._]|^test_|[._](?:test|spec)\./.test(file)).filter((file) => !callers.includes(`${name}/${file}`)).sort();
     const read = await Promise.all(candidates.slice(0, mostScripts).map(async (file) => {
       const text = await textOf2(hostPath(root, here, file));
@@ -49767,7 +49847,7 @@ async function sourcesIn(run, root, folder, signal) {
   let just;
   let recipes = "";
   try {
-    files = await readdir4(hostPath(root, folder));
+    files = await readdir5(hostPath(root, folder));
   } catch (error) {
     const title = folder ? `${folder}/justfile` : "justfile";
     if (!isMissing(error))
@@ -49777,7 +49857,7 @@ async function sourcesIn(run, root, folder, signal) {
   if (justfile)
     ({ just, recipes } = await justSource(run, root, folder, signal, justfile));
   const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 && !entry.folder.startsWith("..") ? [entry.folder] : []);
-  const above = folder ? await readdir4(hostPath(root, "")).catch(() => []) : [];
+  const above = folder ? await readdir5(hostPath(root, "")).catch(() => []) : [];
   const manager = managerOf(files) ?? managerOf(above) ?? "npm";
   const read = (name) => readFile3(hostPath(root, folder, name), "utf8").catch(() => "");
   const [pyproject, packageFile] = await Promise.all([
@@ -49804,7 +49884,7 @@ function managerOf(files) {
   return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
 }
 async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path12.posix : path12).join(place.directory, name);
+  const join = (place, name) => (place.distro ? path14.posix : path14).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
   const title = folder ? `${folder}/${justfile}` : justfile;
   const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
@@ -49835,13 +49915,13 @@ function moduleFiles(place, folder, dump) {
     const top = moduleSchema.parse(JSON.parse(dump));
     if (!top.source)
       return files;
-    const { dirname } = place.distro ? path12.posix : path12;
+    const { dirname } = place.distro ? path14.posix : path14;
     const own = { ...place, directory: dirname(top.source) };
     const visit = ({ modules = {} }, above) => {
       for (const [name, module] of Object.entries(modules)) {
         const names = [...above, name];
         if (module.source)
-          files.set(names.join(" "), path12.posix.join(folder, relative(own, module.source)));
+          files.set(names.join(" "), path14.posix.join(folder, relative(own, module.source)));
         visit(module, names);
       }
     };
@@ -49871,7 +49951,7 @@ function parseJustList(list, folder, moduleFiles) {
       entries.push({
         ...{ kind: "module", depth },
         text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path12.posix.join(folder, ...modules)
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path14.posix.join(folder, ...modules)
       });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
@@ -49967,7 +50047,7 @@ function render(source, level) {
 }
 
 // src/overview/docs.ts
-import { readdir as readdir5, readFile as readFile4, stat as stat6 } from "node:fs/promises";
+import { readdir as readdir6, readFile as readFile4, stat as stat7 } from "node:fs/promises";
 
 // node_modules/@lezer/markdown/dist/index.js
 class CompositeBlock {
@@ -51862,7 +51942,7 @@ var isMarkdown = (file) => /\.(?:md|mdx|markdown)$/i.test(file);
 var isDocument2 = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
 async function readDocuments(root, folders) {
   const unreadable = new Set;
-  const entriesOf = (folder) => readdir5(hostPath(root, folder), { withFileTypes: true }).catch((error) => {
+  const entriesOf = (folder) => readdir6(hostPath(root, folder), { withFileTypes: true }).catch((error) => {
     if (error.code !== "ENOENT")
       unreadable.add(`${folder || "."}/`);
     return [];
@@ -51891,7 +51971,7 @@ async function filesBelow(entriesOf, folder, depth = 0) {
 }
 async function headingsOf2(root, file) {
   const where = hostPath(root, file);
-  if ((await stat6(where)).size > most.bytes)
+  if ((await stat7(where)).size > most.bytes)
     return [];
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
   return markdownHeadings(await readFile4(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
@@ -51938,8 +52018,8 @@ function documentLines({ documents, more }, level, wanted) {
 }
 
 // src/overview/programs.ts
-import { readdir as readdir6 } from "node:fs/promises";
-import path13 from "node:path";
+import { readdir as readdir7 } from "node:fs/promises";
+import path15 from "node:path";
 var common = [
   ...["git", "gh", "just", "make", "direnv"],
   ...["python3", "python", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno"],
@@ -51984,9 +52064,9 @@ async function inShell(run, place, signal) {
 }
 async function onWindows(environment) {
   const folders = (environment.PATH ?? environment.Path ?? "").split(";").filter((folder) => folder && !/\\WindowsApps\\?$/i.test(folder));
-  const listed = await Promise.all(folders.map((folder) => readdir6(folder).catch(() => [])));
+  const listed = await Promise.all(folders.map((folder) => readdir7(folder).catch(() => [])));
   const names = listed.flat().filter((file) => /\.(?:exe|cmd|bat|com)$/i.test(file));
-  return new Map(names.map((file) => [path13.parse(file).name.toLowerCase(), file]));
+  return new Map(names.map((file) => [path15.parse(file).name.toLowerCase(), file]));
 }
 
 // src/overview/system.ts
@@ -52029,13 +52109,13 @@ async function linuxName(root) {
 }
 
 // src/overview/variables.ts
-import { access as access2, readdir as readdir7, readFile as readFile6, stat as stat7 } from "node:fs/promises";
-import path14 from "node:path";
+import { access as access2, readdir as readdir8, readFile as readFile6, stat as stat8 } from "node:fs/promises";
+import path16 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
   const files = await Promise.all(folders.map(async (folder) => {
-    const names = await readdir7(hostPath(root, folder)).catch(() => []);
+    const names = await readdir8(hostPath(root, folder)).catch(() => []);
     return names.filter((name) => /^\.env(?:rc)?(?:\.[\w.-]+)?$/.test(name) && !/\.(?:swp|bak)$/.test(name)).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1)).map((name) => folder ? `${folder}/${name}` : name);
   }));
   const read = await Promise.all(files.flat().map((file) => readOne(root, file)));
@@ -52049,7 +52129,7 @@ async function readOne(root, file) {
   const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
-    const found = await stat7(where);
+    const found = await stat8(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
@@ -52212,7 +52292,7 @@ function stepsIn(text) {
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
   const exists = async (given) => {
-    const target = path14.posix.join(path14.posix.dirname(file), given);
+    const target = path16.posix.join(path16.posix.dirname(file), given);
     if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
       return false;
     return access2(hostPath(root, target)).then(() => true, () => false);
@@ -52340,12 +52420,12 @@ ${note}` : "";
 }
 
 // src/repository/state.ts
-import { stat as stat8 } from "node:fs/promises";
+import { stat as stat9 } from "node:fs/promises";
 
 // src/repository/agents.ts
-import { readdir as readdir8, readFile as readFile7 } from "node:fs/promises";
+import { readdir as readdir9, readFile as readFile7 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import path15 from "node:path";
+import path17 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -52355,8 +52435,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path15.join(homedir3(), ".claude");
-  const folders = [{ directory: path15.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path17.join(homedir3(), ".claude");
+  const folders = [{ directory: path17.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -52367,8 +52447,8 @@ async function sessionFolders(run, place, signal) {
       });
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
-    for (const user of await readdir8(users).catch(() => []))
-      folders.push({ directory: path15.join(users, user, ".claude", "sessions"), local: false });
+    for (const user of await readdir9(users).catch(() => []))
+      folders.push({ directory: path17.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -52381,10 +52461,10 @@ async function busyAgents(folders, ownSession) {
   }));
 }
 async function busyIn({ directory, local }) {
-  const files = (await readdir8(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
+  const files = (await readdir9(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile7(path15.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile7(path17.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -52570,7 +52650,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat8(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat9(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -52719,7 +52799,7 @@ import { lstat as lstat3 } from "node:fs/promises";
 // src/worktree/folders.ts
 import { realpath } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
-import path16 from "node:path";
+import path18 from "node:path";
 async function isListed(checkout, wanted) {
   const worktrees = await checkout.worktrees().catch(() => {
     return;
@@ -52727,7 +52807,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path16.join(homedir4(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path18.join(homedir4(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -52761,10 +52841,10 @@ async function followLinks(folder) {
   const real = await realpath(folder).catch(() => {
     return;
   });
-  const above = path16.dirname(folder);
+  const above = path18.dirname(folder);
   if (real || above === folder)
     return real ?? folder;
-  return path16.join(await followLinks(above), path16.basename(folder));
+  return path18.join(await followLinks(above), path18.basename(folder));
 }
 
 // src/worktree/create.ts
@@ -52848,8 +52928,8 @@ async function newestTarget(checkout, remote, via, timeoutSeconds = 120) {
 }
 
 // src/worktree/remove.ts
-import { lstat as lstat4, readdir as readdir9, rmdir } from "node:fs/promises";
-import path17 from "node:path";
+import { lstat as lstat4, readdir as readdir10, rmdir } from "node:fs/promises";
+import path19 from "node:path";
 var caches = new Set([
   ...["node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache"],
   ...[".ruff_cache", ".tox", ".nox", ".next", ".turbo", ".vite", ".gradle"],
@@ -52908,7 +52988,7 @@ async function remove(run, place, session, { target, discard }, signal) {
     const listed = await isListed(home, (other) => other.directory === directory);
     if (listed && !removed.timedOut)
       return { status: "failure", code: "NOT_REMOVED", message: excerpt(removed) };
-    const left = await readdir9(hostPath(checkout.place)).catch(() => {
+    const left = await readdir10(hostPath(checkout.place)).catch(() => {
       return;
     });
     if (listed !== false || left?.length !== 0) {
@@ -52969,8 +53049,8 @@ async function isEmpty(file) {
     const found = await lstat4(file);
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
-    for (const name of await readdir9(file))
-      if (!await isEmpty(path17.join(file, name)))
+    for (const name of await readdir10(file))
+      if (!await isEmpty(path19.join(file, name)))
         return false;
     return true;
   } catch {
@@ -53124,7 +53204,7 @@ function failed(message) {
 }
 
 // src/web/browser.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { randomBytes as randomBytes3 } from "node:crypto";
 import { createServer } from "node:http";
 var CRAWL4AI_VARIABLE = "PANTRY_CRAWL4AI_URL";
 function createBrowser(lightpanda, environment = process.env) {
@@ -53137,7 +53217,7 @@ function createBrowser(lightpanda, environment = process.env) {
       address: async () => ({ url: configured, token: environment.CRAWL4AI_API_TOKEN }),
       close() {}
     };
-  const token = randomBytes2(24).toString("hex");
+  const token = randomBytes3(24).toString("hex");
   let workspace = "";
   let server;
   let listening;
@@ -53195,7 +53275,7 @@ ${page.markdown}`;
 }
 
 // src/web/lightpanda.ts
-import { randomBytes as randomBytes3 } from "node:crypto";
+import { randomBytes as randomBytes4 } from "node:crypto";
 var LIGHTPANDA_IMAGE = "docker.io/lightpanda/browser@sha256:fcb78f955450b80cf8cdf4fbf8687bfebd8fcc4ace6b887805b1fdd0502e1b3d";
 var locked = [
   ...["--cap-drop", "all", "--security-opt", "no-new-privileges", "--read-only"],
@@ -53286,7 +53366,7 @@ Fix that, ${instead}`
     }
   }
   async function open({ place, engine }, url, until, signal) {
-    const name = `pantry-lightpanda-${randomBytes3(4).toString("hex")}`;
+    const name = `pantry-lightpanda-${randomBytes4(4).toString("hex")}`;
     const end = () => {
       const limits = { signal: AbortSignal.timeout(30000), timeoutSeconds: 20 };
       run(place, engine, ["kill", name], limits).catch(() => {});
@@ -53348,9 +53428,9 @@ Fix that, ${instead}`
 
 // src/web/ltcook/web.ts
 import { rmSync } from "node:fs";
-import { mkdtemp as mkdtemp2, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdtemp as mkdtemp2, writeFile as writeFile4 } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
-import path18 from "node:path";
+import path20 from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
@@ -61570,7 +61650,7 @@ class WebToolService {
   }
   async connect(signal) {
     const config = this.configuration();
-    const home = await mkdtemp2(path18.join(tmpdir2(), "pantry-web-"));
+    const home = await mkdtemp2(path20.join(tmpdir2(), "pantry-web-"));
     let pid = null;
     const kill = () => {
       try {
@@ -61586,7 +61666,7 @@ class WebToolService {
       } catch {}
     };
     process.on("exit", remove);
-    await writeFile3(path18.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
+    await writeFile4(path20.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
     const env = {
       PI_CODING_AGENT_DIR: home,
       ...{ TMPDIR: home, TEMP: home, TMP: home },
@@ -61618,7 +61698,7 @@ class WebToolService {
     }
   }
   async connection(context) {
-    const workspace = path18.resolve(context.workspaceRoot);
+    const workspace = path20.resolve(context.workspaceRoot);
     const { agentId } = context;
     let existing = this.agents.get(agentId);
     if (existing && existing.workspace !== workspace) {
@@ -61881,9 +61961,9 @@ function plainly(error) {
 }
 
 // src/web/searxng.ts
-import { randomBytes as randomBytes4 } from "node:crypto";
+import { randomBytes as randomBytes5 } from "node:crypto";
 import { existsSync as existsSync5 } from "node:fs";
-import path19 from "node:path";
+import path21 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
 var PORT = 8890;
@@ -61894,9 +61974,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync5(path19.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path19.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync5(path19.join(folder, name))));
+    return existsSync5(path21.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path21.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync5(path21.join(folder, name))));
 }
 function createSearxng({
   run,
@@ -61916,7 +61996,7 @@ function createSearxng({
     health: "/healthz",
     options: () => [
       ...["--publish", `127.0.0.1:${PORT}:8080`],
-      ...["--env", `SEARXNG_SECRET=${randomBytes4(24).toString("hex")}`],
+      ...["--env", `SEARXNG_SECRET=${randomBytes5(24).toString("hex")}`],
       ...["--env", `PANTRY_SEARXNG_SETTINGS=${settings3}`],
       ...["--entrypoint", "sh"]
     ],
@@ -62201,7 +62281,7 @@ function createWebStore(limit = KEPT4) {
 }
 var count2 = (value) => value.toLocaleString("en-US");
 var label = ({ id, title, url }) => `${id}: ${title}${url && url !== title ? ` (${url})` : ""}`;
-function pageOf(item, offset = 0, limit = PAGE) {
+function pageOf2(item, offset = 0, limit = PAGE) {
   const total = item.text.length;
   if (total === 0)
     return `${label(item)} is empty.`;
@@ -62552,7 +62632,7 @@ function createPublicCodeTools(run, store, environment = process.env) {
         }
         if (text === "No results found.")
           return `No public code on grep.app holds \`${input.query}\`.`;
-        return pageOf(store.add("search", input.query, text), 0);
+        return pageOf2(store.add("search", input.query, text), 0);
       }
     },
     {
@@ -62587,7 +62667,7 @@ function createPublicCodeTools(run, store, environment = process.env) {
         if (!file.text)
           return `${name} is empty.`;
         const lines = `lines ${file.startLine} to ${file.endLine} of ${file.totalLines}`;
-        return pageOf(store.add("page", `${name}, ${lines}`, file.text, { url: input.url }), 0);
+        return pageOf2(store.add("page", `${name}, ${lines}`, file.text, { url: input.url }), 0);
       }
     }
   ];
@@ -62781,7 +62861,7 @@ ${text}`;
           if (item)
             isRead = true;
           const { problem } = page;
-          const text = item && (find === undefined ? pageOf(item, 0, limit) : findIn(item, list2(find), findMode));
+          const text = item && (find === undefined ? pageOf2(item, 0, limit) : findIn(item, list2(find), findMode));
           const note = item && text && find === undefined ? orderNote(item, text) : undefined;
           return [problem, note, text].filter(Boolean).join(`
 `) || `${page.url} has no readable text.`;
@@ -62809,7 +62889,7 @@ ${text}`;
             throw new Refusal(`${id} has no query ${queryIndex}. ${item.parts ? `It holds ${item.parts.length}, counted from 0.` : "Only a web_search answer has queries."}`);
           item = { ...item, text };
         }
-        return find === undefined ? pageOf(item, offset, limit) : findIn(item, list2(find), findMode);
+        return find === undefined ? pageOf2(item, offset, limit) : findIn(item, list2(find), findMode);
       }
     },
     {
@@ -62936,11 +63016,11 @@ function schema7(input) {
 // src/code-trace/hint.ts
 import { existsSync as existsSync7 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import path22 from "node:path";
+import path24 from "node:path";
 
 // src/tools/once.ts
 import { existsSync as existsSync6, readFileSync as readFileSync2, writeFileSync } from "node:fs";
-import path20 from "node:path";
+import path22 from "node:path";
 var event = object({
   cwd: string2().min(1),
   session_id: string2().regex(/^[\w-]+$/),
@@ -62956,7 +63036,7 @@ var readEvent = (input) => event.parse(JSON.parse(input));
 var SEARCH = /^(?:git\s+grep|grep|rg)\s/;
 var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync2(transcript, "utf8"));
 function openMark(marks, name, { session_id, transcript_path }, tool) {
-  const mark = path20.join(marks, `${name}-${session_id}`);
+  const mark = path22.join(marks, `${name}-${session_id}`);
   if (existsSync6(mark))
     return;
   if (!transcript_path || !hasCalled(transcript_path, tool))
@@ -62975,7 +63055,7 @@ function setMark(mark) {
 
 // src/tools/ran.ts
 import { readFileSync as readFileSync3, statSync } from "node:fs";
-import path21 from "node:path";
+import path23 from "node:path";
 var HERE_TEXT = /<<-?\s*['"\\]?\w/;
 var SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
 var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*(?:[\w:.\\/-]*[\\/])?wsl(?:\.exe)?(?=\s)/g;
@@ -63009,7 +63089,7 @@ function startOf(before, cwd, distro) {
   const whole = (isAbsolute ? folder : [cwd, folder].filter(Boolean).join("/")).replaceAll("\\", "/");
   const [, drive, below = ""] = /^\/?([a-z])(?::\/*|\/|$)(.*)$/i.exec(whole) ?? [];
   if (drive)
-    return path21.posix.join(`/mnt/${drive.toLowerCase()}`, below);
+    return path23.posix.join(`/mnt/${drive.toLowerCase()}`, below);
   const share = locate(whole.replace(/^\/{1,2}(?=wsl[.$])/i, "//"), undefined, "win32");
   if (share.distro !== distro)
     return;
@@ -63136,7 +63216,7 @@ function commandsOf(command, start) {
       return;
     if (/^(?:\/|[a-z]:[\\/])/i.test(to))
       return to;
-    return folder === undefined ? undefined : path21.posix.join(folder, to);
+    return folder === undefined ? undefined : path23.posix.join(folder, to);
   };
   let folder = start === "" ? "" : after("", start ?? "~");
   const outside = [];
@@ -63179,7 +63259,7 @@ async function searchHint(run, sent, {
   workspace
 }) {
   const { cwd, tool_name, tool_input } = sent;
-  const searched = tool_name === "Grep" ? { folder: path22.resolve(cwd, tool_input.path ?? ""), words: wordsOf2(tool_input.pattern) } : searchIn(tool_input.command ?? "", cwd);
+  const searched = tool_name === "Grep" ? { folder: path24.resolve(cwd, tool_input.path ?? ""), words: wordsOf2(tool_input.pattern) } : searchIn(tool_input.command ?? "", cwd);
   if (!searched || !isWorthwhile(searched.words))
     return;
   const mark = openMark(marks, "pantry-search-hint", sent, "code_trace");
@@ -63217,7 +63297,7 @@ function searchIn(command, cwd) {
   for (const [folder, texts] of patterns) {
     const words = wordsOf2(texts.join("|"));
     if (isWorthwhile(words))
-      return { folder: path22.resolve(ran.cwd, folder), words };
+      return { folder: path24.resolve(ran.cwd, folder), words };
   }
   return;
 }
@@ -63227,7 +63307,7 @@ var wordsOf2 = (pattern = "") => [...new Set(pattern.replace(/\\[a-zA-Z]/g, " ")
 // src/files/hint.ts
 import { statSync as statSync2 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import path23 from "node:path";
+import path25 from "node:path";
 var MOST_FILES3 = 6;
 var LONGEST_PATTERN = 80;
 var READS = /^(?:cat|head|sed\s+-n|wc)\s/;
@@ -63250,11 +63330,11 @@ function readHint(sent, { marks = tmpdir4(), workspace } = {}) {
   return `Next call: file_inspect with ${JSON.stringify(call)}. ` + (isSearch ? "It searches and reads up to 12 files at once, and around each match it returns the whole function or section. " : "It returns the functions and sections of all these files that fit the question. ") + "So one call takes the place of the next `grep`, `cat` and `sed -n`. After `?` you can write any pattern.";
 }
 function seenFrom(workspace, cwd, file) {
-  const whole = path23.resolve(cwd, file);
+  const whole = path25.resolve(cwd, file);
   if (file.startsWith("/"))
     return locate(workspace).distro === locate(cwd).distro ? file : whole;
-  const near = path23.relative(workspace, whole);
-  return near.startsWith("..") || path23.isAbsolute(near) ? whole : near.split(path23.sep).join("/");
+  const near = path25.relative(workspace, whole);
+  return near.startsWith("..") || path25.isAbsolute(near) ? whole : near.split(path25.sep).join("/");
 }
 var isBasic = (command) => /^(?:git\s+)?grep\s/.test(command) && !/\s(?:-\w*[EPF]|--(?:extended|perl|fixed))/.test(command);
 var fromBasic = (pattern) => pattern.replace(/\\([(){}+?])|[(){}+?]/g, (all, escaped) => escaped ?? `\\${all}`);
@@ -63277,9 +63357,9 @@ function filesOf2(commands, cwd) {
     for (const { text, isQuoted } of words.slice(1)) {
       if (text === pattern || text.startsWith("-") || isQuoted && !/[./]/.test(text))
         continue;
-      const file = text.startsWith("/") ? text : path23.posix.join(folder, text);
+      const file = text.startsWith("/") ? text : path25.posix.join(folder, text);
       const isLinesOfData = part.startsWith(":") && DATA2.test(file);
-      if (isFile2(hostPath(locate(path23.resolve(cwd, file)))))
+      if (isFile2(hostPath(locate(path25.resolve(cwd, file)))))
         found.push({ file, part: isLinesOfData ? "" : part });
     }
   }
@@ -63349,7 +63429,7 @@ var instructions = [
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.";
 var imageInstructions = [
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
-  "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel."
+  "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file."
 ].join(`
 `);
 
@@ -63879,9 +63959,13 @@ else {
   await server.connect(new StdioServerTransport);
 }
 function imageTools(uv) {
-  const environment = createPythonEnvironment({ uv });
+  const data = dataFolder();
+  const environment = createPythonEnvironment({ uv, data });
   const worker = createImageWorker({ environment });
-  return [createImageDiffTool({ worker }), createImageMontageTool({ worker })];
+  return [
+    createImageDiffTool({ worker }),
+    createImageMontageTool({ worker, pages: path26.join(data, "pages") })
+  ];
 }
 function webTools() {
   const allowRanges = process.env.PANTRY_WEB_ALLOW_RANGES;

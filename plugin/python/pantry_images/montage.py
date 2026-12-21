@@ -68,8 +68,16 @@ class _Plan:
 class EmptyPanelRefusal(ImageRefusal):
     """The scale shrinks a panel to nothing.
 
-    It is the one refusal that a scale that is too small causes. Every other refusal
-    of the pixel budget comes from a scale that is too large.
+    It is the one refusal that a scale that is too small causes. Every refusal of the
+    pixel budget comes from a scale that is too large, and it is a
+    :class:`PixelBudgetRefusal`.
+    """
+
+
+class PixelBudgetRefusal(ImageRefusal):
+    """The scale makes a panel or the sheet exceed the pixel budget or the largest side.
+
+    A scale that is too large causes it, so a smaller scale can fit.
     """
 
 
@@ -165,8 +173,8 @@ def canvas_size(
 
     :return: The width and height that :func:`montage` would give its image.
     :raises EmptyPanelRefusal: The scale shrinks a panel to nothing.
-    :raises ImageRefusal: Another argument is invalid, or the canvas exceeds the pixel
-        budget or the dimension limit.
+    :raises PixelBudgetRefusal: The canvas exceeds the pixel budget or the dimension limit.
+    :raises ImageRefusal: Another argument is invalid.
     """
     return _plan(panels, layout, columns, box, scale, max_pixels).size
 
@@ -183,25 +191,25 @@ def _plan(
     try:
         ordered_panels = tuple(islice(panels, MAX_PANELS + 1))
     except TypeError as error:
-        raise ImageRefusal("Expected an iterable of panels") from error
+        raise ImageRefusal("Expected an iterable of panels.") from error
     if not 1 <= len(ordered_panels) <= MAX_PANELS:
-        raise ImageRefusal(f"Expected between 1 and {MAX_PANELS} panels")
+        raise ImageRefusal(f"Expected between 1 and {MAX_PANELS} panels.")
     if any(not isinstance(panel, Panel) for panel in ordered_panels):
-        raise ImageRefusal("Expected a sequence of panels")
+        raise ImageRefusal("Expected a sequence of panels.")
     if layout not in ("row", "column", "grid"):
-        raise ImageRefusal("Layout must be row, column or grid")
+        raise ImageRefusal("Layout must be row, column or grid.")
     if columns is not None and (
         layout != "grid"
         or type(columns) is not int
         or not 1 <= columns <= len(ordered_panels)
     ):
         raise ImageRefusal(
-            "Columns must be a grid column count between 1 and the panel count"
+            "Columns must be a grid column count between 1 and the panel count."
         )
     if type(scale) not in (int, float) or not 0 < scale < float("inf"):
-        raise ImageRefusal("Scale must be positive and finite")
+        raise ImageRefusal("Scale must be positive and finite.")
     if type(max_pixels) is not int or max_pixels < 1:
-        raise ImageRefusal("Max pixels must be a positive integer")
+        raise ImageRefusal("Max pixels must be a positive integer.")
 
     font = ImageFont.load_default(size=14)
     prepared = [
@@ -228,7 +236,9 @@ def _plan(
     y_offsets = list(accumulate(row_heights, initial=0))
     width, height = x_offsets[-1], y_offsets[-1]
     if width * height > max_pixels or max(width, height) >= 2**31:
-        raise ImageRefusal("Montage exceeds the pixel budget or image dimension limit")
+        raise PixelBudgetRefusal(
+            "Montage exceeds the pixel budget or image dimension limit."
+        )
     return _Plan(prepared, columns, x_offsets, y_offsets)
 
 
@@ -242,12 +252,12 @@ def _prepare_panel(
     """Resolve source edges and measure a cell without allocating its pixels."""
     if not isinstance(panel.label, str) or len(panel.label) > MAX_LABEL_LENGTH:
         raise ImageRefusal(
-            f"Labels must be strings of up to {MAX_LABEL_LENGTH} characters"
+            f"Labels must be strings of up to {MAX_LABEL_LENGTH} characters."
         )
     if panel.label and not panel.label.isprintable():
-        raise ImageRefusal("Labels must be single-line printable text")
+        raise ImageRefusal("Labels must be single-line printable text.")
     if box is not None and panel.box is not None:
-        raise ImageRefusal("Use either a shared box or individual panel boxes")
+        raise ImageRefusal("Use either a shared box or individual panel boxes.")
 
     source_box = region(box if box is not None else panel.box, image_size(panel.image))
     left, top, right, bottom = source_box
@@ -255,11 +265,11 @@ def _prepare_panel(
         width = round((right - left) * scale)
         height = round((bottom - top) * scale)
     except OverflowError as error:
-        raise ImageRefusal("Scaled panel exceeds the pixel budget") from error
+        raise PixelBudgetRefusal("Scaled panel exceeds the pixel budget.") from error
     if min(width, height) < 1:
-        raise EmptyPanelRefusal("Scale produces an empty panel")
+        raise EmptyPanelRefusal("Scale produces an empty panel.")
     if width * height > max_pixels:
-        raise ImageRefusal("Scaled panel exceeds the pixel budget")
+        raise PixelBudgetRefusal("Scaled panel exceeds the pixel budget.")
 
     label_box = None
     cell_width, cell_height = width, height
