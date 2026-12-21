@@ -52283,7 +52283,10 @@ async function refresh(checkout, remote, branches) {
   const behind = await outdated();
   if (!behind.length)
     return [];
-  const quietly = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
+  const quietly = [
+    ...["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"],
+    "--no-recurse-submodules"
+  ];
   const wanted = behind.map((branch) => `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
   await checkout.git([...login, "fetch", ...quietly, "--", remote, ...wanted], {
     timeoutSeconds: 5

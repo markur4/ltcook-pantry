@@ -4,7 +4,7 @@
 
 ## Sessions that miss the hint after reading files, 2026-12-21
 
-**One session in ten never got a hint about `file_inspect` that fitted, because the hook saw `cat`, `head` and `sed` only
+**One session in ten misses the hint about `file_inspect` when the hook sees `cat`, `head` and `sed` only
 through `wsl`. The hook now sees them everywhere.** It costs about 0.4 seconds more in an average session.
 
 | Period of the logs | Sessions with a shell | Missed the hint | Commands that now start the hook | Per session |
@@ -13,7 +13,8 @@ through `wsl`. The hook now sees them everywhere.** It costs about 0.4 seconds m
 | 2026-12-16 to 2026-12-21 | 227 | 24 (11 %) | 773 | 0.27 s |
 
 A session misses the hint when its first command that deserves one, a search in a file or a read of several files, reaches no hook,
-and `file_inspect` was not called before.
+and `file_inspect` was not called before. The hint came with version 0.38.0 on 2026-12-17, so the count applies the entries
+of the hook before this change to older sessions too.
 
 - **The rule:** Add the three commands when at least 5 % of the sessions miss the hint and the cost stays under 1 second per
   session, at [80 milliseconds](https://github.com/markur4/ltcook-pantry/issues/124) for each start. The lower row was counted before this rule was written, so only
@@ -1046,13 +1047,13 @@ a lock file with 220 packages, a small CI file, and a short guide.
 **Agents now choose the two tools that they had ignored.** `just tool-choice --since 2026-12-17` read 173 sessions of Claude Code on one
 Windows computer, 63 of them with the pantry.
 
-| Job, while the agent had the tool | In the pantry's repository | Elsewhere | Until 2026-12-17 |
+| Job, while the agent had the tool | In the pantry's repository | Elsewhere | [Count of 2026-12-17](#what-agents-chose-in-the-same-sessions) |
 | --- | --- | --- | --- |
 | Look at a pull request: `git_deliver_status` | 21 of 37 | 6 of 8 | 24 of 86 |
 | Read a JSON, YAML, Markdown or similar file: `file_inspect` | 106 of 122 | 292 of 296 | 6 of 340 |
 | See what changed in Git: `file_inspect` | 6 of 6 | 2 of 2 | not counted |
 
-- **Limits:** All counted sessions started on 2026-12-17 with version 0.43.0 or older. The sessions of Haiku 5.5, with 314 of the cases of
+- **Limits:** All counted sessions started on 2026-12-17, and those that name their version had 0.43.0 or older. The sessions of Haiku 5.5, with 314 of the cases of
   `file_inspect`, are probably tests of the pantry and not real work. One long session made a large share of the calls in the
   pantry's repository, with instructions that ask for these tools. The count comes from
   [issue 65](https://github.com/markur4/ltcook-pantry/issues/65).

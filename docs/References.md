@@ -77,8 +77,8 @@ When it beats the built-in way:
 
 - **Large data files:** The largest files that worked took 3 to 14 seconds. For one known value, Grep with the right pattern has
   fewer characters ([results](../evals/RESULTS.md#file-explorer-from-ltcook-2026-12-15)).
-- **Choice by agents:** In real sessions, agents chose it for 398 of 418 data and Markdown files
-  ([results](../evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)). They had ignored a smaller, earlier version
+- **Choice by agents:** In recorded sessions, agents chose it for 398 of 418 data and Markdown files, of which 314 are
+  probably from tests of the pantry ([results](../evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)). They had ignored a smaller, earlier version
   ([decision](Design.md#explore-structured-files-with-ltcooks-file-explorer)).
 - **The exports of a folder:** All 11 agents chose it with a draft of version 0.30.0. Haiku 5.5 read as much as with the version
   before, because it searched again ([results](../evals/RESULTS.md#the-complete-list-of-a-folder-2026-12-16)).

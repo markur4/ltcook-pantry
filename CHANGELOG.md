@@ -26,6 +26,10 @@ Notable changes to LTCook Pantry, with the newest version first. The
 - `repo_env_overview` says exactly what its `state` changes: the remote-tracking branches that it compares, and no file of the
   checkout.
 
+### 🐛 Fixed
+
+- The state of the repository no longer fetches submodules. Git did so when a new commit of a compared branch changed one.
+
 ## [0.47.3] - 2026-12-21
 
 ### ✨ Added

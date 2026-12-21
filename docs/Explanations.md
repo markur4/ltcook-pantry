@@ -159,7 +159,7 @@ finds the skills through the `pi` entry of `package.json`.
   Claude Code's two worktree hooks with the rules of the [worktree tools](#worktrees).
 
 A second program, `plugin/server/search-hint.mjs`, answers Claude Code's hook after a search, or after `cat`, `head`, `sed` or `wc` in the shell, with one
-line about `code_trace` or `file_inspect`, or with nothing. It is small, because the agent waits for it after each search.
+line about `code_trace` or `file_inspect`, or with nothing. It is small, because the agent waits for it after each such command.
 
 The server runs programs such as Git **where the repository lives**. For a path below
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness

@@ -1224,8 +1224,8 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** Both runs of Opus and all five of Haiku 5.5 started with the tool, before 0 of 1 and 1 of 3. In the one
   file that Opus read with both versions, it needed 6 steps in place of 10 and read half as much
   ([results](../evals/RESULTS.md#file_inspect-as-the-first-look-at-a-long-file-2026-12-16)).
-- **Limits:** Few runs and two files. Opus used the list as a map and read the functions with `sed`. In real sessions, agents
-  chose the tool for 398 of 418 data and Markdown files ([results](../evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).
+- **Limits:** Few runs and two files. Opus used the list as a map and read the functions with `sed`. In recorded sessions, agents
+  chose the tool for 398 of 418 data and Markdown files, of which 314 are probably from tests of the pantry ([results](../evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).
   Code is not counted.
 - **Agreed by the owner** on 2026-12-16.
 
@@ -1250,7 +1250,7 @@ The decisions are grouped by what they are about, and not by their date.
   reading data.
 - **The hint** after a shell command gives the fitting call once in a session. The hook starts after a search and, since version
   0.48.0, after every command that reads files: `cat`, `head`, `sed` and `wc`. Before, it saw the first three only through `wsl`, so 5 of
-  47 recorded sessions never got a hint that fitted. The agent waits about 0.08 seconds for it each time, which makes 0.4 seconds in
+  47 sessions recorded before the hint existed would have missed it. The agent waits about 0.08 seconds for it each time, which makes 0.4 seconds in
   an average session ([count](../evals/RESULTS.md#sessions-that-miss-the-hint-after-reading-files-2026-12-21)).
 - **What changed:** `match` in code and folders listed only declarations. With `mode: "structure"` it still does.
 - **Evidence:** Opus 5.5 used the tool in 5 of 5 runs and needed about 4 steps in place of 6. Haiku 5.5 used it in 9 of 14. The

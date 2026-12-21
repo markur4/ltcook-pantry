@@ -185,7 +185,10 @@ async function refresh(
   if (!behind.length) return [];
   // > Only these branches, because a fetch of everything can take too long in a large repository.
   // > Another agent may be between its own `git fetch` and `git merge FETCH_HEAD`.
-  const quietly = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance'];
+  const quietly = [
+    ...['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance'],
+    '--no-recurse-submodules', // < Git would also fetch every branch of a changed submodule.
+  ];
   const wanted = behind.map((branch) => `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
   await checkout.git([...login, 'fetch', ...quietly, '--', remote, ...wanted], {
     timeoutSeconds: 5,
