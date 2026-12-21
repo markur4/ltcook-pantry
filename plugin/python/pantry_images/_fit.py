@@ -6,8 +6,8 @@ numbers that its refusal offers: a ``scale`` for a montage and a box for a heatm
 
 from collections.abc import Callable
 
-from ._pixels import Box, ImageRefusal
-from .montage import EmptyPanelRefusal
+from ._pixels import Box
+from .montage import EmptyPanelRefusal, PixelBudgetRefusal
 
 # > No scale above this can fit: the narrowest panel of one pixel would be wider.
 _MOST_HUNDREDTHS = 160_000
@@ -20,8 +20,9 @@ def largest_scale(side_at: Callable[[float], int], limit: int) -> float | None:
     size. So the search tries whole hundredths, with the sheet that the caller measures.
 
     :param side_at: The long side of the sheet at a scale. It raises
-        :class:`EmptyPanelRefusal` when the scale is too small for a panel, and another
-        :class:`ImageRefusal` when the sheet exceeds the pixel budget of the montage.
+        :class:`EmptyPanelRefusal` when the scale is too small for a panel, and
+        :class:`PixelBudgetRefusal` when the scale is too large for the sheet. Any
+        other :class:`ImageRefusal` propagates, as it does not depend on the scale.
     :param limit: The most pixels that the long side may have.
     :return: The scale, such as ``0.07``, or None when no scale at all fits.
     """
@@ -31,7 +32,7 @@ def largest_scale(side_at: Callable[[float], int], limit: int) -> float | None:
             return side_at(hundredths / 100) > limit
         except EmptyPanelRefusal:
             return False
-        except ImageRefusal:
+        except PixelBudgetRefusal:
             return True
 
     # > Invariant: the scale at ``low`` is not too large, and at ``high`` it is.
@@ -47,7 +48,7 @@ def largest_scale(side_at: Callable[[float], int], limit: int) -> float | None:
     # < A scale too small for a panel counts as small until the sheet is measured.
     try:
         side_at(low / 100)
-    except ImageRefusal:
+    except (EmptyPanelRefusal, PixelBudgetRefusal):
         return None
     return low / 100
 

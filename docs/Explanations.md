@@ -649,6 +649,7 @@ a box that fits.
 
 The Design records the decisions for the answer images:
 [one answer with one image and its coordinates](Design.md#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates),
+[the page that flips between the panels](Design.md#write-a-page-for-a-person-that-flips-between-the-montage-panels),
 [the refusal above 1,568 pixels with a size that fits](Design.md#refuse-an-answer-image-above-1568-pixels-and-name-a-size-that-fits),
 [every change shown in the heatmap](Design.md#show-every-change-in-the-heatmap),
 [only the image functions' own sentences passed on](Design.md#pass-on-only-the-image-functions-own-sentences) and
