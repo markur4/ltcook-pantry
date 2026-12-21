@@ -128,9 +128,12 @@ export function createImageWorker({
           ...{ operation, options, megabytes: LARGE.megabytes },
           images: images.map(({ bytes }) => ({ bytes: bytes.length })),
         };
+        // > NumPy starts one math thread for each core. On 24 cores its import reserved 1,034 MiB
+        // > of address space and failed under a limit of 1 GiB. With one thread: 113 MiB.
+        const env = { ...bareEnvironment(), OPENBLAS_NUM_THREADS: '1' };
         const limits = {
           ...{ seconds, output: MOST_OUTPUT_BYTES },
-          ...{ cwd: modules ?? modulesFolder(), env: bareEnvironment() },
+          ...{ cwd: modules ?? modulesFolder(), env },
         };
         const bytes = Buffer.concat(images.map((image) => image.bytes));
         const stdout = await run(python, WORKER_ARGUMENTS, request, bytes, limits, signal);

@@ -11,29 +11,66 @@ images one after the other, in the order of the ``images`` list::
      "options": {"allowedBox": null, "threshold": 0}, "megabytes": 4096}
 
 An answer is one JSON line, ``{"result": {...}}`` or ``{"problem": "<sentence>"}``.
-A problem about one input also names it with ``"image": <index>``. The worker exits
-with 0 whenever it wrote an answer line.
+A problem about one input also names it with ``"image": <index>``. A result may list
+answer images, ``{"result": {...}, "images": [{"bytes": 5120, "mimeType":
+"image/png"}]}``, and then their bytes follow the line, one after the other. The
+``images`` key is there only when the operation returns images, and a problem never
+carries any. The worker exits with 0 whenever it wrote an answer line.
+
+Only the sentences of the package's own refusals, :class:`ImageRefusal`, and those of
+the worker leave it. Any other exception answers with its type and nothing else.
 """
 
 import json
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
-from typing import IO, Any
+from typing import IO, Any, NamedTuple, TypeGuard
 
-from ._codec import Decoded, decode, to_common_mode
-from ._pixels import Box
-from .diff import diff
+from PIL import Image
+
+from ._codec import Decoded, decode, encode_png, to_common_mode
+from ._fit import box_that_fits, largest_scale
+from ._pixels import Box, ImageRefusal, region
+from .diff import DiffSummary, diff
+from .montage import Panel, canvas_size, montage
 
 # -- Limits of the request.
 _MAX_HEADER_BYTES = 1024 * 1024
 _CHUNK_BYTES = 1024 * 1024
 _DIFF_MAX_PIXELS = 64_000_000
 
+# -- Limits of the answer.
+_MAX_ANSWER_SIDE = 1568
+_MAX_PANELS = 24
+_PNG = "image/png"
+# > A budget that no sheet reaches, to measure a sheet before judging its size.
+_UNBOUNDED_PIXELS = 2**62
+
 _HEADER_KEYS = {"operation", "images", "options", "megabytes"}
-_DIFF_OPTION_KEYS = {"allowedBox", "threshold"}
+_DIFF_OPTION_KEYS = {"allowedBox", "threshold", "heatmap", "heatmapBox"}
+_MONTAGE_OPTION_KEYS = {"panels", "layout", "columns", "box", "scale"}
+_PANEL_KEYS = {"image", "label", "box"}
+
+# > A change of 1 shows as 64 and one of 255 as 255; no change stays black.
+_HEATMAP_LEVELS = [0] + [64 + delta * 191 // 255 for delta in range(1, 256)]
 
 _OUT_OF_MEMORY = "The image needs more memory than the worker may use."
+
+
+class _Outcome(NamedTuple):
+    """The result of an operation and the PNG files that go with it."""
+
+    result: dict[str, Any]
+    images: tuple[bytes, ...] = ()
+
+
+class _PanelSpec(NamedTuple):
+    """One panel of a montage request, before the image is decoded."""
+
+    image: int
+    label: str
+    box: Box | None
 
 
 class _Problem(Exception):
@@ -49,43 +86,47 @@ def main() -> int:
     """Answer one request from standard input on standard output.
 
     Every failure becomes a ``problem`` answer, so the exit code is 0 whenever the
-    answer line was written. The answer of an unexpected error names the type of the
-    exception and nothing else, so that no message, path or traceback leaves the
-    worker.
+    answer line was written. Only the message of a :class:`_Problem` and of an
+    :class:`ImageRefusal` leaves the worker, because the package wrote those
+    sentences. Any other exception, a ``ValueError`` of a library included, answers
+    with its type and nothing else, so that no message, path or traceback leaves.
 
     :return: The exit code of the process.
     """
+    images: tuple[bytes, ...] = ()
     try:
-        answer: dict[str, Any] = {"result": _handle(sys.stdin.buffer)}
+        outcome = _handle(sys.stdin.buffer)
+        answer: dict[str, Any] = {"result": outcome.result}
+        if outcome.images:
+            images = outcome.images
+            answer["images"] = [
+                {"bytes": len(data), "mimeType": _PNG} for data in images
+            ]
     except _Problem as problem:
         answer = {"problem": problem.message}
         if problem.image is not None:
             answer["image"] = problem.image
     except MemoryError:
         answer = {"problem": _OUT_OF_MEMORY}
-    except ValueError as error:
-        # < The image functions refuse bad arguments with a sentence.
-        answer = {"problem": str(error)}
+    except ImageRefusal as refusal:
+        answer = {"problem": str(refusal)}
     except Exception as error:  # noqa: BLE001
         # < Only the type leaves the worker. A message could hold a path or a secret.
         answer = {"problem": f"The image worker failed with {type(error).__name__}."}
-    _write_answer(answer)
+    _write_answer(answer, images)
     return 0
 
 
-def _write_answer(answer: dict[str, Any]) -> None:
-    """Write the answer line to standard output.
-
-    Answer images, if an operation returns some, follow this line as raw bytes.
-    """
+def _write_answer(answer: dict[str, Any], images: tuple[bytes, ...]) -> None:
+    """Write the answer line to standard output, then the bytes of the images."""
     line = json.dumps(answer, allow_nan=False, separators=(",", ":"))
     out = sys.stdout.buffer
-    out.write(line.encode("utf-8") + b"\n")
+    out.write(line.encode("utf-8") + b"\n" + b"".join(images))
     out.flush()
 
 
-def _handle(stdin: IO[bytes]) -> dict[str, Any]:
-    """Read the request, run its operation and return the result."""
+def _handle(stdin: IO[bytes]) -> _Outcome:
+    """Read the request, run its operation and return what it produced."""
     header = _read_header(stdin)
     operation = _OPERATIONS.get(header["operation"])
     if operation is None:
@@ -138,7 +179,7 @@ def _image_lengths(images: list[Any]) -> list[int]:
     return lengths
 
 
-def _is_int(value: object) -> bool:
+def _is_int(value: object) -> TypeGuard[int]:
     """Tell an integer from a boolean, which Python counts as an integer."""
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -180,8 +221,11 @@ def _read_payloads(stdin: IO[bytes], lengths: list[int]) -> list[bytes]:
     return payloads
 
 
-def _diff(payloads: list[bytes], options: dict[str, Any]) -> dict[str, Any]:
-    """Run the diff operation on before, after and an optional allowed mask."""
+def _diff(payloads: list[bytes], options: dict[str, Any]) -> _Outcome:
+    """Run the diff operation on before, after and an optional allowed mask.
+
+    With ``heatmap`` the outcome also holds the PNG of the heatmap.
+    """
     if len(payloads) not in (2, 3):
         raise _Problem(
             "The diff operation takes two images, or three with a mask,"
@@ -190,10 +234,16 @@ def _diff(payloads: list[bytes], options: dict[str, Any]) -> dict[str, Any]:
     unknown = sorted(set(options) - _DIFF_OPTION_KEYS)
     if unknown:
         raise _Problem(f"The diff operation has an unknown option: {unknown[0]}.")
-    box = _parse_box(options.get("allowedBox"))
+    box = _parse_box(options.get("allowedBox"), "allowedBox")
     threshold = options.get("threshold", 0)
     if not _is_int(threshold):
         raise _Problem("The option threshold must be an integer.")
+    heatmap = options.get("heatmap", False)
+    if not isinstance(heatmap, bool):
+        raise _Problem("The option heatmap must be true or false.")
+    heatmap_box = _parse_box(options.get("heatmapBox"), "heatmapBox")
+    if heatmap_box is not None and not heatmap:
+        raise _Problem("The option heatmapBox needs the option heatmap to be true.")
     if box is not None and len(payloads) == 3:
         raise _Problem("Give an allowed box or a mask image, not both.")
 
@@ -217,26 +267,189 @@ def _diff(payloads: list[bytes], options: dict[str, Any]) -> dict[str, Any]:
         # > A mask in color becomes gray; only 0 and 255 are allowed in it.
         mask = mask.convert("L") if mask.mode != "L" else mask
 
-    result = diff(
+    shown = _heatmap_region(heatmap_box, before.size) if heatmap else None
+    # > Measure the heatmap before drawing it, so that an oversized one costs nothing.
+    too_large = shown is not None and _side(shown) > _MAX_ANSWER_SIDE
+    done = diff(
         before,
         after,
         allowed_box=box,
         allowed_mask=mask,
         threshold=threshold,
-        heatmap=False,
+        heatmap=heatmap and not too_large,
     )
-    return {
-        "summary": asdict(result.summary),
+    if shown is not None and too_large:
+        raise _Problem(_heatmap_refusal(shown, before.size, done.summary))
+
+    result: dict[str, Any] = {
+        "summary": asdict(done.summary),
         "inputs": [_input_facts(item) for item in decoded],
     }
+    if shown is None or done.heatmap is None:
+        return _Outcome(result)
+    result["heatmap_box"] = list(shown)
+    return _Outcome(result, (encode_png(_render_heatmap(done.heatmap, shown)),))
 
 
-def _parse_box(value: object) -> Box | None:
-    """Turn the allowedBox option into a tuple, or refuse its shape."""
+def _heatmap_region(heatmap_box: Box | None, size: tuple[int, int]) -> Box:
+    """Resolve the box that the heatmap shows, or refuse a box outside the image."""
+    try:
+        return region(heatmap_box, size)
+    except ImageRefusal:
+        raise _Problem(
+            "The option heatmapBox must be a nonempty box inside the image,"
+            f" which is {size[0]} × {size[1]}."
+        ) from None
+
+
+def _side(box: Box) -> int:
+    """Return the long side of a box."""
+    return max(box[2] - box[0], box[3] - box[1])
+
+
+def _render_heatmap(raw: Image.Image, shown: Box) -> Image.Image:
+    """Crop the heatmap to the box shown, and make every change visible in it."""
+    return raw.crop(shown).point(_HEATMAP_LEVELS)
+
+
+def _heatmap_refusal(shown: Box, size: tuple[int, int], summary: DiffSummary) -> str:
+    """Name a heatmap box that fits, or say that nothing changed."""
+    width, height = shown[2] - shown[0], shown[3] - shown[1]
+    refused = (
+        f"The heatmap would be {width} × {height} pixels,"
+        f" above the limit of {_MAX_ANSWER_SIDE:,} on the long side."
+    )
+    fits = box_that_fits(
+        size, summary.changed_bounds, summary.worst_position, _MAX_ANSWER_SIDE
+    )
+    if fits is None or summary.worst_position is None:
+        return f"{refused} The images are identical, so leave out the heatmap."
+    if fits == summary.changed_bounds:
+        return f"{refused} Use heatmapBox {list(fits)}, which shows every change."
+    x, y = summary.worst_position
+    return (
+        f"{refused} Use heatmapBox {list(fits)}, which surrounds the largest change"
+        f" at ({x}, {y}). Other changes lie outside it."
+    )
+
+
+def _montage(payloads: list[bytes], options: dict[str, Any]) -> _Outcome:
+    """Run the montage operation, and return the PNG of the sheet."""
+    unknown = sorted(set(options) - _MONTAGE_OPTION_KEYS)
+    if unknown:
+        raise _Problem(f"The montage operation has an unknown option: {unknown[0]}.")
+    specs = _parse_panels(options.get("panels"), len(payloads))
+    layout = options.get("layout", "row")
+    if not isinstance(layout, str):
+        raise _Problem("The option layout must be row, column or grid.")
+    columns = options.get("columns")
+    if columns is not None and not _is_int(columns):
+        raise _Problem("The option columns must be null or an integer.")
+    shared = _parse_box(options.get("box"), "box")
+    scale = options.get("scale", 1)
+    if isinstance(scale, bool) or not isinstance(scale, int | float):
+        raise _Problem("The option scale must be a number.")
+
+    decoded = [_decode_input(data, index) for index, data in enumerate(payloads)]
+    panels = [
+        Panel(
+            decoded[spec.image].image,
+            spec.label,
+            _panel_box(spec, shared, decoded[spec.image].image.size, number),
+        )
+        for number, spec in enumerate(specs)
+    ]
+
+    def measure(at: float) -> tuple[int, int]:
+        # < The box of each panel is resolved already, so the shared box stays out.
+        return canvas_size(
+            panels,
+            layout=layout,
+            columns=columns,
+            scale=at,
+            max_pixels=_UNBOUNDED_PIXELS,
+        )
+
+    # > Measure the sheet before drawing it, so that no oversized canvas exists.
+    width, height = measure(scale)
+    if max(width, height) > _MAX_ANSWER_SIDE:
+        raise _Problem(_sheet_refusal(width, height, measure))
+
+    built = montage(panels, layout=layout, columns=columns, scale=scale)
+    result: dict[str, Any] = {
+        "size": list(built.image.size),
+        "scale": scale,
+        "panels": [asdict(panel) for panel in built.panels],
+        "inputs": [_input_facts(item) for item in decoded],
+    }
+    return _Outcome(result, (encode_png(built.image),))
+
+
+def _sheet_refusal(
+    width: int, height: int, measure: Callable[[float], tuple[int, int]]
+) -> str:
+    """Say that the sheet is too large, and name the largest scale that fits."""
+    refused = (
+        f"The sheet would be {width} × {height} pixels,"
+        f" above the limit of {_MAX_ANSWER_SIDE:,} on the long side."
+    )
+    fitting = largest_scale(lambda at: max(measure(at)), _MAX_ANSWER_SIDE)
+    if fitting is None:
+        return (
+            f"{refused} No scale makes it fit. Use fewer panels, a smaller box"
+            " or shorter labels."
+        )
+    hundredths = round(fitting * 100)
+    return f"{refused} Use scale {hundredths // 100}.{hundredths % 100:02d} or less."
+
+
+def _parse_panels(value: object, image_count: int) -> list[_PanelSpec]:
+    """Check the panels option and its indexes into the list of images."""
+    if not isinstance(value, list) or not 1 <= len(value) <= _MAX_PANELS:
+        raise _Problem(
+            f"The option panels must be a list of 1 to {_MAX_PANELS} panels."
+        )
+    specs: list[_PanelSpec] = []
+    for number, entry in enumerate(value):
+        name = f"panels[{number}]"
+        if not isinstance(entry, dict):
+            raise _Problem(f"The option {name} must be an object.")
+        unknown = sorted(set(entry) - _PANEL_KEYS)
+        if unknown:
+            raise _Problem(f"The option {name} has an unknown key: {unknown[0]}.")
+        image = entry.get("image")
+        if not _is_int(image) or not 0 <= image < image_count:
+            raise _Problem(
+                f"The option {name}.image must be the index of one of the"
+                f" {image_count} images."
+            )
+        label = entry.get("label", "")
+        if not isinstance(label, str):
+            raise _Problem(f"The option {name}.label must be a string.")
+        box = _parse_box(entry.get("box"), f"{name}.box")
+        specs.append(_PanelSpec(image, label, box))
+    return specs
+
+
+def _panel_box(
+    spec: _PanelSpec, shared: Box | None, size: tuple[int, int], number: int
+) -> Box | None:
+    """Choose the box of a panel, its own or else the shared one, and check it."""
+    chosen = spec.box if spec.box is not None else shared
+    if chosen is None:
+        return None
+    try:
+        return region(chosen, size)
+    except ImageRefusal as refusal:
+        raise _Problem(f"panels[{number}]: {refusal}.", image=spec.image) from None
+
+
+def _parse_box(value: object, name: str) -> Box | None:
+    """Turn a box option into a tuple, or refuse its shape."""
     if value is None:
         return None
     if not isinstance(value, list) or len(value) != 4 or not all(map(_is_int, value)):
-        raise _Problem("The option allowedBox must be null or a list of four integers.")
+        raise _Problem(f"The option {name} must be null or a list of four integers.")
     left, top, right, bottom = value
     return (left, top, right, bottom)
 
@@ -245,8 +458,8 @@ def _decode_input(data: bytes, index: int) -> Decoded:
     """Decode one input, and name its index when it is refused."""
     try:
         return decode(data, max_pixels=_DIFF_MAX_PIXELS)
-    except ValueError as error:
-        raise _Problem(str(error), image=index) from None
+    except ImageRefusal as refusal:
+        raise _Problem(str(refusal), image=index) from None
 
 
 def _input_facts(item: Decoded) -> dict[str, Any]:
@@ -259,6 +472,7 @@ def _input_facts(item: Decoded) -> dict[str, Any]:
     }
 
 
-_OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], dict[str, Any]]] = {
+_OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], _Outcome]] = {
     "diff": _diff,
+    "montage": _montage,
 }

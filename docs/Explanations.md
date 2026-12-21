@@ -620,22 +620,37 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare their pixels. The first tool is `image_diff`, which
+The image tools decode images and compare or arrange their pixels. There are two. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
 and the largest change. The [reference](References.md#image_diff-in-detail) lists its inputs and
 an example answer.
 
+`image_montage` shows labeled regions of one or more images as one PNG sheet, at one scale. It is
+for reading small details of several images at the same scale. The [reference](References.md#image_montage-in-detail) lists its inputs and an example answer.
+
 A call runs in four steps:
 
-1. The server reads both images as [file inspection](#file-inspection) does, and refuses a file
+1. The server reads all images as [file inspection](#file-inspection) does, and refuses a file
    or a call that is too large before it reads any bytes.
 2. The server starts one [Python worker](#python-worker) for that call and sends it only the
    bytes of the images, never their paths.
-3. The worker decodes the images, compares their pixels and writes the numbers as one line of
-   JSON. It exits when it has written that line.
-4. The server turns the numbers into the text that the agent reads.
+3. The worker decodes the images, compares their pixels or places them on a sheet, and writes the
+   numbers as one line of JSON. For a montage or a heatmap it may also write a PNG after that line.
+   It exits when it has written its answer.
+4. The server answers with the text that the agent reads and, for a montage or a heatmap, with the
+   PNG as an image.
+
+An answer image has at most 1,568 pixels on its long side. A larger one is refused with a scale or
+a box that fits.
+
+The Design records the decisions for the answer images:
+[one answer with one image and its coordinates](Design.md#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates),
+[the refusal above 1,568 pixels with a size that fits](Design.md#refuse-an-answer-image-above-1568-pixels-and-name-a-size-that-fits),
+[every change shown in the heatmap](Design.md#show-every-change-in-the-heatmap),
+[only the image functions' own sentences passed on](Design.md#pass-on-only-the-image-functions-own-sentences) and
+[NumPy's math library with one thread](Design.md#start-numpys-math-library-with-one-thread).
 
 ### Python worker
 

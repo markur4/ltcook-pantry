@@ -12,9 +12,8 @@ keeps deferred work at the end. Follow the
 
 1. [Planned Passes](#planned-passes)
    1. [P2 / E2 - Find every place of a rename](#issue-85)
-   2. [P2 / E2 - Show labeled regions together](#issue-142)
-   3. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
-   4. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   2. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
+   3. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -33,16 +32,6 @@ keeps deferred work at the end. Follow the
 - **Expected outcome:** The tool leads agents to those files, they choose it for most renames, and
   their plans become more complete or cheaper.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/85
-
-<a id="issue-142"></a>
-
-## P2 / E2 [Feature] - _Show labeled regions together_
-
-- **Problem:** The Python function can arrange panels, but an agent still needs a way to ask for crops
-  and receive the resulting image directly.
-- **Expected outcome:** Test whether agents find the tool, identify the right detail and use less
-  context. Compare it with plain Claude Code before adding it to the plugin.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/142
 
 <a id="issue-86"></a>
 

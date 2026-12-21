@@ -16,6 +16,7 @@ from unittest import mock
 from PIL import Image
 
 from pantry_images import _worker
+from pantry_images._pixels import ImageRefusal
 
 _SOURCE = Path(__file__).resolve().parents[2] / "src"
 _OUT_OF_MEMORY = "The image needs more memory than the worker may use."
@@ -68,6 +69,41 @@ def ask(stdin: bytes) -> dict[str, Any]:
     answer = json.loads(done.stdout)
     assert list(answer) in (["result"], ["problem"], ["problem", "image"]), answer
     return answer
+
+
+def ask_images(stdin: bytes) -> tuple[dict[str, Any], list[bytes]]:
+    """Run the worker, check the framing of an answer with images and unpack it.
+
+    :return: The parsed answer line and the bytes of each answer image.
+    """
+    done = start(stdin)
+    assert done.returncode == 0, done.stderr
+    assert done.stderr == b"", done.stderr
+    line, _, rest = done.stdout.partition(b"\n")
+    answer = json.loads(line)
+    assert list(answer) == ["result", "images"], answer
+    images: list[bytes] = []
+    for entry in answer["images"]:
+        assert list(entry) == ["bytes", "mimeType"], entry
+        assert entry["mimeType"] == "image/png"
+        images.append(rest[: entry["bytes"]])
+        rest = rest[entry["bytes"] :]
+    assert rest == b"", "bytes after the announced images"
+    assert images and all(data.startswith(b"\x89PNG\r\n\x1a\n") for data in images)
+    return answer, images
+
+
+def run_in_process(stdin: bytes) -> tuple[int, bytes]:
+    """Run `main` in this process, with its own streams, for patched operations."""
+    stdout = io.BytesIO()
+    with (
+        mock.patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(stdin))),
+        mock.patch.object(sys, "stdout", SimpleNamespace(buffer=stdout)),
+        # < The address-space limit would hold the whole test process.
+        mock.patch.object(_worker, "_limit_memory"),
+    ):
+        code = _worker.main()
+    return code, stdout.getvalue()
 
 
 def pair() -> tuple[Image.Image, Image.Image]:
@@ -405,15 +441,7 @@ class LeakTests(unittest.TestCase):
     """Run `main` in this process, with its own streams and a patched operation."""
 
     def run_main(self, stdin: bytes) -> tuple[int, bytes]:
-        stdout = io.BytesIO()
-        with (
-            mock.patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(stdin))),
-            mock.patch.object(sys, "stdout", SimpleNamespace(buffer=stdout)),
-            # < The address-space limit would hold the whole test process.
-            mock.patch.object(_worker, "_limit_memory"),
-        ):
-            code = _worker.main()
-        return code, stdout.getvalue()
+        return run_in_process(stdin)
 
     def request(self) -> bytes:
         before, after = pair()
@@ -438,12 +466,47 @@ class LeakTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), {"problem": _OUT_OF_MEMORY})
 
-    def test_a_value_error_passes_its_message_on(self) -> None:
-        with mock.patch.object(_worker, "diff", side_effect=ValueError("Too wide.")):
+    def test_a_library_value_error_names_only_its_type(self) -> None:
+        # < F7: a library's message could hold a path or a secret.
+        error = ValueError("cannot identify /home/cook/private.png")
+        with mock.patch.object(_worker, "diff", side_effect=error):
+            code, out = self.run_main(self.request())
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            json.loads(out), {"problem": "The image worker failed with ValueError."}
+        )
+        self.assertNotIn(b"private", out)
+
+    def test_a_value_error_of_the_decoder_names_only_its_type(self) -> None:
+        with mock.patch.object(_worker, "decode", side_effect=ValueError("secret")):
+            code, out = self.run_main(self.request())
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            json.loads(out), {"problem": "The image worker failed with ValueError."}
+        )
+
+    def test_an_image_refusal_keeps_its_sentence(self) -> None:
+        refusal = ImageRefusal("Too wide.")
+        with mock.patch.object(_worker, "diff", side_effect=refusal):
             code, out = self.run_main(self.request())
 
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), {"problem": "Too wide."})
+
+    def test_a_montage_value_error_names_only_its_type(self) -> None:
+        before, _ = pair()
+        request = build_request(
+            [png(before)], {"panels": [{"image": 0}]}, operation="montage"
+        )
+        with mock.patch.object(_worker, "montage", side_effect=ValueError("secret")):
+            code, out = self.run_main(request)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            json.loads(out), {"problem": "The image worker failed with ValueError."}
+        )
 
     def test_the_answer_is_one_line_ending_in_a_newline(self) -> None:
         code, out = self.run_main(self.request())

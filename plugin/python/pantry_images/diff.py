@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-from ._pixels import Box, image_size, region
+from ._pixels import Box, ImageRefusal, image_size, region
 
 # -- Bound the extra array memory, including for very wide images.
 _CHUNK_PIXELS = 262_144
@@ -82,24 +82,24 @@ def diff(
     """
     size = image_size(before)
     if image_size(after) != size or after.mode != before.mode:
-        raise ValueError("Images must have the same size and mode")
+        raise ImageRefusal("Images must have the same size and mode")
     width, height = size
     pixel_count = width * height
     if type(max_pixels) is not int or max_pixels <= 0:
-        raise ValueError("Pixel budget must be a positive integer")
+        raise ImageRefusal("Pixel budget must be a positive integer")
     if pixel_count > max_pixels:
-        raise ValueError("Image exceeds the pixel budget")
+        raise ImageRefusal("Image exceeds the pixel budget")
     if type(threshold) is not int or not 0 <= threshold <= 255:
-        raise ValueError("Threshold must be an integer from 0 to 255")
+        raise ImageRefusal("Threshold must be an integer from 0 to 255")
     if type(heatmap) is not bool:
-        raise ValueError("Heatmap must be a boolean")
+        raise ImageRefusal("Heatmap must be a boolean")
     if allowed_box is not None and allowed_mask is not None:
-        raise ValueError("Supply at most one allowed region")
+        raise ImageRefusal("Supply at most one allowed region")
     box = region(allowed_box, size) if allowed_box is not None else None
     if allowed_mask is not None and (
         image_size(allowed_mask) != size or allowed_mask.mode != "L"
     ):
-        raise ValueError("Allowed mask must be an L image of the same size")
+        raise ImageRefusal("Allowed mask must be an L image of the same size")
     has_region = box is not None or allowed_mask is not None
 
     output = Image.new("L", size) if heatmap else None
@@ -150,7 +150,7 @@ def diff(
             elif allowed_mask is not None:
                 mask = np.asarray(allowed_mask.crop(tile))
                 if np.any((mask != 0) & (mask != 255)):
-                    raise ValueError("Allowed mask must contain only 0 and 255")
+                    raise ImageRefusal("Allowed mask must contain only 0 and 255")
                 inside_changed_pixels += int(np.count_nonzero(changed & (mask == 255)))
                 outside = changed & (mask == 0)
             if outside is not None and outside.any():

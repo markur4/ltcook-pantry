@@ -17,6 +17,7 @@ import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { createFileInspectTool } from '../files/tool.js';
 import { createImageDiffTool } from '../images/diff.js';
 import { createPythonEnvironment, findUv } from '../images/environment.js';
+import { createImageMontageTool } from '../images/montage.js';
 import { createImageWorker } from '../images/worker.js';
 import { overviewText, readOverview, SKIP_VARIABLE, skippedParts } from '../overview/overview.js';
 import { insideWsl, wslInstruction } from '../overview/system.js';
@@ -70,7 +71,7 @@ else {
       createOverviewTool(run),
       createFileInspectTool({ run }),
       createCodeTraceTool(run),
-      ...(uv ? [imageTools(uv)] : []),
+      ...(uv ? imageTools(uv) : []),
       // > Without an address or a container engine, the web tools would fail in every session.
       ...(web ? webTools() : []),
     ],
@@ -97,7 +98,9 @@ else {
 
 function imageTools(uv: string) {
   const environment = createPythonEnvironment({ uv });
-  return createImageDiffTool({ worker: createImageWorker({ environment }) });
+  // > One worker, so that its limit of two image calls at once holds across both tools.
+  const worker = createImageWorker({ environment });
+  return [createImageDiffTool({ worker }), createImageMontageTool({ worker })];
 }
 
 function webTools() {

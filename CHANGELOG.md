@@ -17,6 +17,28 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.47.0] - 2026-12-21
+
+### ✨ Added
+
+- [`image_montage`](docs/References.md#image_montage-in-detail) shows labeled regions of one or more images as one PNG sheet at
+  one scale, in a row, a column or a grid. Its text names each panel's file with its source box and its place on the sheet, so an
+  agent can read small details of several images side by side.
+- [`image_diff`](docs/References.md#image_diff-in-detail) can add a heatmap of the changes as a PNG, of the whole image or of
+  `heatmapBox`. A change of 1 shows as dark gray, so no change stays hidden.
+- An answer image has at most 1,568 pixels on its long side. A larger sheet or heatmap is refused with the scale or the box that
+  fits.
+
+### 🐛 Fixed
+
+- The image worker starts NumPy with one math thread. On a computer with many cores, NumPy's import reserved about 1 GB of
+  address space and could fail under the worker's memory limit on Linux.
+
+### 🔒 Security
+
+- The image worker passes on only its own refusals. Any other error answers with its type alone, so that no message of a library
+  can carry a path into an answer.
+
 ## [0.46.0] - 2026-12-21
 
 ### ✨ Added

@@ -68,7 +68,7 @@ The tests also read the documentation: links and anchors, the outline of the pag
 The two functions in `src/pantry_images/` are internal. They take decoded Pillow images.
 A caller owns file access, byte and decode limits, orientation, color conversion, output
 encoding and the worker process. Resolve those choices before comparing samples. Neither
-function reads a path or changes its inputs.
+function reads a path or changes its inputs. The image functions refuse with `ImageRefusal`, whose message the worker passes on, and the worker answers any other exception with its type only.
 
 Run `just check-python` from the repository root. It runs `ruff check`, `ruff format --check`,
 `pyright` and `pytest` through `uv run --frozen --extra dev`, with the packages of `uv.lock`. The
@@ -212,11 +212,14 @@ src/
 ├── images/                  The image tools, their Python environment and the worker start
 │   ├── diff.ts              The `image_diff` tool and its text report
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
+│   ├── files.ts             File checks, limits and notes shared by the image tools
+│   ├── montage.ts           The `image_montage` tool and its text
 │   └── worker.ts            Starts the Python worker for one call and reads its answer
 ├── pantry_images/           Internal Python code for decoded images, and the worker
 │   ├── __init__.py          Package marker
 │   ├── __main__.py          Starts the worker as `python -m pantry_images`
 │   ├── _codec.py            Decodes image bytes into the modes that the functions accept
+│   ├── _fit.py              Finds the scale or box that fits the answer limit
 │   ├── _pixels.py           Validates image modes and pixel boxes
 │   ├── _worker.py           Reads one request and writes one answer, the protocol
 │   ├── montage.py           Arranges labeled crops and returns their coordinates

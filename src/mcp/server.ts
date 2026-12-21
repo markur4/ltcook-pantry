@@ -9,7 +9,7 @@ import {
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
 import { UNEXPECTED } from '../deliver/seam.js';
-import { Refusal, type Tool } from '../tools/tool.js';
+import { ImageAnswer, Refusal, type Tool } from '../tools/tool.js';
 
 /**
  * Codex starts a plugin's server in the plugin's own folder. A server that announces this
@@ -77,6 +77,18 @@ export function createPantryServer({
         workspace: sessionFolder(params._meta) ?? workspace,
         signal,
       });
+      if (result instanceof ImageAnswer) {
+        return {
+          content: [
+            { type: 'text' as const, text: result.text },
+            ...result.images.map(({ data, mimeType }) => ({
+              type: 'image' as const,
+              data: Buffer.from(data).toString('base64'),
+              mimeType,
+            })),
+          ],
+        };
+      }
       const text = typeof result === 'string' ? result : JSON.stringify(result);
       return tool.hasFailed?.(result) ? failed(text) : { content: [{ type: 'text', text }] };
     } catch (error) {

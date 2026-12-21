@@ -7,6 +7,8 @@ from io import BytesIO
 
 from PIL import Image, ImageFile, ImageOps
 
+from ._pixels import ImageRefusal
+
 # -- The formats that the worker decodes. Pillow reads many more, such as ICO or PPM.
 _FORMATS = ["PNG", "JPEG", "WEBP", "GIF", "BMP", "TIFF"]
 _ORIENTATION_TAG = 0x0112
@@ -16,10 +18,6 @@ _NOT_READABLE = "The file is not a readable image."
 # -- Raw modes of 16-bit samples, such as RGB;16B in PNG or RGBA;16L in TIFF.
 # > The packed 5- and 6-bit samples of BMP, such as BGR;16, have no byte order.
 _SIXTEEN_BIT_RAWMODE = re.compile(r";16[BLN]$")
-
-
-class _Refused(ValueError):
-    """A refusal found while the file is open, with a sentence for the user."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +80,28 @@ def to_common_mode(
     return _convert(first, target), _convert(second, target)
 
 
+def encode_png(image: Image.Image) -> bytes:
+    """Encode an 8-bit image as a PNG file that holds nothing but its pixels.
+
+    The worker returns its answer images this way. The ``info`` of the image, such as
+    an ICC profile or a transparency key, is left out, so that no metadata of an
+    input can travel into an answer.
+
+    :param image: An image in mode L, RGB or RGBA.
+    :return: The bytes of the PNG file.
+    :raises ValueError: The image has another mode. This is a mistake of the caller,
+        not a sentence for the user.
+    """
+    if image.mode not in ("L", "RGB", "RGBA"):
+        raise ValueError(f"Cannot encode mode {image.mode} as PNG")
+    # > Copy before clearing, because the caller's image keeps its own info.
+    bare = image.copy()
+    bare.info = {}
+    buffer = BytesIO()
+    bare.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
 def _convert(image: Image.Image, mode: str) -> Image.Image:
     """Convert an image to a mode, or return it when it has that mode."""
     return image if image.mode == mode else image.convert(mode)
@@ -96,7 +116,7 @@ def _decode(data: bytes, max_pixels: int) -> Decoded:
         # > Pillow opens 16-bit color as RGB or RGBA and drops the low byte of each
         # > sample while it loads, so refuse such a file before loading it.
         if _has_16_bit_samples(image):
-            raise _Refused(
+            raise ImageRefusal(
                 "16-bit and floating-point images are not supported"
                 f" ({source_format} with 16 bits per channel)."
             )
@@ -109,19 +129,19 @@ def _decode(data: bytes, max_pixels: int) -> Decoded:
         left_to_turn = _turns(image)
         oriented = turned_by_loading or left_to_turn
         upright = ImageOps.exif_transpose(image) if left_to_turn else image
-    except _Refused:
+    except ImageRefusal:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
-        raise ValueError(
+        raise ImageRefusal(
             f"The image has more than {max_pixels:,} pixels, which is too many."
         ) from None
     except Image.UnidentifiedImageError:
-        raise ValueError(_unlisted_format(data)) from None
+        raise ImageRefusal(_unlisted_format(data)) from None
     except MemoryError:
         raise
     except Exception:  # noqa: BLE001
         # < Pillow raises OSError, SyntaxError, EOFError and others for broken data.
-        raise ValueError(_NOT_READABLE) from None
+        raise ImageRefusal(_NOT_READABLE) from None
     return Decoded(
         image=_to_allowed_mode(upright),
         format=source_format,
@@ -164,10 +184,10 @@ def _to_allowed_mode(image: Image.Image) -> Image.Image:
     if mode in ("CMYK", "YCbCr"):
         return image.convert("RGB")
     if mode in ("I", "F") or mode.startswith("I;16"):
-        raise ValueError(
+        raise ImageRefusal(
             f"16-bit and floating-point images are not supported (mode {mode})."
         )
-    raise ValueError(f"Images in mode {mode} are not supported.")
+    raise ImageRefusal(f"Images in mode {mode} are not supported.")
 
 
 def _unlisted_format(data: bytes) -> str:

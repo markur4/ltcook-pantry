@@ -52,6 +52,7 @@ work. Update this page in the same change that closes an issue.
 | `file_inspect` | Both. The pantry's is LTCook's `ltcook_explore_file`, adapted | Ready, [to be counted](https://github.com/markur4/ltcook-pantry/issues/65) | Opens any file, also several at once, and shows what changed in Git. [All it does](#file_inspect-in-detail). | Mostly measured with Haiku 5.5, which began with it and needed fewer steps. Opus 5.5 saved little. [All results](#file_inspect-in-detail). |
 | `code_trace` | Pantry, after the rules and tests of LTCook's `ltcook_repo_locate`, which held Locate and Trace, and of `ltcook_repo_search` | Ready | Shows where a name is defined and used, and how functions are connected. [All it does](#code_trace-in-detail). | Opus 5.5 and Haiku 5.5 needed fewer turns with it. No gain when the name was unknown, and little for renames. [All results](#code_trace-in-detail). |
 | `image_diff` | Pantry. Pixels are compared in a Python worker with Pillow and NumPy | Ready | Compares two images pixel for pixel, inside and outside an allowed box or mask, and answers with a text report. [All it does](#image_diff-in-detail). | Haiku 5.5 found the same stray pixels as without it, in 38 % less time and with one turn fewer, at 4 % less cost. That misses the rule of 10 %, and the tool was kept, because the case holds only plain PNG files ([results](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21)). It needs uv. |
+| `image_montage` | Pantry. Panels are placed in the same Python worker as `image_diff`, with Pillow | Ready | Shows labeled regions of one or more images as one PNG sheet, at one scale, and says where each region lies. [All it does](#image_montage-in-detail). | Haiku 5.5 read a label 7 pixels high in three revisions as often as without it, at 4 % more cost and in 15 % more time. That misses the rule of 10 %, and the tool was kept, because the difference is smaller than the spread between runs ([results](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21)). It needs uv. |
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Both, LTCook's code since 0.25.0: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content`. `web_verify` is the pantry's | Ready | Search through SearXNG and read pages as Markdown, with Lightpanda where they need a browser. The server runs both in containers when no address is set. Read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
 | `web_code_search`, `web_code_fetch` | Both, LTCook's `codesearch` and `codefetch` | Ready | Find code in public repositories through grep.app, and read a file from GitHub. | Not compared. LTCook offered them by default ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). |
 | `web-lookup`, `web-explore` skills | Both, LTCook's `ltcook-lookup` and `ltcook-explore` | Ready | Say how to check one known source, and how to compare several when the question is open. | Not compared. |
@@ -120,7 +121,7 @@ What it does:
 - **Regions:** It counts the changes inside an allowed box or an allowed mask, and the changes outside it, with their bounds.
 - **A report:** It answers with text that gives the sizes, the counts, the positions and the error figures. The answer below shows one.
 
-When it beats the built-in way: It has not been measured in this change. It replaces a script that an agent would write with PIL or
+When it beats the built-in way: [as exact as plain Claude Code, 38 % faster and 4 % cheaper, measured on plain PNG files only](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21). It replaces a script that an agent would write with PIL or
 NumPy each time.
 
 Requirement: `uv` on `PATH`, in `~/.local/bin` or `~/.cargo/bin`, or outside Windows in `/opt/homebrew/bin` or `/usr/local/bin`. A uv
@@ -134,6 +135,8 @@ Inputs, where `*` marks a required one:
 - **`allowedMask`:** Path of a grayscale image of the same size, with 255 where changes are allowed and 0 elsewhere. Not together with
   `allowedBox`.
 - **`threshold`:** From 0 to 255, default 0. Counts the pixels whose largest channel change is above it.
+- **`heatmap`:** `true` or `false`, default `false`. Adds one gray PNG of the changes, described below.
+- **`heatmapBox`:** `[left, top, right, bottom]` in pixels, where right and bottom are exclusive. Only with `heatmap`. It must be nonempty and inside the image. It defaults to the whole image.
 - **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`. Relative paths then belong to it.
 
 Answer, for a pair of images with one changed area:
@@ -149,6 +152,18 @@ MAE 3.162, RMSE 22.92, PSNR 20.93 dB.
 
 Identical images give one line: `The images are identical: 4 × 3 pixels, RGB.` A note follows the answer for an image in another mode
 than the comparison, for an image turned upright by its EXIF orientation, and for an animation of which only the first frame was used.
+
+Heatmap: with `heatmap`, the answer is the report above, then one line that names the box of the heatmap and how to read its grays, then one gray PNG of that box:
+
+```text
+Heatmap: the box [0, 0, 6, 4], 6 × 4 pixels. Black is unchanged. A changed pixel is 64 + delta × 191 // 255, where delta is its largest channel change, so a change of 1 is dark gray (64) and a change of 255 is white.
+```
+
+The heatmap may have 1,568 pixels on its long side. A larger one is refused, and the refusal names a `heatmapBox` that fits: "The heatmap would be {w} × {h} pixels, above the limit of 1,568 on the long side." It is followed by one of these sentences:
+
+- "Use heatmapBox [l, t, r, b], which shows every change."
+- "Use heatmapBox [l, t, r, b], which surrounds the largest change at (x, y). Other changes lie outside it."
+- "The images are identical, so leave out the heatmap."
 
 Formats and modes:
 
@@ -175,6 +190,61 @@ Python environment:
   newer is installed. uv gets the server's variables, so proxies and mirrors work.
 - **Fresh install:** Remove the folder to force a fresh install.
 - **Variable:** `CLAUDE_PLUGIN_DATA`, as above.
+- **Worker environment:** The worker starts with an empty environment, except for `OPENBLAS_NUM_THREADS=1`, which limits NumPy's math library to one thread, and for `SystemRoot` on Windows.
+
+### `image_montage` in detail
+
+What it does:
+
+- **Panels:** It shows labeled regions of one or more image files as one PNG sheet, in a row, a column or a grid. Each panel names a file, and may have a caption and a region. The same file in several panels is read once.
+- **Coordinates:** Its text gives the size of the sheet and the scale, then for each panel the region of its source and the place of its output on the sheet.
+
+When it beats the built-in way: [as exact as plain Claude Code, 4 % dearer and 15 % slower, measured on one case that plain Claude Code also solves](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21). It replaces a script that crops or enlarges images, and a Read of each crop.
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
+
+Inputs, where `*` marks a required one:
+
+- **`panels`\*:** One to 24 entries, in the order of the sheet. Each entry has:
+  - **`file`\*:** Path of the image file.
+  - **`label`:** A caption on one line, up to 200 characters. It is drawn below its panel.
+  - **`box`:** `[left, top, right, bottom]` in pixels, where right and bottom are exclusive. It wins over the shared `box`. It defaults to the whole image.
+- **`layout`:** `row`, `column` or `grid`. It defaults to `row`.
+- **`columns`:** The columns of a grid, up to the number of panels. Only with `grid`.
+- **`box`:** One region for every panel that has no `box` of its own.
+- **`scale`:** A positive factor for every panel. It defaults to 1.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+Answer, for three panels of two files, where the first and the third panel show the same file:
+
+```text
+The sheet is 27 × 9 pixels, at scale 1.
+Panels (boxes are [left, top, right, bottom]; right and bottom are exclusive):
+1. a.png: source [0, 0, 10, 5], output [0, 0, 10, 5]
+2. b.png: source [0, 0, 7, 9], output [10, 0, 17, 9]
+3. ./a.png: source [0, 0, 10, 5], output [17, 0, 27, 5]
+```
+
+A labeled panel reads `1. "before" (a.png): source [...], output [...]`. A caption is drawn below its panel, which can make the cell taller and wider. `output` is the image area only, without the caption. The notes about converted modes, about an image turned upright by its EXIF orientation and about the first frame of an animation follow, as for [`image_diff`](#image_diff-in-detail). The answer then holds one PNG, the sheet.
+
+Formats and modes:
+
+- **Formats:** PNG, JPEG, WebP, GIF, BMP and TIFF with 8 bits per channel. Another format is refused with its name.
+- **Modes:** L, RGB and RGBA are kept. Any other mode becomes an 8-bit image, and the answer says so.
+- **Refused:** 16-bit and floating-point images, as for `image_diff`.
+
+Refusals:
+
+- **Columns without a grid:** "Give columns only together with the layout grid."
+- **A sheet above the limit:** "The sheet would be {w} × {h} pixels, above the limit of 1,568 on the long side. Use scale {S} or less." When no scale fits, the sentence reads "… No scale makes it fit. Use fewer panels, a smaller box or shorter labels." instead.
+
+Limits:
+
+- **Bytes:** 64 MiB per file and 200 MiB per call.
+- **Pixels:** 64 million pixels per image, and 32 million pixels for the sheet.
+- **Answer image:** At most 1,568 pixels on the long side of the sheet. A larger one is refused, as above.
+- **Time:** 60 seconds per call.
+- **Calls:** At most two image calls at once across `image_diff` and `image_montage`. A call waits for its turn as for `image_diff`.
 
 ## Planned
 
@@ -225,7 +295,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
-| [uv](https://docs.astral.sh/uv/) | `image_diff`, which installs its Python packages on the first call. Its [requirement](#image_diff-in-detail) lists where uv is found. |
+| [uv](https://docs.astral.sh/uv/) | `image_diff` and `image_montage`, which install their Python packages on the first call. Their [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the server leaves the web tools out. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
@@ -286,7 +356,8 @@ defaults to `main`.
 | `web_verify` | `quotes`\*, one to ten, each with the `id` of its page and the `quote` | No |
 | `web_code_search` | `query`\*, `regex`, `caseSensitive`, `wholeWords`, `repo`, `path`, `lang` | No. The query goes to grep.app. |
 | `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
-| `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `checkout`. [Details](#image_diff-in-detail) | No |
+| `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `heatmap`, `heatmapBox`, `checkout`. [Details](#image_diff-in-detail) | No |
+| `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `checkout`. [Details](#image_montage-in-detail) | No |
 
 A call that did not do what it was asked carries MCP's `isError`, so a harness can count it as failed. That holds for every
 refusal, and for every `status` below other than `success`. An answer that nothing was found is no error, and neither is one about
@@ -320,7 +391,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | `PANTRY_WEB_ALLOW_RANGES` | Private address ranges that `web_fetch` may read, separated by commas, such as `127.0.0.0/8`. | None |
 | `PANTRY_PUBLIC_CODE_SEARCH` | `off` removes `web_code_search` and `web_code_fetch`. | On |
 | `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
-| `CLAUDE_PLUGIN_DATA` | Folder for the Python environment of the image tools, as [described](#image_diff-in-detail). Claude Code sets it. | `~/.cache/ltcook-pantry` |
+| `CLAUDE_PLUGIN_DATA` | Folder for the Python environment of the image tools, as [described](#image_diff-in-detail) for both of them. Claude Code sets it. | `~/.cache/ltcook-pantry` |
 
 ## Commands of the server
 
@@ -377,7 +448,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| `image_diff` | 64 MiB per file, 200 MiB per call, 64 million pixels per image, 60 seconds per call, two calls at once, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. [Details](#image_diff-in-detail) |
+| `image_diff` and `image_montage` | 64 MiB per file, 200 MiB per call, 64 million pixels per image, 60 seconds per call, two image calls at once across both tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. [Details](#image_diff-in-detail) and [montage](#image_montage-in-detail) |
 
 <br>
 
