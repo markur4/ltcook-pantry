@@ -29,8 +29,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
   it does not exist.
 - Messages name the cause that was found: a missing permission for a file, an input that `web_code_fetch` cannot use, a search on
   grep.app that failed, why Git could not compare with `base`, and `paths` that fit no file.
-- An unexpected error in a cleanup step after a merge, in the state of the repository or in `worktree-hook` goes to the log. The
-  agent reads that it happened, and no longer its raw text, which could hold credentials.
+- An unexpected error in a cleanup step after a merge or in the state of the repository goes to the log. The agent reads that it
+  happened, and no longer the raw text of a cleanup step. `worktree-hook` prints such an error without the credentials in it.
 
 ## [0.47.0] - 2026-12-21
 

@@ -90,7 +90,10 @@ export function createOverviewTool(
           ? repositoryState({
               ...{ run, place, signal, here },
               onUnexpectedError: (error) => onUnexpectedError(error, 'repo_env_overview'),
-            }).catch(() => undefined)
+            }).catch((error: unknown) => {
+              if (!signal.aborted) onUnexpectedError(error, 'repo_env_overview');
+              return undefined;
+            })
           : undefined,
       ]);
       if (!overview) throw new Refusal(`${place.directory} is no folder that can be read.`);

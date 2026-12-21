@@ -41828,7 +41828,7 @@ import { tmpdir } from "node:os";
 import path4 from "node:path";
 
 // src/place/paths.ts
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path3 from "node:path";
 function rules(place) {
   return place.distro ? path3.posix : path3;
@@ -41846,8 +41846,20 @@ async function missingFolder(place) {
   if (!(found instanceof Error))
     return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
   if (found.code === "ENOENT" || found.code === "ENOTDIR")
-    return `${place.directory} does not exist.`;
+    return await isBehindLink(place) ? undefined : `${place.directory} does not exist.`;
   return `${place.directory} cannot be read${found.code ? ` (${found.code})` : ""}.`;
+}
+async function isBehindLink(place) {
+  if (!place.distro)
+    return false;
+  const names = place.directory.split("/").filter(Boolean);
+  for (const index of names.keys()) {
+    const directory = `/${names.slice(0, index + 1).join("/")}`;
+    const problem = await lstat(hostPath({ ...place, directory })).then((found) => found.isSymbolicLink() ? "link" : undefined, (error) => error.code ?? "unknown");
+    if (problem)
+      return problem !== "ENOENT" && problem !== "ENOTDIR";
+  }
+  return false;
 }
 function windowsPath(place) {
   return place.distro ? { windowsPath: hostPath(place) } : {};
@@ -46802,7 +46814,7 @@ import path6 from "node:path";
 // src/files/source.ts
 import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
-import { lstat, open as open2, stat as stat2 } from "node:fs/promises";
+import { lstat as lstat2, open as open2, stat as stat2 } from "node:fs/promises";
 var MEGABYTE = 1024 * 1024;
 function checkText(file, bytes) {
   const problem = !isUtf8(bytes) ? "is not UTF-8 text." : bytes.includes(0) ? "is not a text file." : undefined;
@@ -46837,7 +46849,7 @@ class DiskFile {
     }))?.isDirectory() ?? false;
   }
   async isLink() {
-    return (await lstat(this.key).catch(() => {
+    return (await lstat2(this.key).catch(() => {
       return;
     }))?.isSymbolicLink() ?? false;
   }
@@ -52114,19 +52126,21 @@ async function repositoryState({
   now = new Date,
   onUnexpectedError = () => {}
 }) {
-  const checkout = await Checkout.open(run, place, signal).catch(() => {
+  const reasonFor = (error) => {
+    const expected = expectedFailure(error);
+    if (!expected && !signal.aborted)
+      onUnexpectedError(error);
+    return expected?.message;
+  };
+  const checkout = await Checkout.open(run, place, signal).catch((error) => {
+    reasonFor(error);
     return;
   });
   if (!checkout)
     return;
-  const named = (name, part) => part.catch((error) => {
-    const expected = expectedFailure(error);
-    if (!expected && !signal.aborted)
-      onUnexpectedError(error);
-    return [unreadable2(name, expected?.message)];
-  });
+  const named = (name, part) => part.catch((error) => [unreadable2(name, reasonFor(error))]);
   const parts = await Promise.all([
-    named("The distance from the remote", distances(checkout)),
+    named("The distance from the remote", distances(checkout, reasonFor)),
     named("The worktrees", worktreeLines(checkout, now, here)),
     named("The open pull requests", pullRequestLines(checkout, now)),
     named("The busy sessions", agentLines(checkout, now, session, folders))
@@ -52141,7 +52155,7 @@ async function repositoryState({
   ].join(`
 `);
 }
-async function distances(checkout) {
+async function distances(checkout, reasonFor) {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
   const [target, upstream] = await Promise.all([
@@ -52160,7 +52174,8 @@ async function distances(checkout) {
     ];
   }
   const compared = [`${remote}/${target}`, upstream].flatMap((name) => name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : []);
-  const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch(() => {
+  const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch((error) => {
+    reasonFor(error);
     return;
   });
   const isOutdated = (name) => Array.isArray(outdated) && outdated.some((each) => name === `${remote}/${each}`);
@@ -52346,7 +52361,9 @@ function createOverviewTool(run, environment = process.env, onUnexpectedError = 
         named?.includes("state") ? repositoryState({
           ...{ run, place, signal, here },
           onUnexpectedError: (error) => onUnexpectedError(error, "repo_env_overview")
-        }).catch(() => {
+        }).catch((error) => {
+          if (!signal.aborted)
+            onUnexpectedError(error, "repo_env_overview");
           return;
         }) : undefined
       ]);
@@ -52399,7 +52416,7 @@ function nothing(part, { programs, variables, routines, docs }, directory, filte
 }
 
 // src/worktree/tools.ts
-import { lstat as lstat2, readdir as readdir9, realpath, rmdir } from "node:fs/promises";
+import { lstat as lstat3, readdir as readdir9, realpath, rmdir } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
 import path16 from "node:path";
 var creation = strictObject({
@@ -52469,7 +52486,7 @@ async function create(checkout, { branch, base, via: via2 }, start = (on, remote
   const around = checkouts.find((folder) => within2(place, real, folder));
   if (around)
     stop("blocked", "INSIDE_CHECKOUT", `${real} would lie inside ${around}.`);
-  const onDisk = () => lstat2(hostPath({ ...place, directory })).catch(() => {
+  const onDisk = () => lstat3(hostPath({ ...place, directory })).catch(() => {
     return;
   });
   if (await onDisk())
@@ -52663,7 +52680,7 @@ async function removeEmptyParents(checkout, directory) {
 }
 async function isEmpty(file) {
   try {
-    const found = await lstat2(file);
+    const found = await lstat3(file);
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir9(file))

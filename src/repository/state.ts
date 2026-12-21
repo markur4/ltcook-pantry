@@ -47,17 +47,22 @@ export async function repositoryState({
   /** Receives what the state does not show, because it can contain credentials. */
   onUnexpectedError?: (error: unknown) => void;
 }): Promise<string | undefined> {
-  const checkout = await Checkout.open(run, place, signal).catch(() => undefined);
+  /** The message of an expected failure. Any other error goes to the log. */
+  const reasonFor = (error: unknown) => {
+    const expected = expectedFailure(error);
+    if (!expected && !signal.aborted) onUnexpectedError(error);
+    return expected?.message;
+  };
+  const checkout = await Checkout.open(run, place, signal).catch((error: unknown) => {
+    reasonFor(error);
+    return undefined;
+  });
   if (!checkout) return undefined;
   /** A part that fails says so. One that has nothing to say returns `[]` and stays silent. */
   const named = (name: string, part: Promise<string[]>) =>
-    part.catch((error: unknown) => {
-      const expected = expectedFailure(error);
-      if (!expected && !signal.aborted) onUnexpectedError(error);
-      return [unreadable(name, expected?.message)];
-    });
+    part.catch((error: unknown) => [unreadable(name, reasonFor(error))]);
   const parts = await Promise.all([
-    named('The distance from the remote', distances(checkout)),
+    named('The distance from the remote', distances(checkout, reasonFor)),
     named('The worktrees', worktreeLines(checkout, now, here)),
     named('The open pull requests', pullRequestLines(checkout, now)),
     named('The busy sessions', agentLines(checkout, now, session, folders)),
@@ -74,7 +79,10 @@ export async function repositoryState({
 // ===============================================================
 // == Branch and remote
 
-async function distances(checkout: Checkout): Promise<string[]> {
+async function distances(
+  checkout: Checkout,
+  reasonFor: (error: unknown) => string | undefined,
+): Promise<string[]> {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
   const [target, upstream] = await Promise.all([
@@ -97,7 +105,10 @@ async function distances(checkout: Checkout): Promise<string[]> {
   const outdated =
     remote === undefined
       ? []
-      : await refresh(checkout, remote, [...new Set(compared)]).catch(() => undefined);
+      : await refresh(checkout, remote, [...new Set(compared)]).catch((error: unknown) => {
+          reasonFor(error);
+          return undefined;
+        });
   const isOutdated = (name: string) =>
     Array.isArray(outdated) && outdated.some((each) => name === `${remote}/${each}`);
 
