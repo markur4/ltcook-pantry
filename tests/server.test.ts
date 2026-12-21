@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build, notices } from '../build.js';
+import { findUv } from '../src/images/environment.js';
 
 const root = path.join(import.meta.dir, '..');
 const packaged = path.join(root, 'plugin/server/pantry.mjs');
@@ -48,6 +49,9 @@ test('the packaged server merges a branch and describes the project directory', 
   git('switch', '--quiet', '-c', 'pie');
   git('commit', '--quiet', '--allow-empty', '-m', 'pie');
 
+  // > The server lists the image tools where it finds uv. It sees this PATH, and the home folder of
+  // > this process, because the transport passes the default variables on.
+  const hasUv = findUv({ PATH: env.PATH }) !== undefined;
   const client = new Client({ name: 'test', version: '0.0.0' });
   await client.connect(
     new StdioClientTransport({
@@ -65,6 +69,7 @@ test('the packaged server merges a branch and describes the project directory', 
       ),
       ...['git_worktree_create', 'git_worktree_remove', 'repo_env_overview', 'file_inspect'],
       'code_trace',
+      ...(hasUv ? ['image_diff'] : []),
       ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
       ...['web_code_search', 'web_code_fetch'],
     ]);
@@ -76,6 +81,7 @@ test('the packaged server merges a branch and describes the project directory', 
     // > Claude Code cuts a longer description.
     for (const { description } of tools) expect(description!.length).toBeLessThan(4_096);
     // > The instructions reach every session. A tool they name must exist.
+    expect(client.getInstructions()?.includes('image_diff')).toBe(hasUv);
     // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
     const named = client
       .getInstructions()
