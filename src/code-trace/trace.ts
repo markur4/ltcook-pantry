@@ -1,5 +1,4 @@
 /** Answers a question about names, or about what code does, for one repository. */
-import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
 import { RE2JS, RE2JSSyntaxException } from 're2js';
 import { blockAt, oneLine } from '../code/code.js';
@@ -15,7 +14,8 @@ import {
 import { gitReason } from '../git/checkout.js';
 import { readGit } from '../git/read.js';
 import { Refusal } from '../tools/tool.js';
-import { hostPath, type Place, type Run, type RunResult } from '../place/run.js';
+import { missingFolder } from '../place/paths.js';
+import type { Place, Run, RunResult } from '../place/run.js';
 import {
   aboutFile,
   aboutLines,
@@ -68,16 +68,12 @@ export class Tracer {
   }
 
   async answer(place: Place, asked: Question, signal: AbortSignal): Promise<string> {
+    const missing = await missingFolder(place);
+    if (missing) throw new Refusal(missing);
     const options = { signal, timeoutSeconds: 60 };
     const folders = ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'];
     const where = await readGit(this.run, place, folders, options);
-    // > A missing folder fails just like a missing program.
-    if (where.code === 127)
-      throw new Refusal(
-        existsSync(hostPath(place))
-          ? `Git was not found. ${where.searched}`
-          : `${place.directory} does not exist.`,
-      );
+    if (where.code === 127) throw new Refusal(`Git was not found. ${where.searched}`);
     const [root, shared] = where.stdout.trim().split('\n');
     // > Outside of a repository the folder is read as it is, as LTCook's search did.
     const top = where.code === 0 && root ? { ...place, directory: root } : place;
@@ -274,8 +270,11 @@ export class Tracer {
       readGit(this.run, place, args, { signal, timeoutSeconds: 60 });
     const reason = (result: RunResult) => gitReason(result).replace(/\.$/, '');
     const start = await git('merge-base', '--end-of-options', base, 'HEAD');
-    if (start.timedOut) return reason(start);
-    if (start.code !== 0) return `"${base}" is no revision that this branch shares a commit with`;
+    // > Without a common commit, Git answers 1 and prints nothing.
+    if (start.code === 1 && !start.timedOut && !start.stderr.trim())
+      return `This branch shares no commit with "${base}"`;
+    if (start.timedOut || start.code !== 0)
+      return `Git could not compare with "${base}": ${reason(start)}`;
     const lists = await Promise.all([
       git('diff', '--name-only', '-z', start.stdout.trim()),
       git('ls-files', '--others', '--exclude-standard', '-z'),

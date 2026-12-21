@@ -8,7 +8,7 @@ import {
   readComments,
 } from './comments.js';
 import { Checkout, type Committed, gitReason, some } from '../git/checkout.js';
-import { createTurns, Stop, stop } from '../git/turns.js';
+import { createTurns, expectedFailure, stop } from '../git/turns.js';
 import { GitHub, type PullRequest, reasonOf } from '../git/github.js';
 import { remoteHead, routeTo, unreachable, via } from '../git/remote.js';
 import { excerpt, locate, type Run, type RunResult } from '../place/run.js';
@@ -42,7 +42,7 @@ export function createDeliverEngine({
   onUnexpectedError = () => {},
 }: {
   run: Run;
-  /** Receives an unexpected error that only leaves a gap in a status. */
+  /** Receives an unexpected error that only leaves a gap in a status, or a cleanup step undone. */
   onUnexpectedError?: OnUnexpectedError;
   /** Shared with other tools that change the same repositories. */
   inTurn?: ReturnType<typeof createTurns>;
@@ -224,7 +224,7 @@ export function createDeliverEngine({
       }),
       run: (input, operation) =>
         act(
-          (checkout, beforeMutation) => merge(checkout, input, beforeMutation),
+          (checkout, beforeMutation) => merge(checkout, input, beforeMutation, onUnexpectedError),
           input.checkout,
           operation,
         ),
@@ -276,8 +276,8 @@ interface StatusChoice {
 
 /** Why a part of a status is missing. */
 function problemOf(error: unknown, onUnexpectedError: OnUnexpectedError) {
-  if (error instanceof Stop) return { code: error.result.code, message: error.result.message };
-  if (error instanceof DeliverFailure) return { code: error.code, message: error.message };
+  const expected = expectedFailure(error);
+  if (expected) return expected;
   onUnexpectedError(error, 'git_deliver_status');
   return { code: 'UNEXPECTED_ERROR', message: UNEXPECTED };
 }
@@ -679,6 +679,7 @@ async function merge(
   checkout: Checkout,
   input: MergeInput,
   beforeMutation: BeforeMutation,
+  onUnexpectedError: OnUnexpectedError,
 ): Promise<DeliverResult> {
   const branch = await checkout.requireBranch();
   const head = await checkout.read(['rev-parse', 'HEAD']);
@@ -690,8 +691,8 @@ async function merge(
     );
   const hasRemote = Boolean(await checkout.read(['remote']));
   return hasRemote
-    ? mergePullRequest(checkout, branch, input, beforeMutation)
-    : mergeLocally(checkout, branch, input, beforeMutation);
+    ? mergePullRequest(checkout, branch, input, beforeMutation, onUnexpectedError)
+    : mergeLocally(checkout, branch, input, beforeMutation, onUnexpectedError);
 }
 
 async function mergePullRequest(
@@ -699,6 +700,7 @@ async function mergePullRequest(
   branch: string,
   { head, message, target: named }: MergeInput,
   beforeMutation: BeforeMutation,
+  onUnexpectedError: OnUnexpectedError,
 ): Promise<DeliverResult> {
   const { remote, login, github } = await requireGitHub(checkout, branch);
   let pr =
@@ -746,7 +748,7 @@ async function mergePullRequest(
   const into = pr.base.ref;
   const tracking = `refs/remotes/${remote}/${into}`;
   const data = { commit: pr.merge_commit_sha, target: into, pullRequest: describe(pr) };
-  const left = await cleanUp(async (attempt) => {
+  const left = await cleanUp(checkout, onUnexpectedError, async (attempt) => {
     await attempt('delete the remote branch', async () => {
       const current = await remoteHead(checkout, { remote, login }, branch);
       if (current.failure) return current.failure.message;
@@ -792,6 +794,7 @@ async function mergeLocally(
   branch: string,
   { head, message, target: named }: MergeInput,
   beforeMutation: BeforeMutation,
+  onUnexpectedError: OnUnexpectedError,
 ): Promise<DeliverResult> {
   const into = named ?? (await checkout.target(undefined));
   if (branch === into)
@@ -806,7 +809,7 @@ async function mergeLocally(
   const finish = async (data: Record<string, unknown>) =>
     merged(
       data,
-      await cleanUp((attempt) =>
+      await cleanUp(checkout, onUnexpectedError, (attempt) =>
         attempt('delete the local branch', () =>
           deleteLocalBranch(checkout, branch, head, into, data, beforeMutation),
         ),
@@ -955,6 +958,8 @@ async function deleteLocalBranch(
 
 /** Run every cleanup step and collect what is left. The merge stands, so no step may hide it. */
 async function cleanUp(
+  { signal }: Checkout,
+  onUnexpectedError: OnUnexpectedError,
   steps: (
     attempt: (step: string, work: () => Promise<string | undefined>) => Promise<void>,
   ) => Promise<void>,
@@ -962,9 +967,11 @@ async function cleanUp(
   const left: string[] = [];
   await steps(async (step, work) => {
     const problem = await work().catch((error: unknown) => {
-      if (error instanceof Stop) return error.result.message;
-      if (error instanceof DeliverFailure) return error.message;
-      return excerpt({ stdout: '', stderr: String(error) });
+      const expected = expectedFailure(error);
+      if (expected) return expected.message ?? expected.code;
+      if (signal.aborted) return 'The call was cancelled.';
+      onUnexpectedError(error, 'git_deliver_merge');
+      return UNEXPECTED;
     });
     if (problem) left.push(`${step}: ${problem}`);
   });

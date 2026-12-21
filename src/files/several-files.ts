@@ -78,8 +78,8 @@ export async function answer(
   });
   if (wrong.length > 0)
     throw new Refusal(`A question goes to code and documents. Leave out ${wrong.join(', ')}.`);
-  const isShared = [names, around, lines, section, match].some((part) => part !== undefined);
-  const own = entries.filter((entry) => isShared || Object.keys(entry).length > 1);
+  const shared = given({ names, around, lines, section, match });
+  const own = entries.filter((entry) => shared.length > 0 || Object.keys(entry).length > 1);
   const open = entries.filter((entry) => !own.includes(entry));
   const tokens = request.maxOutputTokens ?? (entries.length > 1 ? PART_TOKENS : CODE_TOKENS);
   const maxOutputTokens = Math.ceil(own.length > 0 && open.length > 0 ? tokens / 2 : tokens);
@@ -111,7 +111,11 @@ export async function answer(
   if (sources.length > 0)
     answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
   else if (open.length === 0)
-    answers.push('Every file names its own part, so the question was not used.');
+    answers.push(
+      shared.length > 0
+        ? `The question was not used, because ${shared.join(' and ')} already says what to read.`
+        : 'Every file names its own part, so the question was not used.',
+    );
   if (others > 0) answers.push(notSearched(others));
   if (!isAnswered) throw new Refusal(answers.join('\n\n'));
   return answers.join('\n\n');

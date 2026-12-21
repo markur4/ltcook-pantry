@@ -157,7 +157,7 @@ export function createDeliverTools<Scope>({
       let finished = false;
       function withdraw(reason: string): never {
         withdrawn = reason;
-        throw new Error(reason);
+        throw new DeliverFailure('AUTHORIZATION_WITHDRAWN', reason);
       }
       function requireOpen(): void {
         if (finished) throw new Error('The action already returned its result.');

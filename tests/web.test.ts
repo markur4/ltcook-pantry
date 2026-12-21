@@ -72,7 +72,7 @@ function webTools(searxng: string, options: Partial<ReaderOptions> = {}) {
 }
 const context = { workspace: '/home/cook/pantry', signal };
 const install =
-  'Install podman, or set PANTRY_SEARXNG_URL to a SearXNG instance whose settings allow JSON output.';
+  'Install one of them, or set PANTRY_SEARXNG_URL to a SearXNG instance whose settings allow JSON output.';
 
 test('web_search runs several queries, keeps distinct sources and names failed engines', async () => {
   const asked = new Map<string, URLSearchParams>();
@@ -1250,9 +1250,14 @@ test('public code is found on grep.app, and a file comes with the login of the G
       'gh api --hostname github.com repos/cook/soup/contents/src/pot.ts',
     );
     expect(await read!.invoke({ repo: 'cook/soup', path: '../pot' }, context)).toStartWith(
-      'The file could not be read: ',
+      'No file can be read with this input: path must be a relative file path',
     );
     expect(store.get('p2')?.text).toContain('pepper');
+    globalThis.fetch = (async () =>
+      new Response('', { status: 504, statusText: 'Gateway Timeout' })) as unknown as typeof fetch;
+    expect(await search!.invoke({ query: 'stir(' }, context)).toBe(
+      'The search on grep.app failed: HTTP 504 Gateway Timeout. This often passes: search once more.',
+    );
   } finally {
     globalThis.fetch = fetched;
   }

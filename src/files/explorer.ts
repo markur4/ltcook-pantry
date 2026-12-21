@@ -1,5 +1,6 @@
 /** Reads one file or folder for `file_inspect`, with the reader that its content needs. */
 import { readCode } from '../code/code.js';
+import { sizeText } from './binary/converted.js';
 import { BinaryFiles, notUnpacked, overviewOf, textsOf } from './binary-files.js';
 import type { FolderReader } from './code.js';
 import { checkCodeInputs, CODE_TOKENS, isSearch, roomFor, type Input } from './input.js';
@@ -78,6 +79,10 @@ export class Explorer {
       // > A question to a table starts with what the table holds.
       return { written: [], others: 0, overview: overviewOf(file, reply.converted, most) };
     }
+    if (size > LARGEST_QUESTIONED)
+      throw new Refusal(
+        `${file} has ${sizeText(size)}, and a question reads up to ${LARGEST_QUESTIONED / MEGABYTE} MiB of a file. Search it with \`match\`.`,
+      );
     const { bytes } = await source.read(LARGEST_QUESTIONED);
     const text = new TextDecoder().decode(bytes);
     return { written: [{ file, text, code: readCode(file, text) }], others: 0 };

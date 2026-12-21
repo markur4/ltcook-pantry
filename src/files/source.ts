@@ -44,6 +44,19 @@ export function checkText(file: string, bytes: Buffer): void {
     throw new Refusal(`${file} ${problem} It has ${sizeText(bytes.length)}, ${checksum(bytes)}`);
 }
 
+/** Why the system did not give a file away. Its own message is left out, because it holds the full path. */
+function unreadable(file: string, error: unknown): Refusal {
+  const { code } = error as NodeJS.ErrnoException;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return new Refusal(`There is no file at ${file}.`);
+  if (code === 'EACCES' || code === 'EPERM')
+    return new Refusal(`${file} cannot be read: the user of the pantry has no permission for it.`);
+  const reason = code && /^E[A-Z0-9]+$/.test(code) ? ` (${code})` : ''; // < Such as EBUSY or EIO.
+  return new Refusal(`${file} cannot be read${reason}.`);
+}
+
+export const changedMeanwhile = (file: string) =>
+  new Refusal(`${file} changed while it was read. Try again.`);
+
 /** The first characters are enough for the line in which a script names its language. */
 const START = 200;
 const SEARCHED = 'Search it with Grep, or read it with Read and offset and limit.';
@@ -68,15 +81,9 @@ export class DiskFile implements FileSource {
   }
 
   async size(): Promise<number> {
-    let found;
-    try {
-      found = await stat(this.key);
-    } catch (error) {
-      const { code } = error as NodeJS.ErrnoException;
-      if (code === 'ENOENT' || code === 'ENOTDIR')
-        throw new Refusal(`There is no file at ${this.file}.`);
-      throw new Refusal(`${this.file} cannot be read.`);
-    }
+    const found = await stat(this.key).catch((error: unknown) => {
+      throw unreadable(this.file, error);
+    });
     // > Only a regular file is opened: reading a pipe or a device could wait forever.
     if (!found.isFile()) throw new Refusal(`${this.file} is not a file.`);
     return found.size;
@@ -88,13 +95,22 @@ export class DiskFile implements FileSource {
 
   /** Some bytes of the file, or fewer where it ends. */
   async part(from: number, length: number): Promise<Buffer> {
-    const handle = await open(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    const handle = await this.open();
     try {
       const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, from);
       return buffer.subarray(0, bytesRead);
     } finally {
       await handle.close();
     }
+  }
+
+  /** Without O_NONBLOCK, a pipe swapped in after the check would block for ever. */
+  private open() {
+    return open(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)).catch(
+      (error: unknown) => {
+        throw unreadable(this.file, error);
+      },
+    );
   }
 
   async stamp(): Promise<string | undefined> {
@@ -121,35 +137,32 @@ export class DiskFile implements FileSource {
     await this.size();
     let bytes: Buffer;
     const before = await this.state();
-    if (!before) throw new Refusal(`${file} cannot be read.`);
+    if (!before) throw changedMeanwhile(file); // < It was there a moment ago.
     const { size } = before;
     if (size > largest)
       throw new Refusal(
         `${file} has ${size.toLocaleString('en-US')} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. ${hint}`.trim(),
       );
+    const handle = await this.open();
     try {
-      // > Without O_NONBLOCK, a pipe swapped in after the check would block the open for ever.
-      const handle = await open(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-      try {
-        if (!(await handle.stat()).isFile()) throw new Refusal(`${file} is not a file.`);
-        // > One byte more than expected shows that the file grew, and nothing beyond it is read.
-        bytes = Buffer.allocUnsafe(size + 1);
-        let end = 0;
-        for (;;) {
-          const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
-          end += bytesRead;
-          if (bytesRead === 0 || end === bytes.length) break;
-        }
-        bytes = bytes.subarray(0, end);
-      } finally {
-        await handle.close();
+      if (!(await handle.stat()).isFile()) throw new Refusal(`${file} is not a file.`);
+      // > One byte more than expected shows that the file grew, and nothing beyond it is read.
+      bytes = Buffer.allocUnsafe(size + 1);
+      let end = 0;
+      for (;;) {
+        const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
+        end += bytesRead;
+        if (bytesRead === 0 || end === bytes.length) break;
       }
+      bytes = bytes.subarray(0, end);
     } catch (error) {
       if (error instanceof Refusal) throw error;
-      throw new Refusal(`${file} cannot be read.`);
+      throw unreadable(file, error);
+    } finally {
+      await handle.close();
     }
     if ((await this.stamp()) !== before.stamp || bytes.length !== size)
-      throw new Refusal(`${file} changed while it was read. Try again.`);
+      throw changedMeanwhile(file);
     return { bytes, ...before };
   }
 }

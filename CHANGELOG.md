@@ -17,6 +17,21 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.47.1] - 2026-12-21
+
+### 🐛 Fixed
+
+- The state of the repository says that the GitHub CLI is missing or needs `gh auth login`. Before, it said only that the open
+  pull requests could not be read.
+- `file_inspect` and `code_trace` refuse a folder with more than 400 MiB of text and name a smaller choice. Before, the call ended
+  with "An unexpected error".
+- A `checkout` that does not exist, or that is a file, is named as that in every tool. Before, `file_inspect` said that the file in
+  it does not exist.
+- Messages name the cause that was found: a missing permission for a file, an input that `web_code_fetch` cannot use, a search on
+  grep.app that failed, why Git could not compare with `base`, and `paths` that fit no file.
+- An unexpected error in a cleanup step after a merge or in the state of the repository goes to the log. The agent reads that it
+  happened, and no longer the raw text of a cleanup step. `worktree-hook` prints such an error without the credentials in it.
+
 ## [0.47.0] - 2026-12-21
 
 ### ✨ Added

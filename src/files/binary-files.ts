@@ -2,7 +2,7 @@
 import { readCode } from '../code/code.js';
 import { fitted } from '../code/outline.js';
 import { plural } from '../tools/words.js';
-import type { Converted } from './binary/converted.js';
+import { sizeText, type Converted } from './binary/converted.js';
 import { binaryKind, isStatement, START, type BinaryKind } from './binary/kinds.js';
 import { LONGEST_HEADER } from './binary/safetensors.js';
 import type { BinaryReply, BinaryRequest } from './binary/worker.js';
@@ -14,7 +14,7 @@ import { LARGE, runProgram, type Program } from './program.js';
 import type { Queue } from './queue.js';
 import { matchesIn, type Searched } from './search.js';
 import { Refusal } from '../tools/tool.js';
-import { DiskFile, InnerFile, MEGABYTE } from './source.js';
+import { changedMeanwhile, DiskFile, InnerFile, MEGABYTE } from './source.js';
 import { OPENED, type TextFiles } from './text-files.js';
 
 const LARGEST_BINARY = 200 * MEGABYTE;
@@ -27,18 +27,24 @@ const KEPT = { files: 4, characters: 30_000_000 };
 
 /** The header of a safetensors file. The weights behind it can have many gigabytes. */
 async function headerOf(source: DiskFile): Promise<Buffer> {
-  const start = await source.part(0, 8);
-  const length = start.length === 8 ? Number(start.readBigUInt64LE()) : Infinity;
-  if (length > Math.min(LONGEST_HEADER, await source.size()))
-    throw new Refusal(`${source.name} is not a complete safetensors file.`);
-  return source.part(8, length);
+  const { name } = source;
+  return source.part(8, headerLength(name, await source.part(0, 8), await source.size()));
+}
+
+/** How long the header is, as the first eight bytes say. */
+function headerLength(file: string, start: Buffer, size: number): number {
+  const length = start.length < 8 ? Infinity : Number(start.readBigUInt64LE());
+  if (8 + length > size) throw new Refusal(`${file} is not a complete safetensors file.`);
+  if (length > LONGEST_HEADER)
+    throw new Refusal(
+      `The header of ${file} has ${sizeText(length)}, and file_inspect reads up to ${LONGEST_HEADER / MEGABYTE} MiB of it.`,
+    );
+  return length;
 }
 
 /** The header of a safetensors file inside an archive. */
 function headerIn(file: string, content: Buffer): Buffer {
-  const end = content.length < 8 ? Infinity : 8 + Number(content.readBigUInt64LE());
-  if (end > content.length) throw new Refusal(`${file} is not a complete safetensors file.`);
-  return content.subarray(8, end);
+  return content.subarray(8, 8 + headerLength(file, content, content.length));
 }
 
 /** The files inside an archive, each with the name that opens it. */
@@ -124,7 +130,7 @@ export class BinaryFiles {
     const read = async () => {
       signal.throwIfAborted();
       const state = await source.stamp();
-      if (state === undefined) throw new Refusal(`${file} cannot be read.`);
+      if (state === undefined) throw changedMeanwhile(file); // < It was there a moment ago.
       const key = JSON.stringify([source.key, state, header]);
       const known = this.converted.get(key);
       // > SQL is answered by the program, and not from the text of the workbook.
@@ -139,8 +145,7 @@ export class BinaryFiles {
       signal.throwIfAborted();
       if (!reply)
         throw new Refusal(`Reading ${file} took too much time or memory, so there is no answer.`);
-      if ((await source.stamp()) !== state)
-        throw new Refusal(`${file} changed while it was read. Try again.`);
+      if ((await source.stamp()) !== state) throw changedMeanwhile(file);
       if ('problem' in reply) throw new Refusal(`${file}: ${reply.problem}`);
       if ('converted' in reply) this.keep(key, reply.converted);
       return { reply, state };

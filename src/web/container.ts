@@ -91,7 +91,9 @@ export function createLocalService({
         problem: `The container ${container} runs${where}, but ${title} did not answer at ${local} within ${waitSeconds} seconds. \`${engine} logs ${container}\` shows why.`,
       };
     }
-    return { problem: `Neither podman nor docker was found${where}. Install podman, ${instead}` };
+    return {
+      problem: `Neither podman nor docker was found${where}. Install one of them, ${instead}`,
+    };
   }
 
   async function create(place: Place, engine: string, signal: AbortSignal) {

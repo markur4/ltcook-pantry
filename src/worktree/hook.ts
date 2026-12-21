@@ -6,8 +6,8 @@
  */
 import * as z from 'zod';
 import { Checkout } from '../git/checkout.js';
-import { Stop } from '../git/turns.js';
-import type { DeliverResult } from '../deliver/seam.js';
+import { expectedFailure, Stop, stop } from '../git/turns.js';
+import { type DeliverResult, UNEXPECTED } from '../deliver/seam.js';
 import { locate, type Run } from '../place/run.js';
 import { create, newestTarget, remove, type Start } from './tools.js';
 
@@ -30,7 +30,12 @@ export function hookBranch(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  if (!words) throw new Error(`No branch name can be made from the worktree name "${name}".`);
+  if (!words)
+    stop(
+      'blocked',
+      'INVALID_NAME',
+      `No branch name can be made from the worktree name "${name}". Use letters or digits, as in feat/pie.`,
+    );
   return `claude/${words}`;
 }
 
@@ -42,18 +47,38 @@ export async function worktreeHook(
   run: Run,
   event: string | undefined,
   input: string,
-  signal: AbortSignal = new AbortController().signal,
+  {
+    signal = new AbortController().signal,
+    onUnexpectedError = () => {},
+  }: { signal?: AbortSignal; onUnexpectedError?: (error: unknown, where: string) => void } = {},
 ): Promise<HookOutcome> {
   try {
-    if (event === 'create') return await onCreate(run, creation.parse(JSON.parse(input)), signal);
-    if (event === 'remove') return await onRemove(run, removal.parse(JSON.parse(input)), signal);
+    if (event === 'create') return await onCreate(run, fieldsOf(creation, input), signal);
+    if (event === 'remove') return await onRemove(run, fieldsOf(removal, input), signal);
     return failed('Name the event: `worktree-hook create` or `worktree-hook remove`.');
   } catch (error) {
-    if (error instanceof Stop) return failed(describe(error.result));
-    if (error instanceof z.ZodError)
-      return failed(`The hook's input is not as expected. ${z.prettifyError(error)}`);
-    return failed(error instanceof Error ? error.message : String(error));
+    const expected = expectedFailure(error);
+    if (expected) return failed(describe({ status: 'failure', ...expected }));
+    onUnexpectedError(error, 'worktree-hook');
+    return failed(`UNEXPECTED_ERROR: ${UNEXPECTED}`);
   }
+}
+
+/** What Claude Code sent, or a failure that says what is wrong with it. */
+function fieldsOf<Fields>(schema: z.ZodType<Fields>, input: string): Fields {
+  let sent: unknown;
+  try {
+    sent = JSON.parse(input);
+  } catch {
+    stop('blocked', 'INVALID_INPUT', "The hook's input is not JSON. Claude Code sends it.");
+  }
+  const read = schema.safeParse(sent);
+  if (read.success) return read.data;
+  return stop(
+    'blocked',
+    'INVALID_INPUT',
+    `The hook's input is not as expected. ${z.prettifyError(read.error)}`,
+  );
 }
 
 async function onCreate(

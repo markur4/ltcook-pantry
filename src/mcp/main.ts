@@ -68,7 +68,7 @@ else {
         onUnexpectedError: logError,
       }),
       ...createWorktreeTools({ run, inTurn }),
-      createOverviewTool(run),
+      createOverviewTool(run, process.env, logError),
       createFileInspectTool({ run }),
       createCodeTraceTool(run),
       ...(uv ? imageTools(uv) : []),
@@ -149,7 +149,13 @@ async function printSessionStart(): Promise<void> {
     // > The state waits for the network. The overview must not be lost with it.
     const state = skip.has('state')
       ? undefined
-      : within(11, repositoryState({ run, place, session, signal })).catch(without('state'));
+      : within(
+          11,
+          repositoryState({
+            ...{ run, place, session, signal },
+            onUnexpectedError: (error) => logError(error, 'session-start, state'),
+          }),
+        ).catch(without('state'));
     const [overview, stateText] = await Promise.all([
       readOverview({ run, place, signal, skip }).catch(without('overview')),
       state,
@@ -173,7 +179,9 @@ async function answerWorktreeHook(event: string | undefined): Promise<void> {
   // !! Claude Code starts this command in the worktree that it asks to remove. Windows deletes no
   // !! folder in which a program runs.
   if (event === 'remove') process.chdir(homedir());
-  const { code, stdout, stderr } = await worktreeHook(run, event, input);
+  const { code, stdout, stderr } = await worktreeHook(run, event, input, {
+    onUnexpectedError: logError,
+  });
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;

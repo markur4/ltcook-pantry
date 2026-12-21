@@ -26,7 +26,7 @@ import {
   type Source,
 } from '../code/sources.js';
 import { readGit } from '../git/read.js';
-import type { Place, Run } from '../place/run.js';
+import { type Place, type Run, TooMuchOutput } from '../place/run.js';
 import { Refusal } from '../tools/tool.js';
 import { matchesIn, type Searched } from './search.js';
 
@@ -172,6 +172,9 @@ export class FolderReader {
           signal,
           timeoutSeconds: 60,
           maxOutput: 50 * 1024 * 1024,
+        }).catch((error: unknown) => {
+          if (error instanceof TooMuchOutput) return undefined;
+          throw error;
         }),
       ),
     );
@@ -223,6 +226,10 @@ export class FolderReader {
     const sources = await this.sources(place, about, signal);
     if ('problem' in sources) throw new Refusal(sources.problem);
     const { written, others } = sources;
+    if (written.length === 0 && others === 0)
+      return about.paths
+        ? `Nothing was searched: no text file of ${about.folder} fits \`paths\`. Only \`*\`, \`**\` and \`?\` stand for other characters there.`
+        : `Nothing was searched: ${about.folder} holds no text file.`;
     const answer = matchesIn(written, about.match, about.most - 100);
     return others === 0 ? answer : `${answer}\n${notSearched(others)}`;
   }

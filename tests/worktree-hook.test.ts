@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { hookBranch, worktreeHook } from '../src/worktree/hook.js';
-import { cleanKitchens, kitchen } from './kitchen.js';
+import { cleanKitchens, kitchen, withGit } from './kitchen.js';
 
 afterEach(cleanKitchens);
 
@@ -17,7 +17,7 @@ test('names the branch after the worktree, or makes a branch name of it', () => 
   expect(hookBranch('fix/slow-start')).toBe('fix/slow-start');
   expect(hookBranch('bold-oak-a3f2')).toBe('claude/bold-oak-a3f2');
   expect(hookBranch('My Idea!')).toBe('claude/my-idea');
-  expect(() => hookBranch('!!!')).toThrow('No branch name');
+  expect(() => hookBranch('!!!')).toThrow('INVALID_NAME');
 });
 
 test('creates the worktree from the newest target branch and prints only its folder', async () => {
@@ -86,6 +86,9 @@ test('removes a merged worktree and refuses one with unsaved work', async () => 
 
 test('says what is wrong with the input or the event', async () => {
   const place = kitchen();
+  const nameless = await hook(place, 'create', { name: '!!!', cwd: place.repo });
+  expect(nameless.stderr).toContain('name "!!!". Use letters or digits');
+  expect((await worktreeHook(place.run, 'create', 'pie')).stderr).toContain('is not JSON');
   const unexpected = await hook(place, 'create', { cwd: place.repo });
   expect(unexpected).toMatchObject({ code: 1, stdout: '' });
   expect(unexpected.stderr).toContain('not as expected');
@@ -94,6 +97,22 @@ test('says what is wrong with the input or the event', async () => {
     stdout: '',
     stderr: expect.stringContaining('worktree-hook create'),
   });
+});
+
+test('an unexpected error goes to the log and not to the agent', async () => {
+  const place = kitchen();
+  const errors: unknown[] = [];
+  const secret = new Error('https://cook:hunter2@example.invalid');
+  const outcome = await worktreeHook(
+    withGit(place.run, 'worktree', () => Promise.reject(secret)),
+    'create',
+    JSON.stringify({ name: 'feat/pie', cwd: place.repo }),
+    { onUnexpectedError: (error) => errors.push(error) },
+  );
+  expect(outcome).toMatchObject({ code: 1, stdout: '' });
+  expect(outcome.stderr).toContain('UNEXPECTED_ERROR');
+  expect(outcome.stderr).not.toContain('hunter2');
+  expect(errors).toEqual([secret]);
 });
 
 test('the packaged command reads standard input and prints only the folder', () => {

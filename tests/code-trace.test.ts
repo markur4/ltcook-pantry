@@ -742,7 +742,12 @@ test('files that changed since a revision come first, with their tests', async (
   ]);
   expect(files('tests', 2)).toEqual(['y-caller.test.ts (changed)', 'a-other.test.ts']);
   const without = await ask({ names: ['shared'], base: 'missing-ref', code: 'none' });
-  expect(without).toStartWith('"missing-ref" is no revision that this branch shares a commit with');
+  expect(without).toStartWith('Git could not compare with "missing-ref": ');
+  expect(without).toContain('Not a valid object name missing-ref, so no file comes first.');
+  const other = git('commit-tree', 'HEAD^{tree}', '-m', 'other');
+  expect(await ask({ names: ['shared'], base: other, code: 'none' })).toStartWith(
+    `This branch shares no commit with "${other}", so no file comes first.`,
+  );
   expect(without).toContain('called by\n  a-other.ts: top level\n    2: shared();\n');
 });
 
