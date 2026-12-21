@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
 import { Checkout, gitReason, some } from '../git/checkout.js';
-import { type createTurns, Stop, stop } from '../git/turns.js';
+import { type createTurns, expectedFailure, Stop, stop } from '../git/turns.js';
 import { GitHub } from '../git/github.js';
 import { readGit } from '../git/read.js';
 import { routeTo, unreachable, via } from '../git/remote.js';
@@ -470,9 +470,9 @@ async function requireMerged(checkout: Checkout, named: string | undefined) {
         return { branch, head, into, by: `pull request ${pr.number}` };
     } catch (error) {
       checkout.signal.throwIfAborted();
-      const expected = error instanceof Stop ? error.result.message : undefined;
-      const reason = error instanceof DeliverFailure ? error.message : expected;
-      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked${reason ? `: ${reason}` : '.'}\nRepeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
+      const expected = expectedFailure(error);
+      if (!expected) throw error; // < The log gets it, and nothing was removed yet.
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${expected.message ?? expected.code}\nRepeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
   return stop(

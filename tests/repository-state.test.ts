@@ -137,9 +137,31 @@ test('an unexpected error names the part, but not what the error says', async ()
   const place = kitchen({ remote: true });
   const secret = new Error('https://cook:secret@example.invalid');
   const run = withGit(place.run, 'worktree', () => Promise.reject(secret));
-  const lines = await stateOf(place, { run });
+  const errors: unknown[] = [];
+  const lines = await stateOf(place, { run, onUnexpectedError: (error) => errors.push(error) });
   expect(lines).toContain('The worktrees could not be read.');
   expect(lines.join('\n')).not.toContain('secret');
+  expect(errors).toEqual([secret]);
+});
+
+test('an unexpected error before any part reaches the log', async () => {
+  const place = kitchen();
+  const broken = new Error('spawn git EACCES');
+  const run = withGit(place.run, 'rev-parse', () => Promise.reject(broken));
+  const errors: unknown[] = [];
+  expect(await stateOf(place, { run, onUnexpectedError: (error) => errors.push(error) })).toEqual(
+    [],
+  );
+  expect(errors).toEqual([broken]);
+});
+
+test('a GitHub CLI that is not logged in says what the user has to do', async () => {
+  const place = kitchen({ remote: true });
+  const refusal = { code: 4, stdout: '', stderr: 'To get started, run: gh auth login' };
+  const run = withGit(place.run, 'gh', () => Promise.resolve({ ...refusal, timedOut: false }));
+  expect(await stateOf(place, { run })).toContain(
+    'The open pull requests could not be read: The GitHub CLI needs the user to run `gh auth login`.',
+  );
 });
 
 test('a broken worktree list leaves the busy sessions', async () => {

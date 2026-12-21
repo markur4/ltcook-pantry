@@ -334,7 +334,7 @@ test('each part can be switched off, and the tool says so', async () => {
   expect(less).toContain('.env: SALT');
   expect(less).toContain('Switched off with PANTRY_OVERVIEW_SKIP: docs, programs.');
   expect(less).toEndWith('PANTRY_OVERVIEW_SKIP names no known part: dishes.');
-  expect(await call('', { checkout: at('missing') })).toContain('is no folder that can be read.');
+  expect(await call('', { checkout: at('missing') })).toEndWith('does not exist.');
   // > Who names a part gets it, also when it is switched off for everybody who does not ask.
   const asked = await call('docs, programs, dishes', { parts: ['docs'] });
   expect(asked).toContain('docs/Soup.md');

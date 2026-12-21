@@ -87,7 +87,9 @@ export function createLightpanda({
         problem: `${engine} could not download Lightpanda${where}: ${excerpt(pulled)}\nFix that, ${instead}`,
       };
     }
-    return { problem: `neither podman nor docker was found${where}. Install podman, ${instead}` };
+    return {
+      problem: `neither podman nor docker was found${where}. Install one of them, ${instead}`,
+    };
   }
 
   async function prepared(

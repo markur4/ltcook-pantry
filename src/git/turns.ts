@@ -1,5 +1,5 @@
 /** Runs actions one after another, and ends one with a result that the agent should see. */
-import type { DeliverResult } from '../deliver/seam.js';
+import { DeliverFailure, type DeliverResult } from '../deliver/seam.js';
 
 /** Ends an action with a result the agent should see. */
 export class Stop extends Error {
@@ -10,6 +10,18 @@ export class Stop extends Error {
 
 export function stop(status: DeliverResult['status'], code: string, message: string): never {
   throw new Stop({ status, code, message });
+}
+
+/**
+ * The code and the message of a failure that somebody expected and worded for agents. Any other error
+ * gives nothing, because it can contain credentials: log it, and show `UNEXPECTED` in its place.
+ */
+export function expectedFailure(
+  error: unknown,
+): Pick<DeliverResult, 'code' | 'message'> | undefined {
+  if (error instanceof Stop) return { code: error.result.code, message: error.result.message };
+  if (error instanceof DeliverFailure) return { code: error.code, message: error.message };
+  return undefined;
 }
 
 /**

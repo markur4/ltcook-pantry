@@ -30507,7 +30507,6 @@ function parse4(text) {
 }
 
 // src/code-trace/trace.ts
-import { existsSync } from "node:fs";
 import { posix as posix5 } from "node:path";
 
 // node_modules/re2js/build/index.js
@@ -41707,8 +41706,21 @@ var readGit = (run, place, args, options) => run(place, "git", ["--no-optional-l
 // src/code/sources.ts
 var unwanted = ["node_modules", ".*"].map((folder) => `:(exclude,glob)**/${folder}/**`);
 var MOST_NEW_FILES = 200;
-async function readSources(run, place, signal, { paths = [], loose = false } = {}) {
-  const options = { signal, timeoutSeconds: 60, maxOutput: 400 * 1024 * 1024 };
+var MOST_TEXT = 400 * 1024 * 1024;
+async function readSources(run, place, signal, reading = {}) {
+  try {
+    return await readAll(run, place, signal, reading);
+  } catch (error) {
+    if (!(error instanceof TooMuchOutput))
+      throw error;
+    const most = MOST_TEXT / 1024 / 1024;
+    return {
+      problem: `${place.directory} holds more than ${most} MiB of text, which is too much for one call. Search one of its folders with file_inspect.`
+    };
+  }
+}
+async function readAll(run, place, signal, { paths = [], loose = false }) {
+  const options = { signal, timeoutSeconds: 60, maxOutput: MOST_TEXT };
   const read = (where, of = paths) => readGit(run, place, ["grep", ...where, "-I", "-n", "-z", "--heading", "--no-color", "", "--", ...of], options);
   const others = ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths];
   const [tracked, listed] = await Promise.all([read([]), readGit(run, place, others, options)]);
@@ -41814,7 +41826,45 @@ function globPattern(glob) {
 // src/git/checkout.ts
 import { mkdtemp, readFile, rm as rm2 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import path4 from "node:path";
+
+// src/place/paths.ts
+import { lstat, stat } from "node:fs/promises";
 import path3 from "node:path";
+function rules(place) {
+  return place.distro ? path3.posix : path3;
+}
+function samePlace(one, other) {
+  return one.distro?.toLowerCase() === other.distro?.toLowerCase();
+}
+function within2(place, directory, folder) {
+  const { relative, isAbsolute, sep } = rules(place);
+  const way = relative(folder, directory);
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+async function missingFolder(place) {
+  const found = await stat(hostPath(place)).catch((error) => error);
+  if (!(found instanceof Error))
+    return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
+  if (found.code === "ENOENT" || found.code === "ENOTDIR")
+    return await isBehindLink(place) ? undefined : `${place.directory} does not exist.`;
+  return `${place.directory} cannot be read${found.code ? ` (${found.code})` : ""}.`;
+}
+async function isBehindLink(place) {
+  if (!place.distro)
+    return false;
+  const names = place.directory.split("/").filter(Boolean);
+  for (const index of names.keys()) {
+    const directory = `/${names.slice(0, index + 1).join("/")}`;
+    const problem = await lstat(hostPath({ ...place, directory })).then((found) => found.isSymbolicLink() ? "link" : undefined, (error) => error.code ?? "unknown");
+    if (problem)
+      return problem !== "ENOENT" && problem !== "ENOTDIR";
+  }
+  return false;
+}
+function windowsPath(place) {
+  return place.distro ? { windowsPath: hostPath(place) } : {};
+}
 
 // src/deliver/seam.ts
 var hasFailed = (answer) => answer.status !== "success";
@@ -41856,7 +41906,7 @@ function createDeliverTools({
       let finished = false;
       function withdraw(reason) {
         withdrawn = reason;
-        throw new Error(reason);
+        throw new DeliverFailure("AUTHORIZATION_WITHDRAWN", reason);
       }
       function requireOpen() {
         if (finished)
@@ -41924,6 +41974,13 @@ class Stop extends Error {
 }
 function stop(status, code, message) {
   throw new Stop({ status, code, message });
+}
+function expectedFailure(error) {
+  if (error instanceof Stop)
+    return { code: error.result.code, message: error.result.message };
+  if (error instanceof DeliverFailure)
+    return { code: error.code, message: error.message };
+  return;
 }
 function createTurns() {
   let previous = Promise.resolve();
@@ -42008,12 +42065,15 @@ class Checkout {
     this.signal = signal;
   }
   static async open(run, place, signal) {
+    const missing = await missingFolder(place);
+    if (missing)
+      stop("blocked", "NOT_A_CHECKOUT", `${missing} Name another folder with \`checkout\`.`);
     const found = await readGit(run, place, ["rev-parse", "--show-toplevel"], {
       signal,
       timeoutSeconds: 30
     });
     if (found.code === 127)
-      stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses, or there is no directory at ${place.directory}. ${found.searched ?? ""}`.trim());
+      stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses. ${found.searched ?? ""}`.trim());
     if (found.timedOut)
       stop("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
@@ -42043,12 +42103,12 @@ class Checkout {
     if (!folder)
       return this.git(args, options);
     try {
-      const trace = `${temporary.directory}/${path3.basename(folder)}/trace`;
+      const trace = `${temporary.directory}/${path4.basename(folder)}/trace`;
       const env = { ...options.env, GIT_TRACE2_EVENT: trace };
       const result = await this.git(args, { ...options, env });
       if (!result.timedOut)
         return result;
-      const waitedFor = await readFile(path3.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
+      const waitedFor = await readFile(path4.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
         return;
       });
       return { ...result, waitedFor };
@@ -43749,12 +43809,12 @@ class Resolver {
   local(file, code, name, line, depth) {
     let local;
     for (const each of code.locals)
-      if (each.name === name && within2(each, line) && !(local && lengthOf2(local) < lengthOf2(each)))
+      if (each.name === name && within3(each, line) && !(local && lengthOf2(local) < lengthOf2(each)))
         local = each;
     if (!local)
       return;
     const { start, end, line: set } = local;
-    const own = code.blocks.findLast((each) => each.name === name && each.kind !== "field" && within2(each, set) && each.start >= start && each.end <= end && (each.start > start || each.end < end));
+    const own = code.blocks.findLast((each) => each.name === name && each.kind !== "field" && within3(each, set) && each.start >= start && each.end <= end && (each.start > start || each.end < end));
     if (own)
       return { file, block: own };
     if (!local.from)
@@ -43782,7 +43842,7 @@ class Resolver {
         return { file, block: around };
       return this.baseOf({ file, block: around }, depth) ?? "unknown";
     }
-    const known = code.types.findLast((type) => type.name === of && within2(type, line));
+    const known = code.types.findLast((type) => type.name === of && within3(type, line));
     if (known)
       return this.made(file, code, known.type, line, depth + 1);
     const made = /^(.+)\(\)$/.exec(of)?.[1];
@@ -43919,7 +43979,7 @@ var ofLanguage = new Set(("Array ReadonlyArray Map ReadonlyMap WeakMap Set Reado
 var taking = new Set("get find findLast at pop shift next setdefault popitem".split(" "));
 var lengthOf2 = ({ start, end }) => end - start;
 var isPython = (file) => /\.pyi?$/.test(file);
-var within2 = ({ start, end }, line) => start <= line && line <= end;
+var within3 = ({ start, end }, line) => start <= line && line <= end;
 function moduleParts(file) {
   if (!isPython(file))
     return [];
@@ -44808,11 +44868,14 @@ class Tracer {
     this.similar = new SimilarPlaces(colgrep);
   }
   async answer(place, asked, signal) {
+    const missing = await missingFolder(place);
+    if (missing)
+      throw new Refusal(missing);
     const options = { signal, timeoutSeconds: 60 };
     const folders = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"];
     const where = await readGit(this.run, place, folders, options);
     if (where.code === 127)
-      throw new Refusal(existsSync(hostPath(place)) ? `Git was not found. ${where.searched}` : `${place.directory} does not exist.`);
+      throw new Refusal(`Git was not found. ${where.searched}`);
     const [root, shared] = where.stdout.trim().split(`
 `);
     const top = where.code === 0 && root ? { ...place, directory: root } : place;
@@ -44969,10 +45032,10 @@ ${aboutName(found, undefined, view, most)}`;
     const git = (...args) => readGit(this.run, place, args, { signal, timeoutSeconds: 60 });
     const reason = (result) => gitReason(result).replace(/\.$/, "");
     const start = await git("merge-base", "--end-of-options", base, "HEAD");
-    if (start.timedOut)
-      return reason(start);
-    if (start.code !== 0)
-      return `"${base}" is no revision that this branch shares a commit with`;
+    if (start.code === 1 && !start.timedOut && !start.stderr.trim())
+      return `This branch shares no commit with "${base}"`;
+    if (start.timedOut || start.code !== 0)
+      return `Git could not compare with "${base}": ${reason(start)}`;
     const lists = await Promise.all([
       git("diff", "--name-only", "-z", start.stdout.trim()),
       git("ls-files", "--others", "--exclude-standard", "-z")
@@ -45584,7 +45647,7 @@ function createDeliverEngine({
         head: string2().regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/, "Give the full commit ID, as git_deliver_status shows it in `head`.").describe("Full ID of the commit you verified. Nothing else is merged."),
         message: string2().trim().min(1).optional().describe("Merge commit message.")
       }),
-      run: (input, operation) => act((checkout, beforeMutation) => merge2(checkout, input, beforeMutation), input.checkout, operation)
+      run: (input, operation) => act((checkout, beforeMutation) => merge2(checkout, input, beforeMutation, onUnexpectedError), input.checkout, operation)
     })
   };
 }
@@ -45614,10 +45677,9 @@ async function status(checkout, { target: named, ...choice }) {
   };
 }
 function problemOf(error, onUnexpectedError) {
-  if (error instanceof Stop)
-    return { code: error.result.code, message: error.result.message };
-  if (error instanceof DeliverFailure)
-    return { code: error.code, message: error.message };
+  const expected = expectedFailure(error);
+  if (expected)
+    return expected;
   onUnexpectedError(error, "git_deliver_status");
   return { code: "UNEXPECTED_ERROR", message: UNEXPECTED };
 }
@@ -45872,15 +45934,15 @@ function refused(result, code) {
   const certain = /HTTP 4\d\d/.test(result.stderr);
   return { status: certain ? "failure" : "unknown", code, message: reasonOf2(result) };
 }
-async function merge2(checkout, input, beforeMutation) {
+async function merge2(checkout, input, beforeMutation, onUnexpectedError) {
   const branch = await checkout.requireBranch();
   const head = await checkout.read(["rev-parse", "HEAD"]);
   if (head !== input.head)
     stop("blocked", "HEAD_CHANGED", `${branch} is at ${head}, not at the commit you verified. Verify that commit, then repeat the call with it as \`head\`.`);
   const hasRemote = Boolean(await checkout.read(["remote"]));
-  return hasRemote ? mergePullRequest(checkout, branch, input, beforeMutation) : mergeLocally(checkout, branch, input, beforeMutation);
+  return hasRemote ? mergePullRequest(checkout, branch, input, beforeMutation, onUnexpectedError) : mergeLocally(checkout, branch, input, beforeMutation, onUnexpectedError);
 }
-async function mergePullRequest(checkout, branch, { head, message, target: named }, beforeMutation) {
+async function mergePullRequest(checkout, branch, { head, message, target: named }, beforeMutation, onUnexpectedError) {
   const { remote, login, github } = await requireGitHub(checkout, branch);
   let pr = await github.pullRequest(branch) ?? stop("blocked", "NO_PULL_REQUEST", `${branch} has no pull request. Open one with git_deliver_pr.`);
   if (pr.head.sha !== head)
@@ -45908,7 +45970,7 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
   const into = pr.base.ref;
   const tracking = `refs/remotes/${remote}/${into}`;
   const data = { commit: pr.merge_commit_sha, target: into, pullRequest: describe2(pr) };
-  const left = await cleanUp(async (attempt) => {
+  const left = await cleanUp(checkout, onUnexpectedError, async (attempt) => {
     await attempt("delete the remote branch", async () => {
       const current = await remoteHead(checkout, { remote, login }, branch);
       if (current.failure)
@@ -45944,12 +46006,12 @@ async function mergePullRequest(checkout, branch, { head, message, target: named
   });
   return merged(data, left);
 }
-async function mergeLocally(checkout, branch, { head, message, target: named }, beforeMutation) {
+async function mergeLocally(checkout, branch, { head, message, target: named }, beforeMutation, onUnexpectedError) {
   const into = named ?? await checkout.target(undefined);
   if (branch === into)
     stop("blocked", "TARGET_BRANCH", `${branch} is the target branch. Switch to the branch that should be merged.`);
   const tip = await checkout.commit(`refs/heads/${into}`) ?? stop("blocked", "NO_TARGET", `There is no local branch ${into}.`);
-  const finish = async (data) => merged(data, await cleanUp((attempt) => attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation))));
+  const finish = async (data) => merged(data, await cleanUp(checkout, onUnexpectedError, (attempt) => attempt("delete the local branch", () => deleteLocalBranch(checkout, branch, head, into, data, beforeMutation))));
   if (await checkout.isAncestor(head, tip))
     return finish({ commit: tip, target: into, alreadyMerged: true });
   const preview = await checkout.git(["merge-tree", "--write-tree", "--name-only", tip, head]);
@@ -46058,15 +46120,17 @@ async function deleteLocalBranch(checkout, branch, head, into, data, beforeMutat
   const deleted = await checkout.git(["branch", "--delete", "--force", "--", branch]);
   return deleted.code === 0 ? undefined : gitReason(deleted);
 }
-async function cleanUp(steps) {
+async function cleanUp({ signal }, onUnexpectedError, steps) {
   const left = [];
   await steps(async (step, work) => {
     const problem = await work().catch((error) => {
-      if (error instanceof Stop)
-        return error.result.message;
-      if (error instanceof DeliverFailure)
-        return error.message;
-      return excerpt({ stdout: "", stderr: String(error) });
+      const expected = expectedFailure(error);
+      if (expected)
+        return expected.message ?? expected.code;
+      if (signal.aborted)
+        return "The call was cancelled.";
+      onUnexpectedError(error, "git_deliver_merge");
+      return UNEXPECTED;
     });
     if (problem)
       left.push(`${step}: ${problem}`);
@@ -46076,6 +46140,19 @@ async function cleanUp(steps) {
 function merged(data, left) {
   return left.length ? { status: "partial", code: "MERGED_CLEANUP_LEFT", data: { ...data, left } } : { status: "success", data };
 }
+
+// src/files/binary/converted.ts
+import { createHash as createHash2 } from "node:crypto";
+var UNITS = ["KB", "MB", "GB", "TB"];
+function sizeText(bytes, isExact = true) {
+  const exact = `${bytes.toLocaleString("en-US")} bytes`;
+  if (bytes < 1000)
+    return exact;
+  const power = Math.min(UNITS.length, Math.floor(Math.log10(bytes) / 3));
+  const short = `${(bytes / 1000 ** power).toFixed(1)} ${UNITS[power - 1]}`;
+  return isExact ? `${short} (${exact})` : short;
+}
+var checksum = (bytes) => `sha256: ${createHash2("sha256").update(bytes).digest("hex")}`;
 
 // src/files/binary/kinds.ts
 var isStatement = (path) => /^\s*(?:select|with)\b/i.test(path);
@@ -46103,24 +46180,11 @@ function binaryKind(file, start) {
   return;
 }
 
-// src/files/binary/converted.ts
-import { createHash as createHash2 } from "node:crypto";
-var UNITS = ["KB", "MB", "GB", "TB"];
-function sizeText(bytes, isExact = true) {
-  const exact = `${bytes.toLocaleString("en-US")} bytes`;
-  if (bytes < 1000)
-    return exact;
-  const power = Math.min(UNITS.length, Math.floor(Math.log10(bytes) / 3));
-  const short = `${(bytes / 1000 ** power).toFixed(1)} ${UNITS[power - 1]}`;
-  return isExact ? `${short} (${exact})` : short;
-}
-var checksum = (bytes) => `sha256: ${createHash2("sha256").update(bytes).digest("hex")}`;
-
 // src/files/binary/safetensors.ts
 var LONGEST_HEADER = 100 * 1024 * 1024;
 
 // src/files/code.ts
-import path4 from "node:path";
+import path5 from "node:path";
 
 // src/files/search.ts
 var LONGEST3 = 60;
@@ -46534,6 +46598,10 @@ class FolderReader {
       signal,
       timeoutSeconds: 60,
       maxOutput: 50 * 1024 * 1024
+    }).catch((error) => {
+      if (error instanceof TooMuchOutput)
+        return;
+      throw error;
     })));
     if ([known, deleted].some((each) => !each || each.code !== 0 || each.timedOut))
       return;
@@ -46559,7 +46627,7 @@ class FolderReader {
     const named = folder.replaceAll("\\", "/");
     const share = /^\/\/[^/]/.test(named) ? "/" : "";
     const written = open.map((source) => ({
-      file: share + path4.posix.join(named, source.file),
+      file: share + path5.posix.join(named, source.file),
       text: source.text,
       code: codeOf(source)
     }));
@@ -46570,6 +46638,8 @@ class FolderReader {
     if ("problem" in sources)
       throw new Refusal(sources.problem);
     const { written, others } = sources;
+    if (written.length === 0 && others === 0)
+      return about.paths ? `Nothing was searched: no text file of ${about.folder} fits \`paths\`. Only \`*\`, \`**\` and \`?\` stand for other characters there.` : `Nothing was searched: ${about.folder} holds no text file.`;
     const answer = matchesIn(written, about.match, about.most - 100);
     return others === 0 ? answer : `${answer}
 ${notSearched(others)}`;
@@ -46739,19 +46809,29 @@ var isSearch = ({ match, mode }) => match !== undefined && mode !== "structure";
 var roomFor = (request, share) => estimateCharacters(Math.min(request.maxOutputTokens ?? (request.names ? PART_TOKENS : isSearch(request) ? MATCH_TOKENS.one : CODE_TOKENS), share));
 
 // src/files/parts.ts
-import { stat as stat2 } from "node:fs/promises";
-import path5 from "node:path";
+import { stat as stat3 } from "node:fs/promises";
+import path6 from "node:path";
 
 // src/files/source.ts
 import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
-import { lstat, open as open2, stat } from "node:fs/promises";
+import { lstat as lstat2, open as open2, stat as stat2 } from "node:fs/promises";
 var MEGABYTE = 1024 * 1024;
 function checkText(file, bytes) {
   const problem = !isUtf8(bytes) ? "is not UTF-8 text." : bytes.includes(0) ? "is not a text file." : undefined;
   if (problem)
     throw new Refusal(`${file} ${problem} It has ${sizeText(bytes.length)}, ${checksum(bytes)}`);
 }
+function unreadable(file, error) {
+  const { code } = error;
+  if (code === "ENOENT" || code === "ENOTDIR")
+    return new Refusal(`There is no file at ${file}.`);
+  if (code === "EACCES" || code === "EPERM")
+    return new Refusal(`${file} cannot be read: the user of the pantry has no permission for it.`);
+  const reason = code && /^E[A-Z0-9]+$/.test(code) ? ` (${code})` : "";
+  return new Refusal(`${file} cannot be read${reason}.`);
+}
+var changedMeanwhile = (file) => new Refusal(`${file} changed while it was read. Try again.`);
 var START2 = 200;
 var SEARCHED = "Search it with Grep, or read it with Read and offset and limit.";
 
@@ -46765,25 +46845,19 @@ class DiskFile {
     this.name = file;
   }
   async isFolder() {
-    return (await stat(this.key).catch(() => {
+    return (await stat2(this.key).catch(() => {
       return;
     }))?.isDirectory() ?? false;
   }
   async isLink() {
-    return (await lstat(this.key).catch(() => {
+    return (await lstat2(this.key).catch(() => {
       return;
     }))?.isSymbolicLink() ?? false;
   }
   async size() {
-    let found;
-    try {
-      found = await stat(this.key);
-    } catch (error) {
-      const { code } = error;
-      if (code === "ENOENT" || code === "ENOTDIR")
-        throw new Refusal(`There is no file at ${this.file}.`);
-      throw new Refusal(`${this.file} cannot be read.`);
-    }
+    const found = await stat2(this.key).catch((error) => {
+      throw unreadable(this.file, error);
+    });
     if (!found.isFile())
       throw new Refusal(`${this.file} is not a file.`);
     return found.size;
@@ -46792,7 +46866,7 @@ class DiskFile {
     return (await this.part(0, START2)).toString("utf8");
   }
   async part(from, length) {
-    const handle = await open2(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    const handle = await this.open();
     try {
       const { buffer, bytesRead } = await handle.read(Buffer.alloc(length), 0, length, from);
       return buffer.subarray(0, bytesRead);
@@ -46800,11 +46874,16 @@ class DiskFile {
       await handle.close();
     }
   }
+  open() {
+    return open2(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0)).catch((error) => {
+      throw unreadable(this.file, error);
+    });
+  }
   async stamp() {
     return (await this.state())?.stamp;
   }
   async state() {
-    const found = await stat(this.key, { bigint: true }).catch(() => {
+    const found = await stat2(this.key, { bigint: true }).catch(() => {
       return;
     });
     if (!found)
@@ -46823,34 +46902,32 @@ class DiskFile {
     let bytes;
     const before = await this.state();
     if (!before)
-      throw new Refusal(`${file} cannot be read.`);
+      throw changedMeanwhile(file);
     const { size } = before;
     if (size > largest)
       throw new Refusal(`${file} has ${size.toLocaleString("en-US")} bytes. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. ${hint}`.trim());
+    const handle = await this.open();
     try {
-      const handle = await open2(this.key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-      try {
-        if (!(await handle.stat()).isFile())
-          throw new Refusal(`${file} is not a file.`);
-        bytes = Buffer.allocUnsafe(size + 1);
-        let end = 0;
-        for (;; ) {
-          const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
-          end += bytesRead;
-          if (bytesRead === 0 || end === bytes.length)
-            break;
-        }
-        bytes = bytes.subarray(0, end);
-      } finally {
-        await handle.close();
+      if (!(await handle.stat()).isFile())
+        throw new Refusal(`${file} is not a file.`);
+      bytes = Buffer.allocUnsafe(size + 1);
+      let end = 0;
+      for (;; ) {
+        const { bytesRead } = await handle.read(bytes, end, bytes.length - end);
+        end += bytesRead;
+        if (bytesRead === 0 || end === bytes.length)
+          break;
       }
+      bytes = bytes.subarray(0, end);
     } catch (error) {
       if (error instanceof Refusal)
         throw error;
-      throw new Refusal(`${file} cannot be read.`);
+      throw unreadable(file, error);
+    } finally {
+      await handle.close();
     }
     if (await this.stamp() !== before.stamp || bytes.length !== size)
-      throw new Refusal(`${file} changed while it was read. Try again.`);
+      throw changedMeanwhile(file);
     return { bytes, ...before };
   }
 }
@@ -46953,7 +47030,7 @@ function partsOf(file, part, name) {
 function formatOf(file) {
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
     return "toml";
-  switch (path5.extname(file).toLowerCase()) {
+  switch (path6.extname(file).toLowerCase()) {
     case ".json":
       return "json";
     case ".jsonl":
@@ -46978,12 +47055,12 @@ function formatOf(file) {
 function placeOf2(file, home) {
   if (/^(?:[a-z]:)?[\\/]/i.test(file))
     return locate(file, home);
-  const join = home.distro ? path5.posix.join : path5.join;
+  const join = home.distro ? path6.posix.join : path6.join;
   return { ...home, directory: join(home.directory, file) };
 }
 var sourceOf = (file, { home, kept }) => kept.get(file) ?? new DiskFile(file, hostPath(placeOf2(file, home)));
 async function entriesOf(named, call) {
-  const exists = (file) => stat2(hostPath(placeOf2(file, call.home))).then(() => true, () => false);
+  const exists = (file) => stat3(hostPath(placeOf2(file, call.home))).then(() => true, () => false);
   if (await exists(named))
     return [{ file: named }];
   const isDrive = /^[a-z]:[\\/]/i.test(named);
@@ -47015,8 +47092,8 @@ async function withShared({ file, ...own }, shared, call) {
 
 // src/files/program.ts
 import { execFile } from "node:child_process";
-import { existsSync as existsSync2 } from "node:fs";
-import path6 from "node:path";
+import { existsSync } from "node:fs";
+import path7 from "node:path";
 import { fileURLToPath } from "node:url";
 import { totalmem } from "node:os";
 var SMALL2 = { megabytes: 1024, seconds: 10 };
@@ -47025,7 +47102,7 @@ var LARGE = {
   seconds: 60
 };
 function packagedProgram(name) {
-  return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync2(file));
+  return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
 }
 function bareEnvironment() {
   return process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {};
@@ -47049,7 +47126,7 @@ function runCommand(command, args, request, bytes, { seconds, output, cwd, env }
 }
 async function runProgram(node, program, request, bytes, { megabytes, seconds, output }, signal) {
   const args = [`--max-old-space-size=${megabytes}`, "--stack_size=1024", program];
-  const limits = { seconds, output, cwd: path6.dirname(program), env: bareEnvironment() };
+  const limits = { seconds, output, cwd: path7.dirname(program), env: bareEnvironment() };
   const stdout = await runCommand(node, args, request, bytes, limits, signal);
   if (!stdout)
     return;
@@ -47062,7 +47139,7 @@ async function runProgram(node, program, request, bytes, { megabytes, seconds, o
 
 // src/files/text-files.ts
 import { createHash as createHash3, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import path7 from "node:path";
+import path8 from "node:path";
 
 // src/files/inspect/response-budget.ts
 function inspectResponseBudget({ budgetBytes, budgetCharacters }, reserve = 0) {
@@ -47226,7 +47303,7 @@ class TextFiles {
     const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
     const bytes = await source.size();
     const format = named ?? made ?? formatOf(name);
-    const start = format || path7.extname(name) ? "" : await source.start();
+    const start = format || path8.extname(name) ? "" : await source.start();
     const isCode = !named && !made && Boolean(languageOf(name, start));
     const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;
     if (mayBeSmall && Object.values(query).every((value) => value === undefined)) {
@@ -47331,17 +47408,19 @@ var LARGEST_BINARY = 200 * MEGABYTE;
 var LARGEST_CONVERTED = 256 * MEGABYTE;
 var KEPT2 = { files: 4, characters: 30000000 };
 async function headerOf(source) {
-  const start = await source.part(0, 8);
-  const length = start.length === 8 ? Number(start.readBigUInt64LE()) : Infinity;
-  if (length > Math.min(LONGEST_HEADER, await source.size()))
-    throw new Refusal(`${source.name} is not a complete safetensors file.`);
-  return source.part(8, length);
+  const { name } = source;
+  return source.part(8, headerLength(name, await source.part(0, 8), await source.size()));
+}
+function headerLength(file, start, size) {
+  const length = start.length < 8 ? Infinity : Number(start.readBigUInt64LE());
+  if (8 + length > size)
+    throw new Refusal(`${file} is not a complete safetensors file.`);
+  if (length > LONGEST_HEADER)
+    throw new Refusal(`The header of ${file} has ${sizeText(length)}, and file_inspect reads up to ${LONGEST_HEADER / MEGABYTE} MiB of it.`);
+  return length;
 }
 function headerIn(file, content) {
-  const end = content.length < 8 ? Infinity : 8 + Number(content.readBigUInt64LE());
-  if (end > content.length)
-    throw new Refusal(`${file} is not a complete safetensors file.`);
-  return content.subarray(8, end);
+  return content.subarray(8, 8 + headerLength(file, content, content.length));
 }
 var textsOf = (file, texts) => texts.map(({ file: name, text }) => ({
   ...{ file: `${file}:${name}`, text },
@@ -47406,7 +47485,7 @@ class BinaryFiles {
       signal.throwIfAborted();
       const state = await source.stamp();
       if (state === undefined)
-        throw new Refusal(`${file} cannot be read.`);
+        throw changedMeanwhile(file);
       const key = JSON.stringify([source.key, state, header]);
       const known = this.converted.get(key);
       const isAsked = known?.sheets && request.paths;
@@ -47422,7 +47501,7 @@ class BinaryFiles {
       if (!reply)
         throw new Refusal(`Reading ${file} took too much time or memory, so there is no answer.`);
       if (await source.stamp() !== state)
-        throw new Refusal(`${file} changed while it was read. Try again.`);
+        throw changedMeanwhile(file);
       if ("problem" in reply)
         throw new Refusal(`${file}: ${reply.problem}`);
       if ("converted" in reply)
@@ -47551,6 +47630,8 @@ class Explorer {
         return { written: [{ file, text, isDocument: true }], others: 0 };
       return { written: [], others: 0, overview: overviewOf(file, reply.converted, most) };
     }
+    if (size > LARGEST_QUESTIONED)
+      throw new Refusal(`${file} has ${sizeText(size)}, and a question reads up to ${LARGEST_QUESTIONED / MEGABYTE} MiB of a file. Search it with \`match\`.`);
     const { bytes } = await source.read(LARGEST_QUESTIONED);
     const text = new TextDecoder().decode(bytes);
     return { written: [{ file, text, code: readCode(file, text) }], others: 0 };
@@ -47559,9 +47640,9 @@ class Explorer {
 
 // src/place/root.ts
 import { access } from "node:fs/promises";
-import path8 from "node:path";
+import path9 from "node:path";
 async function checkoutRoot(place) {
-  const { dirname } = place.distro ? path8.posix : path8;
+  const { dirname } = place.distro ? path9.posix : path9;
   let { directory } = place;
   for (;; ) {
     const here = { ...place, directory };
@@ -47574,7 +47655,7 @@ async function checkoutRoot(place) {
   }
 }
 function relative(place, target) {
-  return (place.distro ? path8.posix : path8).relative(place.directory, target).replaceAll(path8.sep, "/");
+  return (place.distro ? path9.posix : path9).relative(place.directory, target).replaceAll(path9.sep, "/");
 }
 function isMissing(error) {
   const code = error.code;
@@ -48526,8 +48607,8 @@ async function answer(explorer, entries, question, request, call) {
   });
   if (wrong.length > 0)
     throw new Refusal(`A question goes to code and documents. Leave out ${wrong.join(", ")}.`);
-  const isShared = [names, around, lines, section, match].some((part) => part !== undefined);
-  const own = entries.filter((entry) => isShared || Object.keys(entry).length > 1);
+  const shared = given({ names, around, lines, section, match });
+  const own = entries.filter((entry) => shared.length > 0 || Object.keys(entry).length > 1);
   const open = entries.filter((entry) => !own.includes(entry));
   const tokens = request.maxOutputTokens ?? (entries.length > 1 ? PART_TOKENS : CODE_TOKENS);
   const maxOutputTokens = Math.ceil(own.length > 0 && open.length > 0 ? tokens / 2 : tokens);
@@ -48556,7 +48637,7 @@ async function answer(explorer, entries, question, request, call) {
   if (sources.length > 0)
     answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
   else if (open.length === 0)
-    answers.push("Every file names its own part, so the question was not used.");
+    answers.push(shared.length > 0 ? `The question was not used, because ${shared.join(" and ")} already says what to read.` : "Every file names its own part, so the question was not used.");
   if (others > 0)
     answers.push(notSearched(others));
   if (!isAnswered)
@@ -48647,6 +48728,9 @@ function createFileInspectTool({
       try {
         const session = locate(workspace);
         const home = checkout === undefined ? session : placeOf2(checkout, session);
+        const missing = checkout === undefined ? undefined : await missingFolder(home);
+        if (missing)
+          throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
         const call = { home, signal, git: new GitReader(run, home, signal), kept: new Map };
         const named = typeof file === "string" ? [file] : file;
         const problems = [];
@@ -48832,10 +48916,10 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 // src/images/environment.ts
 import { execFile as execFile2 } from "node:child_process";
 import { createHash as createHash4 } from "node:crypto";
-import { existsSync as existsSync3, readFileSync } from "node:fs";
-import { mkdir as mkdir2, readdir as readdir2, rm as rm3, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { existsSync as existsSync2, readFileSync } from "node:fs";
+import { mkdir as mkdir2, readdir as readdir2, rm as rm3, stat as stat4, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path9 from "node:path";
+import path10 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/web/container.ts
@@ -48893,7 +48977,9 @@ Fix that, ${instead}`
         problem: `The container ${container} runs${where}, but ${title} did not answer at ${local} within ${waitSeconds} seconds. \`${engine} logs ${container}\` shows why.`
       };
     }
-    return { problem: `Neither podman nor docker was found${where}. Install podman, ${instead}` };
+    return {
+      problem: `Neither podman nor docker was found${where}. Install one of them, ${instead}`
+    };
   }
   async function create(place, engine, signal) {
     const created = await run(place, engine, [
@@ -48962,13 +49048,13 @@ async function answers(url, signal) {
 
 // src/images/environment.ts
 function usualFolders(platform, home) {
-  const own = [path9.join(home, ".local", "bin"), path9.join(home, ".cargo", "bin")];
+  const own = [path10.join(home, ".local", "bin"), path10.join(home, ".cargo", "bin")];
   return platform === "win32" ? own : [...own, "/opt/homebrew/bin", "/usr/local/bin"];
 }
 function findUv(environment = process.env, platform = process.platform, home = homedir2()) {
   const name = platform === "win32" ? "uv.exe" : "uv";
-  const onPath = (environment.PATH ?? "").split(path9.delimiter);
-  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path9.join(folder, name)).find((file) => existsSync3(file));
+  const onPath = (environment.PATH ?? "").split(path10.delimiter);
+  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path10.join(folder, name)).find((file) => existsSync2(file));
 }
 var SYNC_ARGUMENTS = [
   ...["sync", "--frozen", "--no-build", "--no-dev", "--no-install-project"],
@@ -48984,24 +49070,24 @@ var runUv = (command, args, { cwd, env, seconds }) => new Promise((resolve) => {
   });
 });
 function dataFolder(environment = process.env) {
-  return environment.CLAUDE_PLUGIN_DATA || path9.join(homedir2(), ".cache", "ltcook-pantry");
+  return environment.CLAUDE_PLUGIN_DATA || path10.join(homedir2(), ".cache", "ltcook-pantry");
 }
 function projectFolder() {
   const candidates = ["../python", "../.."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
-  return candidates.find((folder) => existsSync3(path9.join(folder, "uv.lock"))) ?? candidates[0];
+  return candidates.find((folder) => existsSync2(path10.join(folder, "uv.lock"))) ?? candidates[0];
 }
 async function removeOld(root) {
   try {
     const finished = await Promise.all((await readdir2(root)).map(async (name) => {
-      const folder = path9.join(root, name);
+      const folder = path10.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat3(path9.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat4(path10.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
     }));
     const old = finished.flat().sort((a, b) => b.finishedAt - a.finishedAt).slice(KEPT3);
-    const remove = ({ folder }) => rm3(path9.join(folder, "ready"), { force: true }).then(() => rm3(folder, { recursive: true, force: true })).catch(() => {});
+    const remove = ({ folder }) => rm3(path10.join(folder, "ready"), { force: true }).then(() => rm3(folder, { recursive: true, force: true })).catch(() => {});
     await Promise.all(old.map(remove));
   } catch {}
 }
@@ -49019,16 +49105,16 @@ function createPythonEnvironment({
   run = runUv,
   seconds = 300
 }) {
-  const root = path9.join(data, "python");
+  const root = path10.join(data, "python");
   let folder;
   const where = () => {
     if (folder)
       return folder;
-    const lock = readFileSync(path9.join(project, "uv.lock"));
+    const lock = readFileSync(path10.join(project, "uv.lock"));
     const hash = createHash4("sha256").update(lock).digest("hex");
-    return folder = path9.join(root, hash.slice(0, 16));
+    return folder = path10.join(root, hash.slice(0, 16));
   };
-  const python = () => platform === "win32" ? path9.join(where(), "Scripts", "python.exe") : path9.join(where(), "bin", "python");
+  const python = () => platform === "win32" ? path10.join(where(), "Scripts", "python.exe") : path10.join(where(), "bin", "python");
   let installing;
   async function install() {
     const target = where();
@@ -49040,14 +49126,14 @@ function createPythonEnvironment({
       throw new Refusal(outcome.timedOut ? `uv took longer than ${seconds} seconds to install the Python packages for the image ` + "tools. The first use needs a working network connection. Try again." : "uv could not install the Python packages for the image tools. " + `Its last lines were:
 ${lastLines(outcome.stderr)}`);
     }
-    await writeFile2(path9.join(target, "ready"), "");
+    await writeFile2(path10.join(target, "ready"), "");
     await removeOld(root);
     return python();
   }
   return {
     async interpreter(signal) {
       signal.throwIfAborted();
-      if (existsSync3(path9.join(where(), "ready")))
+      if (existsSync2(path10.join(where(), "ready")))
         return python();
       installing ??= install().finally(() => installing = undefined);
       return untilAborted(installing, signal);
@@ -49056,12 +49142,12 @@ ${lastLines(outcome.stderr)}`);
 }
 
 // src/images/montage.ts
-import path11 from "node:path";
+import path12 from "node:path";
 
 // src/images/page.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { mkdir as mkdir3, readdir as readdir3, rm as rm4, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
-import path10 from "node:path";
+import { mkdir as mkdir3, readdir as readdir3, rm as rm4, stat as stat5, writeFile as writeFile3 } from "node:fs/promises";
+import path11 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
 var share2 = (offset, inside, whole) => whole === inside ? 0 : offset / (whole - inside) * 100;
@@ -49102,9 +49188,9 @@ async function removeOld2(folder) {
     const limit = Date.now() - KEPT_MILLISECONDS;
     const pages = (await readdir3(folder)).filter((name) => /^montage-.*\.html$/.test(name));
     await Promise.all(pages.map(async (name) => {
-      const file = path10.join(folder, name);
+      const file = path11.join(folder, name);
       try {
-        if ((await stat4(file)).mtimeMs < limit)
+        if ((await stat5(file)).mtimeMs < limit)
           await rm4(file, { force: true });
       } catch {}
     }));
@@ -49113,7 +49199,7 @@ async function removeOld2(folder) {
 async function writePage(folder, html) {
   await mkdir3(folder, { recursive: true });
   const time = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-  const file = path10.resolve(folder, `montage-${time}-${randomBytes2(4).toString("hex")}.html`);
+  const file = path11.resolve(folder, `montage-${time}-${randomBytes2(4).toString("hex")}.html`);
   await writeFile3(file, html, { flag: "wx", mode: 384 });
   await removeOld2(folder);
   return file;
@@ -49199,7 +49285,7 @@ function createImageMontageTool({
       if (!page || pages === undefined || result.panels.length < 2)
         return new ImageAnswer(text, [picture]);
       const html = pageOf(images[0].bytes, result.size, result.panels.map(({ label, output_box }, index) => ({
-        name: label || path11.basename(panels[index].file),
+        name: label || path12.basename(panels[index].file),
         box: output_box
       })));
       const note = await writePage(pages, html).then((file) => `Page: ${file}`, (error) => `No page: it could not be written (${error.code ?? "unknown error"}).`);
@@ -49210,15 +49296,15 @@ ${note}`, [picture]);
 }
 
 // src/images/worker.ts
-import { existsSync as existsSync4 } from "node:fs";
-import path12 from "node:path";
+import { existsSync as existsSync3 } from "node:fs";
+import path13 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var MOST_AT_ONCE = 2;
 var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
 var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
 function modulesFolder() {
   const candidates = ["../python", ".."].map((relative) => fileURLToPath3(new URL(relative, import.meta.url)));
-  const holds = (folder) => existsSync4(path12.join(folder, "pantry_images", "__main__.py"));
+  const holds = (folder) => existsSync3(path13.join(folder, "pantry_images", "__main__.py"));
   return candidates.find(holds) ?? candidates[0];
 }
 var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
@@ -49300,12 +49386,12 @@ import { access as access3 } from "node:fs/promises";
 
 // src/dev-routines/list.ts
 import { readdir as readdir5, readFile as readFile3 } from "node:fs/promises";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // src/dev-routines/scripts.ts
-import { readdir as readdir4, readFile as readFile2, stat as stat5 } from "node:fs/promises";
+import { readdir as readdir4, readFile as readFile2, stat as stat6 } from "node:fs/promises";
 async function textOf2(where) {
-  const small = await stat5(where).then(({ size }) => size <= 256 * 1024, () => false);
+  const small = await stat6(where).then(({ size }) => size <= 256 * 1024, () => false);
   return small ? readFile2(where, "utf8").catch(() => "") : "";
 }
 async function agentSource(root, folder) {
@@ -49508,7 +49594,7 @@ function managerOf(files) {
   return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
 }
 async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path13.posix : path13).join(place.directory, name);
+  const join = (place, name) => (place.distro ? path14.posix : path14).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
   const title = folder ? `${folder}/${justfile}` : justfile;
   const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
@@ -49539,13 +49625,13 @@ function moduleFiles(place, folder, dump) {
     const top = moduleSchema.parse(JSON.parse(dump));
     if (!top.source)
       return files;
-    const { dirname } = place.distro ? path13.posix : path13;
+    const { dirname } = place.distro ? path14.posix : path14;
     const own = { ...place, directory: dirname(top.source) };
     const visit = ({ modules = {} }, above) => {
       for (const [name, module] of Object.entries(modules)) {
         const names = [...above, name];
         if (module.source)
-          files.set(names.join(" "), path13.posix.join(folder, relative(own, module.source)));
+          files.set(names.join(" "), path14.posix.join(folder, relative(own, module.source)));
         visit(module, names);
       }
     };
@@ -49575,7 +49661,7 @@ function parseJustList(list, folder, moduleFiles) {
       entries.push({
         ...{ kind: "module", depth },
         text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path13.posix.join(folder, ...modules)
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path14.posix.join(folder, ...modules)
       });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
@@ -49671,7 +49757,7 @@ function render(source, level) {
 }
 
 // src/overview/docs.ts
-import { readdir as readdir6, readFile as readFile4, stat as stat6 } from "node:fs/promises";
+import { readdir as readdir6, readFile as readFile4, stat as stat7 } from "node:fs/promises";
 
 // node_modules/@lezer/markdown/dist/index.js
 class CompositeBlock {
@@ -51595,7 +51681,7 @@ async function filesBelow(entriesOf, folder, depth = 0) {
 }
 async function headingsOf2(root, file) {
   const where = hostPath(root, file);
-  if ((await stat6(where)).size > most.bytes)
+  if ((await stat7(where)).size > most.bytes)
     return [];
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
   return markdownHeadings(await readFile4(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
@@ -51643,7 +51729,7 @@ function documentLines({ documents, more }, level, wanted) {
 
 // src/overview/programs.ts
 import { readdir as readdir7 } from "node:fs/promises";
-import path14 from "node:path";
+import path15 from "node:path";
 var common = [
   ...["git", "gh", "just", "make", "direnv"],
   ...["python3", "python", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno"],
@@ -51690,15 +51776,15 @@ async function onWindows(environment) {
   const folders = (environment.PATH ?? environment.Path ?? "").split(";").filter((folder) => folder && !/\\WindowsApps\\?$/i.test(folder));
   const listed = await Promise.all(folders.map((folder) => readdir7(folder).catch(() => [])));
   const names = listed.flat().filter((file) => /\.(?:exe|cmd|bat|com)$/i.test(file));
-  return new Map(names.map((file) => [path14.parse(file).name.toLowerCase(), file]));
+  return new Map(names.map((file) => [path15.parse(file).name.toLowerCase(), file]));
 }
 
 // src/overview/system.ts
-import { existsSync as existsSync5 } from "node:fs";
+import { existsSync as existsSync4 } from "node:fs";
 import { readFile as readFile5 } from "node:fs/promises";
 import { release as release2, version as version2 } from "node:os";
 function insideWsl() {
-  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync5);
+  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync4);
 }
 var wslInstruction = "You are inside WSL, which is Linux on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.";
 async function systemLines(run, root, within) {
@@ -51733,8 +51819,8 @@ async function linuxName(root) {
 }
 
 // src/overview/variables.ts
-import { access as access2, readdir as readdir8, readFile as readFile6, stat as stat7 } from "node:fs/promises";
-import path15 from "node:path";
+import { access as access2, readdir as readdir8, readFile as readFile6, stat as stat8 } from "node:fs/promises";
+import path16 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
@@ -51753,7 +51839,7 @@ async function readOne(root, file) {
   const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
-    const found = await stat7(where);
+    const found = await stat8(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
@@ -51916,7 +52002,7 @@ function stepsIn(text) {
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
   const exists = async (given) => {
-    const target = path15.posix.join(path15.posix.dirname(file), given);
+    const target = path16.posix.join(path16.posix.dirname(file), given);
     if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
       return false;
     return access2(hostPath(root, target)).then(() => true, () => false);
@@ -52044,24 +52130,7 @@ ${note}` : "";
 }
 
 // src/repository/state.ts
-import { stat as stat8 } from "node:fs/promises";
-
-// src/place/paths.ts
-import path16 from "node:path";
-function rules(place) {
-  return place.distro ? path16.posix : path16;
-}
-function samePlace(one, other) {
-  return one.distro?.toLowerCase() === other.distro?.toLowerCase();
-}
-function within3(place, directory, folder) {
-  const { relative, isAbsolute, sep } = rules(place);
-  const way = relative(folder, directory);
-  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
-}
-function windowsPath(place) {
-  return place.distro ? { windowsPath: hostPath(place) } : {};
-}
+import { stat as stat9 } from "node:fs/promises";
 
 // src/repository/agents.ts
 import { readdir as readdir9, readFile as readFile7 } from "node:fs/promises";
@@ -52122,13 +52191,10 @@ function isRunning(pid) {
 
 // src/repository/state.ts
 var most2 = { worktrees: 8, pullRequests: 3, agents: 6, characters: 90 };
-function named2(name, part) {
-  return part.catch((error) => unreadable(name, error));
-}
-function unreadable(name, error) {
-  if (!(error instanceof DeliverFailure))
-    return [`${name} could not be read.`];
-  return [`${name} could not be read: ${oneLine2(error.message).replace(/\.$/, "")}.`];
+function unreadable2(name, reason) {
+  if (!reason)
+    return `${name} could not be read.`;
+  return `${name} could not be read: ${oneLine2(reason).replace(/\.$/, "")}.`;
 }
 async function repositoryState({
   run,
@@ -52137,18 +52203,27 @@ async function repositoryState({
   session,
   folders,
   here = "this session",
-  now = new Date
+  now = new Date,
+  onUnexpectedError = () => {}
 }) {
-  const checkout = await Checkout.open(run, place, signal).catch(() => {
+  const reasonFor = (error) => {
+    const expected = expectedFailure(error);
+    if (!expected && !signal.aborted)
+      onUnexpectedError(error);
+    return expected?.message;
+  };
+  const checkout = await Checkout.open(run, place, signal).catch((error) => {
+    reasonFor(error);
     return;
   });
   if (!checkout)
     return;
+  const named = (name, part) => part.catch((error) => [unreadable2(name, reasonFor(error))]);
   const parts = await Promise.all([
-    named2("The distance from the remote", distances(checkout)),
-    named2("The worktrees", worktreeLines(checkout, now, here)),
-    named2("The open pull requests", pullRequestLines(checkout, now)),
-    named2("The busy sessions", agentLines(checkout, now, session, folders))
+    named("The distance from the remote", distances(checkout, reasonFor)),
+    named("The worktrees", worktreeLines(checkout, now, here)),
+    named("The open pull requests", pullRequestLines(checkout, now)),
+    named("The busy sessions", agentLines(checkout, now, session, folders))
   ]);
   const lines = parts.flat();
   if (!lines.length)
@@ -52160,7 +52235,7 @@ async function repositoryState({
   ].join(`
 `);
 }
-async function distances(checkout) {
+async function distances(checkout, reasonFor) {
   const branch = await checkout.branch();
   const remote = await checkout.remote(branch);
   const [target, upstream] = await Promise.all([
@@ -52179,7 +52254,8 @@ async function distances(checkout) {
     ];
   }
   const compared = [`${remote}/${target}`, upstream].flatMap((name) => name?.startsWith(`${remote}/`) ? [name.slice(`${remote}/`.length)] : []);
-  const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch(() => {
+  const outdated = remote === undefined ? [] : await refresh(checkout, remote, [...new Set(compared)]).catch((error) => {
+    reasonFor(error);
     return;
   });
   const isOutdated = (name) => Array.isArray(outdated) && outdated.some((each) => name === `${remote}/${each}`);
@@ -52277,7 +52353,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat8(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat9(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -52308,7 +52384,7 @@ async function agentLines(checkout, now, session, folders) {
   if (!agents.length)
     return [];
   const worktrees = await checkout.worktrees().catch(() => []);
-  const isHere = (directory) => worktrees.some((worktree) => within3(place, directory, worktree.directory));
+  const isHere = (directory) => worktrees.some((worktree) => within2(place, directory, worktree.directory));
   const sorted = [
     ...agents.filter(({ directory }) => isHere(directory)),
     ...agents.filter(({ directory }) => !isHere(directory))
@@ -52344,7 +52420,7 @@ var input5 = strictObject({
   parts: array(_enum(parts)).min(1).optional().describe("Show only these parts, with more room for each. Defaults to all except `state`, which " + "asks the remote first: distance from the remote, worktrees, newest open pull requests " + "and busy Claude Code sessions."),
   filter: string2().min(1).optional().describe("Keep only what contains this text: dev routines by name, parameters, comment, group or " + "source, variables and programs by name, documents by path or heading. A path such as " + "`docs/` shows everything about it. `state` is not filtered.")
 });
-function createOverviewTool(run, environment = process.env) {
+function createOverviewTool(run, environment = process.env, onUnexpectedError = () => {}) {
   return {
     name: "repo_env_overview",
     description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file, and `state` only fetches the branches that it compares. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
@@ -52354,12 +52430,20 @@ function createOverviewTool(run, environment = process.env) {
       const { checkout, parts: named, filter } = input5.parse(raw);
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
+      const missing = await missingFolder(place);
+      if (missing)
+        throw new Refusal(missing);
       const switched = skippedParts(environment[SKIP_VARIABLE]);
       const skip = named ? new Set(parts.filter((part) => !named.includes(part))) : switched.skip;
       const here = place.directory === home.directory ? "this session" : "this checkout";
       const [overview, state] = await Promise.all([
         readOverview({ run, place, signal, skip }),
-        named?.includes("state") ? repositoryState({ run, place, signal, here }).catch(() => {
+        named?.includes("state") ? repositoryState({
+          ...{ run, place, signal, here },
+          onUnexpectedError: (error) => onUnexpectedError(error, "repo_env_overview")
+        }).catch((error) => {
+          if (!signal.aborted)
+            onUnexpectedError(error, "repo_env_overview");
           return;
         }) : undefined
       ]);
@@ -52412,7 +52496,7 @@ function nothing(part, { programs, variables, routines, docs }, directory, filte
 }
 
 // src/worktree/tools.ts
-import { lstat as lstat2, readdir as readdir10, realpath, rmdir } from "node:fs/promises";
+import { lstat as lstat3, readdir as readdir10, realpath, rmdir } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
 import path18 from "node:path";
 var creation = strictObject({
@@ -52479,10 +52563,10 @@ async function create(checkout, { branch, base, via: via2 }, start = (on, remote
     directory,
     ...worktrees.map((worktree) => worktree.directory)
   ]);
-  const around = checkouts.find((folder) => within3(place, real, folder));
+  const around = checkouts.find((folder) => within2(place, real, folder));
   if (around)
     stop("blocked", "INSIDE_CHECKOUT", `${real} would lie inside ${around}.`);
-  const onDisk = () => lstat2(hostPath({ ...place, directory })).catch(() => {
+  const onDisk = () => lstat3(hostPath({ ...place, directory })).catch(() => {
     return;
   });
   if (await onDisk())
@@ -52584,9 +52668,9 @@ async function remove(run, place, session, { target, discard }, signal) {
     stop("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
   const main = worktrees[0].directory;
-  if (within3(place, main, directory))
+  if (within2(place, main, directory))
     stop("blocked", "MAIN_CHECKOUT", `${directory} is the main checkout, not a worktree.`);
-  const inner = worktrees.find((other) => other.directory !== directory && within3(place, other.directory, directory));
+  const inner = worktrees.find((other) => other.directory !== directory && within2(place, other.directory, directory));
   if (inner)
     stop("blocked", "CONTAINS_WORKTREE", `The worktree ${inner.directory} lies inside it.`);
   if (session && samePlace(session, place)) {
@@ -52595,7 +52679,7 @@ async function remove(run, place, session, { target, discard }, signal) {
         return { place: session };
       throw error;
     });
-    if (within3(place, here.place.directory, directory))
+    if (within2(place, here.place.directory, directory))
       stop("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
   }
   await checkout.requireIdle();
@@ -52666,7 +52750,7 @@ async function removeEmptyParents(checkout, directory) {
   if (!repository)
     return [];
   const removed = [];
-  for (let folder = dirname(directory);relative(repository, folder) && within3(place, folder, repository); folder = dirname(folder)) {
+  for (let folder = dirname(directory);relative(repository, folder) && within2(place, folder, repository); folder = dirname(folder)) {
     const gone = await rmdir(hostPath({ ...place, directory: folder })).then(() => true, () => false);
     if (!gone)
       break;
@@ -52676,7 +52760,7 @@ async function removeEmptyParents(checkout, directory) {
 }
 async function isEmpty(file) {
   try {
-    const found = await lstat2(file);
+    const found = await lstat3(file);
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir10(file))
@@ -52727,9 +52811,10 @@ async function requireMerged(checkout, named) {
         return { branch, head, into, by: `pull request ${pr.number}` };
     } catch (error) {
       checkout.signal.throwIfAborted();
-      const expected = error instanceof Stop ? error.result.message : undefined;
-      const reason = error instanceof DeliverFailure ? error.message : expected;
-      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked${reason ? `: ${reason}` : "."}
+      const expected = expectedFailure(error);
+      if (!expected)
+        throw error;
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${expected.message ?? expected.code}
 Repeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
@@ -52774,23 +52859,38 @@ function hookBranch(name) {
     return name;
   const words = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   if (!words)
-    throw new Error(`No branch name can be made from the worktree name "${name}".`);
+    stop("blocked", "INVALID_NAME", `No branch name can be made from the worktree name "${name}". Use letters or digits, as in feat/pie.`);
   return `claude/${words}`;
 }
-async function worktreeHook(run, event, input, signal = new AbortController().signal) {
+async function worktreeHook(run, event, input, {
+  signal = new AbortController().signal,
+  onUnexpectedError = () => {}
+} = {}) {
   try {
     if (event === "create")
-      return await onCreate(run, creation2.parse(JSON.parse(input)), signal);
+      return await onCreate(run, fieldsOf(creation2, input), signal);
     if (event === "remove")
-      return await onRemove(run, removal2.parse(JSON.parse(input)), signal);
+      return await onRemove(run, fieldsOf(removal2, input), signal);
     return failed("Name the event: `worktree-hook create` or `worktree-hook remove`.");
   } catch (error) {
-    if (error instanceof Stop)
-      return failed(describe4(error.result));
-    if (error instanceof ZodError)
-      return failed(`The hook's input is not as expected. ${prettifyError(error)}`);
-    return failed(error instanceof Error ? error.message : String(error));
+    const expected = expectedFailure(error);
+    if (expected)
+      return failed(describe4({ status: "failure", ...expected }));
+    onUnexpectedError(error, "worktree-hook");
+    return failed(`UNEXPECTED_ERROR: ${UNEXPECTED}`);
   }
+}
+function fieldsOf(schema, input) {
+  let sent;
+  try {
+    sent = JSON.parse(input);
+  } catch {
+    stop("blocked", "INVALID_INPUT", "The hook's input is not JSON. Claude Code sends it.");
+  }
+  const read = schema.safeParse(sent);
+  if (read.success)
+    return read.data;
+  return stop("blocked", "INVALID_INPUT", `The hook's input is not as expected. ${prettifyError(read.error)}`);
 }
 async function onCreate(run, { name, cwd }, signal) {
   const checkout = await Checkout.open(run, locate(cwd), signal);
@@ -52966,7 +53066,9 @@ function createLightpanda({
 Fix that, ${instead}`
       };
     }
-    return { problem: `neither podman nor docker was found${where}. Install podman, ${instead}` };
+    return {
+      problem: `neither podman nor docker was found${where}. Install one of them, ${instead}`
+    };
   }
   async function prepared(workspace, signal) {
     preparing ??= prepare(workspace).catch((error) => ({
@@ -61597,7 +61699,7 @@ function problemOf2({ url, status, error }, browser = "The browser") {
 
 // src/web/searxng.ts
 import { randomBytes as randomBytes5 } from "node:crypto";
-import { existsSync as existsSync6 } from "node:fs";
+import { existsSync as existsSync5 } from "node:fs";
 import path20 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
@@ -61609,9 +61711,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync6(path20.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+    return existsSync5(path20.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
   const folders = [...(environment.PATH ?? "").split(path20.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync6(path20.join(folder, name))));
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync5(path20.join(folder, name))));
 }
 function createSearxng({
   run,
@@ -62262,8 +62364,8 @@ function createPublicCodeTools(run, store, environment = process.env) {
           text = await search(input, signal);
         } catch (error) {
           signal.throwIfAborted();
-          const slow = /HTTP 50[234]/.test(String(error)) ? ". Its first answer is often too slow: search once more." : "";
-          throw new Refusal(`${failure2("grep.app gave no results", error)}${slow}`);
+          const again = /HTTP 50[234]/.test(String(error)) ? ". This often passes: search once more." : "";
+          throw new Refusal(`${failure2("The search on grep.app failed", error)}${again}`);
         }
         if (text === "No results found.")
           return `No public code on grep.app holds ${input.query}`;
@@ -62277,6 +62379,11 @@ function createPublicCodeTools(run, store, environment = process.env) {
       readOnly: true,
       async invoke(raw, { workspace, signal }) {
         const input = fetchInput.parse(raw);
+        try {
+          resolveTarget(input);
+        } catch (error) {
+          throw new Refusal(failure2("No file can be read with this input", error));
+        }
         const gh = {
           exec: async (command, args, { timeout }) => {
             const done = await run(locate(workspace), command, args, {
@@ -62587,12 +62694,12 @@ function formatSearch(all, address, read) {
 }
 
 // src/code-trace/hint.ts
-import { existsSync as existsSync8 } from "node:fs";
+import { existsSync as existsSync7 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import path23 from "node:path";
 
 // src/tools/once.ts
-import { existsSync as existsSync7, readFileSync as readFileSync2, writeFileSync } from "node:fs";
+import { existsSync as existsSync6, readFileSync as readFileSync2, writeFileSync } from "node:fs";
 import path21 from "node:path";
 var event = object({
   cwd: string2().min(1),
@@ -62609,7 +62716,7 @@ var SEARCH = /^(?:git\s+grep|grep|rg)\s/;
 var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync2(transcript, "utf8"));
 function openMark(marks, name, { session_id, transcript_path }, tool) {
   const mark = path21.join(marks, `${name}-${session_id}`);
-  if (existsSync7(mark))
+  if (existsSync6(mark))
     return;
   if (!transcript_path || !hasCalled(transcript_path, tool))
     return mark;
@@ -62839,7 +62946,7 @@ async function searchHint(run, input, {
   if (!mark)
     return;
   const place = locate(searched.folder);
-  if (!existsSync8(hostPath(place)))
+  if (!existsSync7(hostPath(place)))
     return;
   const home = locate(workspace ?? cwd);
   const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);
@@ -63502,7 +63609,7 @@ else {
         onUnexpectedError: logError
       }),
       ...createWorktreeTools({ run, inTurn }),
-      createOverviewTool(run),
+      createOverviewTool(run, process.env, logError),
       createFileInspectTool({ run }),
       createCodeTraceTool(run),
       ...uv ? imageTools(uv) : [],
@@ -63573,7 +63680,10 @@ async function printSessionStart() {
     const place = locate(directory);
     const { skip } = skippedParts(process.env[SKIP_VARIABLE]);
     const signal = AbortSignal.timeout(10500);
-    const state = skip.has("state") ? undefined : within4(11, repositoryState({ run, place, session, signal })).catch(without("state"));
+    const state = skip.has("state") ? undefined : within4(11, repositoryState({
+      ...{ run, place, session, signal },
+      onUnexpectedError: (error) => logError(error, "session-start, state")
+    })).catch(without("state"));
     const [overview, stateText] = await Promise.all([
       readOverview({ run, place, signal, skip }).catch(without("overview")),
       state
@@ -63596,7 +63706,9 @@ async function answerWorktreeHook(event) {
   const input = await hookInput();
   if (event === "remove")
     process.chdir(homedir5());
-  const { code, stdout, stderr } = await worktreeHook(run, event, input);
+  const { code, stdout, stderr } = await worktreeHook(run, event, input, {
+    onUnexpectedError: logError
+  });
   process.stderr.write(stderr);
   process.stdout.write(stdout);
   process.exitCode = code;

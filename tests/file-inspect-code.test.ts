@@ -486,6 +486,10 @@ test('a search reads documents, other text, data and folders too', async () => {
   expect(all).toContain('Not searched: 1 file that a program wrote or that may hold secrets.');
   expect(all).not.toContain('secret\n');
   expect(await ask('.', { match: 'pan', paths: ['src/**'] })).toContain('No line matches');
+  // > Nothing was looked at, so "no line matches" would be wrong.
+  expect(await ask('.', { match: 'pan', paths: ['{src,docs}/**'] })).toBe(
+    'Nothing was searched: no text file of . fits `paths`. Only `*`, `**` and `?` stand for other characters there.',
+  );
 });
 
 test('a search keeps its line numbers and its size in unusual files', async () => {

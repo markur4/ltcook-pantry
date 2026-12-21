@@ -372,6 +372,8 @@ An agent acts on what a message says, and a person looks for a problem in the lo
 - **Word a time limit as "within 30 seconds"**, with the number that the call really had. `inItsTime` in `src/place/run.ts` does it.
 - **Throw a `Refusal`** from `src/tools/tool.ts` when the tool cannot do what it was asked. The server then sets `isError`. Return
   text when nothing was found, or when only one of several files could not be read. A Deliver or worktree tool returns its `status`.
+- **Show an expected failure with `expectedFailure`** from `src/git/turns.ts`. A `Stop` or a `DeliverFailure` carries a message for
+  agents, and any other error gives nothing.
 - **Let an unexpected error through.** The agent gets a general message, because the error can contain credentials. The log names
   the tool and the error, and leaves out cancelled calls.
 - **Never fail a hook that only informs,** as `session-start` and `search-hint` do. It ends with 0, and a problem goes to standard
