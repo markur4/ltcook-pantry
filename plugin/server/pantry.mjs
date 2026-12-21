@@ -46383,6 +46383,7 @@ function openText(file, text, most, lines) {
   const head = `${file}: ${plural(last, "line")}, ${text.length.toLocaleString("en-US")} characters.`;
   return cutLines(head, numbered(text, 1, last), 1, most);
 }
+var MORE_HEADINGS = 100;
 function aboutDocument(file, facts, text, mostWhole, most) {
   const [first, ...others] = facts;
   const head = [`${file}: ${first}`, ...others].join(`
@@ -46403,7 +46404,8 @@ As Markdown, it has ${plural(all.length, "line")}. Read on with \`section\` and 
   if (headings.length === 0)
     return cutLines(title, all, 1, most);
   const hint = 'Find one with `match`, such as "^#.*word".';
-  return fitted([title, "Headings with their lines:", ...headings], most - 100, "headings", hint);
+  const room = most - MORE_HEADINGS;
+  return fitted([title, "Headings with their lines:", ...headings], room, "headings", hint);
 }
 function between({ file, text }, { start, end }, most) {
   const to = Math.min(Math.max(start, end), linesIn(text));
@@ -47046,9 +47048,10 @@ function longText({ from, start, end, hits }) {
 `);
 }
 var MOST_NUMBERS = 20;
+var MORE_FILES = 80;
 function numbersOnly(title, files, isOnly, most) {
   const hint = "Too many to show their text. Search for something rarer, or in fewer files.";
-  const room = most - title.length - hint.length - 80;
+  const room = most - title.length - hint.length - MORE_FILES;
   const rowOf = ({ source, hits }) => {
     let row = `${source.file}: ${hits[0]}`;
     let at = 1;
@@ -47166,6 +47169,7 @@ function between2(lines, line, ends) {
 }
 var MOST_PARTS2 = 8;
 var MOST_NAMED = 12;
+var AROUND_NAMES = 100;
 var WORST = 0.5;
 var MOST_LINES = 80;
 function withPages({ isDocument }, lines, pieces) {
@@ -47229,7 +47233,7 @@ function partsFor(sources, question, most) {
     left -= length;
   }
   const head = shown.length > 0 ? `${what}: the ${plural(shown.length, "part")} that fit${shown.length === 1 ? "s" : ""} the question best, by shared words.` : `${what}: the parts that fit the question are too long for this answer.`;
-  let room = left + forNames - head.length - 100;
+  let room = left + forNames - head.length - AROUND_NAMES;
   const kept = [];
   for (const name of named) {
     room -= name.length + 2;

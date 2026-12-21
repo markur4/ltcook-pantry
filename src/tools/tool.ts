@@ -7,8 +7,8 @@ export interface ToolContext {
 
 /**
  * A call that a tool cannot carry out, for a reason that the agent can act on. The agent reads its
- * message, and a transport marks it as an error. A search without a match is an answer. A call that
- * names something which does not exist, such as a file, is refused.
+ * message, and a transport marks it as an error. A call is refused when nothing of it could be read,
+ * such as a missing file. A search without a match is an answer, and so is a name that nothing declares.
  */
 export class Refusal extends Error {
   /** @param answer What the agent reads. An object reaches it as JSON. */

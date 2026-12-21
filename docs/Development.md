@@ -320,7 +320,7 @@ src/
 │   ├── answer.ts            Writes the answer about a name within a number of characters
 │   ├── definitions.ts       Its declarations and their code
 │   ├── place-lists.ts       Its callers and uses, by file, in full or in short
-│   ├── test-lists.ts        Its tests, and the routes to them
+│   ├── test-lists.ts        The tests that reach it only through its callers
 │   ├── text-lists.ts        Its places outside of code
 │   ├── spelling-lists.ts    Its other spellings, and the longer names
 │   ├── steps.ts             Callers of callers, or calls of calls

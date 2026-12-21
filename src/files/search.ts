@@ -214,6 +214,8 @@ function longText({ from, start, end, hits }: Group): string {
 
 /** So many line numbers of each of several files. */
 const MOST_NUMBERS = 20;
+/** Kept free for the line that says how many files are left out. */
+const MORE_FILES = 80;
 
 /** Too many matches for their text: the numbers of their lines for each file. */
 function numbersOnly(
@@ -223,7 +225,7 @@ function numbersOnly(
   most: number,
 ): string {
   const hint = 'Too many to show their text. Search for something rarer, or in fewer files.';
-  const room = most - title.length - hint.length - 80;
+  const room = most - title.length - hint.length - MORE_FILES;
   const rowOf = ({ source, hits }: Found) => {
     let row = `${source.file}: ${hits[0]}`;
     let at = 1;
@@ -347,6 +349,8 @@ function between(
 /** So many parts at most answer a question with their text, and so many more are named. */
 const MOST_PARTS = 8;
 const MOST_NAMED = 12;
+/** Kept free for the words around the names. */
+const AROUND_NAMES = 100;
 /** A part that fits much worse than the best one is only named. */
 const WORST = 0.5;
 /** So many lines of one part. */
@@ -415,7 +419,7 @@ export function partsFor(sources: readonly Searched[], question: string, most: n
     shown.length > 0
       ? `${what}: the ${plural(shown.length, 'part')} that fit${shown.length === 1 ? 's' : ''} the question best, by shared words.`
       : `${what}: the parts that fit the question are too long for this answer.`;
-  let room = left + forNames - head.length - 100;
+  let room = left + forNames - head.length - AROUND_NAMES;
   const kept: string[] = [];
   for (const name of named) {
     room -= name.length + 2;

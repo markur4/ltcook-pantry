@@ -75,6 +75,9 @@ export function openText(
   return cutLines(head, numbered(text, 1, last), 1, most);
 }
 
+/** Kept free for the line that says how many headings are left out. */
+const MORE_HEADINGS = 100;
+
 /**
  * A document that came out of a binary file: what the file is, and the whole text or its headings with
  * their lines. The lines are those of the text, which `lines`, `section` and `match` use too.
@@ -99,7 +102,8 @@ export function aboutDocument(
   const title = `${head}\nAs Markdown, it has ${plural(all.length, 'line')}. Read on with \`section\` and a heading, with \`lines\`, or with \`match\` and a pattern.`;
   if (headings.length === 0) return cutLines(title, all, 1, most);
   const hint = 'Find one with `match`, such as "^#.*word".';
-  return fitted([title, 'Headings with their lines:', ...headings], most - 100, 'headings', hint);
+  const room = most - MORE_HEADINGS;
+  return fitted([title, 'Headings with their lines:', ...headings], room, 'headings', hint);
 }
 
 function between(
