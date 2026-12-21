@@ -108,13 +108,13 @@ export class GitReader {
       if (this.signal.aborted) throw error;
       if (error instanceof TooMuchOutput)
         throw new Refusal(
-          `Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`,
+          `Git had too much to show. Name a folder or a file, as in \`HEAD~1..HEAD:src/\`.`,
         );
       throw new Refusal(`Git could not be started: ${excerpt({ stdout: '', stderr: `${error}` })}`);
     });
     if (result.code === 127)
       throw new Refusal(`Git was not found. ${result.searched ?? ''}`.trim());
-    if (result.timedOut) throw new Refusal(`Git did not answer ${inItsTime(result)}.`);
+    if (result.timedOut) throw new Refusal(`Git did not finish ${inItsTime(result)}.`);
     return result;
   }
 

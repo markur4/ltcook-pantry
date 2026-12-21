@@ -94,7 +94,8 @@ export function createPublicCodeTools(
             : '';
           throw new Refusal(`${failure('The search on grep.app failed', error)}${again}`);
         }
-        if (text === 'No results found.') return `No public code on grep.app holds ${input.query}`;
+        if (text === 'No results found.')
+          return `No public code on grep.app holds \`${input.query}\`.`;
         return pageOf(store.add('search', input.query, text), 0);
       },
     },

@@ -19,7 +19,7 @@ import { READ_LINES } from './inspect/limits.js';
 import { inspectResponseBudget } from './inspect/response-budget.js';
 import { estimateCharacters } from './inspect/token-estimation.js';
 import { formatOf } from './parts.js';
-import { LARGE, runProgram, SMALL, type Program } from './program.js';
+import { LARGE, overLimits, runProgram, SMALL, type Program } from './program.js';
 import { SMALL_INPUT_BYTES, type Queue } from './queue.js';
 import { matchesIn } from './search.js';
 import { Refusal } from '../tools/tool.js';
@@ -95,8 +95,7 @@ async function runWorker(
     reply ?? {
       diagnostic: {
         code: 'parser-unavailable',
-        message:
-          'The file parser exceeded its time or memory, or could not complete. Search the file with Grep instead.',
+        message: `${overLimits(request.options.file, limits)} Search the file with Grep instead.`,
       },
     }
   );
@@ -172,12 +171,14 @@ export class TextFiles {
       const isShape = request.mode === 'structure';
       if (!isCode && (names || around !== undefined || isShape))
         throw new Refusal(
-          `${file} has no known format or language, so names, around and structure do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`,
+          `${file} has no known format or language, so \`names\`, \`around\` and \`mode: structure\` do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`,
         );
-      checkCodeInputs(request, false);
+      checkCodeInputs(request, isCode ? 'Code' : 'Text');
       if (match !== undefined && !isShape) {
         if (names || around !== undefined || lines)
-          throw new Refusal('match searches the whole file. Leave out names, around and lines.');
+          throw new Refusal(
+            '`match` searches the whole file. Leave out `names`, `around` and `lines`.',
+          );
         return await search();
       }
       const snapshot = await source.read(LARGEST_CODE);
@@ -195,17 +196,19 @@ export class TextFiles {
       }
       const shown = openText(file, text, most, lines);
       return isWhole
-        ? `${shown}\nRead on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`
+        ? `${shown}\nRead on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`
         : shown;
     }
     if (format === 'markdown' && match !== undefined) {
       const { mode: asked = 'auto', section, paths, cursor } = query;
       if (asked !== 'auto' && asked !== 'find')
-        throw new Refusal(`match searches a document by its lines. Leave out mode ${asked}.`);
+        throw new Refusal(
+          `\`match\` searches a document by its lines. Leave out \`mode: ${asked}\`.`,
+        );
       checkInputs(request, format)('find');
       const wrong = given({ lines, section, paths, cursor });
       if (wrong.length > 0)
-        throw new Refusal(`match searches the whole file. Leave out ${wrong.join(', ')}.`);
+        throw new Refusal(`\`match\` searches the whole file. Leave out ${wrong.join(', ')}.`);
       return await search();
     }
     const mode = modeOf(request);
@@ -256,8 +259,12 @@ export class TextFiles {
       ...(made ? withoutLines(result) : result),
       ...(nextOffset === undefined ? {} : { cursor: pageToken(this.secret, scope, nextOffset) }),
     };
+    // > `section` and `lines` apply to Markdown only, so a data file is told to ask with `paths`.
+    const lessBy = format === 'markdown' ? '`section`, `lines` or `limit`' : '`paths` or `limit`';
     if (!inspectResponseBudget(limits).accepts(output))
-      throw new Refusal('The answer exceeds the requested size. Narrow the paths.');
+      throw new Refusal(
+        `The answer is larger than \`maxOutputTokens\` allows. Raise it, or ask for less with ${lessBy}.`,
+      );
     return output;
   }
 }

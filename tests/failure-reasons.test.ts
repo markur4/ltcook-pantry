@@ -344,5 +344,26 @@ test('a question beside an input that already names a part says which one', asyn
   const { inspect } = readers(place);
   place.write('oven.ts', 'export function heat() {\n  return 180;\n}\n');
   const answer = await inspect({ file: 'oven.ts', names: ['heat'], question: 'how hot?' });
-  expect(answer).toEndWith('The question was not used, because names already says what to read.');
+  expect(answer).toEndWith('The question was not used, because `names` already says what to read.');
+});
+
+test('a file with its own part says which inputs of the call it did not use', async () => {
+  const place = kitchen();
+  const { inspect } = readers(place);
+  place.write('oven.ts', 'export function heat() {\n  return 180;\n}\n');
+  place.write('pan.ts', 'export function stir() {\n  return 1;\n}\n');
+  const file = ['oven.ts:heat', 'pan.ts'];
+  expect(await inspect({ file, names: ['stir'] })).toEndWith(
+    '`names` had no effect on oven.ts, because it names its own part.',
+  );
+  expect(await inspect({ file })).not.toContain('had no effect');
+});
+
+test('a wrong input for plain text is not answered with what code takes', async () => {
+  const place = kitchen();
+  const { inspect } = readers(place);
+  place.write('notes', 'soup\n');
+  expect(await inspect({ file: 'notes', fields: ['name'] })).toBe(
+    '`fields` applies only to data and Markdown. Text takes `lines` and `match`.',
+  );
 });

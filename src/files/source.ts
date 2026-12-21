@@ -209,7 +209,9 @@ export class InnerFile implements FileSource {
     const { content, file } = this;
     const size = content.length;
     if (size > largest)
-      throw new Refusal(`${file} has ${sizeText(size)}, which is too much to read here.`);
+      throw new Refusal(
+        `${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of such a file. Unpack it to search it with Grep.`,
+      );
     checkText(file, content);
     return { bytes: content, size, stamp: this.state };
   }

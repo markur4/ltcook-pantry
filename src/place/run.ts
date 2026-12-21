@@ -131,7 +131,7 @@ export function createRun(
       if (path) return { path, shell: shellMarker.exec(result.stdout)?.[1] };
       return {
         problem: result.timedOut
-          ? `the shell did not answer within ${timeoutSeconds} seconds`
+          ? `the shell did not finish ${inItsTime({ seconds: timeoutSeconds })}`
           : `the shell printed no PATH (exit status ${result.code})`,
       };
     } catch {

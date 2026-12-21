@@ -120,7 +120,11 @@ export class Checkout {
         `Git was not found on the PATH the pantry uses. ${found.searched ?? ''}`.trim(),
       );
     if (found.timedOut)
-      stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);
+      stop(
+        'failure',
+        'GIT_NO_ANSWER',
+        `Git did not finish ${inItsTime(found)} in ${place.directory}.`,
+      );
     const directory = found.stdout.replace(/\r?\n$/, '');
     // > Git also refuses a folder of another user or a broken setting, and says how to solve it.
     // > A worktree that lost its repository is "not a git repository: <path>", which is no such case.

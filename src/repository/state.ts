@@ -130,7 +130,9 @@ async function distances(
       `${remote} is not on GitHub, so it was not asked, and this is as of the last fetch. Run \`git fetch\` before you rely on it.`,
     );
   if (known.length && !outdated)
-    known.push(`${remote} could not be asked, so this is as of the last fetch.`);
+    known.push(
+      `${remote} could not be asked, so this is as of the last fetch. Run \`git fetch\` before you rely on it.`,
+    );
   if (known.length && Array.isArray(outdated) && outdated.length)
     known.push(
       `The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(' and ')} could not be fetched. Run \`git fetch\` before you rely on this checkout.`,

@@ -368,7 +368,10 @@ Update [Tools and their inputs](References.md#tools-and-their-inputs) and
 An agent acts on what a message says, and a person looks for a problem in the log. These rules keep both useful:
 
 - **Say the cause, then the next step:** "Git was not found. Install it in WSL." Name a cause only when the code tested it.
-- **Word a time limit as "within 30 seconds"**, with the number that the call really had. `inItsTime` in `src/place/run.ts` does it.
+- **Word a time limit as "Git did not finish within 30 seconds"**, with the number that the call really had. `inItsTime` in
+  `src/place/run.ts` does it. For a server that sent nothing, write "did not answer".
+- **Write the name of an input in backticks,** alone or with its value, as in "Leave out `names` and `mode: select`". `given` in
+  `src/files/input.ts` does it. An example to copy stands in backticks too.
 - **Throw a `Refusal`** from `src/tools/tool.ts` when the tool cannot do what it was asked. The server then sets `isError`. Return
   text when nothing was found, or when only one of several files could not be read. A Deliver or worktree tool returns its `status`.
 - **Show an expected failure with `expectedFailure`** from `src/git/turns.ts`. A `Stop` or a `DeliverFailure` carries a message for

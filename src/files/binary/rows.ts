@@ -23,7 +23,7 @@ export function rowsText(
   const isSingle = rows.length === 1 && names.length === 1;
   const longest = isSingle ? Math.max(LONGEST_VALUE, room) : LONGEST_VALUE;
   const lines = rows.map((row) => `[${row.map((value) => valueText(value, longest)).join(',')}]`);
-  const hint = 'Name fewer columns, or raise maxOutputTokens.';
+  const hint = 'Name fewer columns, or raise `maxOutputTokens`.';
   return fitted([...head, ...lines], most, 'rows', hint);
 }
 

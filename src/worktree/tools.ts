@@ -277,7 +277,7 @@ export async function remove(
     ...{ signal, timeoutSeconds: 30 },
   });
   if (below.timedOut)
-    stop('failure', 'GIT_NO_ANSWER', `Git did not answer ${inItsTime(below)} in ${directory}.`);
+    stop('failure', 'GIT_NO_ANSWER', `Git did not finish ${inItsTime(below)} in ${directory}.`);
   if (below.code !== 0 || below.stdout.trim())
     stop('blocked', 'NOT_A_WORKTREE', `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
@@ -472,7 +472,7 @@ async function requireMerged(checkout: Checkout, named: string | undefined) {
       checkout.signal.throwIfAborted();
       const expected = expectedFailure(error);
       if (!expected) throw error; // < The log gets it, and nothing was removed yet.
-      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${expected.message ?? expected.code}\nRepeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${(expected.message ?? expected.code ?? '').replace(/\.?$/, '.')}\nRepeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
   return stop(

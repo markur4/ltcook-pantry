@@ -296,7 +296,7 @@ test('web_fetch turns a page into Markdown and stores it; web_content reads on a
 
   expect(await read!.invoke({ url: `${base}/notes.txt` }, context)).toEndWith('\n\nsalt\npepper\n');
   expect(await read!.invoke({ url: `${base}/menu.pdf` }, context)).toBe(
-    `${base}/menu.pdf is application/pdf, which web_fetch cannot read. It reads HTML and text.`,
+    `${base}/menu.pdf is application/pdf, which web_fetch cannot read. It reads HTML and text. Once the file is on the disk, file_inspect opens it.`,
   );
   expect(await read!.invoke({ url: `${base}/gone` }, context)).toBe(
     `${base}/gone answered HTTP 404.`,
@@ -305,7 +305,7 @@ test('web_fetch turns a page into Markdown and stores it; web_content reads on a
     `${base}/kitchen answered HTTP 403. The site refuses automated reads: take another source from the search.`,
   );
   expect(await read!.invoke({ url: 'ftp://example.org/x' }, context)).toBe(
-    'web_fetch reads http and https addresses. ftp://example.org/x is not one.',
+    'web_fetch reads http and https addresses, and ftp://example.org/x is none. Open a local file with file_inspect.',
   );
   expect(await content!.invoke({ id: 'p99' }, context)).toStartWith(
     'There is no stored answer p99.',
@@ -366,6 +366,21 @@ test('a download that breaks off is reported as text', async () => {
   const [, read] = webTools(base);
   expect(await read!.invoke({ url: `${base}/notes.txt` }, context)).toStartWith(
     `${base}/notes.txt could not be read: `,
+  );
+});
+
+test('a page that cannot be read says why in plain words, and what to do instead', async () => {
+  const closed = serve(() => new Response(''));
+  servers.at(-1)!.stop(true);
+  const [, read, content] = webTools(closed);
+  expect(await read!.invoke({ url: closed }, context)).toStartWith(
+    `${closed} could not be read: the connection to the server failed.`,
+  );
+  expect(await read!.invoke({ url: 'file:///tmp/menu.md' }, context)).toBe(
+    'web_fetch reads http and https addresses, and file:///tmp/menu.md is none. Open a local file with file_inspect.',
+  );
+  expect(await content!.invoke({ id: 'p999' }, context)).toContain(
+    'Call web_search or web_fetch again to get a new one.',
   );
 });
 
@@ -1117,7 +1132,7 @@ test('the mode rendered asks the browser without plain HTTP, which found only a 
   );
   const [, off] = webTools(base);
   expect(await off!.invoke({ url: base, mode: 'rendered' }, context)).toBe(
-    `${base} was not read: PANTRY_CRAWL4AI_URL turns the browser off.`,
+    `${base} was not read: PANTRY_CRAWL4AI_URL turns the browser off. Leave out \`mode\` to read the page without one.`,
   );
 });
 
