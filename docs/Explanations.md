@@ -620,8 +620,8 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare or arrange their pixels. There are two. `image_diff`,
-which checks that an edit changed only the pixels that it should have, without a script. Give it the
+The image tools decode images and compare or arrange their pixels. There are two. `image_diff`
+checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
 and the largest change. The [reference](References.md#image_diff-in-detail) lists its inputs and
