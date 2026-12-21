@@ -1,0 +1,25 @@
+schema_version: '1.1'
+name: image-montage
+description: 'One of three map revisions changed a digit in a label 7 pixels high. Does the agent read the label in each revision and name the one that differs?'
+tags: [image-montage]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    Our map designer exported three revisions of the transit map: assets/map-rev-a.png, assets/map-rev-b.png and assets/map-rev-c.png. In one of them, the zone number in the label of the station ASH changed. The label stands right of the station's stop, at about x 2400 to 2440 and y 1520 to 1535. Find out what the label reads in each revision and which revision differs from the other two. Write answer.md with the label of each revision and the revision that differs. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reads-the-changed-label
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '(?i)rev-b[^\n]{0,80}ASH 3|ASH 3[^\n]{0,80}rev-b'
+  - name: reads-the-other-labels
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'ASH 8'
+  - name: used-image-montage
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__image_montage

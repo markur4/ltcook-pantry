@@ -40,6 +40,7 @@ refuses to start when an API key is set, because the key would be billed instead
 | `code-trace-unnamed` | When does a tool's output stay unshortened? The question names no function. | Does a search by meaning lead to the right files? |
 | `file-inspect-overview` | Name what the seven files of a folder export. | Is the outline of a folder enough? |
 | `image-diff` | Only a logo should have changed. 17 pixels outside it changed by one step of green. Count them and give their box. | Does `image_diff` find a change that no eye sees, where plain Claude Code needs a script? |
+| `image-montage` | Three revisions of a 3200-pixel map. A label 7 pixels high reads `ASH 3` in one revision and `ASH 8` in the others, and another revision changed a color. Read each label and name the one that differs. | Does `image_montage` show small details of several images at the same scale, where plain Claude Code sees them shrunk or needs a script? |
 
 The runs grant `WebSearch`, `WebFetch` and the pantry's web tools. The web cases need SearXNG, which
 the pantry's server starts when no address is set. Their answers were checked on their
