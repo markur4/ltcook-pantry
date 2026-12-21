@@ -2,11 +2,29 @@
 // chooses the answer.
 import { setTimeout as sleep } from 'node:timers/promises';
 
+/** The line, and the bytes of the answer images behind it. */
+const answer = (line, ...images) => {
+  process.stdout.write(Buffer.concat([Buffer.from(JSON.stringify(line) + '\n'), ...images]));
+};
+
 const chunks = [];
-for await (const chunk of process.stdin) chunks.push(chunk);
+let header;
+for await (const chunk of process.stdin) {
+  chunks.push(chunk);
+  if (header) continue;
+  const head = Buffer.concat(chunks);
+  const end = head.indexOf('\n');
+  if (end < 0) continue;
+  header = JSON.parse(head.subarray(0, end).toString());
+  // > Like the real worker with a bad header, this one answers and leaves without reading on.
+  if (header.operation === 'early') {
+    process.stdout.write(JSON.stringify({ result: { early: true } }) + '\n', () => process.exit(0));
+    await new Promise(() => {});
+  }
+}
 const input = Buffer.concat(chunks);
 const end = input.indexOf('\n');
-const request = JSON.parse(input.subarray(0, end).toString());
+const request = header;
 
 // > The images follow the line, one after the other.
 let start = end + 1;
@@ -15,10 +33,6 @@ const received = request.images.map(({ bytes }) => {
   return input.subarray(start - bytes, start).toString();
 });
 
-/** The line, and the bytes of the answer images behind it. */
-const answer = (line, ...images) => {
-  process.stdout.write(Buffer.concat([Buffer.from(JSON.stringify(line) + '\n'), ...images]));
-};
 const { options } = request;
 switch (request.operation) {
   case 'echo':

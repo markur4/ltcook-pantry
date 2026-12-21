@@ -19,10 +19,9 @@ import { LARGE } from '../src/files/program.js';
 import {
   createPythonEnvironment,
   findUv,
-  pythonAvailable,
   type PythonEnvironmentOptions,
 } from '../src/images/environment.js';
-import { createImageWorker } from '../src/images/worker.js';
+import { createImageWorker, type InputImage } from '../src/images/worker.js';
 import { Refusal } from '../src/tools/tool.js';
 
 const places: string[] = [];
@@ -56,7 +55,6 @@ describe('finding uv', () => {
     const uv = touch(path.join(bin, 'uv'));
     const environment = { PATH: ['/nowhere', bin].join(path.delimiter) };
     expect(findUv(environment, 'linux', '/home/cook')).toBe(uv);
-    expect(pythonAvailable(environment, 'linux', '/home/cook')).toBe(true);
   });
 
   test('looks in the usual folders of the user, which a short PATH lacks', () => {
@@ -70,7 +68,6 @@ describe('finding uv', () => {
   test('says nothing is found where uv is missing', () => {
     const home = folder();
     expect(findUv({ PATH: home }, 'win32', home)).toBeUndefined();
-    expect(pythonAvailable({ PATH: home }, 'win32', home)).toBe(false);
   });
 
   test('calls the program uv.exe on Windows, and finds it in the folders of the user', () => {
@@ -257,15 +254,19 @@ describe('the Python environment', () => {
 // -- The worker
 
 /** A worker whose interpreter is a stand-in, started the way the server starts Python. */
-function workshop() {
+function workshop(seconds?: number) {
   const base = folder();
   const modules = path.join(base, 'modules');
   mkdirSync(modules);
   const fake = `exec '${node}' '${here('./fake-python.mjs')}' "$@"`;
   const python = script(path.join(base, 'python'), fake);
-  const worker = createImageWorker({ environment: { interpreter: async () => python }, modules });
+  const environment = { interpreter: async () => python };
+  const worker = createImageWorker({ environment, modules, ...(seconds && { seconds }) });
   return { modules, python, worker };
 }
+/** What a call passes for its images. The worker reads them once the call has its place. */
+const reading = (images: InputImage[]) => async () => images;
+const nothing = reading([]);
 const pictures = [
   { name: 'soup.png', bytes: Buffer.from('SOUP') },
   { name: 'bread.png', bytes: Buffer.from('BREAD!') },
@@ -276,7 +277,8 @@ describe('the image worker', () => {
   test('sends the request line and the bytes of the images behind it', async () => {
     const { worker, modules } = workshop();
     process.env.PANTRY_TEST_SECRET = 'the cook told nobody';
-    const { result, images } = await worker.run<any>('echo', { box: [1, 2] }, pictures, signal());
+    const options = { box: [1, 2] };
+    const { result, images } = await worker.run<any>('echo', options, reading(pictures), signal());
     delete process.env.PANTRY_TEST_SECRET;
     expect(images).toEqual([]);
     expect(result.request).toEqual({
@@ -294,7 +296,7 @@ describe('the image worker', () => {
 
   test('sends a request without images', async () => {
     const { worker } = workshop();
-    const { result } = await worker.run<any>('echo', {}, [], signal());
+    const { result } = await worker.run<any>('echo', {}, nothing, signal());
     expect(result.request.images).toEqual([]);
   });
 
@@ -309,7 +311,7 @@ describe('the image worker', () => {
           { mimeType: 'image/webp', text: 'MAP!!' },
         ],
       },
-      pictures,
+      reading(pictures),
       signal(),
     );
     expect(answer.result).toEqual({ width: 3 });
@@ -322,7 +324,7 @@ describe('the image worker', () => {
   test('turns a problem into a refusal, with the name of the image that it names', async () => {
     const { worker } = workshop();
     const refuse = (options: object) =>
-      worker.run('problem', options, pictures, signal()).catch((error) => error);
+      worker.run('problem', options, reading(pictures), signal()).catch((error) => error);
     const general = await refuse({ problem: 'The images differ in size.' });
     expect(general).toBeInstanceOf(Refusal);
     expect(general.message).toBe('The images differ in size.');
@@ -344,7 +346,7 @@ describe('the image worker', () => {
     ['whose images are longer than listed', 'images', skewed(-1)],
   ])('refuses an answer %s', async (_, operation, options) => {
     const { worker } = workshop();
-    const run = worker.run(operation, options, pictures, signal());
+    const run = worker.run(operation, options, reading(pictures), signal());
     const refusal = await run.catch((error) => error);
     expect(refusal).toBeInstanceOf(Refusal);
     expect(refusal.message).toBe(noAnswer);
@@ -358,15 +360,15 @@ describe('the image worker', () => {
         },
       },
     });
-    await expect(worker.run('echo', {}, [], signal())).rejects.toThrow('could not install');
+    await expect(worker.run('echo', {}, nothing, signal())).rejects.toThrow('could not install');
   });
 
   test('stops with its signal, before and during the run', async () => {
     const { worker } = workshop();
     const before = AbortSignal.abort(new Error('The cook left.'));
-    await expect(worker.run('echo', {}, [], before)).rejects.toThrow('The cook left.');
+    await expect(worker.run('echo', {}, nothing, before)).rejects.toThrow('The cook left.');
     const during = new AbortController();
-    const running = worker.run('sleep', { milliseconds: 20_000 }, [], during.signal);
+    const running = worker.run('sleep', { milliseconds: 20_000 }, nothing, during.signal);
     setTimeout(() => during.abort(new Error('The cook left.')), 300);
     const started = Date.now();
     await expect(running).rejects.toThrow('The cook left.');
@@ -375,7 +377,7 @@ describe('the image worker', () => {
 
   test('runs two workers at once, and the others wait for their turn', async () => {
     const { worker } = workshop();
-    const sleep = () => worker.run<any>('sleep', { milliseconds: 600 }, [], signal());
+    const sleep = () => worker.run<any>('sleep', { milliseconds: 600 }, nothing, signal());
     const times = (await Promise.all([sleep(), sleep(), sleep(), sleep()])).map(
       ({ result }) => result as { startedAt: number; endedAt: number },
     );
@@ -388,19 +390,88 @@ describe('the image worker', () => {
 
   test('lets a waiting call leave the queue without taking a place', async () => {
     const { worker } = workshop();
-    const sleep = () => worker.run('sleep', { milliseconds: 600 }, [], signal());
+    const sleep = () => worker.run('sleep', { milliseconds: 600 }, nothing, signal());
     const running = [sleep(), sleep()];
     const impatient = new AbortController();
-    const waiting = worker.run('echo', {}, [], impatient.signal);
+    const waiting = worker.run('echo', {}, nothing, impatient.signal);
     setTimeout(() => impatient.abort(new Error('The cook left.')), 100);
     await expect(waiting).rejects.toThrow('The cook left.');
     await Promise.all(running);
     // > Both places are free again.
     const [one, other] = await Promise.all([
-      worker.run('echo', {}, [], signal()),
-      worker.run('echo', {}, [], signal()),
+      worker.run('echo', {}, nothing, signal()),
+      worker.run('echo', {}, nothing, signal()),
     ]);
     expect([one.images, other.images]).toEqual([[], []]);
+  });
+
+  test('stops a worker that takes too long, and says that it gave no answer', async () => {
+    const { worker } = workshop(0.5);
+    const started = Date.now();
+    const refusal = await worker
+      .run('sleep', { milliseconds: 20_000 }, nothing, signal())
+      .catch((error) => error);
+    expect(refusal).toBeInstanceOf(Refusal);
+    expect(refusal.message).toBe(noAnswer);
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  test('gets the answer of a worker that leaves without reading its input', async () => {
+    const { worker } = workshop();
+    // > Four MiB are more than a pipe holds, so the server writes into a pipe that has closed.
+    const bytes = Buffer.alloc(4 * 1024 * 1024, 7);
+    const tart = reading([{ name: 'tart.png', bytes }]);
+    const { result } = await worker.run('early', {}, tart, signal());
+    expect(result).toEqual({ early: true });
+    // < The server went on.
+    expect((await worker.run('echo', {}, nothing, signal())).images).toEqual([]);
+  });
+
+  test('reads the images only once the call has its place', async () => {
+    const { worker } = workshop();
+    const reads: string[] = [];
+    const reader = (name: string) => async () => {
+      reads.push(name);
+      return [];
+    };
+    const sleep = (name: string) =>
+      worker.run('sleep', { milliseconds: 800 }, reader(name), signal());
+    const running = [sleep('first'), sleep('second')];
+    const third = worker.run('echo', {}, reader('third'), signal());
+    await Bun.sleep(300);
+    // < The third call waits, and holds no bytes.
+    expect(reads).toEqual(['first', 'second']);
+    await Promise.all([...running, third]);
+    expect(reads).toEqual(['first', 'second', 'third']);
+  });
+
+  test('frees the place when reading the images fails', async () => {
+    const { worker } = workshop();
+    const failing = async (): Promise<InputImage[]> => {
+      throw new Error('The pantry door stuck.');
+    };
+    // > Three calls fail, one more than there are places. A place that was kept would block it.
+    for (let call = 0; call < 3; call++)
+      await expect(worker.run('echo', {}, failing, signal())).rejects.toThrow(
+        'The pantry door stuck.',
+      );
+    const { result } = await worker.run<any>('echo', {}, reading(pictures), signal());
+    expect(result.received).toEqual(['SOUP', 'BREAD!']);
+  });
+
+  test('refuses a call at once when too many wait for their turn', async () => {
+    const { worker } = workshop();
+    const leave = new AbortController();
+    // > Two calls run and 32 wait, which is all that the queue holds.
+    const calls = Array.from({ length: 34 }, () =>
+      worker.run('sleep', { milliseconds: 20_000 }, nothing, leave.signal).catch(() => {}),
+    );
+    await Bun.sleep(300);
+    const refusal = await worker.run('echo', {}, nothing, signal()).catch((error) => error);
+    expect(refusal).toBeInstanceOf(Refusal);
+    expect(refusal.message).toBe('The image tools are busy with other images. Try again.');
+    leave.abort(new Error('The cook left.'));
+    await Promise.all(calls);
   });
 
   test('installs through the environment, and starts the interpreter that it made', async () => {
@@ -410,8 +481,8 @@ describe('the image worker', () => {
       environment: createPythonEnvironment({ uv, data, project, environment }),
       modules,
     });
-    const first = await worker.run<any>('echo', {}, pictures, signal());
-    const second = await worker.run<any>('echo', {}, [], signal());
+    const first = await worker.run<any>('echo', {}, reading(pictures), signal());
+    const second = await worker.run<any>('echo', {}, nothing, signal());
     expect([first.result.received, second.result.cwd]).toEqual([['SOUP', 'BREAD!'], modules]);
     expect(calls()).toHaveLength(1);
   });

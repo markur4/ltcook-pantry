@@ -2,10 +2,10 @@ import { afterEach, expect, test } from 'bun:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { build, notices } from '../build.js';
+import { build, notices, SHIPPED_MODULES } from '../build.js';
 import { findUv } from '../src/images/environment.js';
 
 const root = path.join(import.meta.dir, '..');
@@ -16,10 +16,17 @@ afterEach(() => {
 });
 
 test('the packaged server and its license notices are built from the current source', async () => {
-  for (const [file, text] of Object.entries(await build())) {
+  const built = await build();
+  for (const [file, text] of Object.entries(built)) {
     const same = (await Bun.file(path.join(root, file)).text()) === text;
     expect(same, `${file} is out of date. Run \`bun run build\`.`).toBe(true);
   }
+  // > A Python module that left the source would still ship, and the list above would miss it.
+  const shipped = readdirSync(path.join(root, SHIPPED_MODULES)).map(
+    (file) => `${SHIPPED_MODULES}/${file}`,
+  );
+  const stale = shipped.filter((file) => !(file in built));
+  expect(stale, 'These files are no longer built. Run `bun run build`.').toEqual([]);
 });
 
 test('the build stops for a package without a license text', async () => {

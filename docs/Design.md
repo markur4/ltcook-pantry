@@ -1335,6 +1335,8 @@ The decisions are grouped by what they are about, and not by their date.
   options and the length of each image, then the images' bytes. It answers with one JSON line,
   a result or a problem, and image bytes may follow it. It never opens a path, sees none of the
   user's variables, and keeps tracebacks and error messages to itself. At most two run at once.
+  A call that waits for its turn has not read its files yet, so waiting calls hold no image
+  bytes. With 32 calls waiting, a further one is refused, as in `file_inspect`.
 - **Rationale:** The pattern exists and is tested, a crash ends one call, the server starts as
   fast as before, and file access, limits and WSL paths stay in one place.
 - **Alternatives:** A Python process that keeps running would save about 0.1 seconds per call,
@@ -1361,7 +1363,7 @@ The decisions are grouped by what they are about, and not by their date.
 
 - **Context:** Pillow and NumPy have to be on every computer that uses the image tools.
 - **Decision:** The first image call runs `uv sync --frozen --no-build --no-dev
-  --no-install-project --compile-bytecode --link-mode copy` in `plugin/python`, with
+  --no-install-project --compile-bytecode --link-mode copy --no-progress` in `plugin/python`, with
   `UV_PROJECT_ENVIRONMENT` set to `<data>/python/<hash>/`. `<data>` is `CLAUDE_PLUGIN_DATA`,
   which Claude Code exports to the server, or else `~/.cache/ltcook-pantry`. `<hash>` is the
   first 16 hexadecimal digits of the SHA-256 of `uv.lock`. A file `ready` marks a finished

@@ -161,7 +161,8 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image.
 - **Time:** 60 seconds per call.
-- **Calls:** At most two image calls at once. Others wait for their turn.
+- **Calls:** At most two image calls at once, and 32 more wait for their turn. A call waits
+  before it reads its files. A further call is refused and can be tried again.
 - **Memory:** On Linux, the worker's address space is limited to 6 GB or half of the memory, whichever is smaller.
 
 Python environment:

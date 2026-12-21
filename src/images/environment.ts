@@ -32,15 +32,6 @@ export function findUv(
     .find((file) => existsSync(file));
 }
 
-/** Whether the image tools could work here. It runs at every server start, so it only looks. */
-export function pythonAvailable(
-  environment?: NodeJS.ProcessEnv,
-  platform?: NodeJS.Platform,
-  home?: string,
-): boolean {
-  return findUv(environment, platform, home) !== undefined;
-}
-
 /** What uv does with the lock. The packages come as wheels, so no package runs code to install. */
 const SYNC_ARGUMENTS = [
   ...['sync', '--frozen', '--no-build', '--no-dev', '--no-install-project'],
@@ -123,8 +114,12 @@ async function removeOld(root: string): Promise<void> {
       .flat()
       .sort((a, b) => b.finishedAt - a.finishedAt)
       .slice(KEPT);
+    // > `ready` goes first. Windows keeps the files of a running worker, and a folder removed only
+    // > in part must not count as finished for another server that still uses it.
     const remove = ({ folder }: { folder: string }) =>
-      rm(folder, { recursive: true, force: true }).catch(() => {});
+      rm(path.join(folder, 'ready'), { force: true })
+        .then(() => rm(folder, { recursive: true, force: true }))
+        .catch(() => {});
     await Promise.all(old.map(remove));
   } catch {
     // < Removing is a courtesy.

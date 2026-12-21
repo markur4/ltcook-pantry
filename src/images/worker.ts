@@ -39,17 +39,21 @@ export interface ImageWorkerOptions {
   modules?: string;
   /** Starts the interpreter. Tests name a stand-in. */
   run?: typeof runCommand;
+  /** The time for one call, for tests to shorten. */
+  seconds?: number;
 }
 
 export interface ImageWorker {
   /**
    * Runs one operation. The caller knows the shape of its result, which the worker's tests check.
-   * @throws A `Refusal` for a problem that the worker names, and when it gives no answer.
+   * `read` brings the images once the call has its place, so that a call that waits holds no bytes.
+   * @throws A `Refusal` for a problem that the worker names, when it gives no answer, and when
+   * too many calls wait. It also passes on what `read` throws.
    */
   run<Result = unknown>(
     operation: string,
     options: object,
-    images: InputImage[],
+    read: () => Promise<InputImage[]>,
     signal: AbortSignal,
   ): Promise<WorkerAnswer<Result>>;
 }
@@ -103,25 +107,29 @@ export function createImageWorker({
   environment,
   modules,
   run = runCommand,
+  seconds = LARGE.seconds,
 }: ImageWorkerOptions): ImageWorker {
   const turns = new Queue(MOST_AT_ONCE);
   return {
     async run<Result>(
       operation: string,
       options: object,
-      images: InputImage[],
+      read: () => Promise<InputImage[]>,
       signal: AbortSignal,
     ) {
       // > The installation comes first, so that waiting for it takes no turn.
       const python = await environment.interpreter(signal);
+      if (turns.isFull) throw new Refusal('The image tools are busy with other images. Try again.');
       await turns.whenFree(signal);
       try {
+        // > The bytes are read only now, so that a call that waits for its turn holds none.
+        const images = await read();
         const request = {
           ...{ operation, options, megabytes: LARGE.megabytes },
           images: images.map(({ bytes }) => ({ bytes: bytes.length })),
         };
         const limits = {
-          ...{ seconds: LARGE.seconds, output: MOST_OUTPUT_BYTES },
+          ...{ seconds, output: MOST_OUTPUT_BYTES },
           ...{ cwd: modules ?? modulesFolder(), env: bareEnvironment() },
         };
         const bytes = Buffer.concat(images.map((image) => image.bytes));

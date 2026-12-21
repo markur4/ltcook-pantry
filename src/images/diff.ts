@@ -92,16 +92,17 @@ const bounds = (box: readonly number[]) => `[${box.join(', ')}]`;
 const mebibytes = (bytes: number) => `${bytes / MEGABYTE} MiB`;
 
 /**
- * Reads the files as the `file_inspect` tool does, so that a path means the same in both tools. The
- * sizes are checked first, so that no byte is read for a call that would be refused.
+ * Checks the files as the `file_inspect` tool does, so that a path means the same in both tools.
+ * The sizes come first, so that no byte is read for a call that would be refused.
+ * @returns A function that reads the bytes, for the worker to call once the call has its place.
  * @throws A `Refusal` for a missing file, one that is no file, or one beyond a limit.
  */
-async function readImages(
+async function checkImages(
   names: string[],
   home: Place,
   limits: ImageDiffLimits,
   signal: AbortSignal,
-): Promise<InputImage[]> {
+): Promise<() => Promise<InputImage[]>> {
   const files = names.map((name) => new DiskFile(name, hostPath(placeOf(name, home))));
   const sizes = await Promise.all(files.map((file) => file.size()));
   let total = 0;
@@ -119,9 +120,11 @@ async function readImages(
           `image_diff reads up to ${mebibytes(limits.call)} per call.`,
       );
   }
-  signal.throwIfAborted();
-  const read = await Promise.all(files.map((file) => file.bytes(limits.file)));
-  return read.map(({ bytes }, index) => ({ name: names[index]!, bytes }));
+  return async () => {
+    signal.throwIfAborted();
+    const read = await Promise.all(files.map((file) => file.bytes(limits.file)));
+    return read.map(({ bytes }, index) => ({ name: names[index]!, bytes }));
+  };
 }
 
 /** What the agent was told about each input beyond the numbers. */
@@ -235,17 +238,17 @@ export function createImageDiffTool({
         { path: after, role: 'image' as const },
         ...(allowedMask === undefined ? [] : [{ path: allowedMask, role: 'mask' as const }]),
       ];
-      const images = await readImages(
+      const read = await checkImages(
         names.map(({ path }) => path),
         home,
         limits,
         signal,
       );
-      // > Only the bytes go to the worker. It never sees a path.
+      // > Only the bytes go to the worker. It never sees a path, and it reads them in its turn.
       const { result } = await worker.run<DiffResult>(
         'diff',
         { allowedBox: allowedBox ?? null, threshold },
-        images,
+        read,
         signal,
       );
       return reportOf(result, names, { box: allowedBox, mask: allowedMask });

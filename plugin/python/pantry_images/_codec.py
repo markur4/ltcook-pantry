@@ -1,16 +1,25 @@
 """Decode untrusted image bytes into the 8-bit modes that the image functions accept."""
 
+import re
 import warnings
 from dataclasses import dataclass
 from io import BytesIO
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFile, ImageOps
 
 # -- The formats that the worker decodes. Pillow reads many more, such as ICO or PPM.
 _FORMATS = ["PNG", "JPEG", "WEBP", "GIF", "BMP", "TIFF"]
 _ORIENTATION_TAG = 0x0112
 
 _NOT_READABLE = "The file is not a readable image."
+
+# -- Raw modes of 16-bit samples, such as RGB;16B in PNG or RGBA;16L in TIFF.
+# > The packed 5- and 6-bit samples of BMP, such as BGR;16, have no byte order.
+_SIXTEEN_BIT_RAWMODE = re.compile(r";16[BLN]$")
+
+
+class _Refused(ValueError):
+    """A refusal found while the file is open, with a sentence for the user."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +93,13 @@ def _decode(data: bytes, max_pixels: int) -> Decoded:
         image = Image.open(BytesIO(data), formats=_FORMATS)
         source_format = image.format or "unknown"
         source_mode = image.mode
+        # > Pillow opens 16-bit color as RGB or RGBA and drops the low byte of each
+        # > sample while it loads, so refuse such a file before loading it.
+        if _has_16_bit_samples(image):
+            raise _Refused(
+                "16-bit and floating-point images are not supported"
+                f" ({source_format} with 16 bits per channel)."
+            )
         # > Count the frames before loading, because counting moves through them.
         frames = getattr(image, "n_frames", 1)
         # > A TIFF file is turned upright by Pillow while it loads, and the tag is
@@ -93,6 +109,8 @@ def _decode(data: bytes, max_pixels: int) -> Decoded:
         left_to_turn = _turns(image)
         oriented = turned_by_loading or left_to_turn
         upright = ImageOps.exif_transpose(image) if left_to_turn else image
+    except _Refused:
+        raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise ValueError(
             f"The image has more than {max_pixels:,} pixels, which is too many."
@@ -111,6 +129,20 @@ def _decode(data: bytes, max_pixels: int) -> Decoded:
         frames=frames,
         oriented=oriented,
     )
+
+
+def _has_16_bit_samples(image: ImageFile.ImageFile) -> bool:
+    """Tell whether an opened, unloaded image stores 16 bits per sample.
+
+    Only the raw mode of its tiles still shows it: the mode of a 16-bit RGB PNG or
+    TIFF is already RGB.
+    """
+    for tile in image.tile:
+        args = tile.args
+        rawmode = args[0] if isinstance(args, tuple) and args else args
+        if isinstance(rawmode, str) and _SIXTEEN_BIT_RAWMODE.search(rawmode):
+            return True
+    return False
 
 
 def _turns(image: Image.Image) -> bool:

@@ -40,9 +40,10 @@ jobs:
         uses: extractions/setup-just@v4
         with:
           just-version: '1.56.0'
-      # > The image tools run Python packages that uv installs from uv.lock.
+      # > The image tools run Python packages that uv installs from uv.lock. setup-uv publishes no
+      # > moving tag for its major version 10, so the release is named in full.
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
       - name: Install the locked packages
         run: bun install --frozen-lockfile
       # > This also creates .venv, which the image tests use.

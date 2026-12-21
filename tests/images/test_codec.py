@@ -1,6 +1,8 @@
 """Behavior of the decoder that turns untrusted bytes into 8-bit images."""
 
+import struct
 import unittest
+import zlib
 from io import BytesIO
 
 from PIL import Image, TiffImagePlugin
@@ -28,6 +30,25 @@ def gradient(mode: str = "RGB", size: tuple[int, int] = (8, 6)) -> Image.Image:
             pixel = tuple((value + 50 * band) % 256 for band in range(bands))
             image.putpixel((x, y), value if bands == 1 else pixel)
     return image
+
+
+def png_16_bit(color_type: int, channels: int) -> bytes:
+    """Write a 3 × 2 PNG with 16 bits per sample, which Pillow cannot save in color."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        checksum = zlib.crc32(kind + body)
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", checksum)
+
+    width, height = 3, 2
+    header = struct.pack(">IIBBBBB", width, height, 16, color_type, 0, 0, 0)
+    # > Each row starts with filter 0, and the samples differ in their low byte only.
+    row = b"\x00" + bytes(index % 2 for index in range(width * channels * 2))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(row * height))
+        + chunk(b"IEND", b"")
+    )
 
 
 class FormatTests(unittest.TestCase):
@@ -245,6 +266,15 @@ class ModeTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "16-bit and floating-point"),
             ):
                 decode(data, max_pixels=_BUDGET)
+
+    def test_refuse_16_bit_color_that_pillow_would_reduce_to_8_bits(self) -> None:
+        # > Pillow opens these as RGB or RGBA, and a change in a low byte would vanish.
+        for name, color_type, channels in (("RGB", 2, 3), ("LA", 4, 2), ("RGBA", 6, 4)):
+            with (
+                self.subTest(color=name),
+                self.assertRaisesRegex(ValueError, "16-bit and floating-point"),
+            ):
+                decode(png_16_bit(color_type, channels), max_pixels=_BUDGET)
 
     def test_refuse_any_other_mode_and_name_it(self) -> None:
         for mode in ("HSV", "LAB", "RGBX"):

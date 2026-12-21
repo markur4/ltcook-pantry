@@ -48695,7 +48695,7 @@ var count = (value) => value.toLocaleString("en-US");
 var pixels = (value) => `${count(value)} ${value === 1 ? "pixel" : "pixels"}`;
 var bounds = (box) => `[${box.join(", ")}]`;
 var mebibytes = (bytes) => `${bytes / MEGABYTE} MiB`;
-async function readImages(names, home, limits, signal) {
+async function checkImages(names, home, limits, signal) {
   const files = names.map((name) => new DiskFile(name, hostPath(placeOf2(name, home))));
   const sizes = await Promise.all(files.map((file) => file.size()));
   let total = 0;
@@ -48707,9 +48707,11 @@ async function readImages(names, home, limits, signal) {
     if (total > limits.call)
       throw new Refusal(`${name} brings the images to ${count(total)} bytes. ` + `image_diff reads up to ${mebibytes(limits.call)} per call.`);
   }
-  signal.throwIfAborted();
-  const read = await Promise.all(files.map((file) => file.bytes(limits.file)));
-  return read.map(({ bytes }, index) => ({ name: names[index], bytes }));
+  return async () => {
+    signal.throwIfAborted();
+    const read = await Promise.all(files.map((file) => file.bytes(limits.file)));
+    return read.map(({ bytes }, index) => ({ name: names[index], bytes }));
+  };
 }
 function notesOf({ summary, inputs }, names) {
   return names.flatMap(({ path, role }, index) => {
@@ -48777,8 +48779,8 @@ function createImageDiffTool({
         { path: after, role: "image" },
         ...allowedMask === undefined ? [] : [{ path: allowedMask, role: "mask" }]
       ];
-      const images = await readImages(names.map(({ path }) => path), home, limits, signal);
-      const { result } = await worker.run("diff", { allowedBox: allowedBox ?? null, threshold }, images, signal);
+      const read = await checkImages(names.map(({ path }) => path), home, limits, signal);
+      const { result } = await worker.run("diff", { allowedBox: allowedBox ?? null, threshold }, read, signal);
       return reportOf(result, names, { box: allowedBox, mask: allowedMask });
     }
   };
@@ -48953,7 +48955,7 @@ async function removeOld(root) {
       }
     }));
     const old = finished.flat().sort((a, b) => b.finishedAt - a.finishedAt).slice(KEPT3);
-    const remove = ({ folder }) => rm3(folder, { recursive: true, force: true }).catch(() => {});
+    const remove = ({ folder }) => rm3(path9.join(folder, "ready"), { force: true }).then(() => rm3(folder, { recursive: true, force: true })).catch(() => {});
     await Promise.all(old.map(remove));
   } catch {}
 }
@@ -49054,20 +49056,24 @@ function readAnswer(stdout) {
 function createImageWorker({
   environment,
   modules,
-  run = runCommand
+  run = runCommand,
+  seconds = LARGE.seconds
 }) {
   const turns = new Queue2(MOST_AT_ONCE);
   return {
-    async run(operation, options, images, signal) {
+    async run(operation, options, read, signal) {
       const python = await environment.interpreter(signal);
+      if (turns.isFull)
+        throw new Refusal("The image tools are busy with other images. Try again.");
       await turns.whenFree(signal);
       try {
+        const images = await read();
         const request = {
           ...{ operation, options, megabytes: LARGE.megabytes },
           images: images.map(({ bytes }) => ({ bytes: bytes.length }))
         };
         const limits = {
-          ...{ seconds: LARGE.seconds, output: MOST_OUTPUT_BYTES },
+          ...{ seconds, output: MOST_OUTPUT_BYTES },
           ...{ cwd: modules ?? modulesFolder(), env: bareEnvironment() }
         };
         const bytes = Buffer.concat(images.map((image) => image.bytes));
