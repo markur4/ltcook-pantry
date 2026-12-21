@@ -62,8 +62,9 @@ export function spellingsOf(sources: readonly Source[], name: string): Spellings
       if (wordsIn(written).join(' ') !== words) {
         // > A longer word in such a file can be the secret itself.
         if (holdsSecrets(file)) continue;
-        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
+        if (isInData(text, index, end)) continue;
         if (!whole.has(form)) whole.set(form, holdsWords(form, words));
+        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
         if (whole.get(form)) own.add(line);
         else found.inside.set(form, (found.inside.get(form) ?? 0) + 1);
         continue;
@@ -79,6 +80,24 @@ export function spellingsOf(sources: readonly Source[], name: string): Spellings
     else found.lines.set(file, own);
   }
   return found;
+}
+
+/** So long is an encoded text or a checksum at least. */
+const DATA = 32;
+
+/**
+ * Whether a place lies in an encoded text such as Base64, or in a checksum. The letters there mean
+ * nothing. In Base64, more than every third character is of another kind than the one before it. In
+ * `saveOrderDraft2`, fewer are.
+ */
+function isInData(text: string, start: number, end: number): boolean {
+  const before = /[\w+/=-]*$/.exec(text.slice(Math.max(0, start - 200), start))![0];
+  const after = /^[\w+/=-]*/.exec(text.slice(end, end + 200))![0];
+  const run = (before + text.slice(start, end) + after).replace(/[^\da-z]/gi, '');
+  if (run.length < DATA) return false;
+  if (/^[\da-f]+$/i.test(run)) return /\d/.test(run);
+  const switches = run.match(/[a-z](?![a-z])|[A-Z](?![A-Z])|\d(?!\d)/g)?.length ?? 0;
+  return /\d/.test(run) && switches / run.length > 0.4;
 }
 
 /** Whether a longer name has the words of a name as words of its own, the last one also in the plural. */

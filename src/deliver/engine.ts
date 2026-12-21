@@ -249,6 +249,17 @@ async function status(
     const counts = await checkout.distance('HEAD', other);
     return counts && { name: other, ...counts };
   };
+  const compared = (await distance(into)) ?? (remote && (await distance(`${remote}/${into}`)));
+  if (named !== undefined && head && !compared) {
+    const there = [into, ...(remote ? [`refs/remotes/${remote}/${into}`] : [])];
+    const known = await Promise.all(there.map((name) => checkout.commit(name)));
+    if (!known.some(Boolean))
+      stop(
+        'blocked',
+        'NO_TARGET',
+        `There is no branch ${into}${remote ? `, neither here nor on ${remote} as of the last fetch` : ''}.`,
+      );
+  }
   const upstream = branch && (await checkout.find(['rev-parse', '--abbrev-ref', '@{upstream}']));
 
   return {
@@ -257,7 +268,7 @@ async function status(
       checkout: checkout.place.directory,
       branch: branch ?? null,
       head: head ?? null,
-      target: (await distance(into)) ?? (remote && (await distance(`${remote}/${into}`))) ?? into,
+      target: compared || into,
       upstream: (upstream && (await distance(upstream))) || null,
       changes: changes.slice(0, 50).map(({ state, path }) => `${state} ${path}`),
       ...(changes.length > 50 && { moreChanges: changes.length - 50 }),

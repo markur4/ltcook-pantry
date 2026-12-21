@@ -198,11 +198,15 @@ export class GitHub {
   }
 
   async checks(commit: string) {
-    const { total_count, check_runs } = await this.get(
-      checkRuns,
-      `commits/${commit}/check-runs?per_page=100`,
+    const read = (page: number) =>
+      this.get(checkRuns, `commits/${commit}/check-runs?per_page=100&page=${page}`);
+    const first = await read(1);
+    const { total_count } = first;
+    const others = Array.from({ length: Math.ceil(total_count / 100) - 1 }, (_, at) => at + 2);
+    const runs = [first, ...(await Promise.all(others.map(read)))].flatMap(
+      ({ check_runs }) => check_runs,
     );
-    const finished = check_runs.filter(({ status }) => status === 'completed');
+    const finished = runs.filter(({ status }) => status === 'completed');
     const failed = finished.filter(
       ({ conclusion }) => !['success', 'neutral', 'skipped'].includes(conclusion ?? ''),
     );

@@ -44,6 +44,18 @@ export function checkText(file: string, bytes: Buffer): void {
     throw new Refusal(`${file} ${problem} It has ${sizeText(bytes.length)}, ${checksum(bytes)}`);
 }
 
+/** The marks with which Windows programs begin a text of two bytes per character. */
+const UTF_16 = { fffe: 'utf-16le', feff: 'utf-16be' } as const;
+
+/** The text of a file as UTF-8. PowerShell and older Windows programs write UTF-16. */
+export function asText(file: string, bytes: Buffer): Buffer {
+  const encoding = UTF_16[bytes.toString('hex', 0, 2) as keyof typeof UTF_16];
+  const text = encoding ? Buffer.from(new TextDecoder(encoding).decode(bytes)) : bytes;
+  // > What only looks like UTF-16 is described by its own bytes.
+  checkText(file, encoding && text.includes(0) ? bytes : text);
+  return text;
+}
+
 /** Why the system did not give a file away. Its own message is left out, because it holds the full path. */
 function unreadable(file: string, error: unknown): Refusal {
   const { code } = error as NodeJS.ErrnoException;
@@ -127,8 +139,7 @@ export class DiskFile implements FileSource {
 
   async read(largest: number): Promise<Snapshot> {
     const snapshot = await this.bytes(largest, SEARCHED);
-    checkText(this.file, snapshot.bytes);
-    return snapshot;
+    return { ...snapshot, bytes: asText(this.file, snapshot.bytes) };
   }
 
   /** The whole file, whatever it holds. @param hint What else can be done with a larger one. */
@@ -212,7 +223,6 @@ export class InnerFile implements FileSource {
       throw new Refusal(
         `${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Unpack it to search it with Grep.`,
       );
-    checkText(file, content);
-    return { bytes: content, size, stamp: this.state };
+    return { bytes: asText(file, content), size, stamp: this.state };
   }
 }

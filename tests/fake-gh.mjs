@@ -92,13 +92,12 @@ if (args[0] === 'pr' && args[1] === 'ready') {
   );
   if (endpoint.startsWith('commits/')) {
     if (state.refuse === 'checks') fail(502, 'Bad gateway');
-    reply = {
-      total_count: 2,
-      check_runs: [
-        { name: 'lint', status: 'completed', conclusion: 'success' },
-        { name: 'test', status: 'completed', conclusion: 'failure' },
-      ],
-    };
+    const runs = state.checks ?? [
+      { name: 'lint', status: 'completed', conclusion: 'success' },
+      { name: 'test', status: 'completed', conclusion: 'failure' },
+    ];
+    const end = Number(/[?&]page=(\d+)/.exec(endpoint)?.[1] ?? 1) * 100;
+    reply = { total_count: runs.length, check_runs: runs.slice(end - 100, end) };
   } else if (endpoint.startsWith('issues/')) {
     if (state.refuse === 'comments') fail(403, 'Conversation is locked');
     state.comments ??= [];

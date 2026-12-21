@@ -195,7 +195,7 @@ export class BinaryFiles {
       const found =
         texts.length === 0
           ? `${file} holds no text to search${request.paths ? ' in these paths' : ''}.`
-          : matchesIn(texts, request.match!, most - 200);
+          : matchesIn(texts, request.match!, most - 200, request.limit);
       return reply.others === 0 ? found : `${found}\n${notUnpacked(reply.others)}`;
     }
     if ('member' in reply) {

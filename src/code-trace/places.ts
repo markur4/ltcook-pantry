@@ -105,8 +105,9 @@ export class Places {
     return source && !holdsSecrets(file) ? this.reader.read(this.checkout, source) : undefined;
   }
 
+  /** The text of a file. Empty for one that may hold secrets, so that no answer can show it. */
   textOf(file: string): string {
-    return this.byFile.get(file)?.text ?? '';
+    return holdsSecrets(file) ? '' : (this.byFile.get(file)?.text ?? '');
   }
 
   isTest(file: string): boolean {

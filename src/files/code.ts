@@ -220,7 +220,13 @@ export class FolderReader {
 
   async search(
     place: Place,
-    about: { folder: string; match: string; paths?: readonly string[] | undefined; most: number },
+    about: {
+      folder: string;
+      match: string;
+      paths?: readonly string[] | undefined;
+      most: number;
+      limit?: number | undefined;
+    },
     signal: AbortSignal,
   ): Promise<string> {
     const sources = await this.sources(place, about, signal);
@@ -230,7 +236,7 @@ export class FolderReader {
       return about.paths
         ? `Nothing was searched: no text file of ${about.folder} fits \`paths\`. Only \`*\`, \`**\` and \`?\` stand for other characters there.`
         : `Nothing was searched: ${about.folder} holds no text file.`;
-    const answer = matchesIn(written, about.match, about.most - 100);
+    const answer = matchesIn(written, about.match, about.most - 100, about.limit);
     return others === 0 ? answer : `${answer}\n${notSearched(others)}`;
   }
 

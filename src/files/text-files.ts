@@ -150,7 +150,7 @@ export class TextFiles {
       if (text.length === 0) return `${file} is empty.`;
       const isDocument = made === 'markdown';
       const code = made ? undefined : readCode(name, text);
-      return matchesIn([{ file, text, code, isDocument, isRows }], match!, most);
+      return matchesIn([{ file, text, code, isDocument, isRows }], match!, most, request.limit);
     };
     const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
     const bytes = await source.size();

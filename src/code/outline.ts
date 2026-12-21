@@ -360,13 +360,12 @@ export function cutLines(
   if (end < 0) return [head, ...lines].join('\n');
   // > A first line longer than the room is cut too, so one minified line cannot fill the answer.
   if (end === 0) {
-    const room = Math.max(200, most - head.length - 80);
-    const after = lines.length > 1 ? `, and lines ${start + 1}-${start + lines.length - 1}` : '';
-    return [
-      head,
-      `${lines[0]!.slice(0, room)} [cut]`,
-      `The rest of line ${start}${after} is not shown.`,
-    ].join('\n');
+    const others = { start: start + 1, end: start + lines.length - 1 };
+    const word = lines.length === 2 ? 'line' : 'lines';
+    const after = lines.length > 1 ? `, and ${word} ${spanOf(others)}` : '';
+    const note = `The rest of line ${start}${after} is not shown.`;
+    const room = Math.max(0, most - lengthOf([head, ' [cut]', note]));
+    return [head, `${lines[0]!.slice(0, room)} [cut]`, note].join('\n');
   }
   const kept = end;
   return [
