@@ -20,6 +20,10 @@ export const LARGE = {
   seconds: 60,
 };
 
+/** Why a program gave no answer. It does not tell which of its limits it broke. */
+export const overLimits = (file: string, { seconds, megabytes }: Omit<ProgramLimits, 'output'>) =>
+  `Reading ${file} did not finish within ${seconds} seconds and ${megabytes.toLocaleString('en-US')} MB of memory, or the parser failed.`;
+
 /** The programs lie next to the packaged server. Tests run the same files from the source tree. */
 export function packagedProgram(name: string): string | undefined {
   return [`./${name}`, `../../plugin/server/${name}`]

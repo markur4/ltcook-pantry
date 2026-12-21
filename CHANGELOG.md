@@ -17,6 +17,22 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.47.2] - 2026-12-21
+
+### 🛠️ Changed
+
+- Refusals name the next step: which tool opens a local file or a downloaded PDF, how to get a new id for `web_content`, how to read
+  a page when the browser is off, and how to ask for less when an answer or an archived file is too large.
+- When a file in a list names its own part, such as `src/order.ts:save`, `file_inspect` says which inputs of the call had no effect
+  on it.
+- Messages about the same situation have the same form: a time limit names its seconds, and the name of an input stands in
+  backticks.
+
+### 🐛 Fixed
+
+- `web_fetch` says in plain words that a server does not exist or that the connection failed.
+- A wrong input for a text file without a known language is no longer answered with what code takes.
+
 ## [0.47.1] - 2026-12-21
 
 ### 🐛 Fixed

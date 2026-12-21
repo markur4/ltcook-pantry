@@ -10,7 +10,7 @@ import { aboutDocument } from './code.js';
 import { given, roomFor, type Input } from './input.js';
 import { inspectMemberPath, MAX_INSPECT_SELECTORS } from './inspect/selectors.js';
 import { isArchive, withPart } from './parts.js';
-import { LARGE, runProgram, type Program } from './program.js';
+import { LARGE, overLimits, runProgram, type Program } from './program.js';
 import type { Queue } from './queue.js';
 import { matchesIn, type Searched } from './search.js';
 import { Refusal } from '../tools/tool.js';
@@ -64,7 +64,7 @@ export const notUnpacked = (others: number) =>
 export function overviewOf(file: string, { facts, format, text }: Converted, most: number): string {
   if (format === 'markdown') return aboutDocument(file, facts, text, Math.min(most, OPENED), most);
   const lines = [`${file}: ${facts[0]}`, ...facts.slice(1)];
-  return fitted(lines, most, 'lines', 'Raise maxOutputTokens, or read a part with `paths`.');
+  return fitted(lines, most, 'lines', 'Raise `maxOutputTokens`, or read a part with `paths`.');
 }
 
 /** A mode that works on rows gets those of the sheet, or of all sheets. */
@@ -78,7 +78,7 @@ function rowPaths(
     const sheet = sheets.find((name) => name === part || joined.includes(name)) ?? sheets[0];
     const example = `select * from "${sheet}" where "First" = 'a' and "Second" > 5`;
     throw new Refusal(
-      `A path compares only one column. Ask with SQL in its place, without mode and fields: ${JSON.stringify({ paths: [example] })}`,
+      `A path compares only one column. Ask with SQL in its place, without \`mode\` and \`fields\`: ${JSON.stringify({ paths: [example] })}`,
     );
   }
   const asked = paths ?? (part === undefined ? undefined : [part]);
@@ -144,7 +144,7 @@ export class BinaryFiles {
       const reply = await runProgram<BinaryReply>(node, worker, request, bytes, limits, signal);
       signal.throwIfAborted();
       if (!reply)
-        throw new Refusal(`Reading ${file} took too much time or memory, so there is no answer.`);
+        throw new Refusal(`${overLimits(file, limits)} A script of your own may take more.`);
       if ((await source.stamp()) !== state) throw changedMeanwhile(file);
       if ('problem' in reply) throw new Refusal(`${file}: ${reply.problem}`);
       if ('converted' in reply) this.keep(key, reply.converted);
@@ -180,7 +180,7 @@ export class BinaryFiles {
     if ('answer' in reply) {
       const { file: _, part, paths, limit, maxOutputTokens, options, mode, ...others } = request;
       const wrong = given(others);
-      if (mode && !['auto', 'get', 'select'].includes(mode)) wrong.push(`mode ${mode}`);
+      if (mode && !['auto', 'get', 'select'].includes(mode)) wrong.push(`\`mode: ${mode}\``);
       if (wrong.length > 0)
         throw new Refusal(
           `${wrong.join(', ')} cannot be used here. ` +

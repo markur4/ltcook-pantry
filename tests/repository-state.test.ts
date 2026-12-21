@@ -119,7 +119,7 @@ test('says when the remote could not be asked', async () => {
   renameSync(place.at('remote.git'), place.at('gone.git'));
   expect((await stateOf(place)).slice(0, 2)).toEqual([
     'main is up to date with origin/main.',
-    'origin could not be asked, so this is as of the last fetch.',
+    'origin could not be asked, so this is as of the last fetch. Run `git fetch` before you rely on it.',
   ]);
 });
 

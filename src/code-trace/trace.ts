@@ -109,7 +109,7 @@ export class Tracer {
       const unused = (['steps', 'follow', 'lines'] as const).filter((each) => asked[each]);
       if (unused.length > 0)
         parts.push(
-          `${unused.join(' and ')} had no effect, because code: "whole" does not use them.`,
+          `${unused.map((each) => `\`${each}\``).join(' and ')} had no effect, because \`code: "whole"\` does not use them.`,
         );
     } else
       for (const name of names) parts.push(this.aboutOne(name, asked, view, sources, names.length));
@@ -352,7 +352,7 @@ function compiled(rule: string): RE2JS {
   } catch (error) {
     if (!(error instanceof RE2JSSyntaxException)) throw error;
     throw new Refusal(
-      `lines: "${rule}" is no RE2 expression. Write \\ before . ( [ and the like, and use no lookahead or back reference.`,
+      `\`lines\`: "${rule}" is no RE2 expression. Write \\ before . ( [ and the like, and use no lookahead or back reference.`,
     );
   }
 }

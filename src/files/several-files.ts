@@ -29,7 +29,7 @@ export async function exploreAll(
   call: Call,
 ): Promise<string> {
   if (shared.cursor !== undefined)
-    throw new Refusal('A cursor belongs to one file. Name only that one, and repeat its inputs.');
+    throw new Refusal('A `cursor` belongs to one file. Name only that one, and repeat its inputs.');
   const headOf = ({ file }: Input) => `=== ${file}\n`;
   const refused = new Set<Input>();
   const read = async (request: Input, share?: number) => {
@@ -40,7 +40,8 @@ export async function exploreAll(
     const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
     return headOf(request) + text.trimEnd();
   };
-  const requests = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
+  const each = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
+  const requests = each.map(({ request }) => request);
   const answers: string[] = [];
   for (const request of requests)
     answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
@@ -55,6 +56,12 @@ export async function exploreAll(
     share.used = answers[at]!.length;
   }
   if (refused.size === requests.length) throw new Refusal(answers.join('\n\n'));
+  const left = new Set(each.flatMap(({ unused }) => unused));
+  const own = new Set(each.flatMap(({ request, unused }) => (unused.length ? [request.file] : [])));
+  if (left.size > 0)
+    answers.push(
+      `${[...left].join(' and ')} had no effect on ${[...own].join(', ')}, because ${own.size > 1 ? 'each of them' : 'it'} names its own part.`,
+    );
   return answers.join('\n\n');
 }
 

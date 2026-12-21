@@ -307,7 +307,7 @@ test('only branches without a common commit are said to have none', async () => 
     ).invoke({ file: 'main...pie' }, { workspace: repo, signal: new AbortController().signal });
   const late = { code: 1, stdout: '', stderr: '', timedOut: true, seconds: 30 };
   expect(await answer('merge-base', () => Promise.resolve(late))).toBe(
-    'Git did not answer within 30 seconds.',
+    'Git did not finish within 30 seconds.',
   );
   const warned = { ...late, stderr: "warning: unable to access 'attributes'", timedOut: false };
   expect(await answer('merge-base', () => Promise.resolve(warned))).toStartWith(
@@ -375,7 +375,7 @@ test('a long answer names all that it leaves out, and the next call reads on', a
   expect(shape).not.toContain('whisk(');
   // > A number above the limit is no reason to refuse.
   expect((await ask('HEAD', { maxOutputTokens: 50_000 })).length).toBeGreaterThan(25_000);
-  expect(await ask('HEAD', { match: 'whisk' })).toContain('Without effect here: match.');
+  expect(await ask('HEAD', { match: 'whisk' })).toContain('Without effect here: `match`.');
 });
 
 test('the settings of the cook change nothing in the answer', async () => {

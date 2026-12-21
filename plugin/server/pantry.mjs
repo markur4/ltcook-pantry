@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath5 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.47.1",
+  version: "0.47.2",
   private: true,
   type: "module",
   license: "MIT",
@@ -30196,7 +30196,7 @@ function createRun(environment = process.env, lookup = {}) {
       if (path2)
         return { path: path2, shell: shellMarker.exec(result.stdout)?.[1] };
       return {
-        problem: result.timedOut ? `the shell did not answer within ${timeoutSeconds} seconds` : `the shell printed no PATH (exit status ${result.code})`
+        problem: result.timedOut ? `the shell did not finish ${inItsTime({ seconds: timeoutSeconds })}` : `the shell printed no PATH (exit status ${result.code})`
       };
     } catch {
       return { problem: "the shell could not be started" };
@@ -42074,7 +42074,7 @@ class Checkout {
     if (found.code === 127)
       stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses. ${found.searched ?? ""}`.trim());
     if (found.timedOut)
-      stop("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
+      stop("failure", "GIT_NO_ANSWER", `Git did not finish ${inItsTime(found)} in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
     const outside = /not a git repository \(or any|must be run in a work tree|cannot change directory/i.test(found.stderr);
     if (found.code !== 0 && !outside)
@@ -44905,7 +44905,7 @@ class Tracer {
       parts.push(wholeText({ names, question, limit: view.limit, inPaths }, places, ranked));
       const unused = ["steps", "follow", "lines"].filter((each) => asked[each]);
       if (unused.length > 0)
-        parts.push(`${unused.join(" and ")} had no effect, because code: "whole" does not use them.`);
+        parts.push(`${unused.map((each) => `\`${each}\``).join(" and ")} had no effect, because \`code: "whole"\` does not use them.`);
     } else
       for (const name of names)
         parts.push(this.aboutOne(name, asked, view, sources, names.length));
@@ -45090,7 +45090,7 @@ function compiled(rule) {
   } catch (error) {
     if (!(error instanceof RE2JSSyntaxException))
       throw error;
-    throw new Refusal(`lines: "${rule}" is no RE2 expression. Write \\ before . ( [ and the like, and use no lookahead or back reference.`);
+    throw new Refusal(`\`lines\`: "${rule}" is no RE2 expression. Write \\ before . ( [ and the like, and use no lookahead or back reference.`);
   }
 }
 function fittingLines(rules, text) {
@@ -46760,7 +46760,7 @@ function listIn(text) {
     return text;
   }
 }
-var given = (inputs) => Object.entries(inputs).filter(([, value]) => value !== undefined).map(([name]) => name);
+var given = (inputs) => Object.entries(inputs).filter(([, value]) => value !== undefined).map(([name]) => `\`${name}\``);
 function modeOf({
   mode,
   match,
@@ -46777,29 +46777,34 @@ function checkInputs({ names, around, fields, match, section, lines, options = {
   const { delimiter, header, numericColumns, document } = options;
   return (mode) => {
     if (names || around !== undefined)
-      throw new Refusal("names and around apply only to code. Use paths here.");
+      throw new Refusal("`names` and `around` apply only to code. Use `paths` here.");
     if ((lines || section !== undefined) && format !== "markdown")
-      throw new Refusal("section applies only to Markdown, and lines to Markdown and code.");
+      throw new Refusal("`section` applies only to Markdown, and `lines` to Markdown and code.");
     if (format !== "csv" && (delimiter !== undefined || header !== undefined || numericColumns))
-      throw new Refusal("Delimiter, header, and numeric columns apply only to CSV.");
+      throw new Refusal("`delimiter`, `header` and `numericColumns` apply only to CSV.");
     if (format !== "yaml" && document !== undefined)
-      throw new Refusal("Document selection applies only to YAML.");
+      throw new Refusal("`document` applies only to YAML.");
     if (fields && mode !== "select" && mode !== "profile")
-      throw new Refusal("Fields apply to select and profile.");
+      throw new Refusal("`fields` applies only to the modes select and profile.");
     if (mode === "find" !== (match !== undefined))
-      throw new Refusal("Find needs a literal match, and match applies only to find.");
+      throw new Refusal("The mode find needs `match`, and `match` applies only to that mode.");
   };
 }
-function checkCodeInputs({ mode, paths, fields, section, cursor, options }, isFolder) {
-  const data = isFolder ? {} : { paths };
+var TAKES = {
+  "A folder": "`match` and `paths`",
+  Code: "`names`, `around`, `lines` and `match`",
+  Text: "`lines` and `match`"
+};
+function checkCodeInputs({ mode, paths, fields, section, cursor, options }, what) {
+  const data = what === "A folder" ? {} : { paths };
   const wrong = given({ ...data, fields, section, cursor, options });
   if (mode && ["select", "profile", "aggregate"].includes(mode))
-    wrong.push(`mode ${mode}`);
+    wrong.push(`\`mode: ${mode}\``);
   if (wrong.length > 0)
-    throw new Refusal(`${wrong.join(", ")} ${wrong.length > 1 ? "apply" : "applies"} only to data and Markdown. ` + (isFolder ? "A folder takes match and paths." : "Code takes names, around, lines and match."));
+    throw new Refusal(`${wrong.join(", ")} ${wrong.length > 1 ? "apply" : "applies"} only to data and Markdown. ` + `${what} takes ${TAKES[what]}.`);
 }
 function withRest({ file, ...own }, request) {
-  const twice = Object.keys(own).filter((name) => request[name]);
+  const twice = given(own).filter((name) => request[name.slice(1, -1)]);
   if (twice.length > 0)
     throw new Refusal(`${file} names its own part already. Leave out ${twice.join(", ")}.`);
   return { ...request, ...own, file };
@@ -46969,7 +46974,7 @@ ${file}`;
     const { content, file } = this;
     const size = content.length;
     if (size > largest)
-      throw new Refusal(`${file} has ${sizeText(size)}, which is too much to read here.`);
+      throw new Refusal(`${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Unpack it to search it with Grep.`);
     checkText(file, content);
     return { bytes: content, size, stamp: this.state };
   }
@@ -47083,10 +47088,11 @@ async function entriesOf(named, call) {
 }
 async function withShared({ file, ...own }, shared, call) {
   if (Object.keys(own).length === 0)
-    return { ...shared, file };
-  const { names: _n, around: _a, lines: _l, section: _s, match: _m, paths, ...rest } = shared;
+    return { request: { ...shared, file }, unused: [] };
+  const { names, around, lines, section, match, paths, ...rest } = shared;
   const isFiltered = paths !== undefined && await sourceOf(file, call).isFolder();
-  return { ...rest, ...isFiltered ? { paths } : {}, ...own, file };
+  const unused = given({ names, around, lines, section, match, ...isFiltered ? {} : { paths } });
+  return { request: { ...rest, ...isFiltered ? { paths } : {}, ...own, file }, unused };
 }
 
 // src/files/program.ts
@@ -47100,6 +47106,7 @@ var LARGE = {
   megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)),
   seconds: 60
 };
+var overLimits = (file, { seconds, megabytes }) => `Reading ${file} did not finish within ${seconds} seconds and ${megabytes.toLocaleString("en-US")} MB of memory, or the parser failed.`;
 function packagedProgram(name) {
   return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
 }
@@ -47256,7 +47263,7 @@ async function runWorker(node, worker, { bytes, size }, request, signal, mostSec
   return reply ?? {
     diagnostic: {
       code: "parser-unavailable",
-      message: "The file parser exceeded its time or memory, or could not complete. Search the file with Grep instead."
+      message: `${overLimits(request.options.file, limits)} Search the file with Grep instead.`
     }
   };
 }
@@ -47317,11 +47324,11 @@ class TextFiles {
     if (isCode || !format) {
       const isShape = request.mode === "structure";
       if (!isCode && (names || around !== undefined || isShape))
-        throw new Refusal(`${file} has no known format or language, so names, around and structure do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`);
-      checkCodeInputs(request, false);
+        throw new Refusal(`${file} has no known format or language, so \`names\`, \`around\` and \`mode: structure\` do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`);
+      checkCodeInputs(request, isCode ? "Code" : "Text");
       if (match !== undefined && !isShape) {
         if (names || around !== undefined || lines)
-          throw new Refusal("match searches the whole file. Leave out names, around and lines.");
+          throw new Refusal("`match` searches the whole file. Leave out `names`, `around` and `lines`.");
         return await search();
       }
       const snapshot = await source.read(LARGEST_CODE);
@@ -47338,16 +47345,16 @@ Read all the functions you need in one call with \`names\`, such as ["save", "Or
       }
       const shown = openText(file, text, most, lines);
       return isWhole ? `${shown}
-Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.` : shown;
+Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.` : shown;
     }
     if (format === "markdown" && match !== undefined) {
       const { mode: asked = "auto", section, paths, cursor } = query;
       if (asked !== "auto" && asked !== "find")
-        throw new Refusal(`match searches a document by its lines. Leave out mode ${asked}.`);
+        throw new Refusal(`\`match\` searches a document by its lines. Leave out \`mode: ${asked}\`.`);
       checkInputs(request, format)("find");
       const wrong = given({ lines, section, paths, cursor });
       if (wrong.length > 0)
-        throw new Refusal(`match searches the whole file. Leave out ${wrong.join(", ")}.`);
+        throw new Refusal(`\`match\` searches the whole file. Leave out ${wrong.join(", ")}.`);
       return await search();
     }
     const mode = modeOf(request);
@@ -47397,7 +47404,7 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
       ...nextOffset === undefined ? {} : { cursor: pageToken(this.secret, scope, nextOffset) }
     };
     if (!inspectResponseBudget(limits).accepts(output))
-      throw new Refusal("The answer exceeds the requested size. Narrow the paths.");
+      throw new Refusal("The answer is larger than `maxOutputTokens` allows. Raise it, or ask for less with `paths`, `section`, `lines` or `limit`.");
     return output;
   }
 }
@@ -47430,14 +47437,14 @@ function overviewOf(file, { facts, format, text }, most) {
   if (format === "markdown")
     return aboutDocument(file, facts, text, Math.min(most, OPENED), most);
   const lines = [`${file}: ${facts[0]}`, ...facts.slice(1)];
-  return fitted(lines, most, "lines", "Raise maxOutputTokens, or read a part with `paths`.");
+  return fitted(lines, most, "lines", "Raise `maxOutputTokens`, or read a part with `paths`.");
 }
 function rowPaths(sheets, { mode = "auto", paths }, part) {
   const joined = paths?.find((path) => /&&|\|\|/.test(path));
   if (joined !== undefined) {
     const sheet = sheets.find((name) => name === part || joined.includes(name)) ?? sheets[0];
     const example = `select * from "${sheet}" where "First" = 'a' and "Second" > 5`;
-    throw new Refusal(`A path compares only one column. Ask with SQL in its place, without mode and fields: ${JSON.stringify({ paths: [example] })}`);
+    throw new Refusal(`A path compares only one column. Ask with SQL in its place, without \`mode\` and \`fields\`: ${JSON.stringify({ paths: [example] })}`);
   }
   const asked = paths ?? (part === undefined ? undefined : [part]);
   if (!["select", "profile", "aggregate"].includes(mode))
@@ -47498,7 +47505,7 @@ class BinaryFiles {
       const reply = await runProgram(node, worker, request, bytes, limits, signal);
       signal.throwIfAborted();
       if (!reply)
-        throw new Refusal(`Reading ${file} took too much time or memory, so there is no answer.`);
+        throw new Refusal(`${overLimits(file, limits)} A script of your own may take more.`);
       if (await source.stamp() !== state)
         throw changedMeanwhile(file);
       if ("problem" in reply)
@@ -47528,7 +47535,7 @@ class BinaryFiles {
       const { file: _, part, paths, limit, maxOutputTokens, options, mode, ...others } = request;
       const wrong = given(others);
       if (mode && !["auto", "get", "select"].includes(mode))
-        wrong.push(`mode ${mode}`);
+        wrong.push(`\`mode: ${mode}\``);
       if (wrong.length > 0)
         throw new Refusal(`${wrong.join(", ")} cannot be used here. ` + (kind === "sqlite" || part || paths?.some(isStatement) ? "Ask with a `select` statement in `paths`." : "Name a file inside after a colon."));
       return `${file}: ${reply.answer}`;
@@ -47590,7 +47597,7 @@ class Explorer {
     if (await source.isFolder()) {
       if (names || around !== undefined || lines)
         throw new Refusal(`${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`);
-      checkCodeInputs(request, true);
+      checkCodeInputs(request, "A folder");
       const place = placeOf2(file, call.home);
       const about = { folder: file, match, paths, most: roomFor(request, share) };
       return match !== undefined && isSearch(request) ? this.folders.search(place, { ...about, match }, signal) : this.folders.read(place, about, signal);
@@ -47697,13 +47704,13 @@ class GitReader {
       if (this.signal.aborted)
         throw error;
       if (error instanceof TooMuchOutput)
-        throw new Refusal(`Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`);
+        throw new Refusal(`Git had too much to show. Name a folder or a file, as in \`HEAD~1..HEAD:src/\`.`);
       throw new Refusal(`Git could not be started: ${excerpt({ stdout: "", stderr: `${error}` })}`);
     });
     if (result.code === 127)
       throw new Refusal(`Git was not found. ${result.searched ?? ""}`.trim());
     if (result.timedOut)
-      throw new Refusal(`Git did not answer ${inItsTime(result)}.`);
+      throw new Refusal(`Git did not finish ${inItsTime(result)}.`);
     return result;
   }
   async onDisk(file) {
@@ -48562,7 +48569,7 @@ function fitted2(files, room) {
 // src/files/several-files.ts
 async function exploreAll(explorer, entries, { maxOutputTokens = SEVERAL_TOKENS, ...shared }, call) {
   if (shared.cursor !== undefined)
-    throw new Refusal("A cursor belongs to one file. Name only that one, and repeat its inputs.");
+    throw new Refusal("A `cursor` belongs to one file. Name only that one, and repeat its inputs.");
   const headOf = ({ file }) => `=== ${file}
 `;
   const refused = new Set;
@@ -48574,7 +48581,8 @@ async function exploreAll(explorer, entries, { maxOutputTokens = SEVERAL_TOKENS,
     const text = typeof answer === "string" ? answer : JSON.stringify(answer);
     return headOf(request) + text.trimEnd();
   };
-  const requests = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
+  const each = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
+  const requests = each.map(({ request }) => request);
   const answers = [];
   for (const request of requests)
     answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
@@ -48592,6 +48600,10 @@ async function exploreAll(explorer, entries, { maxOutputTokens = SEVERAL_TOKENS,
     throw new Refusal(answers.join(`
 
 `));
+  const left = new Set(each.flatMap(({ unused }) => unused));
+  const own = new Set(each.flatMap(({ request, unused }) => unused.length ? [request.file] : []));
+  if (left.size > 0)
+    answers.push(`${[...left].join(" and ")} had no effect on ${[...own].join(", ")}, because ${own.size > 1 ? "each of them" : "it"} names its own part.`);
   return answers.join(`
 
 `);
@@ -48743,7 +48755,7 @@ ${reasonOf(error)}`);
         const entries = found.flatMap((each) => Array.isArray(each) ? each : []);
         const comparisons = found.flatMap((each) => Array.isArray(each) ? [] : [each]);
         if (entries.length > MOST_PARTS2)
-          throw new Refusal(`One call reads up to ${MOST_PARTS2} parts, and these are ${entries.length}.`);
+          throw new Refusal(`One call reads up to ${MOST_PARTS2} parts, and these are ${entries.length}. Split them over several calls.`);
         const known = async () => {
           if (comparisons.length > 0)
             return withChanges(explorer, comparisons, entries, { ...request, question, checkout }, call);
@@ -49527,7 +49539,7 @@ async function justSource(run, root, folder, signal, justfile) {
   ]);
   const firstError = result.stderr.split(`
 `).find((line) => line.trim()) ?? "";
-  const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not answer within 20 seconds." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
+  const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not finish within 20 seconds." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
   const source = problem === undefined ? {
     title,
     runWith: `just <recipe>${inFolder(folder)}`,
@@ -52190,7 +52202,7 @@ async function distances(checkout, reasonFor) {
   if (known.length && outdated === "elsewhere")
     known.push(`${remote} is not on GitHub, so it was not asked, and this is as of the last fetch. Run \`git fetch\` before you rely on it.`);
   if (known.length && !outdated)
-    known.push(`${remote} could not be asked, so this is as of the last fetch.`);
+    known.push(`${remote} could not be asked, so this is as of the last fetch. Run \`git fetch\` before you rely on it.`);
   if (known.length && Array.isArray(outdated) && outdated.length)
     known.push(`The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(" and ")} could not be fetched. Run \`git fetch\` before you rely on this checkout.`);
   return known;
@@ -52583,7 +52595,7 @@ async function remove(run, place, session, { target, discard }, signal) {
     ...{ signal, timeoutSeconds: 30 }
   });
   if (below.timedOut)
-    stop("failure", "GIT_NO_ANSWER", `Git did not answer ${inItsTime(below)} in ${directory}.`);
+    stop("failure", "GIT_NO_ANSWER", `Git did not finish ${inItsTime(below)} in ${directory}.`);
   if (below.code !== 0 || below.stdout.trim())
     stop("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
@@ -52734,7 +52746,7 @@ async function requireMerged(checkout, named) {
       const expected = expectedFailure(error);
       if (!expected)
         throw error;
-      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${expected.message ?? expected.code}
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${(expected.message ?? expected.code ?? "").replace(/\.?$/, ".")}
 Repeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
@@ -61584,7 +61596,7 @@ function createWebReader({
       if (mode === "rendered" && !browser)
         return urls.map((url) => ({
           ...{ url, title: "", content: "" },
-          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off.`
+          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off. Leave out \`mode\` to read the page without one.`
         }));
       return (await readAll(urls, mode, workspace, signal)).map(explained);
     },
@@ -61605,7 +61617,7 @@ function problemOf2({ url, status, error }, browser = "The browser") {
     return `${url} is a private address, which web_fetch does not read. PANTRY_WEB_ALLOW_RANGES can allow it, for example with 127.0.0.0/8.`;
   const type = /^PDF extraction is disabled/.test(first) ? "application/pdf" : /^Image fetching is disabled/.test(first) ? "an image" : /^Unsupported content type: (.+)$/.exec(first)?.[1];
   if (type)
-    return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text.`;
+    return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text. Once the file is on the disk, file_inspect opens it.`;
   const refused = lines.find((line) => BROWSER_FAILED.test(line))?.replace(BROWSER_FAILED, "");
   if (refused !== undefined && BROWSER_FAILED.test(first))
     return `${url} could not be read. ${browser}: ${refused}`;
@@ -61614,7 +61626,13 @@ function problemOf2({ url, status, error }, browser = "The browser") {
     return `${url} answered HTTP ${status}. The site refuses automated reads: take another source from the search.${after}`;
   if (status && status >= 400)
     return `${url} answered HTTP ${status}.${after}`;
-  return `${url} could not be read: ${first}${/[.!?]$/.test(first) ? "" : "."}${after}`;
+  return `${url} could not be read: ${plainly(first).replace(/(?<![.!?])$/, ".")}${after}`;
+}
+function plainly(error) {
+  const host = /^Failed to resolve (\S+): .*\bENOTFOUND\b/.exec(error)?.[1];
+  if (host)
+    return `there is no server named ${host}. Check the address`;
+  return error === "fetch failed" ? "the connection to the server failed" : error;
 }
 
 // src/web/searxng.ts
@@ -62288,7 +62306,7 @@ function createPublicCodeTools(run, store, environment = process.env) {
           throw new Refusal(`${failure2("The search on grep.app failed", error)}${again}`);
         }
         if (text === "No results found.")
-          return `No public code on grep.app holds ${input.query}`;
+          return `No public code on grep.app holds \`${input.query}\`.`;
         return pageOf(store.add("search", input.query, text), 0);
       }
     },
@@ -62502,7 +62520,7 @@ ${text}`;
           return !parsed || !/^https?:$/.test(parsed.protocol);
         });
         if (wrong !== undefined)
-          throw new Refusal(`web_fetch reads http and https addresses. ${wrong} is not one.`);
+          throw new Refusal(`web_fetch reads http and https addresses, and ${wrong} is none. Open a local file with file_inspect.`);
         const wanted = [...new Set(urls.map((each) => each.trim()))];
         let pages;
         try {
@@ -62539,7 +62557,7 @@ ${text}`;
         const { id, queryIndex, offset, limit, find, findMode } = contentInput.parse(raw);
         let item = store.get(id);
         if (!item)
-          throw new Refusal(`There is no stored answer ${id}. The pantry keeps the last ${KEPT4} until its server stops.`);
+          throw new Refusal(`There is no stored answer ${id}. The pantry keeps the last ${KEPT4} until its server stops. Call web_search or web_fetch again to get a new one.`);
         if (queryIndex !== undefined) {
           const text = item.parts?.[queryIndex];
           if (text === undefined)
@@ -63632,7 +63650,7 @@ async function answerWorktreeHook(event) {
 async function within4(seconds, work) {
   let timer;
   const late = new Promise((_resolve, reject) => {
-    const fail = () => reject(new Error(`It took longer than ${seconds} seconds.`));
+    const fail = () => reject(new Error(`It did not finish within ${seconds} seconds.`));
     timer = setTimeout(fail, seconds * 1000).unref();
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));

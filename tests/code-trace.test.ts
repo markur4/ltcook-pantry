@@ -639,7 +639,7 @@ test('an expression that would run for hours elsewhere is answered at once', asy
     '400 lines in 1 file',
   );
   expect(performance.now() - start).toBeLessThan(3_000);
-  expect(await ask({ lines: ['('] })).toStartWith('lines: "(" is no RE2 expression.');
+  expect(await ask({ lines: ['('] })).toStartWith('`lines`: "(" is no RE2 expression.');
   expect(await ask({ lines: ['a(?=b)'] })).toContain('use no lookahead');
 });
 
@@ -1465,7 +1465,7 @@ test('whole code says which inputs it does not use, and bounds the names of othe
   const { ask } = serving();
   const answer = await ask({ names: ['heatPan'], code: 'whole', steps: 3, lines: ['heat'] });
   expect(answer).toContain(
-    'steps and lines had no effect, because code: "whole" does not use them.',
+    '`steps` and `lines` had no effect, because `code: "whole"` does not use them.',
   );
   const names = Array.from({ length: 9 }, (_, at) => `name${at}`);
   await expect(ask({ names })).rejects.toThrow('More than 8 names need');
