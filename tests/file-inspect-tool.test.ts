@@ -3,8 +3,12 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { Explorer } from '../src/files/explorer.js';
+import type { Call } from '../src/files/parts.js';
 import { Queue, SMALL_INPUT_BYTES } from '../src/files/queue.js';
+import { readOrAnswer } from '../src/files/several-files.js';
 import { createFileInspectTool } from '../src/files/tool.js';
+import { isFirst, markOf, readEvent } from '../src/tools/once.js';
 import { answering } from './answering.js';
 
 const places: string[] = [];
@@ -258,6 +262,64 @@ test('large files are read one after the other, and small ones do not wait for t
   expect(order.indexOf('salt starts')).toBeLessThan(order.indexOf('soup ends'));
 });
 
+test('several small files are read at once, but never more than four', async () => {
+  const queue = new Queue();
+  let [now, most] = [0, 0];
+  const read = async () => {
+    most = Math.max(most, ++now);
+    await Bun.sleep(2);
+    now--;
+  };
+  const given = new AbortController();
+  const all = Array.from({ length: 9 }, () => queue.inTurn(1, read, new AbortController().signal));
+  const last = queue.inTurn(1, read, given.signal);
+  given.abort();
+  await expect(last).rejects.toThrow();
+  await Promise.all(all);
+  expect(most).toBe(4);
+  // > A read that fails gives its turn back too.
+  const { signal } = new AbortController();
+  const burn = () => Promise.reject(new Error('burnt'));
+  for (let at = 0; at < 5; at++)
+    await expect(queue.inTurn(1, burn, signal)).rejects.toThrow('burnt');
+  await queue.inTurn(1, read, signal);
+});
+
+test('several files come back in the order of the call, whichever is read first', async () => {
+  const workspace = place();
+  const dishes = Array.from({ length: 20_000 }, (_, id) => ({ id, dish: `soup ${id}` }));
+  writeFileSync(path.join(workspace, 'slow.json'), JSON.stringify({ name: 'slow', dishes }));
+  const quick = Array.from({ length: 7 }, (_, at) => `quick${at}.json`);
+  for (const name of quick) writeFileSync(path.join(workspace, name), JSON.stringify({ name }));
+  const file = ['slow.json:name', ...quick.map((name) => `${name}:name`), 'gone.json'];
+  const { signal } = new AbortController();
+  const answer = (await tool.invoke({ file }, { workspace, signal })) as string;
+  const parts = answer.split('\n\n').map((part) => part.split('\n'));
+  expect(parts.map(([head]) => head)).toEqual(
+    ['slow.json', ...quick, 'gone.json'].map((name) => expect.stringContaining(name)),
+  );
+  for (const [at, name] of ['slow', ...quick].entries())
+    expect(parts[at]!.slice(1).join('')).toContain(`"${name}"`);
+});
+
+test('after an error, such as an abort, no further file of the call is read', async () => {
+  const begun: string[] = [];
+  const explorer = {
+    async explore({ file }: { file: string }) {
+      begun.push(file);
+      if (begun.length === 1) throw new Error('given up');
+      await Bun.sleep(1);
+      return 'soup';
+    },
+  } as unknown as Explorer;
+  const entries = Array.from({ length: 9 }, (_, at) => ({ file: `${at}.json` }));
+  await expect(readOrAnswer(explorer, entries, undefined, {}, {} as Call)).rejects.toThrow(
+    'given up',
+  );
+  await Bun.sleep(20);
+  expect(begun).toHaveLength(4);
+});
+
 test('a call beyond the most at once waits until another one ends', async () => {
   const queue = new Queue(2);
   const { signal } = new AbortController();
@@ -495,4 +557,50 @@ test('the tool reads beside and outside the project and names a missing file', a
     '. has 1 text file, and none holds code. List them with Glob.',
   );
   expect(await ask({ file: 'a\0.json' })).toBe('a\0.json cannot be read.');
+});
+
+// == What the hooks share
+
+test('the input of a hook is read field by field, and a wrong one is refused', () => {
+  const sent = {
+    ...{ cwd: '/menu', session_id: 'a-1', tool_name: 'Grep', hook_event_name: 'PostToolUse' },
+    tool_input: { pattern: 'soup', output_mode: 'content', head_limit: 5 },
+  };
+  const read = (change: object) => readEvent(JSON.stringify({ ...sent, ...change }));
+  expect(read({ transcript_path: '/record' })).toEqual({
+    ...{ cwd: '/menu', session_id: 'a-1', tool_name: 'Grep', transcript_path: '/record' },
+    tool_input: { pattern: 'soup', path: undefined, command: undefined },
+  });
+  for (const [change, reason] of [
+    [{ cwd: '' }, 'no usable cwd'],
+    [{ cwd: undefined }, 'no usable cwd'],
+    [{ session_id: '../up' }, 'no usable session_id'],
+    [{ tool_name: undefined }, 'no usable tool_name'],
+    [{ transcript_path: 7 }, 'transcript_path in The input of the hook is no text'],
+    [{ tool_input: undefined }, 'tool_input has no fields'],
+    [{ tool_input: { command: ['ls'] } }, 'command in tool_input is no text'],
+  ] as const)
+    expect(() => read(change)).toThrow(reason);
+  for (const input of ['null', '"soup"', '']) expect(() => readEvent(input)).toThrow();
+});
+
+test('a hint is shown once, and never to who has called the tool', () => {
+  const marks = place();
+  const record = path.join(marks, 'record.jsonl');
+  const sent = { session_id: 'one', transcript_path: record };
+  writeFileSync(record, '{"tools":[{"name":"mcp__pantry__stir"}]}\n');
+  const mark = markOf(marks, 'hint', sent)!;
+  expect(isFirst(mark, sent, 'stir')).toBe(true);
+  expect(isFirst(mark, sent, 'stir')).toBe(false);
+  expect(markOf(marks, 'hint', sent)).toBeUndefined();
+  writeFileSync(record, '{"type":"tool_use","id":"t1","name":"mcp__pantry__stir"}\n');
+  const other = { ...sent, session_id: 'two' };
+  expect(isFirst(markOf(marks, 'hint', other)!, other, 'stir')).toBe(false);
+  // > A harness may not name a record.
+  for (const [session_id, transcript_path] of [['three', ''], ['four']] as const) {
+    const alone = { session_id: session_id!, transcript_path };
+    expect(isFirst(markOf(marks, 'hint', alone)!, alone, 'stir')).toBe(true);
+  }
+  // > The record can be long, so the answer is kept.
+  expect(markOf(marks, 'hint', other)).toBeUndefined();
 });

@@ -5,6 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { BinaryFiles } from '../src/files/binary-files.js';
+import { Queue } from '../src/files/queue.js';
+import { DiskFile, InnerFile } from '../src/files/source.js';
+import { TextFiles } from '../src/files/text-files.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import {
   jpegOf,
@@ -56,6 +60,39 @@ const orders = workbookOf(
   ['<r><t>sou</t></r><r><t>p</t></r><rPh><t>spoken</t></rPh>'],
 );
 save('orders.xlsx', orders);
+
+test('a workbook that was read before does not wait for a large file', async () => {
+  save('kept.xlsx', orders);
+  const rows = JSON.stringify({ rows: Array(1_000_000).fill('salt') });
+  for (const file of ['large.json', 'other.json']) save(file, rows);
+  const before = await ask('kept.xlsx');
+  const order: string[] = [];
+  const large = ['large.json', 'other.json'].map((file) => ask(file).then(() => order.push(file)));
+  await Bun.sleep(20);
+  expect(await ask('kept.xlsx')).toBe(before);
+  order.push('kept');
+  await Promise.all(large);
+  // > Either of the large files may reach the queue first.
+  expect(order[0]).toBe('kept');
+  expect(order).toHaveLength(3);
+  // > A changed file is read anew.
+  save('kept.xlsx', workbookOf({ Menu: row(1, cell('A1', 'Dish')) }));
+  expect(await ask('kept.xlsx')).toContain('Sheet "Menu"');
+});
+
+test('a workbook from an archive that changed since is not kept for the new one', async () => {
+  save('box.zip', 'the new archive');
+  const queue = new Queue();
+  const program = { node: 'node', worker: 'never started' };
+  const files = new BinaryFiles(program, queue, new TextFiles(program, queue));
+  const box = new DiskFile('box.zip', path.join(workspace, 'box.zip'));
+  const file = 'box.zip:orders.xlsx';
+  const inner = new InnerFile(box, 'an older state', file, 'orders.xlsx', orders);
+  const { signal } = new AbortController();
+  await expect(
+    files.contentOf(inner, orders.length, 'zip', { file }, 1_000, signal),
+  ).rejects.toThrow('changed while it was read');
+});
 
 test('a workbook shows its sheets and columns, and a sheet its rows', async () => {
   const about = await ask('orders.xlsx');

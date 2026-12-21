@@ -341,6 +341,28 @@ export function createRun(
 }
 
 /**
+ * The same for a program that an agent waits for. It looks for a command on the inherited PATH first,
+ * and starts the interactive shell only when it is not there, because that takes longer than most commands.
+ * !! Only for commands that change nothing and that every version answers alike, such as `git grep`. One that
+ * ends with 127 itself runs a second time. A program on the inherited PATH wins also when it does not work, such
+ * as `/usr/bin/git` on a Mac without the developer tools.
+ */
+export function createQuickRun(
+  environment: NodeJS.ProcessEnv = process.env,
+  lookup: ShellLookup = {},
+): Run {
+  const quick = createRun(environment, false);
+  const thorough = createRun(environment, lookup);
+  return Object.assign(
+    async (...call: Parameters<Run>) => {
+      const result = await quick(...call);
+      return result.code === 127 ? thorough(...call) : result;
+    },
+    { commandLine: thorough.commandLine },
+  );
+}
+
+/**
  * The share with the files of WSL. Windows has `\\wsl.localhost` since build 21354, which Windows 10
  * never got. Newer ones know the old name too, but there it can also be a computer in the network.
  */

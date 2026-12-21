@@ -5,6 +5,7 @@ import { isDocument, piecesOf, piecesOfCode, type Piece } from '../code/pieces.j
 import { blockAt, type Code } from '../code/code.js';
 import { lengthOf, linesIn, numbered, spanOf } from '../code/outline.js';
 import { plural } from '../tools/words.js';
+import { withAlternatives } from './pattern.js';
 
 export interface Searched {
   file: string;
@@ -52,13 +53,6 @@ function splitLines(text: string): string[] {
   if (text.endsWith('\n')) lines.pop(); // < Nothing stands after the last line.
   return lines;
 }
-
-/**
- * `\|` is how `grep` writes `|`. Two of them in a row look for the operator `||`, because an empty
- * alternative would match every line.
- */
-export const withAlternatives = (text: string) =>
-  text.replace(/(?:\\\|){2,}|\\[^]/g, (each) => (each === '\\|' ? '|' : each));
 
 /**
  * The expression that an agent means, without regard to case. One capital letter in `TTL|expire` would

@@ -278,7 +278,7 @@ src/
 │   ├── tool.ts              The `file_inspect` tool: its description, and which reader answers
 │   ├── input.ts             Its inputs, which of them go together, and how much room an answer gets
 │   ├── parts.ts             Reads what an entry of `file` names, such as `src/order.ts:save`
-│   ├── queue.ts             Lets a few calls read at once, and one large file at a time
+│   ├── queue.ts             Lets a few calls and small files read at once, and one large file at a time
 │   ├── explorer.ts          Reads one file or folder with the reader that it needs
 │   ├── text-files.ts        Text, code and data, through the parser or without it
 │   ├── binary-files.ts      Binary files, and what they became for the next question
@@ -286,6 +286,7 @@ src/
 │   ├── git-view.ts          What changed in Git, beside other files
 │   ├── code.ts              Its answers about one source file or document
 │   ├── folder.ts            Its answers about a folder
+│   ├── pattern.ts           Reads a pattern in the way that `grep` writes it
 │   ├── search.ts            Its search and its answers to a question
 │   ├── source.ts            A file as the tool reads it, from the disk, a commit or an archive
 │   ├── revision.ts          Finds what a name means to Git, and reads files of a commit

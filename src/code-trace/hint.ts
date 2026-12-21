@@ -3,12 +3,10 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isCompound } from '../code/names.js';
-import { CodeReader, readSources } from '../code/sources.js';
 import { checkoutRoot } from '../place/root.js';
 import { hostPath, locate, type Run } from '../place/run.js';
-import { openMark, SEARCH, setMark, type HookEvent } from '../tools/once.js';
+import { isFirst, markOf, SEARCH, type HookEvent } from '../tools/once.js';
 import { whatRan } from '../tools/ran.js';
-import { Places } from './places.js';
 
 /** Only so many words of a search are looked up. */
 const MOST_WORDS = 12;
@@ -36,7 +34,7 @@ export async function searchHint(
       ? { folder: path.resolve(cwd, tool_input.path ?? ''), words: wordsOf(tool_input.pattern) }
       : searchIn(tool_input.command ?? '', cwd);
   if (!searched || !isWorthwhile(searched.words)) return undefined;
-  const mark = openMark(marks, 'pantry-search-hint', sent, 'code_trace');
+  const mark = markOf(marks, 'pantry-search-hint', sent);
   if (!mark) return undefined;
   // > Outside of a repository this would read a whole folder, such as a home folder, at each search.
   const place = locate(searched.folder);
@@ -45,18 +43,25 @@ export async function searchHint(
   const home = locate(workspace ?? cwd);
   const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);
   if (!root) return undefined;
-  const sources = await readSources(run, root, signal);
+  // > `open` and `next` are declared somewhere too, but a search for them mostly means the words.
+  const asked = searched.words.filter(isCompound);
+  // > Most calls end above, and the agent waits for each of them. So the parsers are loaded only here.
+  const [{ CodeReader, filesWith, readSources }, { Places }] = await Promise.all([
+    import('../code/sources.js'),
+    import('./places.js'),
+  ]);
+  // > To read a whole repository takes much longer than to ask for the files with these names.
+  const paths = await filesWith(run, root, asked, signal);
+  if (!paths) return undefined;
+  const sources = await readSources(run, root, signal, { paths });
   if ('problem' in sources) return undefined;
   const places = new Places(sources, new CodeReader(), root.directory);
   const isDeclared = (word: string) =>
     places
       .definitionsOf(word)
       .some(({ file, block }) => !places.isTest(file) && block.kind !== 'field');
-  // > `open` and `next` are declared somewhere too, but a search for them mostly means the words.
-  const names = searched.words
-    .filter((word) => isCompound(word) && isDeclared(word))
-    .slice(0, MOST_NAMES);
-  if (names.length < 2 || !setMark(mark)) return undefined;
+  const names = asked.filter(isDeclared).slice(0, MOST_NAMES);
+  if (names.length < 2 || !isFirst(mark, sent, 'code_trace')) return undefined;
   const isOther = root.directory !== own?.directory || root.distro !== own.distro;
   const checkout = home.distro === root.distro ? root.directory : hostPath(root);
   return (

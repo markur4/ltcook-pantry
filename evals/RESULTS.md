@@ -25,6 +25,42 @@ more than 0.47.0. All of them passed `page: false`, so the case does not show ho
   agents write the page and hand it over when a person wants to compare is not measured.
 - **Cost:** 10 runs for $0.10, at list prices.
 
+## What the hint and several files cost, 2026-12-21
+
+**The hint after a search with two names takes less than half of the time now, and a fifth when it finds nothing. Most of the
+time had gone into starting the user's shell, only to learn where Git is.** A call for several data files takes about a quarter of
+the time. No model was called.
+
+| The whole program for the hint, median of 15 starts | Before | Now |
+| --- | --- | --- |
+| Nothing to look up, such as `cat package.json` | 83 to 92 ms | 77 ms |
+| Two names that nobody declares, in a repository of 307 files | 461 ms | 98 ms |
+| The same in one of 631 files | 478 ms | 109 ms |
+| One declared name and one that is not | 508 ms | 191 ms |
+| Two declared names, so the agent gets the hint | 546 ms | 230 ms |
+| One declared name, with a session record of 68 MB | 587 ms | 195 ms |
+| From Windows for a checkout in WSL, median of 9: names that nobody declares | 820 ms | 195 ms |
+| From Windows for a checkout in WSL, median of 9: with the hint | 841 ms | 315 ms |
+
+| `file_inspect` | Before | Now |
+| --- | --- | --- |
+| 4 and 12 JSON files of 0.15 MB in one call | 349 and 1,088 ms | 97 and 288 ms |
+| 4 and 12 YAML files in one call | 583 and 1,733 ms | 163 and 488 ms |
+| A workbook that was read before, while another call reads 97 MB of JSON | about 3,000 ms | 1 ms |
+
+These were timed too and stay as they are, because a change would save little:
+
+| What | Time |
+| --- | --- |
+| Looking up names that nobody declares twice in the text that `code_trace` has read | 4 to 9 ms |
+| Reading the text again when `code_trace` gets the same question again | About 90 ms, nearly the whole second call |
+| `git diff` twice for a range of commits | 9 to 29 ms of about 180 |
+| Numbering every line of the 12 largest files | 1 to 2 ms |
+| The checksum that ties a cursor to its file | 0.4 ms for each MiB, about 3 % of the call |
+| Asking Git twice for the repository state | 1 to 12 ms beside calls to GitHub of 350 to 870 ms |
+
+- **Limits:** One computer, with a fast disk and a shell that takes about 0.3 seconds to start. With a faster shell, less is saved.
+
 ## Sessions that miss the hint after reading files, 2026-12-21
 
 **One session in ten misses the hint about `file_inspect` when the hook sees `cat`, `head` and `sed` only

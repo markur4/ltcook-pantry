@@ -18,6 +18,33 @@ import { estimateCharacters } from './inspect/token-estimation.js';
 import { withShared, type Call } from './parts.js';
 import { Refusal, reasonOf } from '../tools/tool.js';
 
+/** So many files of one call are read at once. More would only wait in the queue. */
+const AT_ONCE = 4;
+
+/**
+ * Does the same for each entry, a few at once, and returns the results in the order of the entries.
+ * After an error, such as that of a call that was given up, it begins no further entry.
+ */
+async function sideBySide<Entry, Result>(
+  entries: readonly Entry[],
+  work: (entry: Entry) => Promise<Result>,
+): Promise<Result[]> {
+  const results: Result[] = [];
+  let next = 0;
+  const goOn = async () => {
+    while (next < entries.length) {
+      const at = next++;
+      results[at] = await work(entries[at]!);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: AT_ONCE }, goOn));
+  } finally {
+    next = entries.length;
+  }
+  return results;
+}
+
 /** What a call gets from files: the answer to its question, or what it names in each of them. */
 export function readOrAnswer(
   explorer: Explorer,
@@ -55,9 +82,9 @@ async function exploreAll(
   };
   const each = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
   const requests = each.map(({ request }) => request);
-  const answers: string[] = [];
-  for (const request of requests)
-    answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
+  const answers = await sideBySide(requests, (request) =>
+    read(request, isSearch(request) ? MATCH_TOKENS.several : undefined),
+  );
   // > What a short answer leaves over goes to the longer ones. Only those are read again.
   const lengths = answers.map(({ length }) => length);
   for (const share of shareRoom(lengths, estimateCharacters(maxOutputTokens))) {
