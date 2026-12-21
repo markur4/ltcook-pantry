@@ -47017,25 +47017,18 @@ var LARGE = {
 function packagedProgram(name) {
   return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync2(file));
 }
-function runProgram(node, program, request, bytes, { megabytes, seconds, output }, signal) {
+function bareEnvironment() {
+  return process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {};
+}
+function runCommand(command, args, request, bytes, { seconds, output, cwd, env }, signal) {
   return new Promise((resolve) => {
-    const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", program], {
-      cwd: path6.dirname(program),
-      env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
+    const child = execFile(command, args, {
+      ...{ cwd, env, signal, encoding: "buffer" },
       timeout: seconds * 1000,
       maxBuffer: output,
       killSignal: "SIGKILL",
-      windowsHide: true,
-      signal
-    }, (error, stdout) => {
-      if (error)
-        return resolve(undefined);
-      try {
-        resolve(JSON.parse(stdout));
-      } catch {
-        resolve(undefined);
-      }
-    });
+      windowsHide: true
+    }, (error, stdout) => resolve(error ? undefined : stdout));
     child.stdin?.on("error", () => {
       return;
     });
@@ -47043,6 +47036,18 @@ function runProgram(node, program, request, bytes, { megabytes, seconds, output 
 `);
     child.stdin?.end(bytes);
   });
+}
+async function runProgram(node, program, request, bytes, { megabytes, seconds, output }, signal) {
+  const args = [`--max-old-space-size=${megabytes}`, "--stack_size=1024", program];
+  const limits = { seconds, output, cwd: path6.dirname(program), env: bareEnvironment() };
+  const stdout = await runCommand(node, args, request, bytes, limits, signal);
+  if (!stdout)
+    return;
+  try {
+    return JSON.parse(stdout.toString());
+  } catch {
+    return;
+  }
 }
 
 // src/files/text-files.ts
@@ -47084,9 +47089,13 @@ function whenAborted(signal) {
 }
 
 class Queue2 {
+  most;
   active = 0;
   large = Promise.resolve();
   waiting = [];
+  constructor(most = MAX_WORKERS) {
+    this.most = most;
+  }
   get isFull() {
     return this.waiting.length >= MOST_WAITING;
   }
@@ -47098,7 +47107,7 @@ class Queue2 {
       this.active--;
   }
   async whenFree(signal) {
-    if (this.active < MAX_WORKERS)
+    if (this.active < this.most)
       return void this.active++;
     const { promise, resolve } = Promise.withResolvers();
     this.waiting.push(resolve);
