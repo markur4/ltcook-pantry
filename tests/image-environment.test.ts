@@ -12,12 +12,13 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LARGE } from '../src/files/program.js';
 import {
   createPythonEnvironment,
+  dataFolder,
   findUv,
   type PythonEnvironmentOptions,
 } from '../src/images/environment.js';
@@ -76,6 +77,22 @@ describe('finding uv', () => {
     expect(findUv({ PATH: path.join(home, 'bin') }, 'win32', home)).toBeUndefined();
     const exe = touch(path.join(home, '.local', 'bin', 'uv.exe'));
     expect(findUv({ PATH: path.join(home, 'bin') }, 'win32', home)).toBe(exe);
+  });
+});
+
+// -- The data folder
+
+describe('the data folder', () => {
+  test('is the folder that Claude Code offers', () => {
+    expect(dataFolder({ CLAUDE_PLUGIN_DATA: '/home/cook/plugin-data' })).toBe(
+      '/home/cook/plugin-data',
+    );
+  });
+
+  test('is a cache folder of the user where the variable is empty or missing', () => {
+    const cache = path.join(homedir(), '.cache', 'ltcook-pantry');
+    expect(dataFolder({ CLAUDE_PLUGIN_DATA: '' })).toBe(cache);
+    expect(dataFolder({})).toBe(cache);
   });
 });
 

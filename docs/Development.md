@@ -214,6 +214,7 @@ src/
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
 │   ├── files.ts             File checks, limits and notes shared by the image tools
 │   ├── montage.ts           The `image_montage` tool and its text
+│   ├── page.ts              The page of a montage, one HTML file that flips between its panels
 │   └── worker.ts            Starts the Python worker for one call and reads its answer
 ├── pantry_images/           Internal Python code for decoded images, and the worker
 │   ├── __init__.py          Package marker

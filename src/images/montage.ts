@@ -1,8 +1,10 @@
 /**
  * The `image_montage` tool. It reads image files on the server's side, sends their bytes to the
  * Python worker with the panels that name them by index, and answers with one sheet as a PNG and
- * a short text that says where each panel lies.
+ * a short text that says where each panel lies. With two or more panels it also writes a page for
+ * a person, and the text ends with the page's path.
  */
+import path from 'node:path';
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
 import { locate } from '../place/run.js';
@@ -24,6 +26,7 @@ import {
   type ImageLimits,
   type InputFacts,
 } from './files.js';
+import { pageOf, writePage } from './page.js';
 import type { ImageWorker } from './worker.js';
 
 const MOST_PANELS = 24;
@@ -65,6 +68,13 @@ const input = z.strictObject({
     .positive()
     .default(1)
     .describe('Size factor of every panel. Defaults to 1. Above 1 enlarges, below 1 shrinks.'),
+  page: z
+    .boolean()
+    .default(true)
+    .describe(
+      'Writes a page for a person that shows one panel at a time and steps to the next with ' +
+        'a click or a tap. Needs two or more panels.',
+    ),
   checkout: checkoutField,
 });
 
@@ -79,7 +89,7 @@ export interface MontageResult {
   inputs: InputFacts[];
 }
 
-type Box = [left: number, top: number, right: number, bottom: number];
+export type Box = [left: number, top: number, right: number, bottom: number];
 
 /** The modes that the worker keeps as they are. Any other mode became an 8-bit image. */
 const KEPT_MODES = new Set(['L', 'RGB', 'RGBA']);
@@ -110,13 +120,18 @@ function textOf(result: MontageResult, panels: { file: string }[], files: string
   ].join('\n');
 }
 
-/** The options are for tests: `limits` shortens the bytes that a call may read. */
+/**
+ * The option `pages` is the folder of the pages. Without it no page is written. The other option
+ * is for tests: `limits` shortens the bytes that a call may read.
+ */
 export function createImageMontageTool({
   worker,
   limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES },
+  pages,
 }: {
   worker: Pick<ImageWorker, 'run'>;
   limits?: ImageLimits;
+  pages?: string;
 }): Tool {
   return {
     name: 'image_montage',
@@ -140,12 +155,16 @@ export function createImageMontageTool({
       'workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with ' +
       'a depth of 8 bits per channel. Limits: ' +
       `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` +
-      'pixels per image. It never writes.',
+      'pixels per image. With two or more panels it also writes a page for a person, which ' +
+      'flips between the panels with a click or a tap, and the text ends with its path; ' +
+      '`page: false` leaves it out. When a person wants to compare the images, give them that ' +
+      'page, for example by sending the file. It changes no file of the workspace, because the ' +
+      "page goes to the pantry's data folder, which keeps it for at least a day.",
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
 
     async invoke(raw, { workspace, signal }) {
-      const { panels, layout, columns, box, scale, checkout } = input.parse(raw);
+      const { panels, layout, columns, box, scale, page, checkout } = input.parse(raw);
       if (columns !== undefined && layout !== 'grid')
         throw new Refusal('Give columns only together with the layout grid.');
       const session = locate(workspace);
@@ -174,7 +193,25 @@ export function createImageMontageTool({
         ...{ layout, columns: columns ?? null, box: box ?? null, scale },
       };
       const { result, images } = await worker.run<MontageResult>('montage', options, read, signal);
-      return new ImageAnswer(textOf(result, panels, files), [pictureOf(images)]);
+      const picture = pictureOf(images);
+      const text = textOf(result, panels, files);
+      if (!page || pages === undefined || result.panels.length < 2)
+        return new ImageAnswer(text, [picture]);
+      // > A page is an extra for the person. When it fails, the sheet is answered all the same.
+      const html = pageOf(
+        images[0]!.bytes,
+        result.size,
+        result.panels.map(({ label, output_box }, index) => ({
+          name: label || path.basename(panels[index]!.file),
+          box: output_box,
+        })),
+      );
+      const note = await writePage(pages, html).then(
+        (file) => `Page: ${file}`,
+        (error: NodeJS.ErrnoException) =>
+          `No page: it could not be written (${error.code ?? 'unknown error'}).`,
+      );
+      return new ImageAnswer(`${text}\n${note}`, [picture]);
     },
   };
 }

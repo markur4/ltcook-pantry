@@ -8,6 +8,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import manifest from '../../package.json' with { type: 'json' };
 import { createCodeTraceTool } from '../code-trace/tool.js';
@@ -16,7 +17,7 @@ import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { createFileInspectTool } from '../files/tool.js';
 import { createImageDiffTool } from '../images/diff.js';
-import { createPythonEnvironment, findUv } from '../images/environment.js';
+import { createPythonEnvironment, dataFolder, findUv } from '../images/environment.js';
 import { createImageMontageTool } from '../images/montage.js';
 import { createImageWorker } from '../images/worker.js';
 import { overviewText, readOverview, SKIP_VARIABLE, skippedParts } from '../overview/overview.js';
@@ -97,10 +98,14 @@ else {
 }
 
 function imageTools(uv: string) {
-  const environment = createPythonEnvironment({ uv });
+  const data = dataFolder();
+  const environment = createPythonEnvironment({ uv, data });
   // > One worker, so that its limit of two image calls at once holds across both tools.
   const worker = createImageWorker({ environment });
-  return [createImageDiffTool({ worker }), createImageMontageTool({ worker })];
+  return [
+    createImageDiffTool({ worker }),
+    createImageMontageTool({ worker, pages: path.join(data, 'pages') }),
+  ];
 }
 
 function webTools() {

@@ -199,8 +199,9 @@ What it does:
 
 - **Panels:** It shows labeled regions of one or more image files as one PNG sheet, in a row, a column or a grid. Each panel names a file, and may have a caption and a region. The same file in several panels is read once.
 - **Coordinates:** Its text gives the size of the sheet and the scale, then for each panel the region of its source and the place of its output on the sheet.
+- **Page:** With two or more panels it also writes a page, one HTML file that shows one panel at a time and steps to the next with a click or a tap, for a person who compares the images. The page goes to `<data>/pages/`, where `<data>` is the data folder [described for `image_diff`](#image_diff-in-detail). Each new page removes pages older than a day. The agent gets the path, never the page itself.
 
-When it beats the built-in way: [as exact as plain Claude Code, 4 % dearer and 15 % slower, measured on one case that plain Claude Code also solves](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21). It replaces a script that crops or enlarges images, and a Read of each crop.
+When it beats the built-in way: [as exact as plain Claude Code, 4 % dearer in one measurement and 35 % in the next because of one run without the tool, measured on one case that plain Claude Code also solves](../evals/RESULTS.md#image_montage-with-its-page-on-the-same-case-2026-12-21). It replaces a script that crops or enlarges images, and a Read of each crop.
 
 Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
 
@@ -214,6 +215,7 @@ Inputs, where `*` marks a required one:
 - **`columns`:** The columns of a grid, up to the number of panels. Only with `grid`.
 - **`box`:** One region for every panel that has no `box` of its own.
 - **`scale`:** A positive factor for every panel. It defaults to 1.
+- **`page`:** Whether to write the page. It defaults to `true`. With one panel no page is written.
 - **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
 
 Answer, for three panels of two files, where the first and the third panel show the same file:
@@ -224,7 +226,10 @@ Panels (boxes are [left, top, right, bottom]; right and bottom are exclusive):
 1. a.png: source [0, 0, 10, 5], output [0, 0, 10, 5]
 2. b.png: source [0, 0, 7, 9], output [10, 0, 17, 9]
 3. ./a.png: source [0, 0, 10, 5], output [17, 0, 27, 5]
+Page: /home/cook/.cache/ltcook-pantry/pages/montage-20261221-153012-3f2a9c1b.html
 ```
+
+The last line names the page. When it cannot be written, the line reads `No page: it could not be written (EACCES).` with the code of the error, and the sheet is still answered. With one panel or `page: false` there is no such line.
 
 A labeled panel reads `1. "before" (a.png): source [...], output [...]`. A caption is drawn below its panel, which can make the cell taller and wider. `output` is the image area only, without the caption. The notes about converted modes, about an image turned upright by its EXIF orientation and about the first frame of an animation follow, as for [`image_diff`](#image_diff-in-detail). The answer then holds one PNG, the sheet.
 
@@ -237,7 +242,7 @@ Formats and modes:
 Refusals:
 
 - **Columns without a grid:** "Give columns only together with the layout grid."
-- **A sheet above the limit:** "The sheet would be {w} × {h} pixels, above the limit of 1,568 on the long side. Use scale {S} or less." When no scale fits, the sentence reads "… No scale makes it fit. Use fewer panels, a smaller box or shorter labels." instead.
+- **A sheet above the limit:** "The sheet would be {w} × {h} pixels, above the limit of 1,568 on the long side. Use scale {S} or less." When no scale fits, the sentence reads "… No scale makes it fit. Use fewer panels, a smaller box or shorter labels." instead. At a scale so large that the sheet exceeds the pixel budget or a side of 2³¹ pixels, the first sentence reads "The sheet at scale {scale} would be above the limit of 1,568 on the long side.", and the second sentence stays the same.
 
 Limits:
 
@@ -358,7 +363,7 @@ defaults to `main`.
 | `web_code_search` | `query`\*, `regex`, `caseSensitive`, `wholeWords`, `repo`, `path`, `lang` | No. The query goes to grep.app. |
 | `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
 | `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `heatmap`, `heatmapBox`, `checkout`. [Details](#image_diff-in-detail) | No |
-| `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `checkout`. [Details](#image_montage-in-detail) | No |
+| `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `checkout`. [Details](#image_montage-in-detail) | No file of the workspace. With two or more panels it writes a page to the pantry's data folder. |
 
 A call that did not do what it was asked carries MCP's `isError`, so a harness can count it as failed. That holds for every
 refusal, and for every `status` below other than `success`. An answer that nothing was found is no error, and neither is one about
@@ -392,7 +397,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | `PANTRY_WEB_ALLOW_RANGES` | Private address ranges that `web_fetch` may read, separated by commas, such as `127.0.0.0/8`. | None |
 | `PANTRY_PUBLIC_CODE_SEARCH` | `off` removes `web_code_search` and `web_code_fetch`. | On |
 | `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
-| `CLAUDE_PLUGIN_DATA` | Folder for the Python environment of the image tools, as [described](#image_diff-in-detail) for both of them. Claude Code sets it. | `~/.cache/ltcook-pantry` |
+| `CLAUDE_PLUGIN_DATA` | Folder for the [Python environment](#image_diff-in-detail) of the image tools and for the [pages](#image_montage-in-detail) of `image_montage`. Claude Code sets it. | `~/.cache/ltcook-pantry` |
 
 ## Commands of the server
 

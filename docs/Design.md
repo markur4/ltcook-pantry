@@ -69,6 +69,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Decode only six formats within a pixel budget](#decode-only-six-formats-within-a-pixel-budget)
      - [Answer `image_diff` with text that says where stray changes lie](#answer-image_diff-with-text-that-says-where-stray-changes-lie)
      - [Answer a montage or a heatmap with one image and its coordinates](#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates)
+     - [Write a page for a person that flips between the montage panels](#write-a-page-for-a-person-that-flips-between-the-montage-panels)
      - [Refuse an answer image above 1,568 pixels and name a size that fits](#refuse-an-answer-image-above-1568-pixels-and-name-a-size-that-fits)
      - [Show every change in the heatmap](#show-every-change-in-the-heatmap)
      - [Pass on only the image functions' own sentences](#pass-on-only-the-image-functions-own-sentences)
@@ -1448,11 +1449,50 @@ The decisions are grouped by what they are about, and not by their date.
   raised the share of runs that used the tool from 2 of 5 to 4 of 5
   ([results](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21)).
 
+#### Write a page for a person that flips between the montage panels
+
+- **Context:** A person sees a small difference best when one version replaces the other in the
+  same place. The sheet shows the panels side by side, and it stays in the agent's context.
+- **Decision:** For two or more panels, `image_montage` also writes a page, unless `page: false`:
+  one HTML file that shows one panel at a time and steps to the next with a click or a tap. It
+  goes to `<data>/pages/`, in the pantry's data folder, and each new page removes pages older than
+  a day. The answer ends with its path. The page never reaches the model.
+- **No script:** Hidden radio buttons and labels switch the panels with CSS, so a mouse and a
+  finger work alike, also in a file that was sent and opened elsewhere. A Content Security Policy
+  forbids scripts and every load from outside, and labels and file names are escaped.
+- **The tag stands below the panel:** It says which panel is shown. On top of the panel, a long
+  label hid the very spot that had changed. Below it, the tag hides no pixel, and the panel stays
+  in place whatever the length of the label.
+- **The whole window reacts to a tap:** A flat strip is only a few pixels high on a phone, and a
+  thumb would miss it.
+- **The description asks to hand the page over:** Claude Code cuts the server's instructions at
+  4,096 characters, and the line about `image_montage` lies beyond that.
+- **Built from the sheet:** The page holds the sheet once and cuts each panel out of it by its
+  output box. Neither the worker nor its protocol had to change. A PNG of each panel from the
+  worker, or an image element for each panel, would hold the same pixels several times.
+- **Marked as read-only:** As with
+  [the state of the repository](#show-the-state-of-the-repository-at-session-start), the tool
+  changes no file of the checkout. An approval for each montage would keep agents from looking.
+- **A failed page is no refusal:** The sheet is for the agent, and the page is an extra for the
+  person. When the page cannot be written, the answer says so after the sheet's text.
+- **Alternatives:** Off by default, which agents would rarely turn on. A page in the workspace,
+  which would show up in Git.
+- **Evidence and limits:** In a browser with phone emulation, taps stepped through a grid of five
+  panels of different sizes and back to the first, and each panel ended exactly at its edge.
+  Safari on a phone is not tested. In a task where nobody asked to see the images, every agent
+  that called the tool turned the page off
+  ([results](../evals/RESULTS.md#image_montage-with-its-page-on-the-same-case-2026-12-21)). Whether agents
+  hand it over when a person wants to compare is not measured.
+
 #### Refuse an answer image above 1,568 pixels and name a size that fits
 
 - **Decision:** A sheet or heatmap above 1,568 pixels on its long side is measured before it is
   drawn and refused. The refusal names the largest `scale` in hundredths that fits, or a
   `heatmapBox`: the bounds of all changes when they fit, otherwise a box around the largest change.
+- **A scale far beyond the limit:** Even the measurement refuses it, because the sheet breaks the
+  pixel budget or a side of 2³¹ pixels. That refusal has a class of its own, `PixelBudgetRefusal`,
+  and gets the same answer with a scale that fits. Every other refusal, such as a label on two
+  lines, keeps its own sentence, since no scale would repair it.
 - **Rationale:** Claude Code shrinks larger images, which would hide single pixels, the point of
   both tools. Measuring first means an oversized sheet allocates no pixels.
 
