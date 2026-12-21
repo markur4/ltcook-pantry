@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { crc32, deflateSync } from 'node:zlib';
 
 const windows = process.platform === 'win32';
 const checkout = path.join(import.meta.dirname, '..');
@@ -45,11 +46,11 @@ function connect(program: string, args: string[], env = process.env) {
   let last = 0;
   return {
     tell: (method: string) => send({ method }),
-    ask: (method: string, params: object = {}) =>
+    ask: (method: string, params: object = {}, seconds = 30) =>
       new Promise<any>((resolve, reject) => {
         const id = ++last;
-        const late = () => reject(new Error(`${method} got no answer in 30 s.\n${errors}`));
-        const timer = setTimeout(late, 30_000);
+        const late = () => reject(new Error(`${method} got no answer in ${seconds} s.\n${errors}`));
+        const timer = setTimeout(late, seconds * 1000);
         waiting.set(id, ({ result, error }) => {
           clearTimeout(timer);
           if (error) reject(new Error(`${method}: ${JSON.stringify(error)}`));
@@ -72,6 +73,31 @@ function connect(program: string, args: string[], env = process.env) {
       }
     },
   };
+}
+
+/** A gray PNG of 8 × 4 pixels, written without an image library. */
+function smallPng(): Buffer {
+  const [width, height] = [8, 4];
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length);
+    head.write(type, 4, 'latin1');
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])));
+    return Buffer.concat([head, data, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8); // < 8-bit gray.
+  const rows = Buffer.alloc((width + 1) * height, 128); // < Every sample is 128.
+  for (let y = 0; y < height; y++) rows[y * (width + 1)] = 0; // < Each row starts with filter 0.
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 // == Check
@@ -163,4 +189,35 @@ test('the plugin works in Codex', async (t) => {
       assert.match(text, /^justfile, run with: just <recipe>\n {4}soup$/m);
       assert.match(text, /^package\.json, run with: npm run <script>\n {4}simmer$/m);
     });
+
+  // -- An image answer reaches Codex as a text part and an image part
+  await t.test('an image tool answers with its text and a PNG', async (t) => {
+    const { data } = await app.ask('mcpServerStatus/list');
+    const pantry = data.find(({ name }: { name: string }) => name === 'pantry');
+    if (!pantry.tools.image_montage) {
+      t.skip('The server lists no image tool, because it found no uv.');
+      return;
+    }
+    writeFileSync(path.join(local, 'plate.png'), smallPng());
+    const { thread } = await app.ask('thread/start', { cwd: local, ephemeral: true });
+    const call = { threadId: thread.id, server: 'pantry', tool: 'image_montage' };
+    // > Without a label, so that no caption widens the sheet.
+    const panels = [{ file: 'plate.png' }];
+    // > The first image call may install the Python packages.
+    const { content } = await app.ask(
+      'mcpServer/tool/call',
+      { ...call, arguments: { panels, scale: 4 } },
+      300,
+    );
+    assert.deepEqual(
+      content.map(({ type }: { type: string }) => type),
+      ['text', 'image'],
+      JSON.stringify(content).slice(0, 500),
+    );
+    const [, image] = content;
+    assert.equal(image.mimeType, 'image/png');
+    const png = Buffer.from(image.data, 'base64');
+    assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
+    assert.equal(png.readUInt32BE(16), 32); // < The sheet is 8 pixels wide at scale 4.
+  });
 });
