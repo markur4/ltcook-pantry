@@ -173,8 +173,8 @@ def canvas_size(
 
     :return: The width and height that :func:`montage` would give its image.
     :raises EmptyPanelRefusal: The scale shrinks a panel to nothing.
-    :raises ImageRefusal: Another argument is invalid, or the canvas exceeds the pixel
-        budget or the dimension limit.
+    :raises PixelBudgetRefusal: The canvas exceeds the pixel budget or the dimension limit.
+    :raises ImageRefusal: Another argument is invalid.
     """
     return _plan(panels, layout, columns, box, scale, max_pixels).size
 

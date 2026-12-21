@@ -22,7 +22,8 @@ const share = (offset: number, inside: number, whole: number) =>
  * @param size The width and the height of the sheet.
  * @param panels The name of each panel, and its output box on the sheet.
  * @returns The HTML of the page. Hidden radio buttons hold the shown panel, and the label of a
- * panel leads to the radio button of the next one, and from the last to the first.
+ * panel leads to the radio button of the next one, and from the last to the first. It fills the
+ * window, so that a thumb need not hit a flat panel.
  */
 export function pageOf(
   sheet: Buffer,
@@ -38,8 +39,9 @@ export function pageOf(
   const views = panels.map(({ name, box: [left, top, right, bottom] }, n) => {
     const width = right - left;
     const height = bottom - top;
+    // < A tall panel leaves room for its tag, which stands below it and hides no pixel.
     const style =
-      `width:min(100%,calc(100vh*${width}/${height}));aspect-ratio:${width}/${height};` +
+      `width:min(100%,calc((100svh - 3em)*${width}/${height}));aspect-ratio:${width}/${height};` +
       `background-size:${(sheetWidth / width) * 100}% auto;` +
       `background-position:${share(left, width, sheetWidth)}% ${share(top, height, sheetHeight)}%`;
     return (
@@ -55,9 +57,9 @@ export function pageOf(
 <style>
 body{margin:0;background:#1e1e1e;font:16px system-ui,sans-serif}
 input{display:none}
-main>label{display:none;position:relative;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+main>label{display:none;min-height:100svh;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
 main div{background-image:url(data:image/png;base64,${sheet.toString('base64')});background-repeat:no-repeat;image-rendering:pixelated}
-main span{position:absolute;top:8px;left:8px;padding:4px 10px;border-radius:6px;background:#000c;color:#fff}
+main span{display:block;padding:8px 10px;color:#fff;overflow-wrap:anywhere}
 ${rules}
 </style>
 ${radios}

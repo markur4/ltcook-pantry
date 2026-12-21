@@ -48,13 +48,13 @@ describe('the page of a montage', () => {
     // < The size is the sheet's width over the panel's, and the position is the box's left or top
     // < over the room that is left on that side, in percent.
     expect(stylesOf(grid)).toEqual([
-      'width:min(100%,calc(100vh*40/20));aspect-ratio:40/20;background-size:300% auto;' +
+      'width:min(100%,calc((100svh - 3em)*40/20));aspect-ratio:40/20;background-size:300% auto;' +
         'background-position:0% 0%',
-      'width:min(100%,calc(100vh*60/30));aspect-ratio:60/30;background-size:200% auto;' +
+      'width:min(100%,calc((100svh - 3em)*60/30));aspect-ratio:60/30;background-size:200% auto;' +
         'background-position:100% 0%',
-      'width:min(100%,calc(100vh*30/40));aspect-ratio:30/40;background-size:400% auto;' +
+      'width:min(100%,calc((100svh - 3em)*30/40));aspect-ratio:30/40;background-size:400% auto;' +
         'background-position:0% 100%',
-      'width:min(100%,calc(100vh*60/40));aspect-ratio:60/40;background-size:200% auto;' +
+      'width:min(100%,calc((100svh - 3em)*60/40));aspect-ratio:60/40;background-size:200% auto;' +
         'background-position:50% 75%',
     ]);
   });
@@ -94,6 +94,13 @@ describe('the page of a montage', () => {
   test('tags each panel with its number, its name and the way on', () => {
     expect(grid).toContain('<span>1/4 · a · tap for next</span>');
     expect(grid).toContain('<span>4/4 · d · tap for next</span>');
+  });
+
+  test('keeps the tag off the panel, and lets the whole window react to a tap', () => {
+    // < A tag on the panel hid the changed spot, and a thumb missed a strip of a few pixels.
+    expect(grid.match(/<\/div><span>/g)).toHaveLength(4);
+    expect(grid).not.toContain('position:absolute');
+    expect(grid).toMatch(/main>label\{[^}]*min-height:100svh/);
   });
 
   test('shows a name as text, and not as markup', () => {

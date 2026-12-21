@@ -1456,6 +1456,13 @@ The decisions are grouped by what they are about, and not by their date.
 - **No script:** Hidden radio buttons and labels switch the panels with CSS, so a mouse and a
   finger work alike, also in a file that was sent and opened elsewhere. A Content Security Policy
   forbids scripts and every load from outside, and labels and file names are escaped.
+- **The tag stands below the panel:** It says which panel is shown. On top of the panel, a long
+  label hid the very spot that had changed. Below it, the tag hides no pixel, and the panel stays
+  in place whatever the length of the label.
+- **The whole window reacts to a tap:** A flat strip is only a few pixels high on a phone, and a
+  thumb would miss it.
+- **The description asks to hand the page over:** Claude Code cuts the server's instructions at
+  4,096 characters, and the line about `image_montage` lies beyond that.
 - **Built from the sheet:** The page holds the sheet once and cuts each panel out of it by its
   output box. Neither the worker nor its protocol had to change. A PNG of each panel from the
   worker, or an image element for each panel, would hold the same pixels several times.

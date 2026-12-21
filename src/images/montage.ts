@@ -157,8 +157,9 @@ export function createImageMontageTool({
       `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` +
       'pixels per image. With two or more panels it also writes a page for a person, which ' +
       'flips between the panels with a click or a tap, and the text ends with its path; ' +
-      '`page: false` leaves it out. It changes no file of the workspace, because the page ' +
-      "goes to the pantry's data folder, which keeps it for at least a day.",
+      '`page: false` leaves it out. When a person wants to compare the images, give them that ' +
+      'page, for example by sending the file. It changes no file of the workspace, because the ' +
+      "page goes to the pantry's data folder, which keeps it for at least a day.",
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
 

@@ -49074,7 +49074,7 @@ function pageOf(sheet, size, panels) {
   const views = panels.map(({ name, box: [left, top, right, bottom] }, n) => {
     const width = right - left;
     const height = bottom - top;
-    const style = `width:min(100%,calc(100vh*${width}/${height}));aspect-ratio:${width}/${height};` + `background-size:${sheetWidth / width * 100}% auto;` + `background-position:${share2(left, width, sheetWidth)}% ${share2(top, height, sheetHeight)}%`;
+    const style = `width:min(100%,calc((100svh - 3em)*${width}/${height}));aspect-ratio:${width}/${height};` + `background-size:${sheetWidth / width * 100}% auto;` + `background-position:${share2(left, width, sheetWidth)}% ${share2(top, height, sheetHeight)}%`;
     return `<label for="p${(n + 1) % count}" id="v${n}"><div style="${style}"></div>` + `<span>${n + 1}/${count} · ${escaped(name)} · tap for next</span></label>`;
   });
   return `<!doctype html>
@@ -49085,9 +49085,9 @@ function pageOf(sheet, size, panels) {
 <style>
 body{margin:0;background:#1e1e1e;font:16px system-ui,sans-serif}
 input{display:none}
-main>label{display:none;position:relative;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+main>label{display:none;min-height:100svh;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
 main div{background-image:url(data:image/png;base64,${sheet.toString("base64")});background-repeat:no-repeat;image-rendering:pixelated}
-main span{position:absolute;top:8px;left:8px;padding:4px 10px;border-radius:6px;background:#000c;color:#fff}
+main span{display:block;padding:8px 10px;color:#fff;overflow-wrap:anywhere}
 ${rules}
 </style>
 ${radios}
@@ -49163,7 +49163,7 @@ function createImageMontageTool({
 }) {
   return {
     name: "image_montage",
-    description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. With two or more panels it also writes a page for a person, which " + "flips between the panels with a click or a tap, and the text ends with its path; " + "`page: false` leaves it out. It changes no file of the workspace, because the page " + "goes to the pantry's data folder, which keeps it for at least a day.",
+    description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. With two or more panels it also writes a page for a person, which " + "flips between the panels with a click or a tap, and the text ends with its path; " + "`page: false` leaves it out. When a person wants to compare the images, give them that " + "page, for example by sending the file. It changes no file of the workspace, because the " + "page goes to the pantry's data folder, which keeps it for at least a day.",
     inputSchema: { ...toJSONSchema(input4, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
