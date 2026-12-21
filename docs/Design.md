@@ -542,6 +542,8 @@ The decisions are grouped by what they are about, and not by their date.
 - **Trade-offs:** The start-up files run once per server process and once per
   session start. A start-up file that hangs costs up to 10 s once. The pantry then
   keeps the inherited `PATH` and says so when a program is missing.
+- **Exception:** The program for the hint after a search tries the inherited `PATH` first, because the agent waits for it and it needs only
+  Git ([issue 157](https://github.com/markur4/ltcook-pantry/issues/157)).
 - **Evidence:** From Windows the lookup takes about 0.5 s. Before it, only `git` was
   found in WSL. After it, `gh`, `just`, `rg` and `jq` are found too, and
   `git_deliver_status` shows the pull request.
@@ -1004,16 +1006,20 @@ The decisions are grouped by what they are about, and not by their date.
   followed the waiting hint at once and none the one from the background, as none did without a hint
   ([results](../evals/RESULTS.md#the-hint-from-the-background-2026-12-17)).
 - **A small program gives the hint:** `plugin/server/search-hint.mjs` holds only what the hint needs. Every search in Claude Code waits
-  about 80 milliseconds for it in place of 165 with the whole server, and Node.js alone takes about 45
+  about 75 milliseconds for it in place of 165 with the whole server, and Node.js alone takes about 50
   ([issue 124](https://github.com/markur4/ltcook-pantry/issues/124)). The server still knows the command under its old name.
+- **The hint does as little as it can** ([issue 157](https://github.com/markur4/ltcook-pantry/issues/157)). It runs Git with the inherited
+  `PATH` and asks the user's shell only when Git is not there, because starting that shell took more than half of its time. It reads only
+  the files that hold the names, and looks into the record of the session only when it has something to say. It checks its
+  input by hand and loads the parsers late.
 - **The hint follows the command:** It looks in the repository in which the search ran, also after a `cd`, and names it
   as `checkout` when the session was opened in another one. From Windows it reads what `wsl` runs inside: the text
   after `-c`, a script, or the words after `--`. In two days of recorded sessions on one Windows computer, 755 of 818 shell
   calls with a search went through `wsl`. In a
   [replay](../evals/RESULTS.md#hints-for-searches-through-wsl-2026-12-17), the hint before this change looked in the wrong repository in at least 4 of 7 sessions.
-- **Limits:** With two names to look up, the hook takes 0.4 to
-  0.7 seconds in WSL, and 1.1 from Windows for a checkout in WSL
-  ([measured](../evals/RESULTS.md#speed-of-whole-code-and-of-the-hint)). The hook gives up after
+- **Limits:** With two names to look up, the hook takes 0.1 to
+  0.25 seconds in WSL, and 0.2 to 0.35 from Windows for a checkout in WSL
+  ([measured](../evals/RESULTS.md#what-the-hint-and-several-files-cost-2026-12-21)). The hook gives up after
   4 seconds and then says so only in the log. It does not look outside of Git repositories. Codex and Pi do not get the hint.
 
 #### List every place of a name, sorted by what it is there

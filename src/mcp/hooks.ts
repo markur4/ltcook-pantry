@@ -1,7 +1,7 @@
 /** What the server and the small program for the hint share. It must stay light to load. */
 import { searchHint } from '../code-trace/hint.js';
 import { readHint } from '../files/hint.js';
-import { createRun, excerpt } from '../place/run.js';
+import { createQuickRun, excerpt } from '../place/run.js';
 import { readEvent } from '../tools/once.js';
 
 export const workspace = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -48,7 +48,8 @@ export async function printSearchHint(): Promise<void> {
     const sent = readEvent(await hookInput());
     const signal = AbortSignal.timeout(HOOK_SECONDS['search-hint'].work * 1000);
     const additionalContext =
-      (await searchHint(createRun(), sent, { signal, workspace })) ?? readHint(sent, { workspace });
+      (await searchHint(createQuickRun(), sent, { signal, workspace })) ??
+      readHint(sent, { workspace });
     if (additionalContext)
       console.log(
         JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }),

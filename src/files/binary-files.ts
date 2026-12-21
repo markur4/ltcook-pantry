@@ -130,15 +130,23 @@ export class BinaryFiles {
       if (kind === 'sqlite') return Buffer.alloc(0);
       return kind === 'safetensors' ? headerOf(source) : (await source.bytes(LARGEST_BINARY)).bytes;
     };
-    const read = async () => {
-      signal.throwIfAborted();
+    const lookUp = async () => {
       const state = await source.stamp();
       if (state === undefined) throw changedMeanwhile(file); // < It was there a moment ago.
       const key = JSON.stringify([source.key, state, header]);
       const known = this.converted.get(key);
       // > SQL is answered by the program, and not from the text of the workbook.
       const isAsked = known?.sheets && request.paths;
-      if (known && !isAsked) return { reply: { converted: known }, state };
+      return { state, key, kept: known && !isAsked ? { converted: known } : undefined };
+    };
+    // > What is kept needs no reading, so it does not wait for the large files of other calls.
+    const now = await lookUp();
+    if (now.kept) return { reply: now.kept, state: now.state };
+    const read = async () => {
+      signal.throwIfAborted();
+      // > Another call may have converted the file while this one waited.
+      const { state, key, kept } = await lookUp();
+      if (kept) return { reply: kept, state };
       const bytes = await bytesOf();
       const limits = {
         ...{ megabytes: LARGE.megabytes, output: LARGEST_CONVERTED },

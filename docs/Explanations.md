@@ -160,6 +160,7 @@ finds the skills through the `pi` entry of `package.json`.
 
 A second program, `plugin/server/search-hint.mjs`, answers Claude Code's hook after a search, or after `cat`, `head`, `sed` or `wc` in the shell, with one
 line about `code_trace` or `file_inspect`, or with nothing. It is small, because the agent waits for it after each such command.
+For the same reason it runs Git with the `PATH` it was started with, and asks your shell only when Git is not there.
 
 The server runs programs such as Git **where the repository lives**. For a path below
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness

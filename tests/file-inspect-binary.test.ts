@@ -57,6 +57,25 @@ const orders = workbookOf(
 );
 save('orders.xlsx', orders);
 
+test('a workbook that was read before does not wait for a large file', async () => {
+  save('kept.xlsx', orders);
+  const rows = JSON.stringify({ rows: Array(1_000_000).fill('salt') });
+  for (const file of ['large.json', 'other.json']) save(file, rows);
+  const before = await ask('kept.xlsx');
+  const order: string[] = [];
+  const large = ['large.json', 'other.json'].map((file) => ask(file).then(() => order.push(file)));
+  await Bun.sleep(20);
+  expect(await ask('kept.xlsx')).toBe(before);
+  order.push('kept');
+  await Promise.all(large);
+  // > Either of the large files may reach the queue first.
+  expect(order[0]).toBe('kept');
+  expect(order).toHaveLength(3);
+  // > A changed file is read anew.
+  save('kept.xlsx', workbookOf({ Menu: row(1, cell('A1', 'Dish')) }));
+  expect(await ask('kept.xlsx')).toContain('Sheet "Menu"');
+});
+
 test('a workbook shows its sheets and columns, and a sheet its rows', async () => {
   const about = await ask('orders.xlsx');
   expect(about).toContain('orders.xlsx: Excel workbook, 2 sheets');

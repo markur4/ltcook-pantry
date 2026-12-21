@@ -11,6 +11,7 @@ import { KeywordIndex } from '../src/code/keywords.js';
 import { piecesOf, piecesOfCode } from '../src/code/pieces.js';
 import { Places } from '../src/code-trace/places.js';
 import { createCodeTraceTool } from '../src/code-trace/tool.js';
+import type { Run } from '../src/place/run.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
 import { answering } from './answering.js';
 
@@ -1481,13 +1482,23 @@ function searched() {
   const place = serving();
   place.write('../record.jsonl', '{"tools":[{"name":"mcp__pantry__code_trace"}]}\n');
   const record = path.join(place.repo, '../record.jsonl');
+  /** What Git was asked, and what it gave. */
+  const asked: { args: readonly string[]; stdout: string }[] = [];
+  const run: Run = Object.assign(
+    async (...[at, program, args, options]: Parameters<Run>) => {
+      const result = await place.run(at, program, args, options);
+      asked.push({ args, stdout: result.stdout });
+      return result;
+    },
+    { commandLine: place.run.commandLine },
+  );
   const after = (tool_name: string, tool_input: object, session_id = 'one') =>
     searchHint(
-      place.run,
+      run,
       { cwd: place.repo, session_id, transcript_path: record, tool_name, tool_input },
       { signal: new AbortController().signal, marks: path.dirname(record) },
     );
-  return { ...place, record, after };
+  return { ...place, record, asked, after };
 }
 
 test('a search for several names that are declared gets one hint in a session', async () => {
@@ -1499,6 +1510,28 @@ test('a search for several names that are declared gets one hint in a session', 
   expect(await after('Grep', { pattern })).toBeUndefined();
   const command = `cd src && grep -rnE "takeOrder|heatPan" .`;
   expect(await after('Bash', { command }, 'two')).toStartWith('takeOrder, heatPan are declared');
+});
+
+test('the hint reads only the files that hold the names, and the record only for a hint', async () => {
+  const { after, asked, record, write } = searched();
+  write('src/cellar.ts', 'export function countBottles() {}\n');
+  rmSync(record);
+  // > Without the record, a look into it would fail.
+  expect(await after('Grep', { pattern: 'noSuchName|norThisOne' })).toBeUndefined();
+  expect(await after('Grep', { pattern: 'takeOrder|noSuchName' })).toBeUndefined();
+  expect(asked.some(({ stdout }) => stdout.includes('takeOrder'))).toBe(true);
+  expect(asked.some(({ stdout }) => stdout.includes('countBottles'))).toBe(false);
+  await expect(after('Grep', { pattern: 'takeOrder|cookOrder' })).rejects.toThrow('ENOENT');
+});
+
+test('names that very many files hold still get a hint', async () => {
+  const { after, asked, write } = searched();
+  for (let at = 0; at < 250; at++) write(`src/${'shelf/'.repeat(25)}${at}.ts`, 'takeOrder();\n');
+  expect(await after('Grep', { pattern: 'takeOrder|cookOrder' })).toStartWith(
+    'takeOrder, cookOrder',
+  );
+  // > Windows allows no longer command than this.
+  for (const { args } of asked) expect(args.join(' ').length).toBeLessThan(32_767);
 });
 
 test('a search in another checkout gets a hint that names it', async () => {

@@ -1,5 +1,6 @@
 /** Lets only a few calls read at once, and one large file at a time. */
 
+/** So many calls run at once, and so many small files are read at once. */
 const MAX_WORKERS = 4;
 
 /** Agents open many files in parallel, so a call waits for its turn. More than these are refused. */
@@ -15,9 +16,9 @@ function whenAborted(signal: AbortSignal): Promise<never> {
   });
 }
 
-export class Queue {
+/** Lets only so many run at once. The others wait for their turn. */
+class Turns {
   private active = 0;
-  private large: Promise<unknown> = Promise.resolve();
   private readonly waiting: (() => void)[] = [];
 
   /** @param most How many calls may run at once. */
@@ -48,14 +49,27 @@ export class Queue {
       throw error;
     }
   }
+}
+
+export class Queue extends Turns {
+  private large: Promise<unknown> = Promise.resolve();
+  /** One call may read several small files at once, but all calls together never more than this. */
+  private readonly small = new Turns();
 
   /**
    * Agents call tools in parallel, and several large files at once could fill the memory. A large file
    * is therefore read only once its turn has come. An aborted call leaves the queue at once, and
    * does not wait for the files before it.
    */
-  inTurn<Result>(size: number, read: () => Promise<Result>, signal: AbortSignal) {
-    if (size <= SMALL_INPUT_BYTES) return Promise.race([read(), whenAborted(signal)]);
+  async inTurn<Result>(
+    size: number,
+    read: () => Promise<Result>,
+    signal: AbortSignal,
+  ): Promise<Result> {
+    if (size <= SMALL_INPUT_BYTES) {
+      await this.small.whenFree(signal);
+      return Promise.race([read().finally(() => this.small.release()), whenAborted(signal)]);
+    }
     const turn = this.large.then(read);
     this.large = turn.catch(() => {});
     return Promise.race([turn, whenAborted(signal)]);

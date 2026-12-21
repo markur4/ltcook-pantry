@@ -1,8 +1,23 @@
 import { afterEach, expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createRun, hostPath, locate, wslShare } from '../src/place/run.js';
+import {
+  createQuickRun,
+  createRun,
+  hostPath,
+  locate,
+  type Run,
+  wslShare,
+} from '../src/place/run.js';
 
 const places: string[] = [];
 afterEach(() => {
@@ -26,14 +41,21 @@ function shelf(startup: string) {
     'shell',
     `echo asked >> '${base}/asked'\n${startup}\neval "$2"\necho 'Goodbye!'`,
   );
-  const run = createRun(process.env, { shell, timeoutSeconds: 1 });
-  const start = (program: string, ...args: string[]) =>
-    run({ directory: base }, program, args, {
-      signal: new AbortController().signal,
-      timeoutSeconds: 10,
-    });
-  const asked = () => readFileSync(path.join(base, 'asked'), 'utf8').trim().split('\n').length;
-  return { start, asked };
+  const starting =
+    (run: Run) =>
+    (program: string, ...args: string[]) =>
+      run({ directory: base }, program, args, {
+        signal: new AbortController().signal,
+        timeoutSeconds: 10,
+      });
+  const lookup = { shell, timeoutSeconds: 1 };
+  const log = path.join(base, 'asked');
+  return {
+    start: starting(createRun(process.env, lookup)),
+    quick: starting(createQuickRun(process.env, lookup)),
+    /** How often the shell was started. */
+    asked: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0),
+  };
 }
 
 const extendsPath = 'PATH="$(dirname "$0")/tools:$PATH"';
@@ -43,6 +65,16 @@ test("commands find programs on the PATH of the user's shell", async () => {
   expect(await start('soup')).toMatchObject({ code: 0, stdout: 'hot\n' });
   expect(await start('soup')).toMatchObject({ code: 0 });
   expect(asked()).toBe(1);
+});
+
+test('a quick run asks the shell only for a program that is not on the inherited PATH', async () => {
+  const { quick, asked } = shelf(extendsPath);
+  expect(await quick('sh', '-c', 'echo fine; exit 3')).toMatchObject({ code: 3, stdout: 'fine\n' });
+  expect(asked()).toBe(0);
+  expect(await quick('soup')).toMatchObject({ code: 0, stdout: 'hot\n' });
+  expect(asked()).toBe(1);
+  const { quick: search } = shelf(':');
+  expect((await search('soup')).searched).toContain('the PATH of your interactive shell');
 });
 
 test('text that looks like the answer in a start-up file does not win', async () => {

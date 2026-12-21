@@ -103,6 +103,36 @@ async function readAll(
   );
 }
 
+/** A longer list of files does not fit into a command. Windows allows 32,767 characters for all of it. */
+const LONGEST_LIST = 20_000;
+
+/**
+ * Finds the text files that hold at least one of these texts, much faster than reading all of them.
+ * @returns Pathspecs for `readSources`. An empty list stands for the whole repository, when too many
+ * files hold a text to name them. Nothing when no file does, or when Git gives no answer.
+ */
+export async function filesWith(
+  run: Run,
+  place: Place,
+  texts: readonly string[],
+  signal: AbortSignal,
+): Promise<string[] | undefined> {
+  const asked = texts.flatMap((text) => ['-e', text]);
+  // > Two commands, for the reason that `readAll` gives.
+  const lists = await Promise.all(
+    [[], ['--untracked']].map((where) =>
+      readGit(run, place, ['grep', ...where, '-I', '-l', '-z', '-F', ...asked], {
+        ...{ signal, timeoutSeconds: 60 },
+      }),
+    ),
+  );
+  if (lists.some(({ code, timedOut }) => code > 1 || timedOut)) return undefined;
+  const files = new Set(lists.flatMap(({ stdout }) => stdout.split('\0')).filter(Boolean));
+  if (files.size === 0) return undefined;
+  const paths = [...files].map((file) => `:(literal)${file}`);
+  return paths.join(' ').length > LONGEST_LIST ? [] : paths;
+}
+
 /** Git's own reason. Its output is source code and no reason. */
 const said = (result: RunResult) =>
   result.timedOut

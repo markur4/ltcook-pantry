@@ -17,6 +17,19 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.49.2] - 2026-12-21
+
+### 🛠️ Changed
+
+- The hint after a search takes 0.1 to 0.25 seconds in place of about 0.5 when a search names two things. From Windows for a checkout in
+  WSL, it takes 0.2 to 0.35 in place of 0.8. After other commands it is 5 to 15 milliseconds faster.
+- `file_inspect` reads up to four files of a call at the same time. Twelve small JSON files take 0.3 seconds in place of 1.1.
+
+### 🐛 Fixed
+
+- `file_inspect` answers about a binary file that it has read before at once. Before, the answer waited until the large files of other
+  calls were read.
+
 ## [0.49.1] - 2026-12-21
 
 ### 🛠️ Changed

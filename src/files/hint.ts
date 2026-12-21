@@ -3,9 +3,9 @@ import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { hostPath, locate } from '../place/run.js';
-import { openMark, SEARCH, setMark, type HookEvent } from '../tools/once.js';
+import { isFirst, markOf, SEARCH, type HookEvent } from '../tools/once.js';
 import { whatRan, type Ran } from '../tools/ran.js';
-import { withAlternatives } from './search.js';
+import { withAlternatives } from './pattern.js';
 
 /** So many files the example names. */
 const MOST_FILES = 6;
@@ -32,8 +32,8 @@ export function readHint(
   const files = filesOf(commands, cwd);
   const isSearch = files.some(({ part }) => part.startsWith('?'));
   if (!isSearch && new Set(files.map(({ file }) => file)).size < 2) return undefined;
-  const mark = openMark(marks, 'pantry-read-hint', sent, 'file_inspect');
-  if (!mark || !setMark(mark)) return undefined;
+  const mark = markOf(marks, 'pantry-read-hint', sent);
+  if (!mark || !isFirst(mark, sent, 'file_inspect')) return undefined;
   const named = files
     .filter(({ file, part }) => part || !files.some((each) => each.file === file && each.part))
     .map(({ file, part }) => seenFrom(workspace ?? sent.cwd, cwd, file) + part);
