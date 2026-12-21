@@ -33,7 +33,7 @@ from ._codec import Decoded, decode, encode_png, to_common_mode
 from ._fit import box_that_fits, largest_scale
 from ._pixels import Box, ImageRefusal, region
 from .diff import DiffSummary, diff
-from .montage import Panel, canvas_size, montage
+from .montage import Panel, PixelBudgetRefusal, canvas_size, montage
 
 # -- Limits of the request.
 _MAX_HEADER_BYTES = 1024 * 1024
@@ -371,7 +371,13 @@ def _montage(payloads: list[bytes], options: dict[str, Any]) -> _Outcome:
         )
 
     # > Measure the sheet before drawing it, so that no oversized canvas exists.
-    width, height = measure(scale)
+    try:
+        width, height = measure(scale)
+    except PixelBudgetRefusal:
+        raise _Problem(
+            f"The sheet at scale {scale:g} would be above the limit of"
+            f" {_MAX_ANSWER_SIDE:,} on the long side. {_scale_advice(measure)}"
+        ) from None
     if max(width, height) > _MAX_ANSWER_SIDE:
         raise _Problem(_sheet_refusal(width, height, measure))
 
@@ -393,14 +399,18 @@ def _sheet_refusal(
         f"The sheet would be {width} × {height} pixels,"
         f" above the limit of {_MAX_ANSWER_SIDE:,} on the long side."
     )
+    return f"{refused} {_scale_advice(measure)}"
+
+
+def _scale_advice(measure: Callable[[float], tuple[int, int]]) -> str:
+    """Name the largest scale whose sheet fits, or say that no scale makes it fit."""
     fitting = largest_scale(lambda at: max(measure(at)), _MAX_ANSWER_SIDE)
     if fitting is None:
         return (
-            f"{refused} No scale makes it fit. Use fewer panels, a smaller box"
-            " or shorter labels."
+            "No scale makes it fit. Use fewer panels, a smaller box or shorter labels."
         )
     hundredths = round(fitting * 100)
-    return f"{refused} Use scale {hundredths // 100}.{hundredths % 100:02d} or less."
+    return f"Use scale {hundredths // 100}.{hundredths % 100:02d} or less."
 
 
 def _parse_panels(value: object, image_count: int) -> list[_PanelSpec]:

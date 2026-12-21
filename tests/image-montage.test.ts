@@ -279,14 +279,14 @@ withWorker('refusals', () => {
   test('a label of two lines is refused', async () => {
     const { call } = pair();
     await expect(call({ panels: [{ file: 'a.png', label: 'one\ntwo' }] })).rejects.toThrow(
-      'Labels must be single-line printable text',
+      'Labels must be single-line printable text.',
     );
   });
 
   test('columns beyond the panels are refused', async () => {
     const { call } = pair();
     await expect(call({ panels: [{ file: 'a.png' }], layout: 'grid', columns: 2 })).rejects.toThrow(
-      'Columns must be a grid column count between 1 and the panel count',
+      'Columns must be a grid column count between 1 and the panel count.',
     );
   });
 });

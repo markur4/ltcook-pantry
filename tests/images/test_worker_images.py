@@ -539,7 +539,7 @@ class MontageRefusalTests(unittest.TestCase):
             ),
             "layout value": (
                 {"panels": one, "layout": "stack"},
-                "Layout must be row, column or grid",
+                "Layout must be row, column or grid.",
             ),
             "columns type": (
                 {"panels": one, "layout": "grid", "columns": "2"},
@@ -551,11 +551,11 @@ class MontageRefusalTests(unittest.TestCase):
             ),
             "columns without a grid": (
                 {"panels": one, "columns": 1},
-                "Columns must be a grid column count between 1 and the panel count",
+                "Columns must be a grid column count between 1 and the panel count.",
             ),
             "columns too many": (
                 {"panels": one, "layout": "grid", "columns": 2},
-                "Columns must be a grid column count between 1 and the panel count",
+                "Columns must be a grid column count between 1 and the panel count.",
             ),
             "scale type": (
                 {"panels": one, "scale": "2"},
@@ -567,23 +567,23 @@ class MontageRefusalTests(unittest.TestCase):
             ),
             "scale zero": (
                 {"panels": one, "scale": 0},
-                "Scale must be positive and finite",
+                "Scale must be positive and finite.",
             ),
             "scale negative": (
                 {"panels": one, "scale": -1},
-                "Scale must be positive and finite",
+                "Scale must be positive and finite.",
             ),
             "scale too small": (
                 {"panels": one, "scale": 0.01},
-                "Scale produces an empty panel",
+                "Scale produces an empty panel.",
             ),
             "label too long": (
                 {"panels": [{"image": 0, "label": "x" * 201}]},
-                "Labels must be strings of up to 200 characters",
+                "Labels must be strings of up to 200 characters.",
             ),
             "label on two lines": (
                 {"panels": [{"image": 0, "label": "a\nb"}]},
-                "Labels must be single-line printable text",
+                "Labels must be single-line printable text.",
             ),
         }
         for name, (options, sentence) in cases.items():
@@ -604,7 +604,9 @@ class MontageRefusalTests(unittest.TestCase):
                     }
                 ).replace('"SCALE"', text)
                 answer = self.refused(header.encode() + b"\n" + png(source))
-                self.assertEqual(answer["problem"], "Scale must be positive and finite")
+                self.assertEqual(
+                    answer["problem"], "Scale must be positive and finite."
+                )
 
     def test_name_the_image_that_is_no_image(self) -> None:
         source = Image.new("RGB", (4, 4))
@@ -780,6 +782,31 @@ class SheetLimitTests(unittest.TestCase):
                 " labels."
             ),
             problem,
+        )
+
+    def test_a_scale_past_the_side_limit_gets_a_scale_that_fits(self) -> None:
+        source = Image.new("RGB", (1000, 4))
+        answer = ask(request_montage([source], panels=[{"image": 0}], scale=1e7))
+        match = re.fullmatch(
+            r"The sheet at scale 1e\+07 would be above the limit of 1,568 on the long"
+            r" side\. Use scale (\d+\.\d\d) or less\.",
+            answer["problem"],
+        )
+        assert match is not None, answer
+
+        answer, images = ask_images(
+            request_montage([source], panels=[{"image": 0}], scale=float(match[1]))
+        )
+        self.assertEqual(answer["result"]["scale"], float(match[1]))
+        self.assertLessEqual(max(open_png(images[0]).size), _LIMIT)
+
+    def test_a_wrong_label_wins_over_advice_about_the_scale(self) -> None:
+        # > The first panel breaks the budget, but no scale would repair the label.
+        source = Image.new("RGB", (1000, 4))
+        panels = [{"image": 0}, {"image": 0, "label": "a\nb"}]
+        answer = ask(request_montage([source], panels=panels, scale=1e7))
+        self.assertEqual(
+            answer["problem"], "Labels must be single-line printable text."
         )
 
     def test_the_sheet_is_measured_before_it_is_drawn(self) -> None:

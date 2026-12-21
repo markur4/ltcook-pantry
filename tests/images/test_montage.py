@@ -13,6 +13,7 @@ from pantry_images.montage import (
     MAX_PANELS,
     EmptyPanelRefusal,
     Panel,
+    PixelBudgetRefusal,
     canvas_size,
     montage,
 )
@@ -268,6 +269,13 @@ class MontageTests(unittest.TestCase):
         self.assertEqual(
             canvas_size([panel], scale=10_000, max_pixels=2**62), (40_000, 40_000)
         )
+
+    def test_a_scale_that_breaks_the_budget_raises_pixel_budget_refusal(self):
+        panel = Panel(Image.new("RGB", (4, 4)))
+        with self.assertRaises(PixelBudgetRefusal):
+            montage([panel], scale=3, max_pixels=100)
+        with self.assertRaises(PixelBudgetRefusal):
+            canvas_size([panel], scale=3, max_pixels=100)
 
     def test_invalid_inputs(self):
         valid = Panel(Image.new("RGB", (2, 2)))
