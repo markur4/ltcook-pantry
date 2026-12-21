@@ -1414,6 +1414,10 @@ The decisions are grouped by what they are about, and not by their date.
   outside. `DiffSummary` gained `outside_changed_bounds` for it.
 - **Rationale:** A count of 1 outside the box does not find the pixel. The exact report is useful
   without an image, so the server's answers stay text until the montage needs images.
+- **Evidence:** With the tool, Haiku 5.5 found the 17 stray pixels and their box as often as
+  without it, in 38 % less time, at 4 % less cost. That misses the rule of 10 %. The tool stays,
+  because the case holds only plain PNG files, which a short script handles too
+  ([results](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21)).
 
 #### Keep AppRC out of the image tools
 

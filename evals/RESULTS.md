@@ -2,6 +2,27 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_diff` for stray changes, 2026-12-21
+
+**With `image_diff`, agents found the 17 stray pixels and their box in all 5 runs, as all 5 did without the pantry. The
+runs with the tool took 4.6 instead of 5.8 turns and 11.4 instead of 18.4 seconds, and cost 4 % less. That misses the
+rule for keeping a component, which asks for 10 % less cost at the same score. The tool was kept anyway, because it
+matched the score and saved time and turns, and the case holds only images that a short script handles too. The
+version with its heatmap measures it again.**
+
+| Arm | Runs | Count and box found | Called `image_diff` | Turns | Seconds | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Without the pantry | 5 | 5 of 5 | – | 5.8 | 18.4 | 0.60 ct |
+| Version 0.46.0 | 5 | 5 of 5 | 5 of 5 | 4.6 | 11.4 | 0.58 ct |
+
+- **The task** was the case `image-diff`: two PNG banners of 800 × 200 pixels, of which only a logo area should differ.
+  17 pixels outside it gained 1 in green. The agent writes the number of pixels outside the area and the smallest box
+  that holds them. Every run with the pantry called `image_diff` once.
+- **Limits:** One model (Haiku 5.5), one case, five runs per arm. The images are plain 8-bit RGB PNG files, so the case
+  does not test orientation, palettes, masks or large images. The transcripts were not kept, so how the runs without the
+  pantry compared the images is not known.
+- **Cost:** 10 runs for $0.06, at list prices.
+
 ## Parameters in the list of a folder, 2026-12-20
 
 **Names of parameters in the list of a folder did not keep agents from searching the folder again: all 10 runs did, as all
