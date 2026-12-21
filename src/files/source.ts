@@ -232,7 +232,7 @@ export class InnerFile implements FileSource {
     const size = content.length;
     if (size > largest)
       throw new Refusal(
-        `${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Unpack it to search it with Grep.`,
+        `${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of such a file. Unpack it to search it with Grep.`,
       );
     return { bytes: asText(file, content), size, stamp: this.state };
   }
