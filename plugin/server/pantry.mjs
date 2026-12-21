@@ -46777,7 +46777,7 @@ function checkInputs({ names, around, fields, match, section, lines, options = {
   const { delimiter, header, numericColumns, document } = options;
   return (mode) => {
     if (names || around !== undefined)
-      throw new Refusal("`names` and `around` apply only to code. Use `paths` here.");
+      throw new Refusal(`\`names\` and \`around\` apply only to code. Use ${format === "markdown" ? "`section` or `lines`" : "`paths`"} here.`);
     if ((lines || section !== undefined) && format !== "markdown")
       throw new Refusal("`section` applies only to Markdown, and `lines` to Markdown and code.");
     if (format !== "csv" && (delimiter !== undefined || header !== undefined || numericColumns))
@@ -46974,7 +46974,7 @@ ${file}`;
     const { content, file } = this;
     const size = content.length;
     if (size > largest)
-      throw new Refusal(`${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Unpack it to search it with Grep.`);
+      throw new Refusal(`${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of such a file. Unpack it to search it with Grep.`);
     checkText(file, content);
     return { bytes: content, size, stamp: this.state };
   }
@@ -47106,7 +47106,7 @@ var LARGE = {
   megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)),
   seconds: 60
 };
-var overLimits = (file, { seconds, megabytes }) => `Reading ${file} did not finish within ${seconds} seconds and ${megabytes.toLocaleString("en-US")} MB of memory, or the parser failed.`;
+var overLimits = (file, { seconds, megabytes }) => `Reading ${file} gave no answer. It may have taken more than ${seconds} seconds or ${megabytes.toLocaleString("en-US")} MB of memory, made too large an answer, or the parser failed.`;
 function packagedProgram(name) {
   return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
 }
@@ -47403,8 +47403,9 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
       ...made ? withoutLines(result) : result,
       ...nextOffset === undefined ? {} : { cursor: pageToken(this.secret, scope, nextOffset) }
     };
+    const lessBy = format === "markdown" ? "`section`, `lines` or `limit`" : "`paths` or `limit`";
     if (!inspectResponseBudget(limits).accepts(output))
-      throw new Refusal("The answer is larger than `maxOutputTokens` allows. Raise it, or ask for less with `paths`, `section`, `lines` or `limit`.");
+      throw new Refusal(`The answer is larger than \`maxOutputTokens\` allows. Raise it, or ask for less with ${lessBy}.`);
     return output;
   }
 }

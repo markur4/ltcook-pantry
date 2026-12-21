@@ -259,9 +259,11 @@ export class TextFiles {
       ...(made ? withoutLines(result) : result),
       ...(nextOffset === undefined ? {} : { cursor: pageToken(this.secret, scope, nextOffset) }),
     };
+    // > `section` and `lines` apply to Markdown only, so a data file is told to ask with `paths`.
+    const lessBy = format === 'markdown' ? '`section`, `lines` or `limit`' : '`paths` or `limit`';
     if (!inspectResponseBudget(limits).accepts(output))
       throw new Refusal(
-        'The answer is larger than `maxOutputTokens` allows. Raise it, or ask for less with `paths`, `section`, `lines` or `limit`.',
+        `The answer is larger than \`maxOutputTokens\` allows. Raise it, or ask for less with ${lessBy}.`,
       );
     return output;
   }

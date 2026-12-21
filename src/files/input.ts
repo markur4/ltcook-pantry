@@ -212,7 +212,9 @@ export function checkInputs(
   const { delimiter, header, numericColumns, document } = options;
   return (mode: InspectOptions['mode']) => {
     if (names || around !== undefined)
-      throw new Refusal('`names` and `around` apply only to code. Use `paths` here.');
+      throw new Refusal(
+        `\`names\` and \`around\` apply only to code. Use ${format === 'markdown' ? '`section` or `lines`' : '`paths`'} here.`,
+      );
     if ((lines || section !== undefined) && format !== 'markdown')
       throw new Refusal('`section` applies only to Markdown, and `lines` to Markdown and code.');
     if (format !== 'csv' && (delimiter !== undefined || header !== undefined || numericColumns))
