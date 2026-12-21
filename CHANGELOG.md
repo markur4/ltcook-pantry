@@ -17,7 +17,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
-## [0.48.0] - 2026-12-21
+## [0.49.0] - 2026-12-21
 
 ### ✨ Added
 
@@ -29,6 +29,58 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 - `image_montage` names the largest scale that fits also for a scale so large that the sheet exceeds the pixel budget, and its refusal
   sentences end with a period.
+
+## [0.48.0] - 2026-12-21
+
+### 🛠️ Changed
+
+- In Claude Code, the hint about `file_inspect` also follows `cat`, `head` and `sed` that run directly in a shell. Before, it followed
+  them only through `wsl`.
+- `repo_env_overview` says exactly what its `state` changes: the remote-tracking branches that it compares, and no file of the
+  checkout.
+
+### 🐛 Fixed
+
+- The state of the repository no longer fetches submodules. Git did so when a new commit of a compared branch changed one.
+
+## [0.47.3] - 2026-12-21
+
+### ✨ Added
+
+- `file_inspect` reads a text file in UTF-16 that begins with its mark, as PowerShell and older Windows programs write it. A search
+  through a folder or an archive still leaves such files out, and so does a file of a commit.
+- `file_inspect` with `changes` lists the files of a repository that has no commit yet.
+
+### 🛠️ Changed
+
+- `git_deliver_status` refuses a `target` branch that exists neither here nor on the remote. Before, it answered `success` without
+  a distance.
+
+### 🐛 Fixed
+
+- `limit` works for a search with `match`. The answer says how many lines match in all.
+- `git_deliver_status` reads all checks of a commit with more than 100. Before, the others counted as pending, also failed ones.
+- `code_trace` leaves encoded texts such as Base64 out of the longer names. For a name that exists nowhere, it no longer names places
+  that share only everyday words with it.
+- The state of the repository says why it has nothing to show, for example because there is no commit yet.
+- `git_worktree_create` says when Git could not note the base of the new branch.
+
+## [0.47.2] - 2026-12-21
+
+### 🛠️ Changed
+
+- Refusals name the next step: which tool opens a local file or a downloaded PDF, how to get a new id for `web_content`, how to read
+  a page when the browser is off, how to ask for less when an answer is too large, and how to search an archived file with Grep when
+  it is too large to read.
+- When a file in a list names its own part, such as `src/order.ts:save`, `file_inspect` says which inputs of the call had no effect
+  on it.
+- Messages about the same situation have the same form: a time limit names its seconds, and the name of an input stands in
+  backticks.
+
+### 🐛 Fixed
+
+- `web_fetch` says in plain words that a server does not exist or that the connection failed.
+- A wrong input for a text file without a known language is no longer answered with what code takes.
 
 ## [0.47.1] - 2026-12-21
 

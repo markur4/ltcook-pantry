@@ -120,7 +120,11 @@ export class Checkout {
         `Git was not found on the PATH the pantry uses. ${found.searched ?? ''}`.trim(),
       );
     if (found.timedOut)
-      stop('failure', 'GIT_NO_ANSWER', `Git did not answer in ${place.directory}.`);
+      stop(
+        'failure',
+        'GIT_NO_ANSWER',
+        `Git did not finish ${inItsTime(found)} in ${place.directory}.`,
+      );
     const directory = found.stdout.replace(/\r?\n$/, '');
     // > Git also refuses a folder of another user or a broken setting, and says how to solve it.
     // > A worktree that lost its repository is "not a git repository: <path>", which is no such case.
@@ -251,7 +255,10 @@ export class Checkout {
       if (await this.commit(`refs/heads/${name}`)) return name;
       if (remote && (await this.commit(`refs/remotes/${remote}/${name}`))) return name;
     }
-    return stop('blocked', 'NO_TARGET', 'The target branch is unclear. Name it in `target`.');
+    const reason = (await this.commit('HEAD'))
+      ? 'The target branch is unclear. Name it in `target`.'
+      : 'There is no commit yet, so there is no target branch. Make the first commit.';
+    return stop('blocked', 'NO_TARGET', reason);
   }
 
   /** Changed files as Git's two-letter state and path. */

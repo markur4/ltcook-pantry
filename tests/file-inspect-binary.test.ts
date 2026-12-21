@@ -101,7 +101,7 @@ test('SQL filters and counts the rows of a sheet', async () => {
   );
   expect(await ask('orders.xlsx:select Order from Notes')).toContain('needs double quotes');
   expect(await ask('orders.xlsx', { paths: [count], fields: ['Dish'] })).toContain(
-    'fields cannot be used here',
+    '`fields` cannot be used here',
   );
 });
 

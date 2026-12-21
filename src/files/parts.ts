@@ -4,7 +4,7 @@ import path from 'node:path';
 import { languageOf } from '../code/code.js';
 import { hostPath, locate, type Place } from '../place/run.js';
 import { binaryKind, isStatement, START, type BinaryKind } from './binary/kinds.js';
-import type { Entry, Input } from './input.js';
+import { given, type Entry, type Input } from './input.js';
 import type { InspectFormat } from './inspect/adapters.js';
 import type { Comparison, GitReader } from './revision.js';
 import { DiskFile, type FileSource } from './source.js';
@@ -151,15 +151,19 @@ export async function entriesOf(named: string, call: Call): Promise<Entry[] | Co
   return mark && part ? withPart(kept.file, mark, part, kept.name) : [{ file: kept.file }];
 }
 
-/** A file that names its own part does not take the one that is meant for all of them. */
+/**
+ * A file that names its own part does not take the one that is meant for all of them.
+ * `unused` names the inputs that this leaves out.
+ */
 export async function withShared(
   { file, ...own }: Entry,
   shared: Omit<Input, 'file'>,
   call: Call,
-): Promise<Input> {
-  if (Object.keys(own).length === 0) return { ...shared, file };
-  const { names: _n, around: _a, lines: _l, section: _s, match: _m, paths, ...rest } = shared;
+): Promise<{ request: Input; unused: string[] }> {
+  if (Object.keys(own).length === 0) return { request: { ...shared, file }, unused: [] };
+  const { names, around, lines, section, match, paths, ...rest } = shared;
   // > In a folder, `paths` is no part. It chooses the files for the search.
   const isFiltered = paths !== undefined && (await sourceOf(file, call).isFolder());
-  return { ...rest, ...(isFiltered ? { paths } : {}), ...own, file };
+  const unused = given({ names, around, lines, section, match, ...(isFiltered ? {} : { paths }) });
+  return { request: { ...rest, ...(isFiltered ? { paths } : {}), ...own, file }, unused };
 }

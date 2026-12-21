@@ -195,7 +195,7 @@ async function answerWorktreeHook(event: string | undefined): Promise<void> {
 async function within<T>(seconds: number, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_resolve, reject) => {
-    const fail = () => reject(new Error(`It took longer than ${seconds} seconds.`));
+    const fail = () => reject(new Error(`It did not finish within ${seconds} seconds.`));
     timer = setTimeout(fail, seconds * 1000).unref();
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));

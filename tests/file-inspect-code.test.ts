@@ -144,7 +144,7 @@ test('text whose name tells no language is read by its lines, and takes no parts
   const parts = [{ names: ['salt'] }, { around: 40 }, { mode: 'structure' }];
   for (const part of parts) {
     expect(await ask('notes', part)).toBe(
-      'notes has no known format or language, so names, around and structure do not apply. Read it with `lines`, or search it with `match`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.',
+      'notes has no known format or language, so `names`, `around` and `mode: structure` do not apply. Read it with `lines`, or search it with `match`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give `options.format`.',
     );
   }
   expect(await ask('notes', { lines: { start: 40, end: 41 } })).toBe(
@@ -461,7 +461,7 @@ test('a search shows every line that matches, and the function around it while t
   const numbers = await ask('src/oven.ts', { match: 'count to', maxOutputTokens: 400 });
   expect(numbers).toContain('Too many to show their text.');
   expect(numbers).toContain('src/oven.ts: 6, 7, 8,');
-  expect(await ask('src/oven.ts', { match: 'x', names: ['cook'] })).toContain('Leave out names');
+  expect(await ask('src/oven.ts', { match: 'x', names: ['cook'] })).toContain('Leave out `names`');
 });
 
 test('a search reads documents, other text, data and folders too', async () => {
@@ -518,8 +518,10 @@ test('a search keeps its line numbers and its size in unusual files', async () =
     { workspace: repo, signal: new AbortController().signal },
   );
   expect(both).not.toContain('b.ts');
-  expect(await ask('src/a.py:salt', { names: ['pepper'] })).toContain('Leave out names');
-  expect(await ask('menu.md', { match: 'soup', mode: 'select' })).toContain('Leave out mode');
+  expect(await ask('src/a.py:salt', { names: ['pepper'] })).toContain('Leave out `names`');
+  expect(await ask('menu.md', { match: 'soup', mode: 'select' })).toContain(
+    'Leave out `mode: select`',
+  );
   const parts = Array.from({ length: 49 }, (_, at) => at + 1).join(',');
   expect(await ask(`src/a.py:${parts}`)).toContain('up to 48 parts');
   // > A path that does not exist keeps its diagnosis, and no other part of the file is searched.
@@ -572,7 +574,7 @@ test('a question returns the parts of the named files that fit it', async () => 
   const unused = await ask('docs/menu.md#Soup', { question: 'hot' });
   expect(unused).toContain('"value":"## Soup');
   expect(unused).toContain('so the question was not used');
-  expect(await ask('src', { question: 'hot', mode: 'select' })).toContain('Leave out mode');
+  expect(await ask('src', { question: 'hot', mode: 'select' })).toContain('Leave out `mode`');
 });
 
 test('a command over several files gets one line with the call that does the same', () => {
@@ -696,12 +698,12 @@ test('inputs for data are refused for code, and those for code are refused for d
   const { write, ask } = inspected();
   write('src/oven.ts', oven);
   expect(await ask('src/oven.ts', { paths: ['Stove'], mode: 'select' })).toBe(
-    'paths, mode select apply only to data and Markdown. Code takes names, around, lines and match.',
+    '`paths`, `mode: select` apply only to data and Markdown. Code takes `names`, `around`, `lines` and `match`.',
   );
-  expect(await ask('src', { section: 'x' })).toContain('A folder takes match and paths.');
+  expect(await ask('src', { section: 'x' })).toContain('A folder takes `match` and `paths`.');
   write('menu.json', '{"soup": 1}');
   expect(await ask('menu.json', { names: ['soup'] })).toBe(
-    'names and around apply only to code. Use paths here.',
+    '`names` and `around` apply only to code. Use `paths` here.',
   );
 });
 

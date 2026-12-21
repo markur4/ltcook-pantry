@@ -158,8 +158,8 @@ finds the skills through the `pi` entry of `package.json`.
 - **Worktree hooks:** With `worktree-hook create` or `worktree-hook remove` it answers
   Claude Code's two worktree hooks with the rules of the [worktree tools](#worktrees).
 
-A second program, `plugin/server/search-hint.mjs`, answers Claude Code's hook after a search or `wc` in the shell, with one
-line about `code_trace` or `file_inspect`, or with nothing. It is small, because the agent waits for it after each search.
+A second program, `plugin/server/search-hint.mjs`, answers Claude Code's hook after a search, or after `cat`, `head`, `sed` or `wc` in the shell, with one
+line about `code_trace` or `file_inspect`, or with nothing. It is small, because the agent waits for it after each such command.
 
 The server runs programs such as Git **where the repository lives**. For a path below
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness
@@ -384,9 +384,9 @@ These rules hold for every engine and host, so a refactoring cannot lose them:
 4. An unexpected error before any approved mutation is `failure`. Afterwards it is
    `unknown`, because a commit or push may have taken effect.
 5. A withdrawn approval always reaches the agent, even if the engine catches it.
-6. Unexpected errors from the engine or host reach the agent only as a code, because they
-   can contain credentials. The log gets them with the name of the tool, but no cancelled call. For a failure that it expects, such as Git that does not answer,
-   the engine throws a `DeliverFailure` with a code and a message for the agent.
+6. Unexpected errors from the engine or host reach the agent only as a code
+   ([the rule for all tools](Development.md#report-errors-and-problems)). For a failure that it expects, such as Git
+   that does not answer, the engine throws a `DeliverFailure` with a code and a message for the agent.
 
 The engine has three duties that the seam cannot check, so engine tests must:
 

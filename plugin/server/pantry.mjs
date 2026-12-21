@@ -29926,7 +29926,7 @@ import { fileURLToPath as fileURLToPath5 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.48.0",
+  version: "0.49.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -30197,7 +30197,7 @@ function createRun(environment = process.env, lookup = {}) {
       if (path2)
         return { path: path2, shell: shellMarker.exec(result.stdout)?.[1] };
       return {
-        problem: result.timedOut ? `the shell did not answer within ${timeoutSeconds} seconds` : `the shell printed no PATH (exit status ${result.code})`
+        problem: result.timedOut ? `the shell did not finish ${inItsTime({ seconds: timeoutSeconds })}` : `the shell printed no PATH (exit status ${result.code})`
       };
     } catch {
       return { problem: "the shell could not be started" };
@@ -42075,7 +42075,7 @@ class Checkout {
     if (found.code === 127)
       stop("blocked", "GIT_UNAVAILABLE", `Git was not found on the PATH the pantry uses. ${found.searched ?? ""}`.trim());
     if (found.timedOut)
-      stop("failure", "GIT_NO_ANSWER", `Git did not answer in ${place.directory}.`);
+      stop("failure", "GIT_NO_ANSWER", `Git did not finish ${inItsTime(found)} in ${place.directory}.`);
     const directory = found.stdout.replace(/\r?\n$/, "");
     const outside = /not a git repository \(or any|must be run in a work tree|cannot change directory/i.test(found.stderr);
     if (found.code !== 0 && !outside)
@@ -42172,7 +42172,8 @@ class Checkout {
       if (remote && await this.commit(`refs/remotes/${remote}/${name}`))
         return name;
     }
-    return stop("blocked", "NO_TARGET", "The target branch is unclear. Name it in `target`.");
+    const reason = await this.commit("HEAD") ? "The target branch is unclear. Name it in `target`." : "There is no commit yet, so there is no target branch. Make the first commit.";
+    return stop("blocked", "NO_TARGET", reason);
   }
   async changes() {
     const args = ["status", "--porcelain=v1", "-z", "--no-renames"];
@@ -42511,13 +42512,20 @@ function cutLines(head, lines, start, most) {
     return [head, ...lines].join(`
 `);
   if (end === 0) {
-    const room = Math.max(200, most - head.length - 80);
-    const after = lines.length > 1 ? `, and lines ${start + 1}-${start + lines.length - 1}` : "";
-    return [
-      head,
-      `${lines[0].slice(0, room)} [cut]`,
-      `The rest of line ${start}${after} is not shown.`
-    ].join(`
+    const others = { start: start + 1, end: start + lines.length - 1 };
+    const word = lines.length === 2 ? "line" : "lines";
+    const after = lines.length > 1 ? `, and ${word} ${spanOf(others)}` : "";
+    const note = `The rest of line ${start}${after} is not shown.`;
+    const room = Math.max(0, most - lengthOf([head, " [cut]", note]));
+    const first = lines[0];
+    if (first.length <= room)
+      return [
+        head,
+        first,
+        ...lines.length > 1 ? [`The rest, ${word} ${spanOf(others)}, is not shown.`] : []
+      ].join(`
+`);
+    return [head, `${first.slice(0, room)} [cut]`, note].join(`
 `);
   }
   const kept = end;
@@ -42576,6 +42584,12 @@ ${`${piece.name} `.repeat(3)}`);
   }
   rank(question) {
     return this.scored(question).map(({ piece }) => piece);
+  }
+  alike(text) {
+    const most = Math.max(3, this.counted.length / 50);
+    const isRare = (word) => (this.having.get(word) ?? 0) <= most;
+    const rare = wordsIn(text).filter((word) => terms(word).some(isRare));
+    return rare.length === 0 ? [] : this.rank(rare.join(" "));
   }
   scored(question) {
     const wanted = [...new Set(terms(question))].map((word) => [word, this.rarity(word)]);
@@ -42650,9 +42664,11 @@ function spellingsOf(sources, name) {
       if (wordsIn(written).join(" ") !== words) {
         if (holdsSecrets(file))
           continue;
-        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
+        if (isInData(text, index, end))
+          continue;
         if (!whole.has(form))
           whole.set(form, holdsWords(form, words));
+        found.longer.set(form, (found.longer.get(form) ?? 0) + 1);
         if (whole.get(form))
           own.add(line);
         else
@@ -42674,6 +42690,18 @@ function spellingsOf(sources, name) {
       found.lines.set(file, own);
   }
   return found;
+}
+var DATA = 32;
+function isInData(text, start, end) {
+  const before = /[\w+/-]*$/.exec(text.slice(Math.max(0, start - 200), start))[0];
+  const after = /^[\w+/-]*/.exec(text.slice(end, end + 200))[0];
+  const run = (before + text.slice(start, end) + after).replace(/[^\da-z]/gi, "");
+  if (run.length < DATA)
+    return false;
+  if (/^[\da-f]+$/i.test(run))
+    return /\d/.test(run);
+  const switches = run.match(/[a-z](?![a-z])|[A-Z](?![A-Z])|\d(?!\d)/g)?.length ?? 0;
+  return /\d/.test(run) && switches / run.length > 0.4;
 }
 function holdsWords(form, words) {
   const own = ` ${wordsIn(form).join(" ")} `;
@@ -42783,7 +42811,7 @@ function aboutFile(file, view, most) {
   const importers = all.filter(({ to }) => to === file);
   const into = importers.filter(({ from, line }) => allows(from, line));
   const out = all.filter(({ from, to }) => from === file && allows(to, 0));
-  const size = plural(linesIn(places.textOf(file)), "line");
+  const size = plural(places.linesOf(file), "line");
   const head = `${file} is a file of ${size}. file_inspect shows what it declares.`;
   const listed = (title, own, side, level) => {
     const files = [...groupBy(own, (each) => each[side])].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)));
@@ -44024,7 +44052,10 @@ class Places {
     return source && !holdsSecrets(file) ? this.reader.read(this.checkout, source) : undefined;
   }
   textOf(file) {
-    return this.byFile.get(file)?.text ?? "";
+    return holdsSecrets(file) ? "" : this.byFile.get(file)?.text ?? "";
+  }
+  linesOf(file) {
+    return linesIn(this.byFile.get(file)?.text ?? "");
   }
   isTest(file) {
     return isTest(file, this.textOf(file));
@@ -44442,7 +44473,7 @@ class SimilarPlaces {
     };
   }
   byWords(sources, text, most) {
-    return onePerFile(this.read(sources, "blocks").words.rank(text)).slice(0, most);
+    return onePerFile(this.read(sources, "blocks").words.alike(text)).slice(0, most);
   }
   functions(sources, codeOf) {
     return this.read(sources, "functions", codeOf);
@@ -44906,7 +44937,7 @@ class Tracer {
       parts.push(wholeText({ names, question, limit: view.limit, inPaths }, places, ranked));
       const unused = ["steps", "follow", "lines"].filter((each) => asked[each]);
       if (unused.length > 0)
-        parts.push(`${unused.join(" and ")} had no effect, because code: "whole" does not use them.`);
+        parts.push(`${unused.map((each) => `\`${each}\``).join(" and ")} had no effect, because \`code: "whole"\` does not use them.`);
     } else
       for (const name of names)
         parts.push(this.aboutOne(name, asked, view, sources, names.length));
@@ -45091,7 +45122,7 @@ function compiled(rule) {
   } catch (error) {
     if (!(error instanceof RE2JSSyntaxException))
       throw error;
-    throw new Refusal(`lines: "${rule}" is no RE2 expression. Write \\ before . ( [ and the like, and use no lookahead or back reference.`);
+    throw new Refusal(`\`lines\`: "${rule}" is no RE2 expression. Write \\ before . ( [ and the like, and use no lookahead or back reference.`);
   }
 }
 function fittingLines(rules, text) {
@@ -45207,7 +45238,12 @@ var openPullRequest = pullRequest.pick({ number: true, title: true, draft: true 
 });
 var checkRuns = object({
   total_count: number2(),
-  check_runs: array(object({ name: string2(), status: string2(), conclusion: string2().nullable() }))
+  check_runs: array(object({
+    id: number2(),
+    name: string2(),
+    status: string2(),
+    conclusion: string2().nullable()
+  }))
 });
 async function gh({ run, place, signal }, args, input) {
   const result = await run(place, "gh", args, { signal, timeoutSeconds: SECONDS, input });
@@ -45318,12 +45354,17 @@ class GitHub {
     return null;
   }
   async checks(commit) {
-    const { total_count, check_runs } = await this.get(checkRuns, `commits/${commit}/check-runs?per_page=100`);
-    const finished = check_runs.filter(({ status }) => status === "completed");
+    const read = (page) => this.get(checkRuns, `commits/${commit}/check-runs?per_page=100&page=${page}`);
+    const first = await read(1);
+    const others = Array.from({ length: Math.ceil(first.total_count / 100) - 1 }, (_, at) => at + 2);
+    const pages = [first, ...await Promise.all(others.map(read))];
+    const total = Math.max(...pages.map(({ total_count }) => total_count));
+    const runs = new Map(pages.flatMap(({ check_runs }) => check_runs).map((run) => [run.id, run]));
+    const finished = [...runs.values()].filter(({ status }) => status === "completed");
     const failed = finished.filter(({ conclusion }) => !["success", "neutral", "skipped"].includes(conclusion ?? ""));
     return {
-      total: total_count,
-      pending: total_count - finished.length,
+      total,
+      pending: total - finished.length,
       failed: failed.map(({ name }) => name)
     };
   }
@@ -45661,6 +45702,9 @@ async function status(checkout, { target: named, ...choice }) {
     const counts = await checkout.distance("HEAD", other);
     return counts && { name: other, ...counts };
   };
+  const compared = await distance(into) ?? (remote && await distance(`${remote}/${into}`));
+  if (named !== undefined && head && !compared)
+    stop("blocked", "NO_TARGET", `There is no branch ${into}${remote ? `, neither here nor on ${remote} as of the last fetch` : ""}.`);
   const upstream = branch && await checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"]);
   return {
     status: "success",
@@ -45668,7 +45712,7 @@ async function status(checkout, { target: named, ...choice }) {
       checkout: checkout.place.directory,
       branch: branch ?? null,
       head: head ?? null,
-      target: await distance(into) ?? (remote && await distance(`${remote}/${into}`)) ?? into,
+      target: compared || into,
       upstream: upstream && await distance(upstream) || null,
       changes: changes.slice(0, 50).map(({ state, path }) => `${state} ${path}`),
       ...changes.length > 50 && { moreChanges: changes.length - 50 },
@@ -46210,22 +46254,25 @@ function searchPattern(text) {
   }
 }
 var SHORTEST_HIT = 5;
-function matchesIn(sources, match, most) {
+function matchesIn(sources, match, most, limit = Infinity) {
   const { pattern, isPlain } = searchPattern(match);
-  const files = sources.flatMap((source) => {
+  const all = sources.flatMap((source) => {
     const lines = splitLines(source.text);
     const hits = lines.flatMap((line, at) => pattern.test(line) ? [at + 1] : []);
     return hits.length > 0 ? [{ source, lines, hits }] : [];
   });
-  const hits = files.reduce((sum, file) => sum + file.hits.length, 0);
+  const total = all.reduce((sum, file) => sum + file.hits.length, 0);
+  const hits = Math.min(total, limit);
+  const files = firstHits(all, hits);
   const only = sources.length === 1 ? sources[0] : undefined;
   const size = only ? `${only.file}: ${plural(linesIn(only.text), "line")}` : plural(sources.length, "file");
   const note = isPlain ? " It is no RE2 expression, so it was searched as plain text." : "";
-  if (hits === 0)
+  if (total === 0)
     return `${size}. No line matches "${match}".${note}`;
-  const where = only ? "" : ` in ${plural(files.length, "file")}`;
-  const verb = hits === 1 ? "matches" : "match";
-  const title = `${size}. ${plural(hits, "line")}${where} ${verb}`;
+  const where = only ? "" : ` in ${plural(all.length, "file")}`;
+  const verb = total === 1 ? "matches" : "match";
+  const some = hits < total ? `, and \`limit\` keeps the first ${hits}` : "";
+  const title = `${size}. ${plural(total, "line")}${where} ${verb}${some}`;
   const numbers = () => numbersOnly(`${title}.${note}`, files, only !== undefined, most);
   if (hits * SHORTEST_HIT > most)
     return numbers();
@@ -46255,6 +46302,14 @@ function matchesIn(sources, match, most) {
     length += more;
   }
   return textOf(shown);
+}
+function firstHits(files, most) {
+  let left = most;
+  return files.flatMap((file) => {
+    const hits = file.hits.slice(0, left);
+    left -= hits.length;
+    return hits.length > 0 ? [{ ...file, hits }] : [];
+  });
 }
 var MOST_IN_LINE = 100;
 function groupsOf(from, pattern) {
@@ -46640,7 +46695,7 @@ class FolderReader {
     const { written, others } = sources;
     if (written.length === 0 && others === 0)
       return about.paths ? `Nothing was searched: no text file of ${about.folder} fits \`paths\`. Only \`*\`, \`**\` and \`?\` stand for other characters there.` : `Nothing was searched: ${about.folder} holds no text file.`;
-    const answer = matchesIn(written, about.match, about.most - 100);
+    const answer = matchesIn(written, about.match, about.most - 100, about.limit);
     return others === 0 ? answer : `${answer}
 ${notSearched(others)}`;
   }
@@ -46733,7 +46788,7 @@ var input2 = strictObject({
   section: text2.optional().describe("Markdown: the heading of the section to read."),
   lines: lines.optional().describe("Markdown and code: the lines to read."),
   depth: int().min(0).max(MAX_INSPECT_DEPTH).optional().describe("Levels of an overview. Defaults to 3."),
-  limit: int().min(1).transform((entries) => Math.min(entries, MAX_INSPECT_PAGE)).optional().describe("Most entries per answer, up to 100. Defaults to 20, and for SQL to 100."),
+  limit: int().min(1).transform((entries) => Math.min(entries, MAX_INSPECT_PAGE)).optional().describe("Most entries per answer, up to 100. Defaults to 20, and for SQL to 100. A search with `match` shows every line unless you give it, and reading code ignores it."),
   maxOutputTokens: int().min(1).transform((tokens) => Math.min(Math.max(tokens, LEAST_TOKENS), MOST_TOKENS)).optional().describe("Size of the answer, from 256 to 10000. Defaults to 1000, to 3000 for a search, to 4000 for code and folders, to 8000 for `names`, to 10000 for what changed in Git, and to 13000 that several files share. Data stops at about 16 KB."),
   cursor: string2().min(1).max(80).optional().describe("From the previous answer, to go on after it. Repeat the other inputs."),
   options: strictObject({
@@ -46761,7 +46816,7 @@ function listIn(text) {
     return text;
   }
 }
-var given = (inputs) => Object.entries(inputs).filter(([, value]) => value !== undefined).map(([name]) => name);
+var given = (inputs) => Object.entries(inputs).filter(([, value]) => value !== undefined).map(([name]) => `\`${name}\``);
 function modeOf({
   mode,
   match,
@@ -46778,29 +46833,34 @@ function checkInputs({ names, around, fields, match, section, lines, options = {
   const { delimiter, header, numericColumns, document } = options;
   return (mode) => {
     if (names || around !== undefined)
-      throw new Refusal("names and around apply only to code. Use paths here.");
+      throw new Refusal(`\`names\` and \`around\` apply only to code. Use ${format === "markdown" ? "`section` or `lines`" : "`paths`"} here.`);
     if ((lines || section !== undefined) && format !== "markdown")
-      throw new Refusal("section applies only to Markdown, and lines to Markdown and code.");
+      throw new Refusal("`section` applies only to Markdown, and `lines` to Markdown and code.");
     if (format !== "csv" && (delimiter !== undefined || header !== undefined || numericColumns))
-      throw new Refusal("Delimiter, header, and numeric columns apply only to CSV.");
+      throw new Refusal("`delimiter`, `header` and `numericColumns` apply only to CSV.");
     if (format !== "yaml" && document !== undefined)
-      throw new Refusal("Document selection applies only to YAML.");
+      throw new Refusal("`document` applies only to YAML.");
     if (fields && mode !== "select" && mode !== "profile")
-      throw new Refusal("Fields apply to select and profile.");
+      throw new Refusal("`fields` applies only to the modes select and profile.");
     if (mode === "find" !== (match !== undefined))
-      throw new Refusal("Find needs a literal match, and match applies only to find.");
+      throw new Refusal("The mode find needs `match`, and `match` applies only to that mode.");
   };
 }
-function checkCodeInputs({ mode, paths, fields, section, cursor, options }, isFolder) {
-  const data = isFolder ? {} : { paths };
+var TAKES = {
+  "A folder": "`match` and `paths`",
+  Code: "`names`, `around`, `lines` and `match`",
+  Text: "`lines` and `match`"
+};
+function checkCodeInputs({ mode, paths, fields, section, cursor, options }, what) {
+  const data = what === "A folder" ? {} : { paths };
   const wrong = given({ ...data, fields, section, cursor, options });
   if (mode && ["select", "profile", "aggregate"].includes(mode))
-    wrong.push(`mode ${mode}`);
+    wrong.push(`\`mode: ${mode}\``);
   if (wrong.length > 0)
-    throw new Refusal(`${wrong.join(", ")} ${wrong.length > 1 ? "apply" : "applies"} only to data and Markdown. ` + (isFolder ? "A folder takes match and paths." : "Code takes names, around, lines and match."));
+    throw new Refusal(`${wrong.join(", ")} ${wrong.length > 1 ? "apply" : "applies"} only to data and Markdown. ` + `${what} takes ${TAKES[what]}.`);
 }
 function withRest({ file, ...own }, request) {
-  const twice = Object.keys(own).filter((name) => request[name]);
+  const twice = given(own).filter((name) => request[name.slice(1, -1)]);
   if (twice.length > 0)
     throw new Refusal(`${file} names its own part already. Leave out ${twice.join(", ")}.`);
   return { ...request, ...own, file };
@@ -46821,6 +46881,23 @@ function checkText(file, bytes) {
   const problem = !isUtf8(bytes) ? "is not UTF-8 text." : bytes.includes(0) ? "is not a text file." : undefined;
   if (problem)
     throw new Refusal(`${file} ${problem} It has ${sizeText(bytes.length)}, ${checksum(bytes)}`);
+}
+var UTF_16 = { fffe: "utf-16le", feff: "utf-16be" };
+function asText(file, bytes) {
+  const encoding = UTF_16[bytes.toString("hex", 0, 2)];
+  const text = encoding && decoded(bytes, encoding);
+  if (text)
+    return text;
+  checkText(file, bytes);
+  return bytes;
+}
+function decoded(bytes, encoding) {
+  try {
+    const text = Buffer.from(new TextDecoder(encoding, { fatal: true }).decode(bytes));
+    return text.includes(0) ? undefined : text;
+  } catch {
+    return;
+  }
 }
 function unreadable(file, error) {
   const { code } = error;
@@ -46893,8 +46970,7 @@ class DiskFile {
   }
   async read(largest) {
     const snapshot = await this.bytes(largest, SEARCHED);
-    checkText(this.file, snapshot.bytes);
-    return snapshot;
+    return { ...snapshot, bytes: asText(this.file, snapshot.bytes) };
   }
   async bytes(largest, hint = "") {
     const { file } = this;
@@ -46970,9 +47046,8 @@ ${file}`;
     const { content, file } = this;
     const size = content.length;
     if (size > largest)
-      throw new Refusal(`${file} has ${sizeText(size)}, which is too much to read here.`);
-    checkText(file, content);
-    return { bytes: content, size, stamp: this.state };
+      throw new Refusal(`${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of such a file. Unpack it to search it with Grep.`);
+    return { bytes: asText(file, content), size, stamp: this.state };
   }
 }
 
@@ -47084,10 +47159,11 @@ async function entriesOf(named, call) {
 }
 async function withShared({ file, ...own }, shared, call) {
   if (Object.keys(own).length === 0)
-    return { ...shared, file };
-  const { names: _n, around: _a, lines: _l, section: _s, match: _m, paths, ...rest } = shared;
+    return { request: { ...shared, file }, unused: [] };
+  const { names, around, lines, section, match, paths, ...rest } = shared;
   const isFiltered = paths !== undefined && await sourceOf(file, call).isFolder();
-  return { ...rest, ...isFiltered ? { paths } : {}, ...own, file };
+  const unused = given({ names, around, lines, section, match, ...isFiltered ? {} : { paths } });
+  return { request: { ...rest, ...isFiltered ? { paths } : {}, ...own, file }, unused };
 }
 
 // src/files/program.ts
@@ -47101,6 +47177,7 @@ var LARGE = {
   megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)),
   seconds: 60
 };
+var overLimits = (file, { seconds, megabytes }) => `Reading ${file} gave no answer. It may have taken more than ${seconds} seconds or ${megabytes.toLocaleString("en-US")} MB of memory, made too large an answer, or the parser failed.`;
 function packagedProgram(name) {
   return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
 }
@@ -47257,7 +47334,7 @@ async function runWorker(node, worker, { bytes, size }, request, signal, mostSec
   return reply ?? {
     diagnostic: {
       code: "parser-unavailable",
-      message: "The file parser exceeded its time or memory, or could not complete. Search the file with Grep instead."
+      message: `${overLimits(request.options.file, limits)} Search the file with Grep instead.`
     }
   };
 }
@@ -47298,7 +47375,7 @@ class TextFiles {
         return `${file} is empty.`;
       const isDocument = made === "markdown";
       const code = made ? undefined : readCode(name, text);
-      return matchesIn([{ file, text, code, isDocument, isRows }], match, most);
+      return matchesIn([{ file, text, code, isDocument, isRows }], match, most, request.limit);
     };
     const budgetCharacters = estimateCharacters(Math.min(maxOutputTokens ?? TOKENS, share));
     const bytes = await source.size();
@@ -47318,11 +47395,11 @@ class TextFiles {
     if (isCode || !format) {
       const isShape = request.mode === "structure";
       if (!isCode && (names || around !== undefined || isShape))
-        throw new Refusal(`${file} has no known format or language, so names, around and structure do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.`);
-      checkCodeInputs(request, false);
+        throw new Refusal(`${file} has no known format or language, so \`names\`, \`around\` and \`mode: structure\` do not apply. Read it with \`lines\`, or search it with \`match\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.`);
+      checkCodeInputs(request, isCode ? "Code" : "Text");
       if (match !== undefined && !isShape) {
         if (names || around !== undefined || lines)
-          throw new Refusal("match searches the whole file. Leave out names, around and lines.");
+          throw new Refusal("`match` searches the whole file. Leave out `names`, `around` and `lines`.");
         return await search();
       }
       const snapshot = await source.read(LARGEST_CODE);
@@ -47339,16 +47416,16 @@ Read all the functions you need in one call with \`names\`, such as ["save", "Or
       }
       const shown = openText(file, text, most, lines);
       return isWhole ? `${shown}
-Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give options.format.` : shown;
+Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown, give \`options.format\`.` : shown;
     }
     if (format === "markdown" && match !== undefined) {
       const { mode: asked = "auto", section, paths, cursor } = query;
       if (asked !== "auto" && asked !== "find")
-        throw new Refusal(`match searches a document by its lines. Leave out mode ${asked}.`);
+        throw new Refusal(`\`match\` searches a document by its lines. Leave out \`mode: ${asked}\`.`);
       checkInputs(request, format)("find");
       const wrong = given({ lines, section, paths, cursor });
       if (wrong.length > 0)
-        throw new Refusal(`match searches the whole file. Leave out ${wrong.join(", ")}.`);
+        throw new Refusal(`\`match\` searches the whole file. Leave out ${wrong.join(", ")}.`);
       return await search();
     }
     const mode = modeOf(request);
@@ -47397,8 +47474,9 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
       ...made ? withoutLines(result) : result,
       ...nextOffset === undefined ? {} : { cursor: pageToken(this.secret, scope, nextOffset) }
     };
+    const lessBy = format === "markdown" ? "`section`, `lines` or `limit`" : "`paths` or `limit`";
     if (!inspectResponseBudget(limits).accepts(output))
-      throw new Refusal("The answer exceeds the requested size. Narrow the paths.");
+      throw new Refusal(`The answer is larger than \`maxOutputTokens\` allows. Raise it, or ask for less with ${lessBy}.`);
     return output;
   }
 }
@@ -47431,14 +47509,14 @@ function overviewOf(file, { facts, format, text }, most) {
   if (format === "markdown")
     return aboutDocument(file, facts, text, Math.min(most, OPENED), most);
   const lines = [`${file}: ${facts[0]}`, ...facts.slice(1)];
-  return fitted(lines, most, "lines", "Raise maxOutputTokens, or read a part with `paths`.");
+  return fitted(lines, most, "lines", "Raise `maxOutputTokens`, or read a part with `paths`.");
 }
 function rowPaths(sheets, { mode = "auto", paths }, part) {
   const joined = paths?.find((path) => /&&|\|\|/.test(path));
   if (joined !== undefined) {
     const sheet = sheets.find((name) => name === part || joined.includes(name)) ?? sheets[0];
     const example = `select * from "${sheet}" where "First" = 'a' and "Second" > 5`;
-    throw new Refusal(`A path compares only one column. Ask with SQL in its place, without mode and fields: ${JSON.stringify({ paths: [example] })}`);
+    throw new Refusal(`A path compares only one column. Ask with SQL in its place, without \`mode\` and \`fields\`: ${JSON.stringify({ paths: [example] })}`);
   }
   const asked = paths ?? (part === undefined ? undefined : [part]);
   if (!["select", "profile", "aggregate"].includes(mode))
@@ -47499,7 +47577,7 @@ class BinaryFiles {
       const reply = await runProgram(node, worker, request, bytes, limits, signal);
       signal.throwIfAborted();
       if (!reply)
-        throw new Refusal(`Reading ${file} took too much time or memory, so there is no answer.`);
+        throw new Refusal(`${overLimits(file, limits)} A script of your own may take more.`);
       if (await source.stamp() !== state)
         throw changedMeanwhile(file);
       if ("problem" in reply)
@@ -47529,14 +47607,14 @@ class BinaryFiles {
       const { file: _, part, paths, limit, maxOutputTokens, options, mode, ...others } = request;
       const wrong = given(others);
       if (mode && !["auto", "get", "select"].includes(mode))
-        wrong.push(`mode ${mode}`);
+        wrong.push(`\`mode: ${mode}\``);
       if (wrong.length > 0)
         throw new Refusal(`${wrong.join(", ")} cannot be used here. ` + (kind === "sqlite" || part || paths?.some(isStatement) ? "Ask with a `select` statement in `paths`." : "Name a file inside after a colon."));
       return `${file}: ${reply.answer}`;
     }
     if ("texts" in reply) {
       const texts = textsOf(file, reply.texts);
-      const found = texts.length === 0 ? `${file} holds no text to search${request.paths ? " in these paths" : ""}.` : matchesIn(texts, request.match, most - 200);
+      const found = texts.length === 0 ? `${file} holds no text to search${request.paths ? " in these paths" : ""}.` : matchesIn(texts, request.match, most - 200, request.limit);
       return reply.others === 0 ? found : `${found}
 ${notUnpacked(reply.others)}`;
     }
@@ -47591,10 +47669,10 @@ class Explorer {
     if (await source.isFolder()) {
       if (names || around !== undefined || lines)
         throw new Refusal(`${file} is a folder. Name a file to read a part of it, or use code_trace to find where something is declared.`);
-      checkCodeInputs(request, true);
+      checkCodeInputs(request, "A folder");
       const place = placeOf2(file, call.home);
       const about = { folder: file, match, paths, most: roomFor(request, share) };
-      return match !== undefined && isSearch(request) ? this.folders.search(place, { ...about, match }, signal) : this.folders.read(place, about, signal);
+      return match !== undefined && isSearch(request) ? this.folders.search(place, { ...about, match, limit: request.limit }, signal) : this.folders.read(place, about, signal);
     }
     const size = await source.size();
     const kind = request.options?.format ? undefined : await kindOf(source);
@@ -47698,13 +47776,13 @@ class GitReader {
       if (this.signal.aborted)
         throw error;
       if (error instanceof TooMuchOutput)
-        throw new Refusal(`Git had too much to show. Name a folder or a file, as in "HEAD~1..HEAD:src/".`);
+        throw new Refusal(`Git had too much to show. Name a folder or a file, as in \`HEAD~1..HEAD:src/\`.`);
       throw new Refusal(`Git could not be started: ${excerpt({ stdout: "", stderr: `${error}` })}`);
     });
     if (result.code === 127)
       throw new Refusal(`Git was not found. ${result.searched ?? ""}`.trim());
     if (result.timedOut)
-      throw new Refusal(`Git did not answer ${inItsTime(result)}.`);
+      throw new Refusal(`Git did not finish ${inItsTime(result)}.`);
     return result;
   }
   async onDisk(file) {
@@ -47755,8 +47833,11 @@ class GitReader {
   }
   async uncommitted() {
     const [head] = await this.commits(["HEAD"]);
-    if (!head)
-      throw new Refusal("There is no commit yet, so nothing can be compared with it.");
+    if (!head) {
+      const empty = (await this.git(["hash-object", "-t", "tree", "--stdin"], { input: "" })).trim();
+      const about = "what is not committed. There is no commit yet, so everything is new";
+      return { name: "changes", from: empty, about, commits: [] };
+    }
     const about = `what is not committed, compared with HEAD (${short(head.id)})`;
     return { name: "changes", from: head.id, about, commits: [] };
   }
@@ -48563,7 +48644,7 @@ function fitted2(files, room) {
 // src/files/several-files.ts
 async function exploreAll(explorer, entries, { maxOutputTokens = SEVERAL_TOKENS, ...shared }, call) {
   if (shared.cursor !== undefined)
-    throw new Refusal("A cursor belongs to one file. Name only that one, and repeat its inputs.");
+    throw new Refusal("A `cursor` belongs to one file. Name only that one, and repeat its inputs.");
   const headOf = ({ file }) => `=== ${file}
 `;
   const refused = new Set;
@@ -48575,7 +48656,8 @@ async function exploreAll(explorer, entries, { maxOutputTokens = SEVERAL_TOKENS,
     const text = typeof answer === "string" ? answer : JSON.stringify(answer);
     return headOf(request) + text.trimEnd();
   };
-  const requests = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
+  const each = await Promise.all(entries.map((entry) => withShared(entry, shared, call)));
+  const requests = each.map(({ request }) => request);
   const answers = [];
   for (const request of requests)
     answers.push(await read(request, isSearch(request) ? MATCH_TOKENS.several : undefined));
@@ -48593,6 +48675,10 @@ async function exploreAll(explorer, entries, { maxOutputTokens = SEVERAL_TOKENS,
     throw new Refusal(answers.join(`
 
 `));
+  const left = new Set(each.flatMap(({ unused }) => unused));
+  const own = new Set(each.flatMap(({ request, unused }) => unused.length ? [request.file] : []));
+  if (left.size > 0)
+    answers.push(`${[...left].join(" and ")} had no effect on ${[...own].join(", ")}, because ${own.size > 1 ? "each of them" : "it"} names its own part.`);
   return answers.join(`
 
 `);
@@ -48744,7 +48830,7 @@ ${reasonOf(error)}`);
         const entries = found.flatMap((each) => Array.isArray(each) ? each : []);
         const comparisons = found.flatMap((each) => Array.isArray(each) ? [] : [each]);
         if (entries.length > MOST_PARTS2)
-          throw new Refusal(`One call reads up to ${MOST_PARTS2} parts, and these are ${entries.length}.`);
+          throw new Refusal(`One call reads up to ${MOST_PARTS2} parts, and these are ${entries.length}. Split them over several calls.`);
         const known = async () => {
           if (comparisons.length > 0)
             return withChanges(explorer, comparisons, entries, { ...request, question, checkout }, call);
@@ -49607,7 +49693,7 @@ async function justSource(run, root, folder, signal, justfile) {
   ]);
   const firstError = result.stderr.split(`
 `).find((line) => line.trim()) ?? "";
-  const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not answer within 20 seconds." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
+  const problem = result.code === 127 ? `\`just\` was not found. ${result.searched ?? ""}`.trim() : result.timedOut ? "`just --list` did not finish within 20 seconds." : result.code !== 0 ? `\`just --list\` failed: ${excerpt({ stdout: "", stderr: firstError }).slice(0, 200)}` : undefined;
   const source = problem === undefined ? {
     title,
     runWith: `just <recipe>${inFolder(folder)}`,
@@ -52204,7 +52290,8 @@ async function repositoryState({
   folders,
   here = "this session",
   now = new Date,
-  onUnexpectedError = () => {}
+  onUnexpectedError = () => {},
+  onNothing = () => {}
 }) {
   const reasonFor = (error) => {
     const expected = expectedFailure(error);
@@ -52213,7 +52300,7 @@ async function repositoryState({
     return expected?.message;
   };
   const checkout = await Checkout.open(run, place, signal).catch((error) => {
-    reasonFor(error);
+    onNothing(reasonFor(error) ?? "The log of the pantry has the reason.");
     return;
   });
   if (!checkout)
@@ -52226,8 +52313,11 @@ async function repositoryState({
     named("The busy sessions", agentLines(checkout, now, session, folders))
   ]);
   const lines = parts.flat();
-  if (!lines.length)
+  if (!lines.length) {
+    const hasCommit = await checkout.commit("HEAD").catch(() => true);
+    onNothing(hasCommit ? "There is nothing to compare yet." : "There is no commit yet.");
     return;
+  }
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   return [
     `State of this repository at ${time}. Others may be working in it too, so ask again before you rely on it: repo_env_overview with \`parts: ["state"]\`.`,
@@ -52270,7 +52360,7 @@ async function distances(checkout, reasonFor) {
   if (known.length && outdated === "elsewhere")
     known.push(`${remote} is not on GitHub, so it was not asked, and this is as of the last fetch. Run \`git fetch\` before you rely on it.`);
   if (known.length && !outdated)
-    known.push(`${remote} could not be asked, so this is as of the last fetch.`);
+    known.push(`${remote} could not be asked, so this is as of the last fetch. Run \`git fetch\` before you rely on it.`);
   if (known.length && Array.isArray(outdated) && outdated.length)
     known.push(`The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(" and ")} could not be fetched. Run \`git fetch\` before you rely on this checkout.`);
   return known;
@@ -52298,7 +52388,10 @@ async function refresh(checkout, remote, branches) {
   const behind = await outdated();
   if (!behind.length)
     return [];
-  const quietly = ["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"];
+  const quietly = [
+    ...["--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance"],
+    "--no-recurse-submodules"
+  ];
   const wanted = behind.map((branch) => `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
   await checkout.git([...login, "fetch", ...quietly, "--", remote, ...wanted], {
     timeoutSeconds: 5
@@ -52423,7 +52516,7 @@ var input5 = strictObject({
 function createOverviewTool(run, environment = process.env, onUnexpectedError = () => {}) {
   return {
     name: "repo_env_overview",
-    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file, and `state` only fetches the branches that it compares. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
+    description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file of the checkout. `state` fetches the branches that it compares, " + "which updates only their remote-tracking branches. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
     inputSchema: { ...toJSONSchema(input5, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
@@ -52436,11 +52529,13 @@ function createOverviewTool(run, environment = process.env, onUnexpectedError = 
       const switched = skippedParts(environment[SKIP_VARIABLE]);
       const skip = named ? new Set(parts.filter((part) => !named.includes(part))) : switched.skip;
       const here = place.directory === home.directory ? "this session" : "this checkout";
+      let noState = "The log of the pantry has the reason.";
       const [overview, state] = await Promise.all([
         readOverview({ run, place, signal, skip }),
         named?.includes("state") ? repositoryState({
           ...{ run, place, signal, here },
-          onUnexpectedError: (error) => onUnexpectedError(error, "repo_env_overview")
+          onUnexpectedError: (error) => onUnexpectedError(error, "repo_env_overview"),
+          onNothing: (reason) => noState = reason
         }).catch((error) => {
           if (!signal.aborted)
             onUnexpectedError(error, "repo_env_overview");
@@ -52455,7 +52550,7 @@ function createOverviewTool(run, environment = process.env, onUnexpectedError = 
       return [
         text,
         ...[...new Set(named ?? ["routines"])].filter((part) => !skip.has(part)).flatMap((part) => nothing(part, overview, place.directory, filter) ?? []),
-        ...named?.includes("state") ? [state ?? `The state of ${place.directory} could not be read. ${noState}`] : [],
+        ...named?.includes("state") ? [state ?? `The state of ${place.directory} has nothing to show. ${noState}`] : [],
         ...shortened ? ["This answer is shortened. Fewer `parts` or a narrower `filter` show more of it."] : [],
         ...off.length ? [
           `Switched off with ${SKIP_VARIABLE}: ${off.join(", ")}. Name a part in \`parts\` to see it.`
@@ -52467,7 +52562,6 @@ function createOverviewTool(run, environment = process.env, onUnexpectedError = 
     }
   };
 }
-var noState = "It is outside a Git checkout, or Git has nothing to compare there yet.";
 function nothing(part, { programs, variables, routines, docs }, directory, filter) {
   const wanted = filter?.trim().toLowerCase() || undefined;
   const where = `${directory} or at the root of its repository`;
@@ -52601,11 +52695,16 @@ async function create(checkout, { branch, base, via: via2 }, start = (on, remote
     return left.length ? { status: "partial", code: "NOT_CREATED", message: `${reason}
 Left: ${left.join(", ")}.` } : { status: "failure", code: "NOT_CREATED", message: reason };
   }
-  await checkout.git(["config", `branch.${branch}.agentWorktreeBase`, commit]);
+  const setting = `branch.${branch}.agentWorktreeBase`;
+  const noted = await checkout.git(["config", setting, commit]);
   const data = {
     ...{ checkout: directory, ...windowsPath({ ...place, directory }) },
     ...{ branch, base: from.name, commit }
   };
+  if (!problem && noted.code !== 0) {
+    const message = `The worktree is complete, but Git could not note its base in \`${setting}\`. ${excerpt(noted)}`;
+    return { status: "partial", code: "BASE_NOT_NOTED", message: message.trim(), data };
+  }
   if (!problem)
     return { status: "success", data };
   const message = `The worktree exists, but files may be missing or a post-checkout hook may have failed. Check it before you use it.
@@ -52663,7 +52762,7 @@ async function remove(run, place, session, { target, discard }, signal) {
     ...{ signal, timeoutSeconds: 30 }
   });
   if (below.timedOut)
-    stop("failure", "GIT_NO_ANSWER", `Git did not answer ${inItsTime(below)} in ${directory}.`);
+    stop("failure", "GIT_NO_ANSWER", `Git did not finish ${inItsTime(below)} in ${directory}.`);
   if (below.code !== 0 || below.stdout.trim())
     stop("blocked", "NOT_A_WORKTREE", `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
@@ -52814,7 +52913,7 @@ async function requireMerged(checkout, named) {
       const expected = expectedFailure(error);
       if (!expected)
         throw error;
-      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${expected.message ?? expected.code}
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${(expected.message ?? expected.code ?? "").replace(/\.?$/, ".")}
 Repeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
@@ -61664,7 +61763,7 @@ function createWebReader({
       if (mode === "rendered" && !browser)
         return urls.map((url) => ({
           ...{ url, title: "", content: "" },
-          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off.`
+          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off. Leave out \`mode\` to read the page without one.`
         }));
       return (await readAll(urls, mode, workspace, signal)).map(explained);
     },
@@ -61685,7 +61784,7 @@ function problemOf2({ url, status, error }, browser = "The browser") {
     return `${url} is a private address, which web_fetch does not read. PANTRY_WEB_ALLOW_RANGES can allow it, for example with 127.0.0.0/8.`;
   const type = /^PDF extraction is disabled/.test(first) ? "application/pdf" : /^Image fetching is disabled/.test(first) ? "an image" : /^Unsupported content type: (.+)$/.exec(first)?.[1];
   if (type)
-    return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text.`;
+    return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text. Once the file is on the disk, file_inspect opens it.`;
   const refused = lines.find((line) => BROWSER_FAILED.test(line))?.replace(BROWSER_FAILED, "");
   if (refused !== undefined && BROWSER_FAILED.test(first))
     return `${url} could not be read. ${browser}: ${refused}`;
@@ -61694,7 +61793,13 @@ function problemOf2({ url, status, error }, browser = "The browser") {
     return `${url} answered HTTP ${status}. The site refuses automated reads: take another source from the search.${after}`;
   if (status && status >= 400)
     return `${url} answered HTTP ${status}.${after}`;
-  return `${url} could not be read: ${first}${/[.!?]$/.test(first) ? "" : "."}${after}`;
+  return `${url} could not be read: ${plainly(first).replace(/(?<![.!?])$/, ".")}${after}`;
+}
+function plainly(error) {
+  const host = /^Failed to resolve (\S+): .*\bENOTFOUND\b/.exec(error)?.[1];
+  if (host)
+    return `there is no server named ${host}. Check the address`;
+  return error === "fetch failed" ? "the connection to the server failed" : error;
 }
 
 // src/web/searxng.ts
@@ -62368,7 +62473,7 @@ function createPublicCodeTools(run, store, environment = process.env) {
           throw new Refusal(`${failure2("The search on grep.app failed", error)}${again}`);
         }
         if (text === "No results found.")
-          return `No public code on grep.app holds ${input.query}`;
+          return `No public code on grep.app holds \`${input.query}\`.`;
         return pageOf2(store.add("search", input.query, text), 0);
       }
     },
@@ -62582,7 +62687,7 @@ ${text}`;
           return !parsed || !/^https?:$/.test(parsed.protocol);
         });
         if (wrong !== undefined)
-          throw new Refusal(`web_fetch reads http and https addresses. ${wrong} is not one.`);
+          throw new Refusal(`web_fetch reads http and https addresses, and ${wrong} is none. Open a local file with file_inspect.`);
         const wanted = [...new Set(urls.map((each) => each.trim()))];
         let pages;
         try {
@@ -62619,7 +62724,7 @@ ${text}`;
         const { id, queryIndex, offset, limit, find, findMode } = contentInput.parse(raw);
         let item = store.get(id);
         if (!item)
-          throw new Refusal(`There is no stored answer ${id}. The pantry keeps the last ${KEPT4} until its server stops.`);
+          throw new Refusal(`There is no stored answer ${id}. The pantry keeps the last ${KEPT4} until its server stops. Call web_search or web_fetch again to get a new one.`);
         if (queryIndex !== undefined) {
           const text = item.parts?.[queryIndex];
           if (text === undefined)
@@ -62992,7 +63097,7 @@ import path24 from "node:path";
 var MOST_FILES3 = 6;
 var LONGEST_PATTERN = 80;
 var READS = /^(?:cat|head|sed\s+-n|wc)\s/;
-var DATA = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
+var DATA2 = /\.(?:jsonl?|ndjson|ya?ml|toml|xml|csv|lock)$/i;
 function readHint(input, { marks = tmpdir4(), workspace } = {}) {
   const sent = event.parse(JSON.parse(input));
   const { tool_name, tool_input } = sent;
@@ -63040,7 +63145,7 @@ function filesOf2(commands, cwd) {
       if (text === pattern || text.startsWith("-") || isQuoted && !/[./]/.test(text))
         continue;
       const file = text.startsWith("/") ? text : path24.posix.join(folder, text);
-      const isLinesOfData = part.startsWith(":") && DATA.test(file);
+      const isLinesOfData = part.startsWith(":") && DATA2.test(file);
       if (isFile2(hostPath(locate(path24.resolve(cwd, file)))))
         found.push({ file, part: isLinesOfData ? "" : part });
     }
@@ -63716,7 +63821,7 @@ async function answerWorktreeHook(event) {
 async function within4(seconds, work) {
   let timer;
   const late = new Promise((_resolve, reject) => {
-    const fail = () => reject(new Error(`It took longer than ${seconds} seconds.`));
+    const fail = () => reject(new Error(`It did not finish within ${seconds} seconds.`));
     timer = setTimeout(fail, seconds * 1000).unref();
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));

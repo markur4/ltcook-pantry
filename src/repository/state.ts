@@ -33,6 +33,7 @@ export async function repositoryState({
   here = 'this session',
   now = new Date(),
   onUnexpectedError = () => {},
+  onNothing = () => {},
 }: {
   run: Run;
   place: Place;
@@ -46,6 +47,8 @@ export async function repositoryState({
   now?: Date;
   /** Receives what the state does not show, because it can contain credentials. */
   onUnexpectedError?: (error: unknown) => void;
+  /** Receives why there is no text, for a reader who asked for it. */
+  onNothing?: (reason: string) => void;
 }): Promise<string | undefined> {
   /** The message of an expected failure. Any other error goes to the log. */
   const reasonFor = (error: unknown) => {
@@ -54,7 +57,7 @@ export async function repositoryState({
     return expected?.message;
   };
   const checkout = await Checkout.open(run, place, signal).catch((error: unknown) => {
-    reasonFor(error);
+    onNothing(reasonFor(error) ?? 'The log of the pantry has the reason.');
     return undefined;
   });
   if (!checkout) return undefined;
@@ -68,7 +71,12 @@ export async function repositoryState({
     named('The busy sessions', agentLines(checkout, now, session, folders)),
   ]);
   const lines = parts.flat();
-  if (!lines.length) return undefined; // < A header alone would tell the session nothing.
+  // > A header alone would tell the session nothing.
+  if (!lines.length) {
+    const hasCommit = await checkout.commit('HEAD').catch(() => true);
+    onNothing(hasCommit ? 'There is nothing to compare yet.' : 'There is no commit yet.');
+    return undefined;
+  }
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   return [
     `State of this repository at ${time}. Others may be working in it too, so ask again before you rely on it: repo_env_overview with \`parts: ["state"]\`.`,
@@ -130,7 +138,9 @@ async function distances(
       `${remote} is not on GitHub, so it was not asked, and this is as of the last fetch. Run \`git fetch\` before you rely on it.`,
     );
   if (known.length && !outdated)
-    known.push(`${remote} could not be asked, so this is as of the last fetch.`);
+    known.push(
+      `${remote} could not be asked, so this is as of the last fetch. Run \`git fetch\` before you rely on it.`,
+    );
   if (known.length && Array.isArray(outdated) && outdated.length)
     known.push(
       `The newest commits of ${outdated.map((name) => `${remote}/${name}`).join(' and ')} could not be fetched. Run \`git fetch\` before you rely on this checkout.`,
@@ -175,7 +185,10 @@ async function refresh(
   if (!behind.length) return [];
   // > Only these branches, because a fetch of everything can take too long in a large repository.
   // > Another agent may be between its own `git fetch` and `git merge FETCH_HEAD`.
-  const quietly = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance'];
+  const quietly = [
+    ...['--quiet', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance'],
+    '--no-recurse-submodules', // < Git would also fetch every branch of a changed submodule.
+  ];
   const wanted = behind.map((branch) => `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
   await checkout.git([...login, 'fetch', ...quietly, '--', remote, ...wanted], {
     timeoutSeconds: 5,

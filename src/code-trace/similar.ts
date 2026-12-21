@@ -130,9 +130,9 @@ export class SimilarPlaces {
     };
   }
 
-  /** The places that share most words with a text, without any program. */
+  /** The places that share rare words with a name, without any program. */
   byWords(sources: readonly Source[], text: string, most: number): Piece[] {
-    return onePerFile(this.read(sources, 'blocks').words.rank(text)).slice(0, most);
+    return onePerFile(this.read(sources, 'blocks').words.alike(text)).slice(0, most);
   }
 
   /** Every function and section, to be ranked by words alone. */

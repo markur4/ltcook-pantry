@@ -402,6 +402,6 @@ test('a part that has nothing to show says so when it is asked for', async () =>
     'No document or heading matches "saffron". 2 more documents were not looked at.',
   );
   expect(await ask(filled, { parts: ['state'] })).toEqual([
-    expect.stringContaining(`The state of ${filled.at()} could not be read. `),
+    expect.stringContaining(`The state of ${filled.at()} has nothing to show. Git was not found`),
   ]);
 });

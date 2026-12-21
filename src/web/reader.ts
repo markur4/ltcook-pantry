@@ -197,7 +197,7 @@ export function createWebReader({
       if (mode === 'rendered' && !browser)
         return urls.map((url) => ({
           ...{ url, title: '', content: '' },
-          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off.`,
+          problem: `${url} was not read: ${CRAWL4AI_VARIABLE} turns the browser off. Leave out \`mode\` to read the page without one.`,
         }));
       return (await readAll(urls, mode, workspace, signal)).map(explained);
     },
@@ -223,7 +223,8 @@ function problemOf({ url, status, error }: WebPage, browser = 'The browser'): st
     : /^Image fetching is disabled/.test(first)
       ? 'an image'
       : /^Unsupported content type: (.+)$/.exec(first)?.[1];
-  if (type) return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text.`;
+  if (type)
+    return `${url} is ${type}, which web_fetch cannot read. It reads HTML and text. Once the file is on the disk, file_inspect opens it.`;
   const refused = lines.find((line) => BROWSER_FAILED.test(line))?.replace(BROWSER_FAILED, '');
   // > In the mode `rendered`, only the browser was asked.
   if (refused !== undefined && BROWSER_FAILED.test(first))
@@ -232,5 +233,12 @@ function problemOf({ url, status, error }: WebPage, browser = 'The browser'): st
   if (status && [401, 403, 429].includes(status))
     return `${url} answered HTTP ${status}. The site refuses automated reads: take another source from the search.${after}`;
   if (status && status >= 400) return `${url} answered HTTP ${status}.${after}`;
-  return `${url} could not be read: ${first}${/[.!?]$/.test(first) ? '' : '.'}${after}`;
+  return `${url} could not be read: ${plainly(first).replace(/(?<![.!?])$/, '.')}${after}`;
+}
+
+/** What the package says in the words of its libraries, in words that tell what happened. */
+function plainly(error: string): string {
+  const host = /^Failed to resolve (\S+): .*\bENOTFOUND\b/.exec(error)?.[1];
+  if (host) return `there is no server named ${host}. Check the address`;
+  return error === 'fetch failed' ? 'the connection to the server failed' : error;
 }

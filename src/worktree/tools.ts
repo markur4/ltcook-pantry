@@ -182,11 +182,16 @@ export async function create(
       : { status: 'failure', code: 'NOT_CREATED', message: reason };
   }
   // > The author's own worktree script writes and needs the same note.
-  await checkout.git(['config', `branch.${branch}.agentWorktreeBase`, commit]);
+  const setting = `branch.${branch}.agentWorktreeBase`;
+  const noted = await checkout.git(['config', setting, commit]);
   const data = {
     ...{ checkout: directory, ...windowsPath({ ...place, directory }) },
     ...{ branch, base: from.name, commit },
   };
+  if (!problem && noted.code !== 0) {
+    const message = `The worktree is complete, but Git could not note its base in \`${setting}\`. ${excerpt(noted)}`;
+    return { status: 'partial', code: 'BASE_NOT_NOTED', message: message.trim(), data };
+  }
   if (!problem) return { status: 'success', data };
   const message = `The worktree exists, but files may be missing or a post-checkout hook may have failed. Check it before you use it.\n${problem}`;
   return { status: 'partial', code: 'CREATED_WITH_PROBLEM', message, data };
@@ -277,7 +282,7 @@ export async function remove(
     ...{ signal, timeoutSeconds: 30 },
   });
   if (below.timedOut)
-    stop('failure', 'GIT_NO_ANSWER', `Git did not answer ${inItsTime(below)} in ${directory}.`);
+    stop('failure', 'GIT_NO_ANSWER', `Git did not finish ${inItsTime(below)} in ${directory}.`);
   if (below.code !== 0 || below.stdout.trim())
     stop('blocked', 'NOT_A_WORKTREE', `${place.directory} is a folder inside ${directory}.`);
   const worktrees = await checkout.worktrees();
@@ -472,7 +477,7 @@ async function requireMerged(checkout: Checkout, named: string | undefined) {
       checkout.signal.throwIfAborted();
       const expected = expectedFailure(error);
       if (!expected) throw error; // < The log gets it, and nothing was removed yet.
-      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${expected.message ?? expected.code}\nRepeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
+      advice = `It may be merged by a squash or a rebase, but GitHub could not be asked: ${(expected.message ?? expected.code ?? '').replace(/\.?$/, '.')}\nRepeat the call once GitHub answers. If it was merged without a squash, a fetch is enough.`;
     }
   }
   return stop(

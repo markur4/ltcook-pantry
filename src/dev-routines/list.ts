@@ -186,7 +186,7 @@ async function justSource(
     result.code === 127
       ? `\`just\` was not found. ${result.searched ?? ''}`.trim()
       : result.timedOut
-        ? '`just --list` did not answer within 20 seconds.'
+        ? '`just --list` did not finish within 20 seconds.'
         : result.code !== 0
           ? `\`just --list\` failed: ${excerpt({ stdout: '', stderr: firstError }).slice(0, 200)}`
           : undefined;

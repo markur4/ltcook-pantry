@@ -1,6 +1,7 @@
 /** Finds every place of a name, and tells which of them belong to which declaration. */
 import { posix } from 'node:path';
 import { blockAt, languageOf, lineCounter, type Block, type Code } from '../code/code.js';
+import { linesIn } from '../code/outline.js';
 import {
   holdsSecrets,
   isExample,
@@ -105,8 +106,14 @@ export class Places {
     return source && !holdsSecrets(file) ? this.reader.read(this.checkout, source) : undefined;
   }
 
+  /** The text of a file. Empty for one that may hold secrets, so that no answer can show it. */
   textOf(file: string): string {
-    return this.byFile.get(file)?.text ?? '';
+    return holdsSecrets(file) ? '' : (this.byFile.get(file)?.text ?? '');
+  }
+
+  /** How many lines a file has, also one whose text is not shown. */
+  linesOf(file: string): number {
+    return linesIn(this.byFile.get(file)?.text ?? '');
   }
 
   isTest(file: string): boolean {

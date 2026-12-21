@@ -93,7 +93,7 @@ export function createFileInspectTool({
         const comparisons = found.flatMap((each) => (Array.isArray(each) ? [] : [each]));
         if (entries.length > MOST_PARTS)
           throw new Refusal(
-            `One call reads up to ${MOST_PARTS} parts, and these are ${entries.length}.`,
+            `One call reads up to ${MOST_PARTS} parts, and these are ${entries.length}. Split them over several calls.`,
           );
         const known = async () => {
           if (comparisons.length > 0)

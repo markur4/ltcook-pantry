@@ -114,7 +114,9 @@ export const input = z.strictObject({
     .min(1)
     .transform((entries) => Math.min(entries, MAX_INSPECT_PAGE))
     .optional()
-    .describe('Most entries per answer, up to 100. Defaults to 20, and for SQL to 100.'),
+    .describe(
+      'Most entries per answer, up to 100. Defaults to 20, and for SQL to 100. A search with `match` shows every line unless you give it, and reading code ignores it.',
+    ),
   maxOutputTokens: z
     .int()
     .min(1)
@@ -187,11 +189,11 @@ function listIn(text: string): unknown {
   }
 }
 
-/** The names of the inputs that a call has given. */
+/** The names of the inputs that a call has given, as a message shows them. */
 export const given = (inputs: Record<string, unknown>): string[] =>
   Object.entries(inputs)
     .filter(([, value]) => value !== undefined)
-    .map(([name]) => name);
+    .map(([name]) => `\`${name}\``);
 
 /** The mode that the other inputs ask for. */
 export function modeOf({
@@ -212,19 +214,27 @@ export function checkInputs(
   const { delimiter, header, numericColumns, document } = options;
   return (mode: InspectOptions['mode']) => {
     if (names || around !== undefined)
-      throw new Refusal('names and around apply only to code. Use paths here.');
+      throw new Refusal(
+        `\`names\` and \`around\` apply only to code. Use ${format === 'markdown' ? '`section` or `lines`' : '`paths`'} here.`,
+      );
     if ((lines || section !== undefined) && format !== 'markdown')
-      throw new Refusal('section applies only to Markdown, and lines to Markdown and code.');
+      throw new Refusal('`section` applies only to Markdown, and `lines` to Markdown and code.');
     if (format !== 'csv' && (delimiter !== undefined || header !== undefined || numericColumns))
-      throw new Refusal('Delimiter, header, and numeric columns apply only to CSV.');
+      throw new Refusal('`delimiter`, `header` and `numericColumns` apply only to CSV.');
     if (format !== 'yaml' && document !== undefined)
-      throw new Refusal('Document selection applies only to YAML.');
+      throw new Refusal('`document` applies only to YAML.');
     if (fields && mode !== 'select' && mode !== 'profile')
-      throw new Refusal('Fields apply to select and profile.');
+      throw new Refusal('`fields` applies only to the modes select and profile.');
     if ((mode === 'find') !== (match !== undefined))
-      throw new Refusal('Find needs a literal match, and match applies only to find.');
+      throw new Refusal('The mode find needs `match`, and `match` applies only to that mode.');
   };
 }
+
+const TAKES = {
+  'A folder': '`match` and `paths`',
+  Code: '`names`, `around`, `lines` and `match`',
+  Text: '`lines` and `match`',
+};
 
 /**
  * What is made for data says nothing about code, so the answer names what to use. `limit` and
@@ -232,23 +242,21 @@ export function checkInputs(
  */
 export function checkCodeInputs(
   { mode, paths, fields, section, cursor, options }: Input,
-  isFolder: boolean,
+  what: 'A folder' | 'Code' | 'Text',
 ) {
-  const data = isFolder ? {} : { paths };
+  const data = what === 'A folder' ? {} : { paths };
   const wrong = given({ ...data, fields, section, cursor, options });
-  if (mode && ['select', 'profile', 'aggregate'].includes(mode)) wrong.push(`mode ${mode}`);
+  if (mode && ['select', 'profile', 'aggregate'].includes(mode)) wrong.push(`\`mode: ${mode}\``);
   if (wrong.length > 0)
     throw new Refusal(
       `${wrong.join(', ')} ${wrong.length > 1 ? 'apply' : 'applies'} only to data and Markdown. ` +
-        (isFolder
-          ? 'A folder takes match and paths.'
-          : 'Code takes names, around, lines and match.'),
+        `${what} takes ${TAKES[what]}.`,
     );
 }
 
 /** One file takes its own part and the other inputs together, so none is ignored without a word. */
 export function withRest({ file, ...own }: Entry, request: Omit<Input, 'file'>): Input {
-  const twice = Object.keys(own).filter((name) => request[name as keyof typeof request]);
+  const twice = given(own).filter((name) => request[name.slice(1, -1) as keyof typeof request]);
   if (twice.length > 0)
     throw new Refusal(`${file} names its own part already. Leave out ${twice.join(', ')}.`);
   return { ...request, ...own, file };

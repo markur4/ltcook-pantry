@@ -4,15 +4,15 @@
 
 ## `image_montage` with its page, on the same case, 2026-12-21
 
-**Version 0.48.0 scored 4 of 5, as did the runs without the pantry. Version 0.47.0 had scored 5 of 5. The run that lost
+**Version 0.49.0 scored 4 of 5, as did the runs without the pantry. Version 0.47.0 had scored 5 of 5. The run that lost
 the point never called `image_montage`. The four runs that called it all read the label, for 0.95 ct on average, 3 %
 more than 0.47.0. All of them passed `page: false`, so the case does not show how agents use the page.**
 
 | Arm | Runs | Score | Called `image_montage` | Turns | Seconds | Cost per run |
 | --- | --- | --- | --- | --- | --- | --- |
 | Without the pantry | 5 | 4 of 5 | – | 14.2 | 24.0 | 0.88 ct |
-| Version 0.48.0 | 5 | 4 of 5 | 4 of 5 | 12.8 | 41.0 | 1.19 ct |
-| Version 0.48.0, only the runs that called the tool | 4 | 4 of 4 | 4 of 4 | 10.3 | 20.0 | 0.95 ct |
+| Version 0.49.0 | 5 | 4 of 5 | 4 of 5 | 12.8 | 41.0 | 1.19 ct |
+| Version 0.49.0, only the runs that called the tool | 4 | 4 of 4 | 4 of 4 | 10.3 | 20.0 | 0.95 ct |
 
 - **The task** was the case `image-montage`, as in the section below.
 - **The lost point with the pantry:** The agent cropped with a script of its own, and reading the crops was denied. It
@@ -20,9 +20,31 @@ more than 0.47.0. All of them passed `page: false`, so the case does not show ho
   cost 2.15 ct, which makes the average of the arm 35 % dearer than without the pantry.
 - **The lost point without the pantry:** The agent named the right revision and labels, but wrote its file to the wrong
   folder.
-- **Limits:** One model (Haiku 5.5), one case, five runs per arm. Nobody in the task asks to see the images. Whether
+- **Limits:** One model (Haiku 5.5), one case, five runs per arm. The runs used the branch of the page, before the
+  changes of 0.47.1 to 0.48.0 were merged into it. Nobody in the task asks to see the images. Whether
   agents write the page and hand it over when a person wants to compare is not measured.
 - **Cost:** 10 runs for $0.10, at list prices.
+
+## Sessions that miss the hint after reading files, 2026-12-21
+
+**One session in ten misses the hint about `file_inspect` when the hook sees `cat`, `head` and `sed` only
+through `wsl`. The hook now sees them everywhere.** It costs about 0.4 seconds more in an average session.
+
+| Period of the logs | Sessions with a shell | Missed the hint | Commands that now start the hook | Per session |
+| --- | --- | --- | --- | --- |
+| 2026-12-01 to 2026-12-15 | 47 | 5 (11 %) | 237 | 0.40 s |
+| 2026-12-16 to 2026-12-21 | 227 | 24 (11 %) | 773 | 0.27 s |
+
+A session misses the hint when its first command that deserves one, a search in a file or a read of several files, reaches no hook,
+and `file_inspect` was not called before. The hint came with version 0.38.0 on 2026-12-17, so the count applies the entries
+of the hook before this change to older sessions too.
+
+- **The rule:** Add the three commands when at least 5 % of the sessions miss the hint and the cost stays under 1 second per
+  session, at [80 milliseconds](https://github.com/markur4/ltcook-pantry/issues/124) for each start. The lower row was counted before this rule was written, so only
+  the upper row tests it.
+- **Limits:** The logs come from one computer, and 5 sessions are few. The script did not check whether the named files exist, so it
+  may count too many. Whether agents follow the hint is another question: Haiku 5.5 did
+  [in 1 of 6 runs](#file_inspect-for-several-files-2026-12-17).
 
 ## `image_montage` for a small label in three revisions, 2026-12-21
 
@@ -387,7 +409,7 @@ The percentages come from rules about the commands, not from reading each case. 
 - **Limits:** Two tasks on one repository, and few runs. The final wording was not tried with Opus. The review afterwards corrected
   rare cases, such as very long lines and files that were only touched. The agents had the build before that. The earlier draft took the functions from
   `git diff -W`, and an earlier round of it, with 9 runs, is left out of the table. All 47 runs together cost about 7 dollars at
-  list prices. Whether agents choose it in real sessions [is not counted yet](https://github.com/markur4/ltcook-pantry/issues/86).
+  list prices. What agents choose in real sessions [was counted later](#choice-of-tools-counted-again-2026-12-20).
 
 ## Hints for searches through WSL, 2026-12-17
 
@@ -1042,6 +1064,22 @@ a lock file with 220 packages, a small CI file, and a short guide.
   Read, Grep and Glob.
 - **Limits:** The costs are list prices and vary with the prompt cache, so the difference for
   Opus 5.5 is no measure of the tool's price. They show only that it saved nothing.
+
+## Choice of tools, counted again, 2026-12-20
+
+**Agents now choose the two tools that they had ignored.** `just tool-choice --since 2026-12-17` read 173 sessions of Claude Code on one
+Windows computer, 63 of them with the pantry.
+
+| Job, while the agent had the tool | In the pantry's repository | Elsewhere | [Count of 2026-12-17](#what-agents-chose-in-the-same-sessions) |
+| --- | --- | --- | --- |
+| Look at a pull request: `git_deliver_status` | 21 of 37 | 6 of 8 | 24 of 86 |
+| Read a JSON, YAML, Markdown or similar file: `file_inspect` | 106 of 122 | 292 of 296 | 6 of 340 |
+| See what changed in Git: `file_inspect` | 6 of 6 | 2 of 2 | not counted |
+
+- **Limits:** All counted sessions started on 2026-12-17, and those that name their version had 0.43.0 or older. The sessions of Haiku 5.5, with 314 of the cases of
+  `file_inspect`, are probably tests of the pantry and not real work. One long session made a large share of the calls in the
+  pantry's repository, with instructions that ask for these tools. The count comes from
+  [issue 65](https://github.com/markur4/ltcook-pantry/issues/65).
 
 ## Choice of tools in real sessions, 2026-12-15
 

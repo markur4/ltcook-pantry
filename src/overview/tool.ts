@@ -69,7 +69,8 @@ export function createOverviewTool(
       'commits on the remote, worktrees, open pull requests and busy agents. It beats ' +
       'looking yourself: modules are resolved, private recipes are hidden, no secret is shown, ' +
       'and no code of the repository runs. It only lists: start a dev routine with your shell ' +
-      'tool. It changes no file, and `state` only fetches the branches that it compares. For the ' +
+      'tool. It changes no file of the checkout. `state` fetches the branches that it compares, ' +
+      'which updates only their remote-tracking branches. For the ' +
       'state of one branch with its pull request, checks and comments, use git_deliver_status.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
     readOnly: true,
@@ -84,12 +85,14 @@ export function createOverviewTool(
       // > The variable keeps a part out of every session. It does not refuse one that is asked for.
       const skip = named ? new Set(parts.filter((part) => !named.includes(part))) : switched.skip;
       const here = place.directory === home.directory ? 'this session' : 'this checkout';
+      let noState = 'The log of the pantry has the reason.';
       const [overview, state] = await Promise.all([
         readOverview({ run, place, signal, skip }),
         named?.includes('state')
           ? repositoryState({
               ...{ run, place, signal, here },
               onUnexpectedError: (error) => onUnexpectedError(error, 'repo_env_overview'),
+              onNothing: (reason) => (noState = reason),
             }).catch((error: unknown) => {
               if (!signal.aborted) onUnexpectedError(error, 'repo_env_overview');
               return undefined;
@@ -107,7 +110,7 @@ export function createOverviewTool(
           .filter((part) => !skip.has(part))
           .flatMap((part) => nothing(part, overview, place.directory, filter) ?? []),
         ...(named?.includes('state')
-          ? [state ?? `The state of ${place.directory} could not be read. ${noState}`]
+          ? [state ?? `The state of ${place.directory} has nothing to show. ${noState}`]
           : []),
         ...(shortened
           ? ['This answer is shortened. Fewer `parts` or a narrower `filter` show more of it.']
@@ -122,8 +125,6 @@ export function createOverviewTool(
     },
   };
 }
-
-const noState = 'It is outside a Git checkout, or Git has nothing to compare there yet.';
 
 /** What to say about a part without anything to show. Undefined when the text shows the part. */
 function nothing(

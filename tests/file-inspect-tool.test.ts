@@ -72,7 +72,7 @@ test('a small file comes back whole, and a large one as an overview', async () =
   const shape = await inspect('package-lock.json', lockText, { mode: 'structure' });
   expect(JSON.stringify(shape)).not.toContain('"value"');
   // > A file that no parser knows opens as text, and anything else says that it is none.
-  expect(await inspect('notes.txt', 'salt\n'.repeat(9_000))).toContain('give options.format');
+  expect(await inspect('notes.txt', 'salt\n'.repeat(9_000))).toContain('give `options.format`');
   expect(await inspect('picture.bin', '\0'.repeat(50))).toContain('is not a text file.');
 });
 
@@ -422,7 +422,7 @@ test('the inputs decide the mode, and a wrong one is an answer', async () => {
     entries: [{ path: "$['salt']", value: 'Sea' }],
   });
   expect(await inspect('a.json', '{}', { section: 'x' })).toContain('only to Markdown');
-  expect(await inspect('a.json', '{}', { mode: 'find' })).toContain('literal match');
+  expect(await inspect('a.json', '{}', { mode: 'find' })).toContain('The mode find needs `match`');
   expect(await inspect('a.json', '{}', { fields: ['a'] })).toContain('select and profile');
   expect(await inspect('a.json', '{}', { options: { document: 1 } })).toContain('only to YAML');
   expect(await inspect('latin.csv', Buffer.from([0x61, 0xe4]), { mode: 'auto' })).toContain(

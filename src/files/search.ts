@@ -82,23 +82,32 @@ const SHORTEST_HIT = 5;
  * Every line that matches. While there is room, the function or section around it comes whole, those
  * with the most different matches first. So the answer has at least what `grep -n` would give.
  */
-export function matchesIn(sources: readonly Searched[], match: string, most: number): string {
+export function matchesIn(
+  sources: readonly Searched[],
+  match: string,
+  most: number,
+  /** So many lines that match, the first ones. */
+  limit = Infinity,
+): string {
   const { pattern, isPlain } = searchPattern(match);
-  const files = sources.flatMap((source): Found[] => {
+  const all = sources.flatMap((source): Found[] => {
     const lines = splitLines(source.text);
     const hits = lines.flatMap((line, at) => (pattern.test(line) ? [at + 1] : []));
     return hits.length > 0 ? [{ source, lines, hits }] : [];
   });
-  const hits = files.reduce((sum, file) => sum + file.hits.length, 0);
+  const total = all.reduce((sum, file) => sum + file.hits.length, 0);
+  const hits = Math.min(total, limit);
+  const files = firstHits(all, hits);
   const only = sources.length === 1 ? sources[0] : undefined;
   const size = only
     ? `${only.file}: ${plural(linesIn(only.text), 'line')}`
     : plural(sources.length, 'file');
   const note = isPlain ? ' It is no RE2 expression, so it was searched as plain text.' : '';
-  if (hits === 0) return `${size}. No line matches "${match}".${note}`;
-  const where = only ? '' : ` in ${plural(files.length, 'file')}`;
-  const verb = hits === 1 ? 'matches' : 'match';
-  const title = `${size}. ${plural(hits, 'line')}${where} ${verb}`;
+  if (total === 0) return `${size}. No line matches "${match}".${note}`;
+  const where = only ? '' : ` in ${plural(all.length, 'file')}`;
+  const verb = total === 1 ? 'matches' : 'match';
+  const some = hits < total ? `, and \`limit\` keeps the first ${hits}` : '';
+  const title = `${size}. ${plural(total, 'line')}${where} ${verb}${some}`;
   const numbers = () => numbersOnly(`${title}.${note}`, files, only !== undefined, most);
   // > Looking for the function around each of a million matches would take minutes.
   if (hits * SHORTEST_HIT > most) return numbers();
@@ -128,6 +137,16 @@ export function matchesIn(sources: readonly Searched[], match: string, most: num
     length += more;
   }
   return textOf(shown);
+}
+
+/** The first lines that match, in the order of the files. */
+function firstHits(files: readonly Found[], most: number): Found[] {
+  let left = most;
+  return files.flatMap((file) => {
+    const hits = file.hits.slice(0, left);
+    left -= hits.length;
+    return hits.length > 0 ? [{ ...file, hits }] : [];
+  });
 }
 
 /** So many matches of one line are enough to rank it. A minified line can hold a million. */

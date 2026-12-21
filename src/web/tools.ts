@@ -214,7 +214,9 @@ export function createWebTools(
           return !parsed || !/^https?:$/.test(parsed.protocol);
         });
         if (wrong !== undefined)
-          throw new Refusal(`web_fetch reads http and https addresses. ${wrong} is not one.`);
+          throw new Refusal(
+            `web_fetch reads http and https addresses, and ${wrong} is none. Open a local file with file_inspect.`,
+          );
         const wanted = [...new Set(urls.map((each) => each.trim()))];
         let pages;
         try {
@@ -260,7 +262,7 @@ export function createWebTools(
         let item = store.get(id);
         if (!item)
           throw new Refusal(
-            `There is no stored answer ${id}. The pantry keeps the last ${KEPT} until its server stops.`,
+            `There is no stored answer ${id}. The pantry keeps the last ${KEPT} until its server stops. Call web_search or web_fetch again to get a new one.`,
           );
         if (queryIndex !== undefined) {
           const text = item.parts?.[queryIndex];

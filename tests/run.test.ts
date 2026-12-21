@@ -63,7 +63,7 @@ test('keeps the inherited PATH when the shell hangs', async () => {
   expect(await start('sh', '-c', 'echo fine')).toMatchObject({ code: 0, stdout: 'fine\n' });
   const result = await start('soup');
   expect(result.code).toBe(127);
-  expect(result.searched).toContain('did not answer within 1 s');
+  expect(result.searched).toContain('did not finish within 1 s');
 });
 
 test('keeps the inherited PATH when the shell fails, and asks only once', async () => {
