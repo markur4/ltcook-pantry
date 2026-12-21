@@ -250,16 +250,13 @@ async function status(
     return counts && { name: other, ...counts };
   };
   const compared = (await distance(into)) ?? (remote && (await distance(`${remote}/${into}`)));
-  if (named !== undefined && head && !compared) {
-    const there = [into, ...(remote ? [`refs/remotes/${remote}/${into}`] : [])];
-    const known = await Promise.all(there.map((name) => checkout.commit(name)));
-    if (!known.some(Boolean))
-      stop(
-        'blocked',
-        'NO_TARGET',
-        `There is no branch ${into}${remote ? `, neither here nor on ${remote} as of the last fetch` : ''}.`,
-      );
-  }
+  // > Before the first commit no branch exists yet, also not the one that the work will go into.
+  if (named !== undefined && head && !compared)
+    stop(
+      'blocked',
+      'NO_TARGET',
+      `There is no branch ${into}${remote ? `, neither here nor on ${remote} as of the last fetch` : ''}.`,
+    );
   const upstream = branch && (await checkout.find(['rev-parse', '--abbrev-ref', '@{upstream}']));
 
   return {

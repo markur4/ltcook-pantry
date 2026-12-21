@@ -21,7 +21,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
-- `file_inspect` reads text in UTF-16 that begins with its mark, as PowerShell and older Windows programs write it.
+- `file_inspect` reads a text file in UTF-16 that begins with its mark, as PowerShell and older Windows programs write it. A search
+  through a folder or an archive still leaves such files out, and so does a file of a commit.
 - `file_inspect` with `changes` lists the files of a repository that has no commit yet.
 
 ### 🛠️ Changed

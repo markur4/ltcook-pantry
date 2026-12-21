@@ -33,7 +33,12 @@ const openPullRequest = pullRequest.pick({ number: true, title: true, draft: tru
 const checkRuns = z.object({
   total_count: z.number(),
   check_runs: z.array(
-    z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() }),
+    z.object({
+      id: z.number(),
+      name: z.string(),
+      status: z.string(),
+      conclusion: z.string().nullable(),
+    }),
   ),
 });
 
@@ -201,18 +206,22 @@ export class GitHub {
     const read = (page: number) =>
       this.get(checkRuns, `commits/${commit}/check-runs?per_page=100&page=${page}`);
     const first = await read(1);
-    const { total_count } = first;
-    const others = Array.from({ length: Math.ceil(total_count / 100) - 1 }, (_, at) => at + 2);
-    const runs = [first, ...(await Promise.all(others.map(read)))].flatMap(
-      ({ check_runs }) => check_runs,
+    const others = Array.from(
+      { length: Math.ceil(first.total_count / 100) - 1 },
+      (_, at) => at + 2,
     );
-    const finished = runs.filter(({ status }) => status === 'completed');
+    const pages = [first, ...(await Promise.all(others.map(read)))];
+    // > A run that starts in between moves the others, so one of them can be on two pages. What no
+    // > page showed counts as pending.
+    const total = Math.max(...pages.map(({ total_count }) => total_count));
+    const runs = new Map(pages.flatMap(({ check_runs }) => check_runs).map((run) => [run.id, run]));
+    const finished = [...runs.values()].filter(({ status }) => status === 'completed');
     const failed = finished.filter(
       ({ conclusion }) => !['success', 'neutral', 'skipped'].includes(conclusion ?? ''),
     );
     return {
-      total: total_count,
-      pending: total_count - finished.length,
+      total,
+      pending: total - finished.length,
       failed: failed.map(({ name }) => name),
     };
   }

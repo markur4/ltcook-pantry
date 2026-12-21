@@ -46,14 +46,25 @@ export function checkText(file: string, bytes: Buffer): void {
 
 /** The marks with which Windows programs begin a text of two bytes per character. */
 const UTF_16 = { fffe: 'utf-16le', feff: 'utf-16be' } as const;
+type Utf16 = (typeof UTF_16)[keyof typeof UTF_16];
 
 /** The text of a file as UTF-8. PowerShell and older Windows programs write UTF-16. */
 export function asText(file: string, bytes: Buffer): Buffer {
   const encoding = UTF_16[bytes.toString('hex', 0, 2) as keyof typeof UTF_16];
-  const text = encoding ? Buffer.from(new TextDecoder(encoding).decode(bytes)) : bytes;
-  // > What only looks like UTF-16 is described by its own bytes.
-  checkText(file, encoding && text.includes(0) ? bytes : text);
-  return text;
+  const text = encoding && decoded(bytes, encoding);
+  if (text) return text;
+  checkText(file, bytes); // < What only begins like UTF-16 is described by its own bytes.
+  return bytes;
+}
+
+/** Nothing for bytes that are no text in this encoding, such as those of a program. */
+function decoded(bytes: Buffer, encoding: Utf16): Buffer | undefined {
+  try {
+    const text = Buffer.from(new TextDecoder(encoding, { fatal: true }).decode(bytes));
+    return text.includes(0) ? undefined : text;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Why the system did not give a file away. Its own message is left out, because it holds the full path. */
