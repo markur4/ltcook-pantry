@@ -1,12 +1,15 @@
 import { afterEach, expect, test } from 'bun:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build, notices, SHIPPED_MODULES } from '../build.js';
 import { findUv } from '../src/images/environment.js';
+import { createPantryServer } from '../src/mcp/server.js';
+import { ImageAnswer, Refusal, type Tool } from '../src/tools/tool.js';
 
 const root = path.join(import.meta.dir, '..');
 const packaged = path.join(root, 'plugin/server/pantry.mjs');
@@ -126,4 +129,72 @@ test('the packaged server merges a branch and describes the project directory', 
   } finally {
     await client.close();
   }
+});
+
+/** Serves fake tools over the SDK's in-memory transport and calls them by name. */
+async function withFakeTools<T>(
+  answers: Record<string, () => Promise<object | string>>,
+  use: (call: (name: string) => ReturnType<Client['callTool']>) => Promise<T>,
+): Promise<T> {
+  const tools: Tool[] = Object.entries(answers).map(([name, answer]) => ({
+    name,
+    description: 'Answers as the test says.',
+    inputSchema: { type: 'object' },
+    readOnly: true,
+    invoke: answer,
+  }));
+  const server = createPantryServer({ tools, workspace: '/home/cook', version: '0.0.0' });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  try {
+    return await use((name) => client.callTool({ name }));
+  } finally {
+    await client.close();
+  }
+}
+
+test('an image answer reaches the agent as its text, then one image part per image', async () => {
+  const first = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 255, 128]);
+  const second = new Uint8Array([1, 2, 3, 250]);
+  const reply = await withFakeTools(
+    {
+      plate: async () =>
+        new ImageAnswer('Two plates, 2x scale.', [
+          { data: first, mimeType: 'image/png' },
+          { data: second, mimeType: 'image/png' },
+        ]),
+    },
+    (call) => call('plate'),
+  );
+  expect(reply.isError).toBeFalsy();
+  type Part = { type: string; text?: string; data?: string; mimeType?: string };
+  const content = reply.content as Part[];
+  expect(content.map(({ type }) => type)).toEqual(['text', 'image', 'image']);
+  expect(content[0]?.text).toBe('Two plates, 2x scale.');
+  const images = content.slice(1);
+  expect(images.map(({ mimeType }) => mimeType)).toEqual(['image/png', 'image/png']);
+  expect(images.map(({ data }) => new Uint8Array(Buffer.from(data!, 'base64')))).toEqual([
+    first,
+    second,
+  ]);
+});
+
+test('text, object and refused answers keep their form beside image answers', async () => {
+  const replies = await withFakeTools(
+    {
+      soup: async () => 'Soup is hot.',
+      menu: async () => ({ courses: 3 }),
+      burnt: async () => {
+        throw new Refusal('The soup is burnt.');
+      },
+    },
+    async (call) => [await call('soup'), await call('menu'), await call('burnt')],
+  );
+  expect(replies[0]).toEqual({ content: [{ type: 'text', text: 'Soup is hot.' }] });
+  expect(replies[1]).toEqual({ content: [{ type: 'text', text: '{"courses":3}' }] });
+  expect(replies[2]).toEqual({
+    isError: true,
+    content: [{ type: 'text', text: 'The soup is burnt.' }],
+  });
 });

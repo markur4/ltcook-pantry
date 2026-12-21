@@ -22,6 +22,24 @@ export function reasonOf(error: unknown): string {
   throw error;
 }
 
+/** A picture that a tool shows the agent. */
+export interface ToolImage {
+  data: Uint8Array;
+  mimeType: 'image/png';
+}
+
+/**
+ * An answer with pictures. It reaches the agent as its text, followed by its images. A class, so
+ * that a transport can tell it from an object answer, which reaches the agent as JSON.
+ */
+export class ImageAnswer {
+  constructor(
+    /** What the agent reads about the images, such as their size. */
+    readonly text: string,
+    readonly images: readonly ToolImage[],
+  ) {}
+}
+
 /** A harness-neutral tool. Transports such as MCP only translate it. */
 export interface Tool {
   name: string;
@@ -31,7 +49,10 @@ export interface Tool {
   readOnly: boolean;
   /** Whether the model sees the description from the start, where a harness would hide it. */
   alwaysVisible?: boolean;
-  /** Text reaches the agent as it is. An object reaches it as JSON. Throws a `Refusal`. */
+  /**
+   * Text reaches the agent as it is. An object reaches it as JSON. An `ImageAnswer` reaches it as
+   * its text and its images. Throws a `Refusal`.
+   */
   invoke(input: unknown, context: ToolContext): Promise<object | string>;
   /** Whether an answer says that the call did not reach its goal, for a tool that returns such answers. */
   hasFailed?(answer: object | string): boolean;
