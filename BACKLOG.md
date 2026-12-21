@@ -37,14 +37,15 @@ keeps deferred work at the end. Follow the
 
 ## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
 
-- **Problem:** With version 0.45.0, all 6 runs of Haiku 5.5 listed a folder with `file_inspect` first and then searched it
-  again, although the list said that it is complete. They read 56 % less text than without the pantry. Their searches
-  return whole signatures, which the list does not show. Since version 0.38.0, one call of `file_inspect` searches and reads several files. In a small test, Opus 5.5 used it
-  in 5 of 5 runs and Haiku 5.5 in 9 of 14. Haiku followed the hint after a shell command in only 1 of 6 runs, and
-  it searched for the declarations of a folder again in 8 of 8 older runs. Since version 0.40.0 the tool also shows what changed in Git.
-  In a small trial Haiku 5.5 needed fewer steps with it, and Opus 5.5 went on in the shell. In real sessions from 2026-12-17 on,
-  agents with the pantry chose it for 106 of 122 data and Markdown files and for 6 of 6 looks at changes
-  ([issue 65](https://github.com/markur4/ltcook-pantry/issues/65)).
+- **Problem:** Agents choose the tool, but do not trust its list of a folder. With version 0.45.0, all 6 runs of Haiku 5.5 listed a
+  folder with `file_inspect` first and then searched it again, although the list said that it is complete. They read 56 % less text than
+  without the pantry. Their searches return whole signatures, and a trial that listed the parameters did not stop them.
+- **Older results:**
+  - _Real sessions from 2026-12-17 on, up to version 0.43.0:_ Agents chose the tool for 398 of 418 data and Markdown files and
+    for all 8 looks at changes ([results](evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).
+  - _Version 0.40.0, what changed in Git:_ In a small trial, Haiku 5.5 needed fewer steps, and Opus 5.5 went on in the shell.
+  - _Version 0.38.0, several files in one call:_ Opus 5.5 used it in 5 of 5 runs and Haiku 5.5 in 9 of 14. Haiku followed the
+    hint after a shell command in 1 of 6 runs.
 - **Expected outcome:** Real sessions show that agents choose the tool for files that they can name, and do not search again after
   its answer. `just tool-choice` counts both jobs, reading files and looking at changes, by version.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/86

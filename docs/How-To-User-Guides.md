@@ -543,8 +543,8 @@ To see who uses what changed: code_trace {"names":["Oven.warm"]}
 ## Find who uses a function
 
 Ask who calls a function, what breaks when you change it, or where a flow starts. The agent
-calls `code_trace`. This is the answer for `{ "names": ["blockAt"] }` in the pantry, with the
-code of the definition, five of the callers, the line about tests and the lines of this guide left out:
+calls `code_trace`. This is the answer for `{ "names": ["blockAt"] }` in version 0.48.0 of the pantry, with the
+code of the definition, five of the callers, the lines about tests and the lines of this guide left out:
 
 ```text
 blockAt: 19 lines in 7 files. Also 2 lines in 2 files with another spelling or a longer name.
@@ -552,28 +552,28 @@ defined in
   src/code/code.ts:127-138 | export function blockAt( { blocks }: Code, line: number, …
 called by
   src/code-trace/places.ts: insideOf
-    495: blockAt(code, line, ({ kind }) => kind === 'test') ??
-    496: blockAt(code, line, ({ kind }) => kind !== 'field');
+    511: blockAt(code, line, ({ kind }) => kind === 'test') ??
+    512: blockAt(code, line, ({ kind }) => kind !== 'field');
 imported in 5 files: src/code-trace/places.ts, src/code-trace/resolve.ts, …
 prose, 1 line
   src/code/pieces.ts:104: /** Splits a range at the lines that start a block at its outermost level below `outer`. */
 calls: size src/code/code.ts:140
-in generated files or data: plugin/server/pantry.mjs 7 lines
+in generated files or data: plugin/server/pantry.mjs 7 lines, plugin/server/search-hint.mjs 2 lines
 ```
 
 A term works like a name of the code. Before you rename one, ask for it: the answer sorts its places into
-symbols, prose, paths and links to headings. This is a part of the answer for `{ "names": ["work term"] }`:
+symbols, prose, paths and links to headings. This is a part of the answer for `{ "names": ["work term"] }` in the same version:
 
 ```text
-work term: 4 lines in 3 files. Also 29 lines in 14 files with another spelling or a longer name.
-prose, 29 lines
-  CONTRIBUTING.md:69: - **Define a work term once**, under
+work term: 9 lines in 4 files. Also 31 lines in 14 files with another spelling or a longer name.
+prose, 35 lines
+  CONTRIBUTING.md:72: - **Define a work term once**, under
   docs/Development.md
-    15: - [Change a work term](#change-a-work-term)
-    265: ## Change a work term
+    18: - [Change a work term](#change-a-work-term)
+    403: ## Change a work term
   …
-links to headings, 4 lines
-  README.md:145: [instead of copying them](docs/How-To-User-Guides.md#use-the-work-terms-in-your-own-instructions).
+links to headings, 5 lines
+  README.md:147: [instead of copying them](docs/How-To-User-Guides.md#use-the-work-terms-in-your-own-instructions).
   …
 ```
 

@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.48.0] - 2026-12-21
+
+### 🛠️ Changed
+
+- In Claude Code, the hint about `file_inspect` also follows `cat`, `head` and `sed` that run directly in a shell. Before, it followed
+  them only through `wsl`.
+- `repo_env_overview` says exactly what its `state` changes: the remote-tracking branches that it compares, and no file of the
+  checkout.
+
 ## [0.47.3] - 2026-12-21
 
 ### ✨ Added

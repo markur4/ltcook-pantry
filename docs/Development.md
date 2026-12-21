@@ -193,11 +193,11 @@ plugin/                      What a harness installs
 ├── plugin.json              Agent Plugins 1.0 manifest
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
-├── hooks/hooks.json         Claude Code hooks: the overview and the state, and the hint after a search
+├── hooks/hooks.json         Claude Code hooks: the overview and the state, and the hint after a search or a read
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
 ├── server/pantry.mjs        MCP server and hook command, built from src/
-├── server/search-hint.mjs   Answers the hook after a search, built too
+├── server/search-hint.mjs   Answers the hook after a search or a read, built too
 ├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
 ├── server/binary-worker.mjs  Reader that `file_inspect` starts for each binary file, built too
 ├── server/web.mjs           LTCook's web program, built from src/web/ltcook/
@@ -227,6 +227,7 @@ src/
 ├── tools/
 │   ├── tool.ts              Harness-neutral shape of a tool
 │   ├── words.ts             Words that several tools write in the same way
+│   ├── ran.ts               Reads which commands a line of shell runs, and in which folder
 │   └── once.ts              What the hooks share that add one line once in a session
 ├── place/
 │   ├── run.ts               Runs programs here or inside WSL, with the user's PATH
@@ -315,7 +316,7 @@ src/
 │   └── tools.ts             `web_search`, `web_fetch`, `web_content` and `web_verify`
 └── mcp/
     ├── main.ts              Starts the server, or answers a hook
-    ├── search-hint.ts       The small program that answers the hook after a search
+    ├── search-hint.ts       The small program that answers the hook after a search or a read
     ├── hooks.ts             What both share: the hint, the input of a hook and the log
     ├── server.ts            Offers tools over MCP
     └── instructions.ts      Tells a model when to use the tools
