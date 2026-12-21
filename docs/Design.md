@@ -68,6 +68,11 @@ everything reusable follows a standard that other harnesses read too.
      - [List the image tools only where uv is found](#list-the-image-tools-only-where-uv-is-found)
      - [Decode only six formats within a pixel budget](#decode-only-six-formats-within-a-pixel-budget)
      - [Answer `image_diff` with text that says where stray changes lie](#answer-image_diff-with-text-that-says-where-stray-changes-lie)
+     - [Answer a montage or a heatmap with one image and its coordinates](#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates)
+     - [Refuse an answer image above 1,568 pixels and name a size that fits](#refuse-an-answer-image-above-1568-pixels-and-name-a-size-that-fits)
+     - [Show every change in the heatmap](#show-every-change-in-the-heatmap)
+     - [Pass on only the image functions' own sentences](#pass-on-only-the-image-functions-own-sentences)
+     - [Start NumPy's math library with one thread](#start-numpys-math-library-with-one-thread)
      - [Keep AppRC out of the image tools](#keep-apprc-out-of-the-image-tools)
    - [The web](#the-web)
      - [Search the web through a SearXNG container that the server starts](#search-the-web-through-a-searxng-container-that-the-server-starts)
@@ -1321,9 +1326,9 @@ The decisions are grouped by what they are about, and not by their date.
   functions and choose how to bound decoding and return images.
 - **Evidence and limits** — Synthetic pixel tests check the results, including transparent pixels
   and changes outside a selection. They do not measure an agent's choices or token cost. The
-  comparison reaches agents as [`image_diff`](#run-the-image-functions-in-a-short-lived-python-worker).
-  The [montage](https://github.com/markur4/ltcook-pantry/issues/142) still needs integration and
-  the [component comparison](Development.md#add-a-component) before the plugin offers it.
+  comparison reaches agents as [`image_diff`](#run-the-image-functions-in-a-short-lived-python-worker),
+  and the montage as
+  [`image_montage`](#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates).
 
 #### Run the image functions in a short-lived Python worker
 
@@ -1413,11 +1418,57 @@ The decisions are grouped by what they are about, and not by their date.
   largest change, the changes inside and outside an allowed box or mask, and the box of those
   outside. `DiffSummary` gained `outside_changed_bounds` for it.
 - **Rationale:** A count of 1 outside the box does not find the pixel. The exact report is useful
-  without an image, so the server's answers stay text until the montage needs images.
+  without an image, so the text stays the answer, and a
+  [heatmap](#show-every-change-in-the-heatmap) is added only when the agent asks for it.
 - **Evidence:** With the tool, Haiku 5.5 found the 17 stray pixels and their box as often as
   without it, in 38 % less time, at 4 % less cost. That misses the rule of 10 %. The tool stays,
   because the case holds only plain PNG files, which a short script handles too
   ([results](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21)).
+
+#### Answer a montage or a heatmap with one image and its coordinates
+
+- **Decision:** A tool may answer with an `ImageAnswer`, a text and PNG images. The MCP server
+  sends the text first and then one image part per image, with base64 data. `image_montage` and
+  `image_diff` with `heatmap` answer with one PNG. The text names the sheet's size and scale, and
+  for a montage each panel's label, file, source box and output box. `image_montage` reads each
+  distinct file once and sends the panels to the worker by index.
+- **Rationale:** An agent can only compare small details by eye at the same scale, and it needs
+  the coordinates to say where in the source a detail lies. Text and image in one answer save a
+  second call.
+- **Alternative:** Writing the sheet to a file would need a write and a second read, and leaves a
+  file in the repository.
+
+#### Refuse an answer image above 1,568 pixels and name a size that fits
+
+- **Decision:** A sheet or heatmap above 1,568 pixels on its long side is measured before it is
+  drawn and refused. The refusal names the largest `scale` in hundredths that fits, or a
+  `heatmapBox`: the bounds of all changes when they fit, otherwise a box around the largest change.
+- **Rationale:** Claude Code shrinks larger images, which would hide single pixels, the point of
+  both tools. Measuring first means an oversized sheet allocates no pixels.
+
+#### Show every change in the heatmap
+
+- **Decision:** The heatmap is an 8-bit gray PNG. An unchanged pixel is black, and a changed pixel
+  gets `64 + delta * 191 // 255`, where `delta` is its largest channel change. A change of 1 shows
+  as 64, and one of 255 as white. The text answer states this mapping.
+- **Rationale:** The raw change of 1 or 2 is black to the eye, and such faint changes are what the
+  tool finds. The exact numbers stay in the text.
+
+#### Pass on only the image functions' own sentences
+
+- **Decision:** The image functions refuse with `ImageRefusal`, whose message is a sentence for
+  the user. The worker passes on only those and its own sentences. Any other exception, a
+  library's `ValueError` included, answers with its type alone.
+- **Rationale:** A library's message can hold a path or other data of the user's machine.
+
+#### Start NumPy's math library with one thread
+
+- **Decision:** The worker's environment holds `OPENBLAS_NUM_THREADS=1`, and on Windows
+  `SystemRoot`.
+- **Rationale:** On a computer with 24 cores, importing NumPy reserved 1,034 MiB of address space
+  and started 24 threads. With one thread it reserved 113 MiB. Under a limit of 1 GiB, as on a
+  Linux computer with 2 GB of memory, the import failed with `MemoryError`. The image functions
+  use no matrix math, so one thread costs no speed.
 
 #### Keep AppRC out of the image tools
 

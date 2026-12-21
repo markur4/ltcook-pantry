@@ -29925,7 +29925,7 @@ import { fileURLToPath as fileURLToPath5 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.46.0",
+  version: "0.47.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -42207,6 +42207,15 @@ function reasonOf(error) {
   throw error;
 }
 
+class ImageAnswer {
+  text;
+  images;
+  constructor(text, images) {
+    this.text = text;
+    this.images = images;
+  }
+}
+
 // src/tools/words.ts
 var plural = (count, noun) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
 
@@ -48679,33 +48688,28 @@ ${reasonOf(error)}`);
   };
 }
 
-// src/images/diff.ts
+// src/images/files.ts
 var MOST_FILE_BYTES = 64 * MEGABYTE;
 var MOST_CALL_BYTES = 200 * MEGABYTE;
 var path_2 = string2().min(1).max(4096);
-var input3 = strictObject({
-  before: path_2.describe("Path of the image before the edit."),
-  after: path_2.describe("Path of the image after the edit. It has the size of `before`."),
-  allowedBox: array(int().min(0)).length(4).optional().describe("Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom " + "exclusive. Not together with `allowedMask`."),
-  allowedMask: path_2.optional().describe("Path of a grayscale image of the size of `before`, with 255 where changes are allowed " + "and 0 elsewhere. Not together with `allowedBox`."),
-  threshold: int().min(0).max(255).default(0).describe("Counts the pixels whose largest channel difference is above this. Defaults to 0."),
-  checkout: path_2.optional().describe("Absolute path of another checkout or worktree. Relative paths then belong to it.")
-});
+var boxSchema = array(int().min(0)).length(4);
+var checkoutField = path_2.optional().describe("Absolute path of another checkout or worktree. Relative paths then belong to it.");
 var count = (value) => value.toLocaleString("en-US");
 var pixels = (value) => `${count(value)} ${value === 1 ? "pixel" : "pixels"}`;
 var bounds = (box) => `[${box.join(", ")}]`;
 var mebibytes = (bytes) => `${bytes / MEGABYTE} MiB`;
-async function checkImages(names, home, limits, signal) {
-  const files = names.map((name) => new DiskFile(name, hostPath(placeOf2(name, home))));
+var resolved = (name, home) => hostPath(placeOf2(name, home));
+async function checkImages(tool, names, home, limits, signal) {
+  const files = names.map((name) => new DiskFile(name, resolved(name, home)));
   const sizes = await Promise.all(files.map((file) => file.size()));
   let total = 0;
   for (const [index, size] of sizes.entries()) {
     const name = names[index];
     if (size > limits.file)
-      throw new Refusal(`${name} has ${count(size)} bytes. ` + `image_diff reads up to ${mebibytes(limits.file)} per file.`);
+      throw new Refusal(`${name} has ${count(size)} bytes. ` + `${tool} reads up to ${mebibytes(limits.file)} per file.`);
     total += size;
     if (total > limits.call)
-      throw new Refusal(`${name} brings the images to ${count(total)} bytes. ` + `image_diff reads up to ${mebibytes(limits.call)} per call.`);
+      throw new Refusal(`${name} brings the images to ${count(total)} bytes. ` + `${tool} reads up to ${mebibytes(limits.call)} per call.`);
   }
   return async () => {
     signal.throwIfAborted();
@@ -48713,15 +48717,11 @@ async function checkImages(names, home, limits, signal) {
     return read.map(({ bytes }, index) => ({ name: names[index], bytes }));
   };
 }
-function notesOf({ summary, inputs }, names) {
-  return names.flatMap(({ path, role }, index) => {
-    const facts = inputs[index];
+function notesOf(inputs) {
+  return inputs.flatMap(({ path, facts, converted }) => {
     if (!facts)
       return [];
-    const compared = role === "mask" ? "L" : summary.mode;
-    const notes = [];
-    if (facts.mode !== compared)
-      notes.push(`${path} has the mode ${facts.mode} and was compared in ${compared}.`);
+    const notes = converted ? [converted] : [];
     if (facts.oriented)
       notes.push(`${path} was turned upright by its EXIF orientation.`);
     if (facts.frames > 1)
@@ -48729,13 +48729,39 @@ function notesOf({ summary, inputs }, names) {
     return notes;
   });
 }
+var noteLines = (notes) => notes.length > 0 ? ["Notes:", ...notes.map((note) => `- ${note}`)] : [];
+function pictureOf(images) {
+  const [image] = images;
+  if (!image)
+    throw new Refusal("The image worker gave no image.");
+  return { data: image.bytes, mimeType: "image/png" };
+}
+
+// src/images/diff.ts
+var input3 = strictObject({
+  before: path_2.describe("Path of the image before the edit."),
+  after: path_2.describe("Path of the image after the edit. It has the size of `before`."),
+  allowedBox: boxSchema.optional().describe("Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom " + "exclusive. Not together with `allowedMask`."),
+  allowedMask: path_2.optional().describe("Path of a grayscale image of the size of `before`, with 255 where changes are allowed " + "and 0 elsewhere. Not together with `allowedBox`."),
+  threshold: int().min(0).max(255).default(0).describe("Counts the pixels whose largest channel difference is above this. Defaults to 0."),
+  heatmap: boolean2().default(false).describe("Adds an image of the changes, in gray. Defaults to false."),
+  heatmapBox: boxSchema.optional().describe("The part of the image that the heatmap shows: `[left, top, right, bottom]`, right and " + "bottom exclusive. Only with `heatmap`. It defaults to the whole image."),
+  checkout: checkoutField
+});
+function diffNotes({ summary, inputs }, names) {
+  return notesOf(names.map(({ path, role }, index) => {
+    const facts = inputs[index];
+    const compared = role === "mask" ? "L" : summary.mode;
+    const converted = facts && facts.mode !== compared ? `${path} has the mode ${facts.mode} and was compared in ${compared}.` : undefined;
+    return { path, facts, converted };
+  }));
+}
 function reportOf(result, names, region = {}) {
   const { summary: s } = result;
   const size = `${count(s.size[0])} × ${count(s.size[1])} pixels`;
-  const notes = notesOf(result, names);
-  const noteLines = notes.length > 0 ? ["Notes:", ...notes.map((note) => `- ${note}`)] : [];
+  const notes = noteLines(diffNotes(result, names));
   if (s.changed_pixels === 0)
-    return [`The images are identical: ${size}, ${s.mode}.`, ...noteLines].join(`
+    return [`The images are identical: ${size}, ${s.mode}.`, ...notes].join(`
 `);
   const where = s.changed_bounds ? `, within ${bounds(s.changed_bounds)}` : "";
   const lines = [
@@ -48755,9 +48781,15 @@ function reportOf(result, names, region = {}) {
     `RMSE ${s.rmse.toLocaleString("en-US", { maximumSignificantDigits: 4 })}`,
     ...s.psnr === null ? [] : [`PSNR ${s.psnr.toLocaleString("en-US", { maximumFractionDigits: 2 })} dB`]
   ];
-  lines.push(`${figures.join(", ")}.`, ...noteLines);
+  lines.push(`${figures.join(", ")}.`, ...notes);
   return lines.join(`
 `);
+}
+function heatmapLine({ heatmap_box: shown }) {
+  if (!shown)
+    throw new Refusal("The image worker gave no heatmap box.");
+  const size = `${count(shown[2] - shown[0])} × ${count(shown[3] - shown[1])} pixels`;
+  return `Heatmap: the box ${bounds(shown)}, ${size}. Black is unchanged. A changed pixel is ` + "64 + delta × 191 // 255, where delta is its largest channel change, so a change of 1 is " + "dark gray (64) and a change of 255 is white.";
 }
 function createImageDiffTool({
   worker,
@@ -48765,13 +48797,15 @@ function createImageDiffTool({
 }) {
   return {
     name: "image_diff",
-    description: "Compares two image files pixel for pixel and answers with a short text report. Use it " + "in place of a script with PIL or NumPy to check whether an edit changed only the pixels " + "that it should have changed. The report gives the size and the mode of the comparison, " + "the number of changed pixels with their bounds, the largest change and its position, " + "how many changes lie inside and outside an allowed region and where the outside ones " + "are, the number of pixels above a threshold, and the MAE, RMSE and PSNR. A pixel counts " + "as changed when any channel differs, alpha included. `before` and `after` are the paths " + "of the two images, which need the same size. `allowedBox` is " + "`[left, top, right, bottom]` in pixels, with right and bottom exclusive. `allowedMask` " + "is the path of a grayscale image of the same size, with 255 where changes are allowed " + "and 0 elsewhere. Give at most one of them. `threshold` is from 0 to 255 and defaults " + "to 0. Relative paths start in the workspace, or in `checkout`. It reads PNG, JPEG, " + "WebP, GIF, BMP and TIFF files with 8 bits per channel, takes the first frame of an " + "animation, and turns an image upright by its EXIF orientation. Images in different " + "modes are compared in the richer one, and the report says so. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. It never writes.",
+    description: "Compares two image files pixel for pixel and answers with a short text report. Use it " + "in place of a script with PIL or NumPy to check whether an edit changed only the pixels " + "that it should have changed. The report gives the size and the mode of the comparison, " + "the number of changed pixels with their bounds, the largest change and its position, " + "how many changes lie inside and outside an allowed region and where the outside ones " + "are, the number of pixels above a threshold, and the MAE, RMSE and PSNR. A pixel counts " + "as changed when any channel differs, alpha included. `before` and `after` are the paths " + "of the two images, which need the same size. `allowedBox` is " + "`[left, top, right, bottom]` in pixels, with right and bottom exclusive. `allowedMask` " + "is the path of a grayscale image of the same size, with 255 where changes are allowed " + "and 0 elsewhere. Give at most one of them. `threshold` is from 0 to 255 and defaults " + "to 0. With `heatmap`, the answer also holds a gray PNG of the changes, in which black " + "is unchanged and a changed pixel is brighter the larger its change, so that a change " + "of 1 stays visible; `heatmapBox` limits it to a box and needs `heatmap`. The heatmap " + "may have 1,568 pixels on its long side, and a larger one is refused with a box that " + "fits. Relative paths start in the workspace, or in `checkout`. It reads PNG, JPEG, " + "WebP, GIF, BMP and TIFF files with 8 bits per channel, takes the first frame of an " + "animation, and turns an image upright by its EXIF orientation. Images in different " + "modes are compared in the richer one, and the report says so. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. It never writes.",
     inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { before, after, allowedBox, allowedMask, threshold, checkout } = input3.parse(raw);
+      const { before, after, allowedBox, allowedMask, threshold, heatmap, heatmapBox, checkout } = input3.parse(raw);
       if (allowedBox && allowedMask)
         throw new Refusal("Give either allowedBox or allowedMask, not both.");
+      if (heatmapBox && !heatmap)
+        throw new Refusal("Give heatmapBox only together with heatmap.");
       const session = locate(workspace);
       const home = checkout === undefined ? session : placeOf2(checkout, session);
       const names = [
@@ -48779,9 +48813,17 @@ function createImageDiffTool({
         { path: after, role: "image" },
         ...allowedMask === undefined ? [] : [{ path: allowedMask, role: "mask" }]
       ];
-      const read = await checkImages(names.map(({ path }) => path), home, limits, signal);
-      const { result } = await worker.run("diff", { allowedBox: allowedBox ?? null, threshold }, read, signal);
-      return reportOf(result, names, { box: allowedBox, mask: allowedMask });
+      const read = await checkImages("image_diff", names.map(({ path }) => path), home, limits, signal);
+      const options = {
+        ...{ allowedBox: allowedBox ?? null, threshold },
+        ...{ heatmap, heatmapBox: heatmapBox ?? null }
+      };
+      const { result, images } = await worker.run("diff", options, read, signal);
+      const report = reportOf(result, names, { box: allowedBox, mask: allowedMask });
+      if (!heatmap)
+        return report;
+      return new ImageAnswer(`${report}
+${heatmapLine(result)}`, [pictureOf(images)]);
     }
   };
 }
@@ -49009,6 +49051,84 @@ ${lastLines(outcome.stderr)}`);
   };
 }
 
+// src/images/montage.ts
+var MOST_PANELS = 24;
+var MOST_LABEL = 200;
+var input4 = strictObject({
+  panels: array(strictObject({
+    file: path_2.describe("Path of the image file."),
+    label: string2().max(MOST_LABEL).optional().describe(`A caption on one line, up to ${MOST_LABEL} characters.`),
+    box: boxSchema.optional().describe("The region of this image: `[left, top, right, bottom]` in pixels, right and " + "bottom exclusive. It wins over `box`. Defaults to the whole image.")
+  })).min(1).max(MOST_PANELS).describe(`The regions to show, in order. 1 to ${MOST_PANELS}.`),
+  layout: _enum(["row", "column", "grid"]).default("row").describe("How the panels lie on the sheet. Defaults to `row`."),
+  columns: int().min(1).optional().describe("The columns of a grid, up to the number of panels. Only with `grid`."),
+  box: boxSchema.optional().describe("One region for every panel that has no `box` of its own."),
+  scale: number2().positive().default(1).describe("Size factor of every panel. Defaults to 1. Above 1 enlarges, below 1 shrinks."),
+  checkout: checkoutField
+});
+var KEPT_MODES = new Set(["L", "RGB", "RGBA"]);
+function textOf(result, panels, files) {
+  const [width, height] = result.size;
+  const placed = result.panels.map(({ label, source_box, output_box }, index) => {
+    const { file } = panels[index];
+    const name = label ? `"${label}" (${file})` : file;
+    return `${index + 1}. ${name}: source ${bounds(source_box)}, output ${bounds(output_box)}`;
+  });
+  const notes = notesOf(files.map((path, index) => {
+    const facts = result.inputs[index];
+    const converted = facts && !KEPT_MODES.has(facts.mode) ? `${path} has the mode ${facts.mode} and was converted to an 8-bit image.` : undefined;
+    return { path, facts, converted };
+  }));
+  return [
+    `The sheet is ${count(width)} × ${count(height)} pixels, at scale ${result.scale}.`,
+    "Panels (boxes are [left, top, right, bottom]; right and bottom are exclusive):",
+    ...placed,
+    ...noteLines(notes)
+  ].join(`
+`);
+}
+function createImageMontageTool({
+  worker,
+  limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES }
+}) {
+  return {
+    name: "image_montage",
+    description: "Shows labeled regions of one or more image files as one PNG sheet. Use it in place of " + "a script that crops, enlarges or places images side by side in order to look at them, " + "and to read small details of several images at the same scale. `panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. It never writes.",
+    inputSchema: { ...toJSONSchema(input4, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const { panels, layout, columns, box, scale, checkout } = input4.parse(raw);
+      if (columns !== undefined && layout !== "grid")
+        throw new Refusal("Give columns only together with the layout grid.");
+      const session = locate(workspace);
+      const home = checkout === undefined ? session : placeOf2(checkout, session);
+      const files = [];
+      const indexes = new Map;
+      const imageOf = panels.map(({ file }) => {
+        const key = resolved(file, home);
+        let index = indexes.get(key);
+        if (index === undefined) {
+          index = files.length;
+          indexes.set(key, index);
+          files.push(file);
+        }
+        return index;
+      });
+      const read = await checkImages("image_montage", files, home, limits, signal);
+      const options = {
+        panels: panels.map(({ label, box: own }, number) => ({
+          image: imageOf[number],
+          ...label !== undefined && { label },
+          box: own ?? null
+        })),
+        ...{ layout, columns: columns ?? null, box: box ?? null, scale }
+      };
+      const { result, images } = await worker.run("montage", options, read, signal);
+      return new ImageAnswer(textOf(result, panels, files), [pictureOf(images)]);
+    }
+  };
+}
+
 // src/images/worker.ts
 import { existsSync as existsSync4 } from "node:fs";
 import path10 from "node:path";
@@ -49072,9 +49192,10 @@ function createImageWorker({
           ...{ operation, options, megabytes: LARGE.megabytes },
           images: images.map(({ bytes }) => ({ bytes: bytes.length }))
         };
+        const env = { ...bareEnvironment(), OPENBLAS_NUM_THREADS: "1" };
         const limits = {
           ...{ seconds, output: MOST_OUTPUT_BYTES },
-          ...{ cwd: modules ?? modulesFolder(), env: bareEnvironment() }
+          ...{ cwd: modules ?? modulesFolder(), env }
         };
         const bytes = Buffer.concat(images.map((image) => image.bytes));
         const stdout = await run(python, WORKER_ARGUMENTS, request, bytes, limits, signal);
@@ -49103,7 +49224,7 @@ import path11 from "node:path";
 
 // src/dev-routines/scripts.ts
 import { readdir as readdir3, readFile as readFile2, stat as stat4 } from "node:fs/promises";
-async function textOf(where) {
+async function textOf2(where) {
   const small = await stat4(where).then(({ size }) => size <= 256 * 1024, () => false);
   return small ? readFile2(where, "utf8").catch(() => "") : "";
 }
@@ -49119,7 +49240,7 @@ async function agentSource(root, folder) {
   if (scripts.length === 0)
     return;
   const entries = await Promise.all(scripts.map(async (name) => {
-    const text = await textOf(hostPath(root, title, name));
+    const text = await textOf2(hostPath(root, title, name));
     return { kind: "devRoutine", depth: 1, name, signature: name, comment: firstComment(text) };
   }));
   return { title, runWith: `agents/dev/<file>${inFolder(folder)}`, entries };
@@ -49146,7 +49267,7 @@ async function scriptSources(root, folder, { python, manager, callers }) {
     const files = await readdir3(hostPath(root, here), { withFileTypes: true }).catch(() => []);
     const candidates = files.filter((file) => file.isFile() && starts[extension(file.name)] !== undefined).map((file) => file.name).filter((file) => !/^[._]|^test_|[._](?:test|spec)\./.test(file)).filter((file) => !callers.includes(`${name}/${file}`)).sort();
     const read = await Promise.all(candidates.slice(0, mostScripts).map(async (file) => {
-      const text = await textOf(hostPath(root, here, file));
+      const text = await textOf2(hostPath(root, here, file));
       return { file, type: extension(file), text };
     }));
     const scripts = read.filter(({ type, text }) => isProgram(type, text));
@@ -52138,7 +52259,7 @@ var ago = (then, now) => `${duration2(then, now)} ago`;
 
 // src/overview/tool.ts
 var BUDGET = 14000;
-var input4 = strictObject({
+var input5 = strictObject({
   checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
   parts: array(_enum(parts)).min(1).optional().describe("Show only these parts, with more room for each. Defaults to all except `state`, which " + "asks the remote first: distance from the remote, worktrees, newest open pull requests " + "and busy Claude Code sessions."),
   filter: string2().min(1).optional().describe("Keep only what contains this text: dev routines by name, parameters, comment, group or " + "source, variables and programs by name, documents by path or heading. A path such as " + "`docs/` shows everything about it. `state` is not filtered.")
@@ -52147,10 +52268,10 @@ function createOverviewTool(run, environment = process.env) {
   return {
     name: "repo_env_overview",
     description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file, and `state` only fetches the branches that it compares. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
-    inputSchema: { ...toJSONSchema(input4, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input5, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { checkout, parts: named, filter } = input4.parse(raw);
+      const { checkout, parts: named, filter } = input5.parse(raw);
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
       const switched = skippedParts(environment[SKIP_VARIABLE]);
@@ -59953,7 +60074,7 @@ _Stack_instances = new WeakSet, _Stack_StackFrame = function _Stack_StackFrame()
 };
 // node_modules/typebox/build/schema/intern/intern.mjs
 var registry2 = new Map;
-var resolved = new Map;
+var resolved2 = new Map;
 // node_modules/typebox/build/schema/errors.mjs
 function Errors(...args) {
   const [context, schema, value] = Match(args, {
@@ -62796,7 +62917,11 @@ var instructions = [
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.";
-var imageInstructions = "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.";
+var imageInstructions = [
+  "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
+  "- Before you write a script that crops, enlarges or combines images to look at them, call image_montage. It shows labeled regions of one or more image files as one sheet, at one scale, with the source and output box of each panel."
+].join(`
+`);
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 class ExperimentalServerTasks {
@@ -63245,6 +63370,18 @@ function createPantryServer({
         workspace: sessionFolder(params._meta) ?? workspace,
         signal
       });
+      if (result instanceof ImageAnswer) {
+        return {
+          content: [
+            { type: "text", text: result.text },
+            ...result.images.map(({ data, mimeType }) => ({
+              type: "image",
+              data: Buffer.from(data).toString("base64"),
+              mimeType
+            }))
+          ]
+        };
+      }
       const text = typeof result === "string" ? result : JSON.stringify(result);
       return tool.hasFailed?.(result) ? failed2(text) : { content: [{ type: "text", text }] };
     } catch (error) {
@@ -63288,7 +63425,7 @@ else {
       createOverviewTool(run),
       createFileInspectTool({ run }),
       createCodeTraceTool(run),
-      ...uv ? [imageTools(uv)] : [],
+      ...uv ? imageTools(uv) : [],
       ...web ? webTools() : []
     ],
     workspace,
@@ -63313,7 +63450,8 @@ else {
 }
 function imageTools(uv) {
   const environment = createPythonEnvironment({ uv });
-  return createImageDiffTool({ worker: createImageWorker({ environment }) });
+  const worker = createImageWorker({ environment });
+  return [createImageDiffTool({ worker }), createImageMontageTool({ worker })];
 }
 function webTools() {
   const allowRanges = process.env.PANTRY_WEB_ALLOW_RANGES;
