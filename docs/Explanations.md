@@ -18,6 +18,7 @@
   - [File inspection](#file-inspection)
   - [Code tracing](#code-tracing)
   - [Web tools and research](#web-tools-and-research)
+  - [Image tools](#image-tools)
 
 This page defines the terms of the pantry and explains what each part does and
 how the parts connect. The [Design](Design.md) records why they are built this way.
@@ -616,3 +617,46 @@ The subagent `web-researcher` uses these tools to answer one question. It exists
 a model that cites a page can quote words the page does not contain. The pages it reads
 stay out of the main session, and it leaves out every fact whose quote `web_verify` did
 not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-checks-its-quotes)).
+
+## Image tools
+
+The image tools decode images and compare their pixels. The first tool is `image_diff`, which
+checks that an edit changed only the pixels that it should have, without a script. Give it the
+image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
+the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
+and the largest change. The [reference](References.md#image_diff-in-detail) lists its inputs and
+an example answer.
+
+A call runs in four steps:
+
+1. The server reads both images as [file inspection](#file-inspection) does, and refuses a file
+   or a call that is too large before it reads any bytes.
+2. The server starts one [Python worker](#python-worker) for that call and sends it only the
+   bytes of the images, never their paths.
+3. The worker decodes the images, compares their pixels and writes the numbers as one line of
+   JSON. It exits when it has written that line.
+4. The server turns the numbers into the text that the agent reads.
+
+### Python worker
+
+The Python worker is the process `python -m pantry_images`. It starts for each call and reads
+one request from standard input. Its modules decode the images, compare them and answer. Its
+protocol is written in the docstring of [`_worker.py`](../src/pantry_images/_worker.py).
+
+### Python environment
+
+The worker needs Pillow and NumPy. The first image call finds [uv](https://docs.astral.sh/uv/)
+and installs the locked packages with it into the plugin's data folder, which the
+`CLAUDE_PLUGIN_DATA` variable names. Later calls reuse that installation. The image tools appear
+only where uv is found, so a computer without uv offers no image tool. The
+[reference](References.md#image_diff-in-detail) gives the folder, the install command and the
+way to force a fresh install.
+
+The server stays in TypeScript, because it does everything except the numerical work on pixels:
+it serves the tool, reads the files, enforces the limits and writes the answer, as it does for
+the other tools. Python does the pixel arithmetic, where Pillow and NumPy are the established
+libraries. The decisions are in the [Design](Design.md#image-processing):
+[one short-lived worker per call](Design.md#run-the-image-functions-in-a-short-lived-python-worker),
+[the boundary between TypeScript and Python](Design.md#draw-the-boundary-between-typescript-and-python),
+[uv on the first call](Design.md#install-the-python-packages-with-uv-on-the-first-image-call) and
+[tools only where uv is found](Design.md#list-the-image-tools-only-where-uv-is-found).

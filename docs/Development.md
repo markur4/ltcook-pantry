@@ -6,6 +6,7 @@
   - [Set up development](#set-up-development)
   - [Run checks](#run-checks)
   - [Work with decoded images](#work-with-decoded-images)
+  - [Test the image tools](#test-the-image-tools)
   - [Check the packaging](#check-the-packaging)
   - [Check the plugin in Codex](#check-the-plugin-in-codex)
   - [Try a checkout](#try-a-checkout)
@@ -16,6 +17,7 @@
   - [Add a component](#add-a-component)
   - [Change a work term](#change-a-work-term)
   - [Built files](#built-files)
+  - [Add a Python dependency](#add-a-python-dependency)
 - [Document the project](#document-the-project)
   - [Documentation authoring](#documentation-authoring)
 - [Verify and release](#verify-and-release)
@@ -42,6 +44,9 @@ The tests also start Node.js and Git, so install both as the
 [requirements](References.md#requirements) say. [`just`](https://just.systems) is needed
 for the tests that read a real justfile and for the recipes below.
 
+The Python side needs [uv](https://docs.astral.sh/uv/). The first `just check` (or
+`just check-python`) creates `.venv` with Ruff, Pyright and pytest from `uv.lock`.
+
 ## Run checks
 
 ```shell
@@ -51,7 +56,7 @@ bun test
 ```
 
 `bun run build` writes the [built files](#built-files). `bun run check` checks the
-formatting and the types. `just check` runs the last two commands together, and `just` lists the
+formatting and the types. `just check` runs `just check-python` and the last two commands together, and `just` lists the
 other recipes, such as `just test` for single test files. Markdown is
 not formatted automatically.
 
@@ -65,10 +70,15 @@ A caller owns file access, byte and decode limits, orientation, color conversion
 encoding and the worker process. Resolve those choices before comparing samples. Neither
 function reads a path or changes its inputs.
 
-For these checks only, use a Python environment with Pillow and NumPy. The checks ran with
-Python 3.12, Pillow 13.0.0 and NumPy 2.5.5. From the repository root in a POSIX shell, run
-`PYTHONPATH=src python -B -m unittest discover -s tests/images`. The plugin has no Python
-requirement.
+Run `just check-python` from the repository root. It runs `ruff check`, `ruff format --check`,
+`pyright` and `pytest` through `uv run --frozen --extra dev`, with the packages of `uv.lock`. The
+plugin needs Python only when it runs an image call, and uv installs the packages for that call, as
+[Python environment](Explanations.md#python-environment) describes.
+
+The worker's modules in `src/pantry_images/` are `__main__.py`, which starts it as
+`python -m pantry_images`, `_worker.py`, which reads one request and writes one answer, and
+`_codec.py`, which decodes the bytes of an image into the 8-bit modes that the functions accept.
+The protocol is documented in the docstring of `_worker.py`.
 
 With `src` on the Python import path, this example expects two same-size decoded images
 called `before` and `after`, both at least 64 × 32 pixels.
@@ -106,6 +116,12 @@ report = asdict(result.summary)
   worst position or finite signal-to-noise ratio. Those fields are `None`.
 - **Limits** — Pass `max_pixels` to either function to set a different pixel budget. The
   caller still needs to limit decoded inputs and total memory across a request.
+
+## Test the image tools
+
+`tests/image-environment.test.ts` checks the Python environment. It installs the real environment
+only when `PANTRY_TEST_INSTALL=1` is set, and CI sets it. `tests/image-diff.test.ts` runs the real
+worker from `.venv`, so `just check-python` must have run once in the checkout before it can pass.
 
 ## Check the packaging
 
@@ -187,14 +203,22 @@ plugin/                      What a harness installs
 ├── server/web.mjs           LTCook's web program, built from src/web/ltcook/
 ├── THIRD_PARTY_NOTICES.md   Licenses of the packages inside the server, built too
 ├── LICENSE                  Copy of the repository's license, built too
+├── python/                  Image worker and its uv project, built from src/pantry_images/
 └── skills/                  Agent Skills, shared by all harnesses
     ├── design/, plan/, goal/  The three methods with their templates
     ├── web-lookup/, web-explore/  Check one source, or compare several
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
-├── pantry_images/           Internal Python code for decoded images
+├── images/                  The image tools, their Python environment and the worker start
+│   ├── diff.ts              The `image_diff` tool and its text report
+│   ├── environment.ts       Installs the Python packages with uv, once for each lock file
+│   └── worker.ts            Starts the Python worker for one call and reads its answer
+├── pantry_images/           Internal Python code for decoded images, and the worker
 │   ├── __init__.py          Package marker
+│   ├── __main__.py          Starts the worker as `python -m pantry_images`
+│   ├── _codec.py            Decodes image bytes into the modes that the functions accept
 │   ├── _pixels.py           Validates image modes and pixel boxes
+│   ├── _worker.py           Reads one request and writes one answer, the protocol
 │   ├── montage.py           Arranges labeled crops and returns their coordinates
 │   └── diff.py              Measures changes and optionally renders a heatmap
 ├── tools/
@@ -294,6 +318,9 @@ src/
     └── instructions.ts      Tells a model when to use the tools
 .github/                     The checks that GitHub runs, and the form for new issues
 build.ts                     Writes the built files of plugin/
+pyproject.toml               Python project of the image worker: its dependencies and checks
+uv.lock                      Locked Python packages, which the environment installs
+.python-version              Python version that uv uses for the project
 patches/                     Changes to packages, which `bun install` applies
 tests/                       Tests of the source, the packaged server and the documentation, and
                              the check of the plugin in Codex
@@ -384,6 +411,17 @@ build. Edit their [sources](Explanations.md#the-plugin), never the files themsel
 
 The server contains `package.json`, so a change to that file changes the server too. The
 build stops for a package without a license text. Look the license up and decide.
+
+`bun run build` also copies `src/pantry_images/*.py`, `pyproject.toml` and `uv.lock` to
+`plugin/python/`, so the worker and its environment ship with the plugin. Commit those copies
+with the source change, as for the server.
+
+## Add a Python dependency
+
+A change of the Python dependencies starts with `uv lock` in the repository root, which updates
+`uv.lock`. Then run `bun run build` and `just check-python`, and commit `uv.lock`, the copy in
+`plugin/python/` and the source together. The environment of an installed plugin is named by the
+hash of `uv.lock`, so a changed lock file gives users a new environment on their next image call.
 
 <br>
 

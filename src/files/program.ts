@@ -34,11 +34,56 @@ export interface ProgramLimits {
   output: number;
 }
 
+/** What a started command may use, and where it runs. */
+export interface CommandLimits {
+  seconds: number;
+  /** Bytes that the answer may have. */
+  output: number;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+}
+
+/** What a started program sees: none of the user's variables, except one that Windows needs. */
+export function bareEnvironment(): NodeJS.ProcessEnv {
+  return process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {};
+}
+
 /**
- * Sends the request as one line of JSON and the bytes behind it.
+ * Starts a command and sends it the request as one line of JSON and the bytes behind it.
+ * @returns What the command printed, or nothing when it broke a limit, failed or was aborted.
+ */
+export function runCommand(
+  command: string,
+  args: readonly string[],
+  request: object,
+  bytes: Buffer,
+  { seconds, output, cwd, env }: CommandLimits,
+  signal: AbortSignal,
+): Promise<Buffer | undefined> {
+  return new Promise((resolve) => {
+    const child = execFile(
+      command,
+      args,
+      {
+        ...{ cwd, env, signal, encoding: 'buffer' },
+        timeout: seconds * 1_000,
+        maxBuffer: output,
+        killSignal: 'SIGKILL',
+        windowsHide: true,
+      },
+      (error, stdout) => resolve(error ? undefined : stdout),
+    );
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.write(JSON.stringify(request) + '\n');
+    child.stdin?.end(bytes);
+  });
+}
+
+/**
+ * Sends the request to a packaged program that runs on Node.
  * @returns The answer, or nothing when the program broke a limit or ended early.
  */
-export function runProgram<Reply>(
+export async function runProgram<Reply>(
   node: string,
   program: string,
   request: object,
@@ -46,31 +91,14 @@ export function runProgram<Reply>(
   { megabytes, seconds, output }: ProgramLimits,
   signal: AbortSignal,
 ): Promise<Reply | undefined> {
-  return new Promise((resolve) => {
-    const child = execFile(
-      node,
-      [`--max-old-space-size=${megabytes}`, '--stack_size=1024', program],
-      {
-        cwd: path.dirname(program),
-        // > The program sees none of the user's variables.
-        env: process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {},
-        timeout: seconds * 1_000,
-        maxBuffer: output,
-        killSignal: 'SIGKILL',
-        windowsHide: true,
-        signal,
-      },
-      (error, stdout) => {
-        if (error) return resolve(undefined);
-        try {
-          resolve(JSON.parse(stdout) as Reply);
-        } catch {
-          resolve(undefined); // < An incomplete answer is none.
-        }
-      },
-    );
-    child.stdin?.on('error', () => undefined);
-    child.stdin?.write(JSON.stringify(request) + '\n');
-    child.stdin?.end(bytes);
-  });
+  const args = [`--max-old-space-size=${megabytes}`, '--stack_size=1024', program];
+  // > The program sees none of the user's variables.
+  const limits = { seconds, output, cwd: path.dirname(program), env: bareEnvironment() };
+  const stdout = await runCommand(node, args, request, bytes, limits, signal);
+  if (!stdout) return undefined;
+  try {
+    return JSON.parse(stdout.toString()) as Reply;
+  } catch {
+    return undefined; // < An incomplete answer is none.
+  }
 }

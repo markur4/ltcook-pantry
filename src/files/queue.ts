@@ -20,6 +20,9 @@ export class Queue {
   private large: Promise<unknown> = Promise.resolve();
   private readonly waiting: (() => void)[] = [];
 
+  /** @param most How many calls may run at once. */
+  constructor(private readonly most = MAX_WORKERS) {}
+
   /** Whether so many calls wait that one more is refused. */
   get isFull(): boolean {
     return this.waiting.length >= MOST_WAITING;
@@ -33,7 +36,7 @@ export class Queue {
   }
 
   async whenFree(signal: AbortSignal): Promise<void> {
-    if (this.active < MAX_WORKERS) return void this.active++;
+    if (this.active < this.most) return void this.active++;
     const { promise, resolve } = Promise.withResolvers<void>();
     this.waiting.push(resolve);
     try {

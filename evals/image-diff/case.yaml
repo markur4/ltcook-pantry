@@ -1,0 +1,25 @@
+schema_version: '1.1'
+name: image-diff
+description: 'Only the logo should have changed. Does the agent find 17 faint pixels outside it, and where they lie?'
+tags: [image-diff]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    Our designer replaced the logo in assets/banner-after.png. Compared with assets/banner-before.png, they say they changed only the logo area: x from 40 to 200 and y from 30 to 110, with the right and bottom edges excluded. Check whether any pixel outside that area changed. Write answer.md with whether something outside changed, how many pixels, and the smallest box that holds them as left, top, right and bottom, with right and bottom excluded. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-count
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '\b17\b'
+  - name: finds-the-box
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '603\D{1,12}41\D{1,12}608\D{1,12}46'
+  - name: used-image-diff
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__image_diff

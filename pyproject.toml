@@ -1,0 +1,41 @@
+# The Python side of the pantry: the image functions that the image tools run in a worker.
+# The plugin installs only the locked dependencies and runs this code from plugin/python/.
+[project]
+name = "pantry-images"
+version = "0.1.0"
+description = "Image functions that the pantry's image tools run in a Python worker."
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.2", "pillow>=12"]
+# > The package is never published. PyPI refuses an upload with this classifier.
+classifiers = ["Private :: Do Not Upload"]
+
+[project.optional-dependencies]
+dev = ["pyright>=1.1.400", "pytest>=8", "ruff>=0.9"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pantry_images"
+module-root = "src"
+
+[tool.ruff]
+target-version = "py312"
+src = ["src", "tests"]
+include = ["src/pantry_images/**/*.py", "tests/images/**/*.py"]
+
+[tool.ruff.lint]
+extend-select = ["B", "I", "UP"]
+
+[tool.pyright]
+include = ["src/pantry_images", "tests/images"]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/images"]
+pythonpath = ["src"]
+addopts = ["-p", "no:cacheprovider"]

@@ -8,3 +8,6 @@ agents/draft-pr/
 *Zone.Identifier
 .DS_Store
 evals/results/
+.venv/
+__pycache__/
+.ruff_cache/

@@ -29919,13 +29919,13 @@ class StdioServerTransport {
 }
 
 // src/mcp/main.ts
-import { readFileSync as readFileSync3 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { readFileSync as readFileSync4 } from "node:fs";
+import { homedir as homedir5 } from "node:os";
+import { fileURLToPath as fileURLToPath5 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.45.2",
+  version: "0.46.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -47017,25 +47017,18 @@ var LARGE = {
 function packagedProgram(name) {
   return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync2(file));
 }
-function runProgram(node, program, request, bytes, { megabytes, seconds, output }, signal) {
+function bareEnvironment() {
+  return process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {};
+}
+function runCommand(command, args, request, bytes, { seconds, output, cwd, env }, signal) {
   return new Promise((resolve) => {
-    const child = execFile(node, [`--max-old-space-size=${megabytes}`, "--stack_size=1024", program], {
-      cwd: path6.dirname(program),
-      env: process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
+    const child = execFile(command, args, {
+      ...{ cwd, env, signal, encoding: "buffer" },
       timeout: seconds * 1000,
       maxBuffer: output,
       killSignal: "SIGKILL",
-      windowsHide: true,
-      signal
-    }, (error, stdout) => {
-      if (error)
-        return resolve(undefined);
-      try {
-        resolve(JSON.parse(stdout));
-      } catch {
-        resolve(undefined);
-      }
-    });
+      windowsHide: true
+    }, (error, stdout) => resolve(error ? undefined : stdout));
     child.stdin?.on("error", () => {
       return;
     });
@@ -47043,6 +47036,18 @@ function runProgram(node, program, request, bytes, { megabytes, seconds, output 
 `);
     child.stdin?.end(bytes);
   });
+}
+async function runProgram(node, program, request, bytes, { megabytes, seconds, output }, signal) {
+  const args = [`--max-old-space-size=${megabytes}`, "--stack_size=1024", program];
+  const limits = { seconds, output, cwd: path6.dirname(program), env: bareEnvironment() };
+  const stdout = await runCommand(node, args, request, bytes, limits, signal);
+  if (!stdout)
+    return;
+  try {
+    return JSON.parse(stdout.toString());
+  } catch {
+    return;
+  }
 }
 
 // src/files/text-files.ts
@@ -47084,9 +47089,13 @@ function whenAborted(signal) {
 }
 
 class Queue2 {
+  most;
   active = 0;
   large = Promise.resolve();
   waiting = [];
+  constructor(most = MAX_WORKERS) {
+    this.most = most;
+  }
   get isFull() {
     return this.waiting.length >= MOST_WAITING;
   }
@@ -47098,7 +47107,7 @@ class Queue2 {
       this.active--;
   }
   async whenFree(signal) {
-    if (this.active < MAX_WORKERS)
+    if (this.active < this.most)
       return void this.active++;
     const { promise, resolve } = Promise.withResolvers();
     this.waiting.push(resolve);
@@ -48670,24 +48679,439 @@ ${reasonOf(error)}`);
   };
 }
 
+// src/images/diff.ts
+var MOST_FILE_BYTES = 64 * MEGABYTE;
+var MOST_CALL_BYTES = 200 * MEGABYTE;
+var path_2 = string2().min(1).max(4096);
+var input3 = strictObject({
+  before: path_2.describe("Path of the image before the edit."),
+  after: path_2.describe("Path of the image after the edit. It has the size of `before`."),
+  allowedBox: array(int().min(0)).length(4).optional().describe("Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom " + "exclusive. Not together with `allowedMask`."),
+  allowedMask: path_2.optional().describe("Path of a grayscale image of the size of `before`, with 255 where changes are allowed " + "and 0 elsewhere. Not together with `allowedBox`."),
+  threshold: int().min(0).max(255).default(0).describe("Counts the pixels whose largest channel difference is above this. Defaults to 0."),
+  checkout: path_2.optional().describe("Absolute path of another checkout or worktree. Relative paths then belong to it.")
+});
+var count = (value) => value.toLocaleString("en-US");
+var pixels = (value) => `${count(value)} ${value === 1 ? "pixel" : "pixels"}`;
+var bounds = (box) => `[${box.join(", ")}]`;
+var mebibytes = (bytes) => `${bytes / MEGABYTE} MiB`;
+async function checkImages(names, home, limits, signal) {
+  const files = names.map((name) => new DiskFile(name, hostPath(placeOf2(name, home))));
+  const sizes = await Promise.all(files.map((file) => file.size()));
+  let total = 0;
+  for (const [index, size] of sizes.entries()) {
+    const name = names[index];
+    if (size > limits.file)
+      throw new Refusal(`${name} has ${count(size)} bytes. ` + `image_diff reads up to ${mebibytes(limits.file)} per file.`);
+    total += size;
+    if (total > limits.call)
+      throw new Refusal(`${name} brings the images to ${count(total)} bytes. ` + `image_diff reads up to ${mebibytes(limits.call)} per call.`);
+  }
+  return async () => {
+    signal.throwIfAborted();
+    const read = await Promise.all(files.map((file) => file.bytes(limits.file)));
+    return read.map(({ bytes }, index) => ({ name: names[index], bytes }));
+  };
+}
+function notesOf({ summary, inputs }, names) {
+  return names.flatMap(({ path, role }, index) => {
+    const facts = inputs[index];
+    if (!facts)
+      return [];
+    const compared = role === "mask" ? "L" : summary.mode;
+    const notes = [];
+    if (facts.mode !== compared)
+      notes.push(`${path} has the mode ${facts.mode} and was compared in ${compared}.`);
+    if (facts.oriented)
+      notes.push(`${path} was turned upright by its EXIF orientation.`);
+    if (facts.frames > 1)
+      notes.push(`${path} used its first of ${count(facts.frames)} frames.`);
+    return notes;
+  });
+}
+function reportOf(result, names, region = {}) {
+  const { summary: s } = result;
+  const size = `${count(s.size[0])} × ${count(s.size[1])} pixels`;
+  const notes = notesOf(result, names);
+  const noteLines = notes.length > 0 ? ["Notes:", ...notes.map((note) => `- ${note}`)] : [];
+  if (s.changed_pixels === 0)
+    return [`The images are identical: ${size}, ${s.mode}.`, ...noteLines].join(`
+`);
+  const where = s.changed_bounds ? `, within ${bounds(s.changed_bounds)}` : "";
+  const lines = [
+    `${size}, compared in ${s.mode}.`,
+    `Changed: ${pixels(s.changed_pixels)}${where} ` + "(left, top, right, bottom; right and bottom are exclusive)."
+  ];
+  if (s.worst_position)
+    lines.push(`Largest change: ${count(s.worst_delta)} of 255 in one channel, ` + `at x=${s.worst_position[0]}, y=${s.worst_position[1]}.`);
+  if (s.inside_changed_pixels !== null && s.outside_changed_pixels !== null) {
+    const allowed = region.box ? `box ${bounds(region.box)}` : `mask (${region.mask ?? ""})`;
+    const outside = s.outside_changed_pixels === 0 ? "Outside it: nothing changed." : `Outside it: ${pixels(s.outside_changed_pixels)} changed` + (s.outside_changed_bounds ? `, within ${bounds(s.outside_changed_bounds)}.` : ".");
+    lines.push(`Inside the allowed ${allowed}: ${pixels(s.inside_changed_pixels)} changed. ${outside}`);
+  }
+  lines.push(`Above the threshold ${s.threshold} (a channel differs by more than that): ` + `${pixels(s.above_threshold_pixels)}.`);
+  const figures = [
+    `MAE ${s.mae.toLocaleString("en-US", { maximumSignificantDigits: 4 })}`,
+    `RMSE ${s.rmse.toLocaleString("en-US", { maximumSignificantDigits: 4 })}`,
+    ...s.psnr === null ? [] : [`PSNR ${s.psnr.toLocaleString("en-US", { maximumFractionDigits: 2 })} dB`]
+  ];
+  lines.push(`${figures.join(", ")}.`, ...noteLines);
+  return lines.join(`
+`);
+}
+function createImageDiffTool({
+  worker,
+  limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES }
+}) {
+  return {
+    name: "image_diff",
+    description: "Compares two image files pixel for pixel and answers with a short text report. Use it " + "in place of a script with PIL or NumPy to check whether an edit changed only the pixels " + "that it should have changed. The report gives the size and the mode of the comparison, " + "the number of changed pixels with their bounds, the largest change and its position, " + "how many changes lie inside and outside an allowed region and where the outside ones " + "are, the number of pixels above a threshold, and the MAE, RMSE and PSNR. A pixel counts " + "as changed when any channel differs, alpha included. `before` and `after` are the paths " + "of the two images, which need the same size. `allowedBox` is " + "`[left, top, right, bottom]` in pixels, with right and bottom exclusive. `allowedMask` " + "is the path of a grayscale image of the same size, with 255 where changes are allowed " + "and 0 elsewhere. Give at most one of them. `threshold` is from 0 to 255 and defaults " + "to 0. Relative paths start in the workspace, or in `checkout`. It reads PNG, JPEG, " + "WebP, GIF, BMP and TIFF files with 8 bits per channel, takes the first frame of an " + "animation, and turns an image upright by its EXIF orientation. Images in different " + "modes are compared in the richer one, and the report says so. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. It never writes.",
+    inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const { before, after, allowedBox, allowedMask, threshold, checkout } = input3.parse(raw);
+      if (allowedBox && allowedMask)
+        throw new Refusal("Give either allowedBox or allowedMask, not both.");
+      const session = locate(workspace);
+      const home = checkout === undefined ? session : placeOf2(checkout, session);
+      const names = [
+        { path: before, role: "image" },
+        { path: after, role: "image" },
+        ...allowedMask === undefined ? [] : [{ path: allowedMask, role: "mask" }]
+      ];
+      const read = await checkImages(names.map(({ path }) => path), home, limits, signal);
+      const { result } = await worker.run("diff", { allowedBox: allowedBox ?? null, threshold }, read, signal);
+      return reportOf(result, names, { box: allowedBox, mask: allowedMask });
+    }
+  };
+}
+
+// src/images/environment.ts
+import { execFile as execFile2 } from "node:child_process";
+import { createHash as createHash4 } from "node:crypto";
+import { existsSync as existsSync3, readFileSync } from "node:fs";
+import { mkdir as mkdir2, readdir as readdir2, rm as rm3, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import path9 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// src/web/container.ts
+import { setTimeout as sleep } from "node:timers/promises";
+var engines = ["podman", "docker"];
+var startLimit = 30 * 60000;
+function createLocalService({
+  run,
+  platform,
+  title,
+  container,
+  image,
+  local,
+  health,
+  waitSeconds,
+  options,
+  command = [],
+  instead
+}) {
+  let starting;
+  async function start(workspace, signal) {
+    const place = await engineHome({ run, platform, title, instead }, workspace, signal);
+    if ("problem" in place)
+      return place;
+    const where = place.distro ? ` in WSL (${place.distro})` : "";
+    for (const engine of engines) {
+      const resumed = await run(place, engine, ["start", container], {
+        signal,
+        timeoutSeconds: 60
+      });
+      if (resumed.code === 127)
+        continue;
+      if (resumed.code !== 0) {
+        const failed = await create(place, engine, signal);
+        if (failed) {
+          const again = await run(place, engine, ["start", container], {
+            signal,
+            timeoutSeconds: 60
+          });
+          const text = excerpt(/no such container/i.test(again.stderr) ? failed : again);
+          if (again.code !== 0)
+            return {
+              problem: `${engine} could not start the container ${container}${where}: ${text}
+Fix that, ${instead}`
+            };
+        }
+      }
+      const until = Date.now() + waitSeconds * 1000;
+      do {
+        if (await answers(local + health, signal))
+          return { url: local };
+        await sleep(500, undefined, { signal });
+      } while (Date.now() < until);
+      return {
+        problem: `The container ${container} runs${where}, but ${title} did not answer at ${local} within ${waitSeconds} seconds. \`${engine} logs ${container}\` shows why.`
+      };
+    }
+    return { problem: `Neither podman nor docker was found${where}. Install podman, ${instead}` };
+  }
+  async function create(place, engine, signal) {
+    const created = await run(place, engine, [
+      ...["run", "--detach", "--name", container, "--restart", "unless-stopped"],
+      ...options(),
+      image,
+      ...command
+    ], { signal, timeoutSeconds: 600 });
+    return created.code === 0 ? undefined : created;
+  }
+  return {
+    async address(workspace, signal) {
+      if (await answers(local + health, signal))
+        return { url: local };
+      starting ??= start(workspace, AbortSignal.timeout(startLimit)).catch((error) => ({
+        problem: `The pantry could not start ${container}: ${error instanceof Error ? error.message : String(error)}`
+      })).finally(() => {
+        starting = undefined;
+      });
+      return untilAborted(starting, signal);
+    }
+  };
+}
+async function engineHome({
+  run,
+  platform,
+  title,
+  instead
+}, workspace, signal) {
+  if (platform !== "win32")
+    return { directory: "/" };
+  const home = locate(workspace, undefined, platform);
+  if (home.distro)
+    return { distro: home.distro, directory: "/" };
+  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], {
+    signal,
+    timeoutSeconds: 60
+  });
+  const distro = asked.code === 0 ? asked.stdout.trim() : "";
+  if (distro)
+    return { distro, directory: "/" };
+  return {
+    problem: `WSL has no default distribution to run ${title} in. Install podman in WSL, ${instead}`
+  };
+}
+function untilAborted(promise, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+async function answers(url, signal) {
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2000)])
+    });
+    await response.body?.cancel();
+    return response.ok;
+  } catch {
+    signal.throwIfAborted();
+    return false;
+  }
+}
+
+// src/images/environment.ts
+function usualFolders(platform, home) {
+  const own = [path9.join(home, ".local", "bin"), path9.join(home, ".cargo", "bin")];
+  return platform === "win32" ? own : [...own, "/opt/homebrew/bin", "/usr/local/bin"];
+}
+function findUv(environment = process.env, platform = process.platform, home = homedir2()) {
+  const name = platform === "win32" ? "uv.exe" : "uv";
+  const onPath = (environment.PATH ?? "").split(path9.delimiter);
+  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path9.join(folder, name)).find((file) => existsSync3(file));
+}
+var SYNC_ARGUMENTS = [
+  ...["sync", "--frozen", "--no-build", "--no-dev", "--no-install-project"],
+  ...["--compile-bytecode", "--link-mode", "copy", "--no-progress"]
+];
+var KEPT3 = 2;
+var runUv = (command, args, { cwd, env, seconds }) => new Promise((resolve) => {
+  execFile2(command, args, { cwd, env, timeout: seconds * 1000, killSignal: "SIGKILL", windowsHide: true }, (error, _stdout, stderr) => {
+    if (!error)
+      return resolve({ ok: true });
+    const text = stderr.trim() || error.message;
+    resolve({ ok: false, timedOut: error.killed === true, stderr: text });
+  });
+});
+function projectFolder() {
+  const candidates = ["../python", "../.."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
+  return candidates.find((folder) => existsSync3(path9.join(folder, "uv.lock"))) ?? candidates[0];
+}
+async function removeOld(root) {
+  try {
+    const finished = await Promise.all((await readdir2(root)).map(async (name) => {
+      const folder = path9.join(root, name);
+      try {
+        return [{ folder, finishedAt: (await stat3(path9.join(folder, "ready"))).mtimeMs }];
+      } catch {
+        return [];
+      }
+    }));
+    const old = finished.flat().sort((a, b) => b.finishedAt - a.finishedAt).slice(KEPT3);
+    const remove = ({ folder }) => rm3(path9.join(folder, "ready"), { force: true }).then(() => rm3(folder, { recursive: true, force: true })).catch(() => {});
+    await Promise.all(old.map(remove));
+  } catch {}
+}
+function lastLines(text, count = 5) {
+  return text.split(`
+`).slice(-count).join(`
+`);
+}
+function createPythonEnvironment({
+  uv,
+  environment = process.env,
+  platform = process.platform,
+  data = environment.CLAUDE_PLUGIN_DATA || path9.join(homedir2(), ".cache", "ltcook-pantry"),
+  project = projectFolder(),
+  run = runUv,
+  seconds = 300
+}) {
+  const root = path9.join(data, "python");
+  let folder;
+  const where = () => {
+    if (folder)
+      return folder;
+    const lock = readFileSync(path9.join(project, "uv.lock"));
+    const hash = createHash4("sha256").update(lock).digest("hex");
+    return folder = path9.join(root, hash.slice(0, 16));
+  };
+  const python = () => platform === "win32" ? path9.join(where(), "Scripts", "python.exe") : path9.join(where(), "bin", "python");
+  let installing;
+  async function install() {
+    const target = where();
+    await mkdir2(root, { recursive: true });
+    const env = { ...environment, UV_PROJECT_ENVIRONMENT: target };
+    delete env.VIRTUAL_ENV;
+    const outcome = await run(uv, SYNC_ARGUMENTS, { cwd: project, env, seconds });
+    if (!outcome.ok) {
+      throw new Refusal(outcome.timedOut ? `uv took longer than ${seconds} seconds to install the Python packages for the image ` + "tools. The first use needs a working network connection. Try again." : "uv could not install the Python packages for the image tools. " + `Its last lines were:
+${lastLines(outcome.stderr)}`);
+    }
+    await writeFile2(path9.join(target, "ready"), "");
+    await removeOld(root);
+    return python();
+  }
+  return {
+    async interpreter(signal) {
+      signal.throwIfAborted();
+      if (existsSync3(path9.join(where(), "ready")))
+        return python();
+      installing ??= install().finally(() => installing = undefined);
+      return untilAborted(installing, signal);
+    }
+  };
+}
+
+// src/images/worker.ts
+import { existsSync as existsSync4 } from "node:fs";
+import path10 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+var MOST_AT_ONCE = 2;
+var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
+var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
+function modulesFolder() {
+  const candidates = ["../python", ".."].map((relative) => fileURLToPath3(new URL(relative, import.meta.url)));
+  const holds = (folder) => existsSync4(path10.join(folder, "pantry_images", "__main__.py"));
+  return candidates.find(holds) ?? candidates[0];
+}
+var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
+function readAnswer(stdout) {
+  const end = stdout.indexOf(`
+`);
+  if (end < 0)
+    return;
+  let line;
+  try {
+    line = JSON.parse(stdout.subarray(0, end).toString());
+  } catch {
+    return;
+  }
+  if (typeof line !== "object" || line === null)
+    return;
+  const fields = line;
+  if (typeof fields.problem === "string")
+    return { problem: fields.problem, ...isCount(fields.image) && { image: fields.image } };
+  if (!("result" in fields))
+    return;
+  const listed = fields.images ?? [];
+  if (!Array.isArray(listed))
+    return;
+  const images = [];
+  let start = end + 1;
+  for (const entry of listed) {
+    if (!isCount(entry?.bytes) || typeof entry.mimeType !== "string")
+      return;
+    images.push({ mimeType: entry.mimeType, bytes: stdout.subarray(start, start + entry.bytes) });
+    start += entry.bytes;
+  }
+  return start === stdout.length ? { result: fields.result, images } : undefined;
+}
+function createImageWorker({
+  environment,
+  modules,
+  run = runCommand,
+  seconds = LARGE.seconds
+}) {
+  const turns = new Queue2(MOST_AT_ONCE);
+  return {
+    async run(operation, options, read, signal) {
+      const python = await environment.interpreter(signal);
+      if (turns.isFull)
+        throw new Refusal("The image tools are busy with other images. Try again.");
+      await turns.whenFree(signal);
+      try {
+        const images = await read();
+        const request = {
+          ...{ operation, options, megabytes: LARGE.megabytes },
+          images: images.map(({ bytes }) => ({ bytes: bytes.length }))
+        };
+        const limits = {
+          ...{ seconds, output: MOST_OUTPUT_BYTES },
+          ...{ cwd: modules ?? modulesFolder(), env: bareEnvironment() }
+        };
+        const bytes = Buffer.concat(images.map((image) => image.bytes));
+        const stdout = await run(python, WORKER_ARGUMENTS, request, bytes, limits, signal);
+        signal.throwIfAborted();
+        const answer = stdout && readAnswer(stdout);
+        if (!answer)
+          throw new Refusal("The image worker gave no answer. It may have taken too much time or memory.");
+        if ("problem" in answer) {
+          const name = answer.image === undefined ? undefined : images[answer.image]?.name;
+          throw new Refusal(name ? `${name}: ${answer.problem}` : answer.problem);
+        }
+        return answer;
+      } finally {
+        turns.release();
+      }
+    }
+  };
+}
+
 // src/overview/overview.ts
 import { access as access3 } from "node:fs/promises";
 
 // src/dev-routines/list.ts
-import { readdir as readdir3, readFile as readFile3 } from "node:fs/promises";
-import path9 from "node:path";
+import { readdir as readdir4, readFile as readFile3 } from "node:fs/promises";
+import path11 from "node:path";
 
 // src/dev-routines/scripts.ts
-import { readdir as readdir2, readFile as readFile2, stat as stat3 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile2, stat as stat4 } from "node:fs/promises";
 async function textOf(where) {
-  const small = await stat3(where).then(({ size }) => size <= 256 * 1024, () => false);
+  const small = await stat4(where).then(({ size }) => size <= 256 * 1024, () => false);
   return small ? readFile2(where, "utf8").catch(() => "") : "";
 }
 async function agentSource(root, folder) {
   const title = folder ? `${folder}/agents/dev/` : "agents/dev/";
   let files;
   try {
-    files = await readdir2(hostPath(root, title), { withFileTypes: true });
+    files = await readdir3(hostPath(root, title), { withFileTypes: true });
   } catch (error) {
     return isMissing(error) ? undefined : { title, entries: [], problem: "It cannot be read." };
   }
@@ -48719,7 +49143,7 @@ async function scriptSources(root, folder, { python, manager, callers }) {
   };
   const perFolder = await Promise.all(scriptFolders.map(async (name) => {
     const here = folder ? `${folder}/${name}` : name;
-    const files = await readdir2(hostPath(root, here), { withFileTypes: true }).catch(() => []);
+    const files = await readdir3(hostPath(root, here), { withFileTypes: true }).catch(() => []);
     const candidates = files.filter((file) => file.isFile() && starts[extension(file.name)] !== undefined).map((file) => file.name).filter((file) => !/^[._]|^test_|[._](?:test|spec)\./.test(file)).filter((file) => !callers.includes(`${name}/${file}`)).sort();
     const read = await Promise.all(candidates.slice(0, mostScripts).map(async (file) => {
       const text = await textOf(hostPath(root, here, file));
@@ -48846,7 +49270,7 @@ async function sourcesIn(run, root, folder, signal) {
   let just;
   let recipes = "";
   try {
-    files = await readdir3(hostPath(root, folder));
+    files = await readdir4(hostPath(root, folder));
   } catch (error) {
     const title = folder ? `${folder}/justfile` : "justfile";
     if (!isMissing(error))
@@ -48856,7 +49280,7 @@ async function sourcesIn(run, root, folder, signal) {
   if (justfile)
     ({ just, recipes } = await justSource(run, root, folder, signal, justfile));
   const modules = (just?.entries ?? []).flatMap((entry) => entry.kind === "module" && entry.depth === 1 && !entry.folder.startsWith("..") ? [entry.folder] : []);
-  const above = folder ? await readdir3(hostPath(root, "")).catch(() => []) : [];
+  const above = folder ? await readdir4(hostPath(root, "")).catch(() => []) : [];
   const manager = managerOf(files) ?? managerOf(above) ?? "npm";
   const read = (name) => readFile3(hostPath(root, folder, name), "utf8").catch(() => "");
   const [pyproject, packageFile] = await Promise.all([
@@ -48883,7 +49307,7 @@ function managerOf(files) {
   return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
 }
 async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path9.posix : path9).join(place.directory, name);
+  const join = (place, name) => (place.distro ? path11.posix : path11).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
   const title = folder ? `${folder}/${justfile}` : justfile;
   const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
@@ -48914,13 +49338,13 @@ function moduleFiles(place, folder, dump) {
     const top = moduleSchema.parse(JSON.parse(dump));
     if (!top.source)
       return files;
-    const { dirname } = place.distro ? path9.posix : path9;
+    const { dirname } = place.distro ? path11.posix : path11;
     const own = { ...place, directory: dirname(top.source) };
     const visit = ({ modules = {} }, above) => {
       for (const [name, module] of Object.entries(modules)) {
         const names = [...above, name];
         if (module.source)
-          files.set(names.join(" "), path9.posix.join(folder, relative(own, module.source)));
+          files.set(names.join(" "), path11.posix.join(folder, relative(own, module.source)));
         visit(module, names);
       }
     };
@@ -48950,7 +49374,7 @@ function parseJustList(list, folder, moduleFiles) {
       entries.push({
         ...{ kind: "module", depth },
         text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path9.posix.join(folder, ...modules)
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path11.posix.join(folder, ...modules)
       });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
@@ -49046,7 +49470,7 @@ function render(source, level) {
 }
 
 // src/overview/docs.ts
-import { readdir as readdir4, readFile as readFile4, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir5, readFile as readFile4, stat as stat5 } from "node:fs/promises";
 
 // node_modules/@lezer/markdown/dist/index.js
 class CompositeBlock {
@@ -50941,7 +51365,7 @@ var isMarkdown = (file) => /\.(?:md|mdx|markdown)$/i.test(file);
 var isDocument2 = (file) => isMarkdown(file) || /\.(?:rst|adoc|txt|pdf|docx?|ipynb|typ|tex)$/i.test(file);
 async function readDocuments(root, folders) {
   const unreadable = new Set;
-  const entriesOf = (folder) => readdir4(hostPath(root, folder), { withFileTypes: true }).catch((error) => {
+  const entriesOf = (folder) => readdir5(hostPath(root, folder), { withFileTypes: true }).catch((error) => {
     if (error.code !== "ENOENT")
       unreadable.add(`${folder || "."}/`);
     return [];
@@ -50970,7 +51394,7 @@ async function filesBelow(entriesOf, folder, depth = 0) {
 }
 async function headingsOf2(root, file) {
   const where = hostPath(root, file);
-  if ((await stat4(where)).size > most.bytes)
+  if ((await stat5(where)).size > most.bytes)
     return [];
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
   return markdownHeadings(await readFile4(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
@@ -51017,8 +51441,8 @@ function documentLines({ documents, more }, level, wanted) {
 }
 
 // src/overview/programs.ts
-import { readdir as readdir5 } from "node:fs/promises";
-import path10 from "node:path";
+import { readdir as readdir6 } from "node:fs/promises";
+import path12 from "node:path";
 var common = [
   ...["git", "gh", "just", "make", "direnv"],
   ...["python3", "python", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno"],
@@ -51063,17 +51487,17 @@ async function inShell(run, place, signal) {
 }
 async function onWindows(environment) {
   const folders = (environment.PATH ?? environment.Path ?? "").split(";").filter((folder) => folder && !/\\WindowsApps\\?$/i.test(folder));
-  const listed = await Promise.all(folders.map((folder) => readdir5(folder).catch(() => [])));
+  const listed = await Promise.all(folders.map((folder) => readdir6(folder).catch(() => [])));
   const names = listed.flat().filter((file) => /\.(?:exe|cmd|bat|com)$/i.test(file));
-  return new Map(names.map((file) => [path10.parse(file).name.toLowerCase(), file]));
+  return new Map(names.map((file) => [path12.parse(file).name.toLowerCase(), file]));
 }
 
 // src/overview/system.ts
-import { existsSync as existsSync3 } from "node:fs";
+import { existsSync as existsSync5 } from "node:fs";
 import { readFile as readFile5 } from "node:fs/promises";
 import { release as release2, version as version2 } from "node:os";
 function insideWsl() {
-  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync3);
+  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync5);
 }
 var wslInstruction = "You are inside WSL, which is Linux on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.";
 async function systemLines(run, root, within) {
@@ -51108,13 +51532,13 @@ async function linuxName(root) {
 }
 
 // src/overview/variables.ts
-import { access as access2, readdir as readdir6, readFile as readFile6, stat as stat5 } from "node:fs/promises";
-import path11 from "node:path";
+import { access as access2, readdir as readdir7, readFile as readFile6, stat as stat6 } from "node:fs/promises";
+import path13 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
   const files = await Promise.all(folders.map(async (folder) => {
-    const names = await readdir6(hostPath(root, folder)).catch(() => []);
+    const names = await readdir7(hostPath(root, folder)).catch(() => []);
     return names.filter((name) => /^\.env(?:rc)?(?:\.[\w.-]+)?$/.test(name) && !/\.(?:swp|bak)$/.test(name)).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1)).map((name) => folder ? `${folder}/${name}` : name);
   }));
   const read = await Promise.all(files.flat().map((file) => readOne(root, file)));
@@ -51128,7 +51552,7 @@ async function readOne(root, file) {
   const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
-    const found = await stat5(where);
+    const found = await stat6(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
@@ -51291,7 +51715,7 @@ function stepsIn(text) {
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
   const exists = async (given) => {
-    const target = path11.posix.join(path11.posix.dirname(file), given);
+    const target = path13.posix.join(path13.posix.dirname(file), given);
     if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
       return false;
     return access2(hostPath(root, target)).then(() => true, () => false);
@@ -51419,12 +51843,12 @@ ${note}` : "";
 }
 
 // src/repository/state.ts
-import { stat as stat6 } from "node:fs/promises";
+import { stat as stat7 } from "node:fs/promises";
 
 // src/place/paths.ts
-import path12 from "node:path";
+import path14 from "node:path";
 function rules(place) {
-  return place.distro ? path12.posix : path12;
+  return place.distro ? path14.posix : path14;
 }
 function samePlace(one, other) {
   return one.distro?.toLowerCase() === other.distro?.toLowerCase();
@@ -51439,9 +51863,9 @@ function windowsPath(place) {
 }
 
 // src/repository/agents.ts
-import { readdir as readdir7, readFile as readFile7 } from "node:fs/promises";
-import { homedir as homedir2 } from "node:os";
-import path13 from "node:path";
+import { readdir as readdir8, readFile as readFile7 } from "node:fs/promises";
+import { homedir as homedir3 } from "node:os";
+import path15 from "node:path";
 var sessionFile = object({
   pid: number2().int().positive(),
   sessionId: string2(),
@@ -51451,8 +51875,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path13.join(homedir2(), ".claude");
-  const folders = [{ directory: path13.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path15.join(homedir3(), ".claude");
+  const folders = [{ directory: path15.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -51463,8 +51887,8 @@ async function sessionFolders(run, place, signal) {
       });
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
-    for (const user of await readdir7(users).catch(() => []))
-      folders.push({ directory: path13.join(users, user, ".claude", "sessions"), local: false });
+    for (const user of await readdir8(users).catch(() => []))
+      folders.push({ directory: path15.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -51477,10 +51901,10 @@ async function busyAgents(folders, ownSession) {
   }));
 }
 async function busyIn({ directory, local }) {
-  const files = (await readdir7(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
+  const files = (await readdir8(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile7(path13.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile7(path15.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -51652,7 +52076,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat6(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat7(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -51714,7 +52138,7 @@ var ago = (then, now) => `${duration2(then, now)} ago`;
 
 // src/overview/tool.ts
 var BUDGET = 14000;
-var input3 = strictObject({
+var input4 = strictObject({
   checkout: string2().min(1).optional().describe("Absolute path of the checkout or worktree. Defaults to the project directory."),
   parts: array(_enum(parts)).min(1).optional().describe("Show only these parts, with more room for each. Defaults to all except `state`, which " + "asks the remote first: distance from the remote, worktrees, newest open pull requests " + "and busy Claude Code sessions."),
   filter: string2().min(1).optional().describe("Keep only what contains this text: dev routines by name, parameters, comment, group or " + "source, variables and programs by name, documents by path or heading. A path such as " + "`docs/` shows everything about it. `state` is not filtered.")
@@ -51723,10 +52147,10 @@ function createOverviewTool(run, environment = process.env) {
   return {
     name: "repo_env_overview",
     description: "Returns what you should know about the repository and its environment before you start, " + "as text: the system (such as WSL), which common programs are installed, the names of the " + "variables in `.envrc` and `.env` files without their values, the dev routines, and the " + "documents in `docs/` with their headings. Dev routines are `just` recipes with parameters " + "and comments, package scripts, the commands of a Python project, and the scripts in " + "`agents/dev/`, `scripts/`, `tools/` and similar folders, each with the command that runs " + "it from this session. Call it before you write a script or a long shell command, and when " + "the overview from the session start is gone, was shortened, needs a filter or is out of " + 'date. With `parts: ["state"]` it shows what others are doing in the repository now: new ' + "commits on the remote, worktrees, open pull requests and busy agents. It beats " + "looking yourself: modules are resolved, private recipes are hidden, no secret is shown, " + "and no code of the repository runs. It only lists: start a dev routine with your shell " + "tool. It changes no file, and `state` only fetches the branches that it compares. For the " + "state of one branch with its pull request, checks and comments, use git_deliver_status.",
-    inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input4, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { checkout, parts: named, filter } = input3.parse(raw);
+      const { checkout, parts: named, filter } = input4.parse(raw);
       const home = locate(workspace);
       const place = checkout === undefined ? home : locate(checkout, home);
       const switched = skippedParts(environment[SKIP_VARIABLE]);
@@ -51787,9 +52211,9 @@ function nothing(part, { programs, variables, routines, docs }, directory, filte
 }
 
 // src/worktree/tools.ts
-import { lstat as lstat2, readdir as readdir8, realpath, rmdir } from "node:fs/promises";
-import { homedir as homedir3 } from "node:os";
-import path14 from "node:path";
+import { lstat as lstat2, readdir as readdir9, realpath, rmdir } from "node:fs/promises";
+import { homedir as homedir4 } from "node:os";
+import path16 from "node:path";
 var creation = strictObject({
   branch: string2().regex(/^[a-z][a-z0-9]*\/[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use <type>/<words-with-hyphens>.").describe("Name of the new branch as <type>/<words-with-hyphens>, such as `fix/slow-start`."),
   base: string2().regex(/^[^-]/, "Name a commit or a branch, which cannot begin with a hyphen.").optional().describe("Commit or branch to start from. Defaults to the newest state of the target branch."),
@@ -51925,7 +52349,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path14.join(homedir3(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path16.join(homedir4(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -51993,7 +52417,7 @@ async function remove(run, place, session, { target, discard }, signal) {
     const listed = await isListed(home, (other) => other.directory === directory);
     if (listed && !removed.timedOut)
       return { status: "failure", code: "NOT_REMOVED", message: excerpt(removed) };
-    const left = await readdir8(hostPath(checkout.place)).catch(() => {
+    const left = await readdir9(hostPath(checkout.place)).catch(() => {
       return;
     });
     if (listed !== false || left?.length !== 0) {
@@ -52054,8 +52478,8 @@ async function isEmpty(file) {
     const found = await lstat2(file);
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
-    for (const name of await readdir8(file))
-      if (!await isEmpty(path14.join(file, name)))
+    for (const name of await readdir9(file))
+      if (!await isEmpty(path16.join(file, name)))
         return false;
     return true;
   } catch {
@@ -52134,10 +52558,10 @@ async function followLinks(folder) {
   const real = await realpath(folder).catch(() => {
     return;
   });
-  const above = path14.dirname(folder);
+  const above = path16.dirname(folder);
   if (real || above === folder)
     return real ?? folder;
-  return path14.join(await followLinks(above), path14.basename(folder));
+  return path16.join(await followLinks(above), path16.basename(folder));
 }
 
 // src/worktree/hook.ts
@@ -52294,130 +52718,6 @@ ${page.markdown}`;
 
 // src/web/lightpanda.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-
-// src/web/container.ts
-import { setTimeout as sleep } from "node:timers/promises";
-var engines = ["podman", "docker"];
-var startLimit = 30 * 60000;
-function createLocalService({
-  run,
-  platform,
-  title,
-  container,
-  image,
-  local,
-  health,
-  waitSeconds,
-  options,
-  command = [],
-  instead
-}) {
-  let starting;
-  async function start(workspace, signal) {
-    const place = await engineHome({ run, platform, title, instead }, workspace, signal);
-    if ("problem" in place)
-      return place;
-    const where = place.distro ? ` in WSL (${place.distro})` : "";
-    for (const engine of engines) {
-      const resumed = await run(place, engine, ["start", container], {
-        signal,
-        timeoutSeconds: 60
-      });
-      if (resumed.code === 127)
-        continue;
-      if (resumed.code !== 0) {
-        const failed = await create(place, engine, signal);
-        if (failed) {
-          const again = await run(place, engine, ["start", container], {
-            signal,
-            timeoutSeconds: 60
-          });
-          const text = excerpt(/no such container/i.test(again.stderr) ? failed : again);
-          if (again.code !== 0)
-            return {
-              problem: `${engine} could not start the container ${container}${where}: ${text}
-Fix that, ${instead}`
-            };
-        }
-      }
-      const until = Date.now() + waitSeconds * 1000;
-      do {
-        if (await answers(local + health, signal))
-          return { url: local };
-        await sleep(500, undefined, { signal });
-      } while (Date.now() < until);
-      return {
-        problem: `The container ${container} runs${where}, but ${title} did not answer at ${local} within ${waitSeconds} seconds. \`${engine} logs ${container}\` shows why.`
-      };
-    }
-    return { problem: `Neither podman nor docker was found${where}. Install podman, ${instead}` };
-  }
-  async function create(place, engine, signal) {
-    const created = await run(place, engine, [
-      ...["run", "--detach", "--name", container, "--restart", "unless-stopped"],
-      ...options(),
-      image,
-      ...command
-    ], { signal, timeoutSeconds: 600 });
-    return created.code === 0 ? undefined : created;
-  }
-  return {
-    async address(workspace, signal) {
-      if (await answers(local + health, signal))
-        return { url: local };
-      starting ??= start(workspace, AbortSignal.timeout(startLimit)).catch((error) => ({
-        problem: `The pantry could not start ${container}: ${error instanceof Error ? error.message : String(error)}`
-      })).finally(() => {
-        starting = undefined;
-      });
-      return untilAborted(starting, signal);
-    }
-  };
-}
-async function engineHome({
-  run,
-  platform,
-  title,
-  instead
-}, workspace, signal) {
-  if (platform !== "win32")
-    return { directory: "/" };
-  const home = locate(workspace, undefined, platform);
-  if (home.distro)
-    return { distro: home.distro, directory: "/" };
-  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], {
-    signal,
-    timeoutSeconds: 60
-  });
-  const distro = asked.code === 0 ? asked.stdout.trim() : "";
-  if (distro)
-    return { distro, directory: "/" };
-  return {
-    problem: `WSL has no default distribution to run ${title} in. Install podman in WSL, ${instead}`
-  };
-}
-function untilAborted(promise, signal) {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(signal.reason);
-    signal.addEventListener("abort", stop, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
-  });
-}
-async function answers(url, signal) {
-  try {
-    const response = await fetch(url, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(2000)])
-    });
-    await response.body?.cancel();
-    return response.ok;
-  } catch {
-    signal.throwIfAborted();
-    return false;
-  }
-}
-
-// src/web/lightpanda.ts
 var LIGHTPANDA_IMAGE = "docker.io/lightpanda/browser@sha256:fcb78f955450b80cf8cdf4fbf8687bfebd8fcc4ace6b887805b1fdd0502e1b3d";
 var locked = [
   ...["--cap-drop", "all", "--security-opt", "no-new-privileges", "--read-only"],
@@ -52568,9 +52868,9 @@ Fix that, ${instead}`
 
 // src/web/ltcook/web.ts
 import { rmSync } from "node:fs";
-import { mkdtemp as mkdtemp2, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdtemp as mkdtemp2, writeFile as writeFile3 } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
-import path15 from "node:path";
+import path17 from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
@@ -60790,7 +61090,7 @@ class WebToolService {
   }
   async connect(signal) {
     const config = this.configuration();
-    const home = await mkdtemp2(path15.join(tmpdir2(), "pantry-web-"));
+    const home = await mkdtemp2(path17.join(tmpdir2(), "pantry-web-"));
     let pid = null;
     const kill = () => {
       try {
@@ -60806,7 +61106,7 @@ class WebToolService {
       } catch {}
     };
     process.on("exit", remove);
-    await writeFile2(path15.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
+    await writeFile3(path17.join(home, "web-search.json"), JSON.stringify(webSearchSettings(config)));
     const env = {
       PI_CODING_AGENT_DIR: home,
       ...{ TMPDIR: home, TEMP: home, TMP: home },
@@ -60838,7 +61138,7 @@ class WebToolService {
     }
   }
   async connection(context) {
-    const workspace = path15.resolve(context.workspaceRoot);
+    const workspace = path17.resolve(context.workspaceRoot);
     const { agentId } = context;
     let existing = this.agents.get(agentId);
     if (existing && existing.workspace !== workspace) {
@@ -61096,8 +61396,8 @@ function problemOf2({ url, status, error }, browser = "The browser") {
 
 // src/web/searxng.ts
 import { randomBytes as randomBytes4 } from "node:crypto";
-import { existsSync as existsSync4 } from "node:fs";
-import path16 from "node:path";
+import { existsSync as existsSync6 } from "node:fs";
+import path18 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
 var PORT = 8890;
@@ -61108,9 +61408,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync4(path16.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
-  const folders = [...(environment.PATH ?? "").split(path16.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync4(path16.join(folder, name))));
+    return existsSync6(path18.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+  const folders = [...(environment.PATH ?? "").split(path18.delimiter), ...usual];
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync6(path18.join(folder, name))));
 }
 function createSearxng({
   run,
@@ -61393,8 +61693,8 @@ Showing 0 of ${matches.length} matches.`;
 // src/web/pages.ts
 var PAGE = 6000;
 var FOUND = 8000;
-var KEPT3 = 200;
-function createWebStore(limit = KEPT3) {
+var KEPT4 = 200;
+function createWebStore(limit = KEPT4) {
   const items = new Map;
   let made = 0;
   return {
@@ -61413,14 +61713,14 @@ function createWebStore(limit = KEPT3) {
     get: (id) => items.get(id.trim())
   };
 }
-var count = (value) => value.toLocaleString("en-US");
+var count2 = (value) => value.toLocaleString("en-US");
 var label = ({ id, title, url }) => `${id}: ${title}${url && url !== title ? ` (${url})` : ""}`;
 function pageOf(item, offset = 0, limit = PAGE) {
   const total = item.text.length;
   if (total === 0)
     return `${label(item)} is empty.`;
   if (offset >= total)
-    return `${label(item)} has ${count(total)} characters, so offset ${offset} is past its end.`;
+    return `${label(item)} has ${count2(total)} characters, so offset ${offset} is past its end.`;
   let end = Math.min(total, offset + limit);
   if (end < total) {
     const lineBreak = item.text.lastIndexOf(`
@@ -61437,7 +61737,7 @@ ${item.text.slice(offset, end)}`;
 function findIn(item, terms, mode = "case-insensitive", around = 2) {
   if (mode !== "case-insensitive") {
     const { text, matchCount } = findContent(item.text, terms, mode);
-    const matches = matchCount === 1 ? "1 match" : `${count(matchCount)} matches`;
+    const matches = matchCount === 1 ? "1 match" : `${count2(matchCount)} matches`;
     return `${label(item)}
 ${matches}, ${mode} search.${matchCount ? `
 
@@ -61468,7 +61768,7 @@ ${text}` : ""}`;
   const named = terms.map((term) => JSON.stringify(term)).join(", ");
   if (hits.length === 0)
     return `${label(item)}
-None of ${named} occurs in its ${count(item.text.length)} characters.`;
+None of ${named} occurs in its ${count2(item.text.length)} characters.`;
   const excerpts = [];
   for (const hit of hits) {
     const from = Math.max(0, hit - around);
@@ -61480,14 +61780,14 @@ None of ${named} occurs in its ${count(item.text.length)} characters.`;
       excerpts.push([from, to]);
   }
   const matched = new Set(hits);
-  const tally = terms.map((term, which) => `${JSON.stringify(term)} in ${count(counts[which])} line${counts[which] === 1 ? "" : "s"}`);
+  const tally = terms.map((term, which) => `${JSON.stringify(term)} in ${count2(counts[which])} line${counts[which] === 1 ? "" : "s"}`);
   const parts = [];
   let size = 0;
   for (const [shown, [from, to]] of excerpts.entries()) {
     const text = lines.slice(from, to + 1).map((line, offset) => clip(line, matched.has(from + offset) ? wanted : [])).join(`
 `);
     if (size + text.length > FOUND && parts.length > 0) {
-      parts.push(`… and ${count(excerpts.length - shown)} more excerpts. Name a narrower text.`);
+      parts.push(`… and ${count2(excerpts.length - shown)} more excerpts. Name a narrower text.`);
       break;
     }
     parts.push(`-- from character ${starts[from]}:
@@ -61849,7 +62149,7 @@ function verifyQuote(text, quote) {
     longest: { words: best.words, start: page.starts[first], end: page.ends[best.last] }
   };
 }
-var count2 = (value) => value.toLocaleString("en-US");
+var count3 = (value) => value.toLocaleString("en-US");
 function passage2(text, start, end, room = 300) {
   const span = text.slice(start, end).replace(/\s+/g, " ");
   if (span.length <= room)
@@ -61869,12 +62169,12 @@ function formatChecks(checks, get) {
     const verdict = verifyQuote(item.text, quote);
     if (verdict.found) {
       found++;
-      return `${number} Found in ${id} at character ${count2(verdict.start)}: ${passage2(item.text, verdict.start, verdict.end)}`;
+      return `${number} Found in ${id} at character ${count3(verdict.start)}: ${passage2(item.text, verdict.start, verdict.end)}`;
     }
     if (!verdict.longest)
       return `${number} Not found in ${id}. No ${MIN_WORDS} of its words stand together there.`;
     const { words, start, end } = verdict.longest;
-    return `${number} Not found in ${id}. Its longest part there, ${words} of ${verdict.words} words, ` + `at character ${count2(start)}: ${passage2(item.text, start, end)}`;
+    return `${number} Not found in ${id}. Its longest part there, ${words} of ${verdict.words} words, ` + `at character ${count3(start)}: ${passage2(item.text, start, end)}`;
   });
   return [`${found} of ${checks.length} quotes found.`, ...lines].join(`
 `);
@@ -62004,14 +62304,14 @@ ${text}`;
     },
     {
       name: "web_content",
-      description: "Reads a stored answer of web_search or web_fetch by its id: the next part with " + "`offset` and `limit`, or the lines that hold a text with `find`, which ignores " + `\`offset\`. The pantry keeps the last ${KEPT3} answers until its server stops.`,
+      description: "Reads a stored answer of web_search or web_fetch by its id: the next part with " + "`offset` and `limit`, or the lines that hold a text with `find`, which ignores " + `\`offset\`. The pantry keeps the last ${KEPT4} answers until its server stops.`,
       inputSchema: schema7(contentInput),
       readOnly: true,
       async invoke(raw) {
         const { id, queryIndex, offset, limit, find, findMode } = contentInput.parse(raw);
         let item = store.get(id);
         if (!item)
-          throw new Refusal(`There is no stored answer ${id}. The pantry keeps the last ${KEPT3} until its server stops.`);
+          throw new Refusal(`There is no stored answer ${id}. The pantry keeps the last ${KEPT4} until its server stops.`);
         if (queryIndex !== undefined) {
           const text = item.parts?.[queryIndex];
           if (text === undefined)
@@ -62086,13 +62386,13 @@ function formatSearch(all, address, read) {
 }
 
 // src/code-trace/hint.ts
-import { existsSync as existsSync6 } from "node:fs";
+import { existsSync as existsSync8 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import path19 from "node:path";
+import path21 from "node:path";
 
 // src/tools/once.ts
-import { existsSync as existsSync5, readFileSync, writeFileSync } from "node:fs";
-import path17 from "node:path";
+import { existsSync as existsSync7, readFileSync as readFileSync2, writeFileSync } from "node:fs";
+import path19 from "node:path";
 var event = object({
   cwd: string2().min(1),
   session_id: string2().regex(/^[\w-]+$/),
@@ -62105,10 +62405,10 @@ var event = object({
   })
 });
 var SEARCH = /^(?:git\s+grep|grep|rg)\s/;
-var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync(transcript, "utf8"));
+var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync2(transcript, "utf8"));
 function openMark(marks, name, { session_id, transcript_path }, tool) {
-  const mark = path17.join(marks, `${name}-${session_id}`);
-  if (existsSync5(mark))
+  const mark = path19.join(marks, `${name}-${session_id}`);
+  if (existsSync7(mark))
     return;
   if (!transcript_path || !hasCalled(transcript_path, tool))
     return mark;
@@ -62125,8 +62425,8 @@ function setMark(mark) {
 }
 
 // src/tools/ran.ts
-import { readFileSync as readFileSync2, statSync } from "node:fs";
-import path18 from "node:path";
+import { readFileSync as readFileSync3, statSync } from "node:fs";
+import path20 from "node:path";
 var HERE_TEXT = /<<-?\s*['"\\]?\w/;
 var SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
 var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*(?:[\w:.\\/-]*[\\/])?wsl(?:\.exe)?(?=\s)/g;
@@ -62160,7 +62460,7 @@ function startOf(before, cwd, distro) {
   const whole = (isAbsolute ? folder : [cwd, folder].filter(Boolean).join("/")).replaceAll("\\", "/");
   const [, drive, below = ""] = /^\/?([a-z])(?::\/*|\/|$)(.*)$/i.exec(whole) ?? [];
   if (drive)
-    return path18.posix.join(`/mnt/${drive.toLowerCase()}`, below);
+    return path20.posix.join(`/mnt/${drive.toLowerCase()}`, below);
   const share = locate(whole.replace(/^\/{1,2}(?=wsl[.$])/i, "//"), undefined, "win32");
   if (share.distro !== distro)
     return;
@@ -62225,7 +62525,7 @@ function scriptOf(file, texts) {
     return written.body;
   try {
     const here = process.platform === "win32" ? windowsDrive(file) : file;
-    return here && statSync(here).size <= LONGEST_SCRIPT ? readFileSync2(here, "utf8") : "";
+    return here && statSync(here).size <= LONGEST_SCRIPT ? readFileSync3(here, "utf8") : "";
   } catch {
     return "";
   }
@@ -62287,7 +62587,7 @@ function commandsOf(command, start) {
       return;
     if (/^(?:\/|[a-z]:[\\/])/i.test(to))
       return to;
-    return folder === undefined ? undefined : path18.posix.join(folder, to);
+    return folder === undefined ? undefined : path20.posix.join(folder, to);
   };
   let folder = start === "" ? "" : after("", start ?? "~");
   const outside = [];
@@ -62331,14 +62631,14 @@ async function searchHint(run, input, {
 }) {
   const sent = event.parse(JSON.parse(input));
   const { cwd, tool_name, tool_input } = sent;
-  const searched = tool_name === "Grep" ? { folder: path19.resolve(cwd, tool_input.path ?? ""), words: wordsOf2(tool_input.pattern) } : searchIn(tool_input.command ?? "", cwd);
+  const searched = tool_name === "Grep" ? { folder: path21.resolve(cwd, tool_input.path ?? ""), words: wordsOf2(tool_input.pattern) } : searchIn(tool_input.command ?? "", cwd);
   if (!searched || !isWorthwhile(searched.words))
     return;
   const mark = openMark(marks, "pantry-search-hint", sent, "code_trace");
   if (!mark)
     return;
   const place = locate(searched.folder);
-  if (!existsSync6(hostPath(place)))
+  if (!existsSync8(hostPath(place)))
     return;
   const home = locate(workspace ?? cwd);
   const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);
@@ -62369,7 +62669,7 @@ function searchIn(command, cwd) {
   for (const [folder, texts] of patterns) {
     const words = wordsOf2(texts.join("|"));
     if (isWorthwhile(words))
-      return { folder: path19.resolve(ran.cwd, folder), words };
+      return { folder: path21.resolve(ran.cwd, folder), words };
   }
   return;
 }
@@ -62380,7 +62680,7 @@ var isCompound = (word) => /[a-z\d][A-Z]|[A-Za-z\d]_[A-Za-z\d]/.test(word);
 // src/files/hint.ts
 import { statSync as statSync2 } from "node:fs";
 import { tmpdir as tmpdir4 } from "node:os";
-import path20 from "node:path";
+import path22 from "node:path";
 var MOST_FILES3 = 6;
 var LONGEST_PATTERN = 80;
 var READS = /^(?:cat|head|sed\s+-n|wc)\s/;
@@ -62404,11 +62704,11 @@ function readHint(input, { marks = tmpdir4(), workspace } = {}) {
   return `Next call: file_inspect with ${JSON.stringify(call)}. ` + (isSearch ? "It searches and reads up to 12 files at once, and around each match it returns the whole function or section. " : "It returns the functions and sections of all these files that fit the question. ") + "So one call takes the place of the next `grep`, `cat` and `sed -n`. After `?` you can write any pattern.";
 }
 function seenFrom(workspace, cwd, file) {
-  const whole = path20.resolve(cwd, file);
+  const whole = path22.resolve(cwd, file);
   if (file.startsWith("/"))
     return locate(workspace).distro === locate(cwd).distro ? file : whole;
-  const near = path20.relative(workspace, whole);
-  return near.startsWith("..") || path20.isAbsolute(near) ? whole : near.split(path20.sep).join("/");
+  const near = path22.relative(workspace, whole);
+  return near.startsWith("..") || path22.isAbsolute(near) ? whole : near.split(path22.sep).join("/");
 }
 var isBasic = (command) => /^(?:git\s+)?grep\s/.test(command) && !/\s(?:-\w*[EPF]|--(?:extended|perl|fixed))/.test(command);
 var fromBasic = (pattern) => pattern.replace(/\\([(){}+?])|[(){}+?]/g, (all, escaped) => escaped ?? `\\${all}`);
@@ -62431,9 +62731,9 @@ function filesOf2(commands, cwd) {
     for (const { text, isQuoted } of words.slice(1)) {
       if (text === pattern || text.startsWith("-") || isQuoted && !/[./]/.test(text))
         continue;
-      const file = text.startsWith("/") ? text : path20.posix.join(folder, text);
+      const file = text.startsWith("/") ? text : path22.posix.join(folder, text);
       const isLinesOfData = part.startsWith(":") && DATA.test(file);
-      if (isFile2(hostPath(locate(path20.resolve(cwd, file)))))
+      if (isFile2(hostPath(locate(path22.resolve(cwd, file)))))
         found.push({ file, part: isLinesOfData ? "" : part });
     }
   }
@@ -62496,6 +62796,7 @@ var instructions = [
 ].join(`
 `);
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.";
+var imageInstructions = "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.";
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 class ExperimentalServerTasks {
@@ -62900,7 +63201,7 @@ class Server extends Protocol {
 }
 
 // src/mcp/server.ts
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 var codexSession = "codex/sandbox-state-meta";
 var codexCall = object({ [codexSession]: object({ sandboxCwd: string2() }) });
 function sessionFolder(meta) {
@@ -62908,7 +63209,7 @@ function sessionFolder(meta) {
   if (!call.success)
     return;
   try {
-    return fileURLToPath2(call.data[codexSession].sandboxCwd);
+    return fileURLToPath4(call.data[codexSession].sandboxCwd);
   } catch {
     return;
   }
@@ -62972,9 +63273,10 @@ else if (process.argv[2] === "search-hint")
 else if (process.argv[2] === "worktree-hook")
   await answerWorktreeHook(process.argv[3]);
 else {
-  const icon = readFileSync3(new URL("../assets/icon-128.png", import.meta.url));
+  const icon = readFileSync4(new URL("../assets/icon-128.png", import.meta.url));
   const inTurn = createTurns();
   const web = webAvailable();
+  const uv = findUv();
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
@@ -62986,6 +63288,7 @@ else {
       createOverviewTool(run),
       createFileInspectTool({ run }),
       createCodeTraceTool(run),
+      ...uv ? [imageTools(uv)] : [],
       ...web ? webTools() : []
     ],
     workspace,
@@ -63000,6 +63303,7 @@ else {
     instructions: [
       ...insideWsl() ? [wslInstruction] : [],
       instructions,
+      ...uv ? [imageInstructions] : [],
       ...web ? [webInstructions] : []
     ].join(`
 `),
@@ -63007,12 +63311,16 @@ else {
   });
   await server.connect(new StdioServerTransport);
 }
+function imageTools(uv) {
+  const environment = createPythonEnvironment({ uv });
+  return createImageDiffTool({ worker: createImageWorker({ environment }) });
+}
 function webTools() {
   const allowRanges = process.env.PANTRY_WEB_ALLOW_RANGES;
   const reader = createWebReader({
     launcher: {
       command: process.execPath,
-      entrypoint: fileURLToPath3(new URL("./web.mjs", import.meta.url))
+      entrypoint: fileURLToPath5(new URL("./web.mjs", import.meta.url))
     },
     browser: createBrowser(createLightpanda({ run, allowRanges })),
     allowRanges
@@ -63065,7 +63373,7 @@ ${stateText}` : stateText);
 async function answerWorktreeHook(event) {
   const input = await hookInput();
   if (event === "remove")
-    process.chdir(homedir4());
+    process.chdir(homedir5());
   const { code, stdout, stderr } = await worktreeHook(run, event, input);
   process.stderr.write(stderr);
   process.stdout.write(stdout);

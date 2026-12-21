@@ -1,9 +1,10 @@
 /**
  * Builds what the plugin ships apart from its own files: the server, the programs that it starts
- * to read files, the licenses of everything inside them, and the glossary skill. `bun run build` writes the files, and a test
+ * to read files, the licenses of everything inside them, the glossary skill, and the Python image
+ * functions with the lock of their packages. `bun run build` writes the files, and a test
  * compares them.
  */
-import { readdir } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 const root = import.meta.dir;
@@ -49,7 +50,32 @@ export async function build(): Promise<Record<string, string>> {
       ...binary.files,
       ...web.files,
     ]),
+    ...(await pythonFiles()),
   };
+}
+
+/**
+ * The Python side as the plugin ships it. The worker runs the modules from `plugin/python/`, and uv
+ * installs only the packages that `uv.lock` names, never the project itself.
+ */
+async function pythonFiles(): Promise<Record<string, string>> {
+  const folder = 'src/pantry_images';
+  const modules = (await readdir(path.join(root, folder))).filter((file) => file.endsWith('.py'));
+  const copied: [string, string][] = [
+    ...modules
+      .sort()
+      .map((file): [string, string] => [
+        `${folder}/${file}`,
+        `plugin/python/pantry_images/${file}`,
+      ]),
+    ['pyproject.toml', 'plugin/python/pyproject.toml'],
+    ['uv.lock', 'plugin/python/uv.lock'],
+  ];
+  return Object.fromEntries(
+    await Promise.all(
+      copied.map(async ([from, to]) => [to, await Bun.file(path.join(root, from)).text()]),
+    ),
+  );
 }
 
 /** For Node, jsonc-parser names a build that loads its parts at run time, which no bundle contains. */
@@ -144,6 +170,15 @@ async function copiedNotice(): Promise<string> {
   return `## @nicknisi/pi-codesearch 0.3.4\n\nLicense: MIT\n\n\`\`\`text\n${texts.map((text) => text.trim()).join('\n\n')}\n\`\`\`\n`;
 }
 
-if (import.meta.main)
-  for (const [file, text] of Object.entries(await build()))
-    await Bun.write(path.join(root, file), text);
+/** The folder of the shipped Python modules, which the build owns completely. */
+export const SHIPPED_MODULES = 'plugin/python/pantry_images';
+
+if (import.meta.main) {
+  const built = await build();
+  // > A module that left src/pantry_images/ must not keep shipping.
+  const shipped = await readdir(path.join(root, SHIPPED_MODULES)).catch(() => []);
+  for (const file of shipped)
+    if (!(`${SHIPPED_MODULES}/${file}` in built))
+      await rm(path.join(root, SHIPPED_MODULES, file), { recursive: true, force: true });
+  for (const [file, text] of Object.entries(built)) await Bun.write(path.join(root, file), text);
+}

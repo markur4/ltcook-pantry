@@ -15,6 +15,9 @@ import { createTurns } from '../git/turns.js';
 import { createDeliverEngine } from '../deliver/engine.js';
 import { createDeliverTools, type DeliverHost } from '../deliver/seam.js';
 import { createFileInspectTool } from '../files/tool.js';
+import { createImageDiffTool } from '../images/diff.js';
+import { createPythonEnvironment, findUv } from '../images/environment.js';
+import { createImageWorker } from '../images/worker.js';
 import { overviewText, readOverview, SKIP_VARIABLE, skippedParts } from '../overview/overview.js';
 import { insideWsl, wslInstruction } from '../overview/system.js';
 import { createOverviewTool } from '../overview/tool.js';
@@ -30,7 +33,7 @@ import { createPublicCodeTools } from '../web/public-code/tools.js';
 import { createWebTools } from '../web/tools.js';
 import { createWorktreeTools } from '../worktree/tools.js';
 import { endAfter, hookInput, logError, printSearchHint, workspace } from './hooks.js';
-import { instructions, webInstructions } from './instructions.js';
+import { imageInstructions, instructions, webInstructions } from './instructions.js';
 import { createPantryServer } from './server.js';
 
 // > The harness decides before it calls a tool, so a call that arrives is already permitted.
@@ -54,6 +57,8 @@ else {
   const icon = readFileSync(new URL('../assets/icon-128.png', import.meta.url));
   const inTurn = createTurns();
   const web = webAvailable();
+  // > Without uv, the image tools would fail in every session.
+  const uv = findUv();
   const server = createPantryServer({
     tools: [
       ...createDeliverTools({
@@ -65,6 +70,7 @@ else {
       createOverviewTool(run),
       createFileInspectTool({ run }),
       createCodeTraceTool(run),
+      ...(uv ? [imageTools(uv)] : []),
       // > Without an address or a container engine, the web tools would fail in every session.
       ...(web ? webTools() : []),
     ],
@@ -81,11 +87,17 @@ else {
     instructions: [
       ...(insideWsl() ? [wslInstruction] : []),
       instructions,
+      ...(uv ? [imageInstructions] : []),
       ...(web ? [webInstructions] : []),
     ].join('\n'),
     onUnexpectedError: logError,
   });
   await server.connect(new StdioServerTransport());
+}
+
+function imageTools(uv: string) {
+  const environment = createPythonEnvironment({ uv });
+  return createImageDiffTool({ worker: createImageWorker({ environment }) });
 }
 
 function webTools() {
