@@ -34,7 +34,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
-- `file_inspect` reads text in UTF-16 that begins with its mark, as PowerShell and older Windows programs write it.
+- `file_inspect` reads a text file in UTF-16 that begins with its mark, as PowerShell and older Windows programs write it. A search
+  through a folder or an archive still leaves such files out, and so does a file of a commit.
 - `file_inspect` with `changes` lists the files of a repository that has no commit yet.
 
 ### 🛠️ Changed
@@ -56,7 +57,8 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### 🛠️ Changed
 
 - Refusals name the next step: which tool opens a local file or a downloaded PDF, how to get a new id for `web_content`, how to read
-  a page when the browser is off, and how to ask for less when an answer or an archived file is too large.
+  a page when the browser is off, how to ask for less when an answer is too large, and how to search an archived file with Grep when
+  it is too large to read.
 - When a file in a list names its own part, such as `src/order.ts:save`, `file_inspect` says which inputs of the call had no effect
   on it.
 - Messages about the same situation have the same form: a time limit names its seconds, and the name of an input stands in

@@ -365,7 +365,15 @@ export function cutLines(
     const after = lines.length > 1 ? `, and ${word} ${spanOf(others)}` : '';
     const note = `The rest of line ${start}${after} is not shown.`;
     const room = Math.max(0, most - lengthOf([head, ' [cut]', note]));
-    return [head, `${lines[0]!.slice(0, room)} [cut]`, note].join('\n');
+    const first = lines[0]!;
+    // > The notes are mostly shorter than what was kept free for them, so the line can fit after all.
+    if (first.length <= room)
+      return [
+        head,
+        first,
+        ...(lines.length > 1 ? [`The rest, ${word} ${spanOf(others)}, is not shown.`] : []),
+      ].join('\n');
+    return [head, `${first.slice(0, room)} [cut]`, note].join('\n');
   }
   const kept = end;
   return [

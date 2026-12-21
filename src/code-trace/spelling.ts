@@ -88,11 +88,12 @@ const DATA = 32;
 /**
  * Whether a place lies in an encoded text such as Base64, or in a checksum. The letters there mean
  * nothing. In Base64, more than every third character is of another kind than the one before it. In
- * `saveOrderDraft2`, fewer are.
+ * `saveOrderDraft2`, fewer are. A `=` ends the text, so the name in `ORDER_TOKEN=iVBORw0…` counts
+ * as a name.
  */
 function isInData(text: string, start: number, end: number): boolean {
-  const before = /[\w+/=-]*$/.exec(text.slice(Math.max(0, start - 200), start))![0];
-  const after = /^[\w+/=-]*/.exec(text.slice(end, end + 200))![0];
+  const before = /[\w+/-]*$/.exec(text.slice(Math.max(0, start - 200), start))![0];
+  const after = /^[\w+/-]*/.exec(text.slice(end, end + 200))![0];
   const run = (before + text.slice(start, end) + after).replace(/[^\da-z]/gi, '');
   if (run.length < DATA) return false;
   if (/^[\da-f]+$/i.test(run)) return /\d/.test(run);

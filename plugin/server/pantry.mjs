@@ -42516,7 +42516,15 @@ function cutLines(head, lines, start, most) {
     const after = lines.length > 1 ? `, and ${word} ${spanOf(others)}` : "";
     const note = `The rest of line ${start}${after} is not shown.`;
     const room = Math.max(0, most - lengthOf([head, " [cut]", note]));
-    return [head, `${lines[0].slice(0, room)} [cut]`, note].join(`
+    const first = lines[0];
+    if (first.length <= room)
+      return [
+        head,
+        first,
+        ...lines.length > 1 ? [`The rest, ${word} ${spanOf(others)}, is not shown.`] : []
+      ].join(`
+`);
+    return [head, `${first.slice(0, room)} [cut]`, note].join(`
 `);
   }
   const kept = end;
@@ -42578,7 +42586,8 @@ ${`${piece.name} `.repeat(3)}`);
   }
   alike(text) {
     const most = Math.max(3, this.counted.length / 50);
-    const rare = terms(text).filter((word) => (this.having.get(word) ?? 0) <= most);
+    const isRare = (word) => (this.having.get(word) ?? 0) <= most;
+    const rare = wordsIn(text).filter((word) => terms(word).some(isRare));
     return rare.length === 0 ? [] : this.rank(rare.join(" "));
   }
   scored(question) {
@@ -42683,8 +42692,8 @@ function spellingsOf(sources, name) {
 }
 var DATA = 32;
 function isInData(text, start, end) {
-  const before = /[\w+/=-]*$/.exec(text.slice(Math.max(0, start - 200), start))[0];
-  const after = /^[\w+/=-]*/.exec(text.slice(end, end + 200))[0];
+  const before = /[\w+/-]*$/.exec(text.slice(Math.max(0, start - 200), start))[0];
+  const after = /^[\w+/-]*/.exec(text.slice(end, end + 200))[0];
   const run = (before + text.slice(start, end) + after).replace(/[^\da-z]/gi, "");
   if (run.length < DATA)
     return false;
@@ -42801,7 +42810,7 @@ function aboutFile(file, view, most) {
   const importers = all.filter(({ to }) => to === file);
   const into = importers.filter(({ from, line }) => allows(from, line));
   const out = all.filter(({ from, to }) => from === file && allows(to, 0));
-  const size = plural(linesIn(places.textOf(file)), "line");
+  const size = plural(places.linesOf(file), "line");
   const head = `${file} is a file of ${size}. file_inspect shows what it declares.`;
   const listed = (title, own, side, level) => {
     const files = [...groupBy(own, (each) => each[side])].sort(([a], [b]) => Number(changed.has(b)) - Number(changed.has(a)));
@@ -44044,6 +44053,9 @@ class Places {
   textOf(file) {
     return holdsSecrets(file) ? "" : this.byFile.get(file)?.text ?? "";
   }
+  linesOf(file) {
+    return linesIn(this.byFile.get(file)?.text ?? "");
+  }
   isTest(file) {
     return isTest(file, this.textOf(file));
   }
@@ -45225,7 +45237,12 @@ var openPullRequest = pullRequest.pick({ number: true, title: true, draft: true 
 });
 var checkRuns = object({
   total_count: number2(),
-  check_runs: array(object({ name: string2(), status: string2(), conclusion: string2().nullable() }))
+  check_runs: array(object({
+    id: number2(),
+    name: string2(),
+    status: string2(),
+    conclusion: string2().nullable()
+  }))
 });
 async function gh({ run, place, signal }, args, input) {
   const result = await run(place, "gh", args, { signal, timeoutSeconds: SECONDS, input });
@@ -45338,14 +45355,15 @@ class GitHub {
   async checks(commit) {
     const read = (page) => this.get(checkRuns, `commits/${commit}/check-runs?per_page=100&page=${page}`);
     const first = await read(1);
-    const { total_count } = first;
-    const others = Array.from({ length: Math.ceil(total_count / 100) - 1 }, (_, at) => at + 2);
-    const runs = [first, ...await Promise.all(others.map(read))].flatMap(({ check_runs }) => check_runs);
-    const finished = runs.filter(({ status }) => status === "completed");
+    const others = Array.from({ length: Math.ceil(first.total_count / 100) - 1 }, (_, at) => at + 2);
+    const pages = [first, ...await Promise.all(others.map(read))];
+    const total = Math.max(...pages.map(({ total_count }) => total_count));
+    const runs = new Map(pages.flatMap(({ check_runs }) => check_runs).map((run) => [run.id, run]));
+    const finished = [...runs.values()].filter(({ status }) => status === "completed");
     const failed = finished.filter(({ conclusion }) => !["success", "neutral", "skipped"].includes(conclusion ?? ""));
     return {
-      total: total_count,
-      pending: total_count - finished.length,
+      total,
+      pending: total - finished.length,
       failed: failed.map(({ name }) => name)
     };
   }
@@ -45684,12 +45702,8 @@ async function status(checkout, { target: named, ...choice }) {
     return counts && { name: other, ...counts };
   };
   const compared = await distance(into) ?? (remote && await distance(`${remote}/${into}`));
-  if (named !== undefined && head && !compared) {
-    const there = [into, ...remote ? [`refs/remotes/${remote}/${into}`] : []];
-    const known = await Promise.all(there.map((name) => checkout.commit(name)));
-    if (!known.some(Boolean))
-      stop("blocked", "NO_TARGET", `There is no branch ${into}${remote ? `, neither here nor on ${remote} as of the last fetch` : ""}.`);
-  }
+  if (named !== undefined && head && !compared)
+    stop("blocked", "NO_TARGET", `There is no branch ${into}${remote ? `, neither here nor on ${remote} as of the last fetch` : ""}.`);
   const upstream = branch && await checkout.find(["rev-parse", "--abbrev-ref", "@{upstream}"]);
   return {
     status: "success",
@@ -46818,7 +46832,7 @@ function checkInputs({ names, around, fields, match, section, lines, options = {
   const { delimiter, header, numericColumns, document } = options;
   return (mode) => {
     if (names || around !== undefined)
-      throw new Refusal("`names` and `around` apply only to code. Use `paths` here.");
+      throw new Refusal(`\`names\` and \`around\` apply only to code. Use ${format === "markdown" ? "`section` or `lines`" : "`paths`"} here.`);
     if ((lines || section !== undefined) && format !== "markdown")
       throw new Refusal("`section` applies only to Markdown, and `lines` to Markdown and code.");
     if (format !== "csv" && (delimiter !== undefined || header !== undefined || numericColumns))
@@ -46870,9 +46884,19 @@ function checkText(file, bytes) {
 var UTF_16 = { fffe: "utf-16le", feff: "utf-16be" };
 function asText(file, bytes) {
   const encoding = UTF_16[bytes.toString("hex", 0, 2)];
-  const text = encoding ? Buffer.from(new TextDecoder(encoding).decode(bytes)) : bytes;
-  checkText(file, encoding && text.includes(0) ? bytes : text);
-  return text;
+  const text = encoding && decoded(bytes, encoding);
+  if (text)
+    return text;
+  checkText(file, bytes);
+  return bytes;
+}
+function decoded(bytes, encoding) {
+  try {
+    const text = Buffer.from(new TextDecoder(encoding, { fatal: true }).decode(bytes));
+    return text.includes(0) ? undefined : text;
+  } catch {
+    return;
+  }
 }
 function unreadable(file, error) {
   const { code } = error;
@@ -47021,7 +47045,7 @@ ${file}`;
     const { content, file } = this;
     const size = content.length;
     if (size > largest)
-      throw new Refusal(`${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of this format. Unpack it to search it with Grep.`);
+      throw new Refusal(`${file} has ${sizeText(size)}. file_inspect reads up to ${largest / MEGABYTE} MiB of such a file. Unpack it to search it with Grep.`);
     return { bytes: asText(file, content), size, stamp: this.state };
   }
 }
@@ -47152,7 +47176,7 @@ var LARGE = {
   megabytes: Math.min(6144, Math.floor(totalmem() / MEGABYTE / 2)),
   seconds: 60
 };
-var overLimits = (file, { seconds, megabytes }) => `Reading ${file} did not finish within ${seconds} seconds and ${megabytes.toLocaleString("en-US")} MB of memory, or the parser failed.`;
+var overLimits = (file, { seconds, megabytes }) => `Reading ${file} gave no answer. It may have taken more than ${seconds} seconds or ${megabytes.toLocaleString("en-US")} MB of memory, made too large an answer, or the parser failed.`;
 function packagedProgram(name) {
   return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
 }
@@ -47449,8 +47473,9 @@ Read on with \`lines\`. When it is JSON, JSONL, YAML, TOML, XML, CSV or Markdown
       ...made ? withoutLines(result) : result,
       ...nextOffset === undefined ? {} : { cursor: pageToken(this.secret, scope, nextOffset) }
     };
+    const lessBy = format === "markdown" ? "`section`, `lines` or `limit`" : "`paths` or `limit`";
     if (!inspectResponseBudget(limits).accepts(output))
-      throw new Refusal("The answer is larger than `maxOutputTokens` allows. Raise it, or ask for less with `paths`, `section`, `lines` or `limit`.");
+      throw new Refusal(`The answer is larger than \`maxOutputTokens\` allows. Raise it, or ask for less with ${lessBy}.`);
     return output;
   }
 }
