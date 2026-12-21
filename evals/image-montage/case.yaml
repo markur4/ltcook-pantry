@@ -14,7 +14,8 @@ graders:
   - name: reads-the-changed-label
     type: regex
     target: { source: file, path: answer.md }
-    pattern: '(?i)rev-b[^\n]{0,80}ASH 3|ASH 3[^\n]{0,80}rev-b'
+    # > rev-b with ASH 3, and no other revision named between them. JavaScript has no inline flags.
+    pattern: '[Rr]ev(?:ision)?[-_ ]?[Bb](?:(?![Rr]ev)[\s\S]){0,120}?ASH 3|ASH 3[^\n:|,]{0,30}[Rr]ev(?:ision)?[-_ ]?[Bb]'
   - name: reads-the-other-labels
     type: regex
     target: { source: file, path: answer.md }
