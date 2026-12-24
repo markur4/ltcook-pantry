@@ -1,8 +1,8 @@
 /**
- * Builds what the plugin ships apart from its own files: the server, the programs that it starts
- * to read files, the licenses of everything inside them, the glossary skill, and the Python image
- * functions with the lock of their packages. `bun run build` writes the files, and a test
- * compares them.
+ * Builds what the plugin ships apart from its own files: the MCP servers, the programs that they
+ * start to read files and web pages, the licenses of everything inside them, the glossary skill,
+ * and the Python image functions with the lock of their packages. `bun run build` writes the
+ * files, and a test compares them.
  */
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,6 +18,9 @@ const keptLicenses: Record<string, string> = {
 /** The built files by their path in the repository. */
 export async function build(): Promise<Record<string, string>> {
   const server = await bundle('src/mcp/main.ts');
+  const gitServer = await bundle('src/mcp/git.ts');
+  const imageServer = await bundle('src/mcp/images.ts');
+  const webServer = await bundle('src/mcp/web.ts');
   const hint = await bundle('src/mcp/search-hint.ts', {
     minify: { whitespace: true, syntax: true },
   });
@@ -35,6 +38,9 @@ export async function build(): Promise<Record<string, string>> {
   });
   return {
     'plugin/server/pantry.mjs': server.text,
+    'plugin/server/pantry-git.mjs': gitServer.text,
+    'plugin/server/pantry-images.mjs': imageServer.text,
+    'plugin/server/pantry-web.mjs': webServer.text,
     'plugin/server/search-hint.mjs': hint.text,
     'plugin/server/inspect-worker.mjs': parser.text,
     'plugin/server/binary-worker.mjs': binary.text,
@@ -45,6 +51,9 @@ export async function build(): Promise<Record<string, string>> {
     ),
     'plugin/THIRD_PARTY_NOTICES.md': await notices([
       ...server.files,
+      ...gitServer.files,
+      ...imageServer.files,
+      ...webServer.files,
       ...hint.files,
       ...parser.files,
       ...binary.files,

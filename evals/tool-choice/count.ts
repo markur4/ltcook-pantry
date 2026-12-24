@@ -231,10 +231,11 @@ interface Call {
 
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/** The pantry's name of a tool. Older logs have the Git tools without `git_` in front. They
- *  also have `dev_routines_list`, which `repo_env_overview` has replaced. */
+/** The pantry's name of a tool. The full name holds the server, and older logs have one server
+ *  for all tools. Older logs also have the Git tools without `git_` in front, and
+ *  `dev_routines_list`, which `repo_env_overview` has replaced. */
 const pantryTool = (name: unknown) =>
-  /^mcp__(?:plugin_pantry_)?pantry__(\w+)$/
+  /^mcp__(?:plugin_pantry_)?pantry(?:-git|-images|-web)?__(\w+)$/
     .exec(textOf(name))?.[1]
     ?.replace(/^(?=deliver_|worktree_)/, 'git_')
     .replace(/^dev_routines_list$/, 'repo_env_overview');

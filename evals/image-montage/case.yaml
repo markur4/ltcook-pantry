@@ -23,4 +23,4 @@ graders:
   - name: used-image-montage
     type: tool_used
     arm: with-only
-    tool: mcp__plugin_pantry_pantry__image_montage
+    tool: mcp__plugin_pantry_pantry-images__image_montage

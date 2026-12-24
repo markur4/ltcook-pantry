@@ -8,17 +8,23 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build, notices, SHIPPED_MODULES } from '../build.js';
 import { findUv } from '../src/images/environment.js';
+import {
+  gitInstructions,
+  imageInstructions,
+  pantryInstructions,
+  webInstructions,
+} from '../src/mcp/instructions.js';
 import { createPantryServer } from '../src/mcp/server.js';
+import { insideWsl } from '../src/overview/system.js';
 import { ImageAnswer, Refusal, type Tool } from '../src/tools/tool.js';
 
 const root = path.join(import.meta.dir, '..');
-const packaged = path.join(root, 'plugin/server/pantry.mjs');
 let place: string | undefined;
 afterEach(() => {
   if (place) rmSync(place, { recursive: true, force: true });
 });
 
-test('the packaged server and its license notices are built from the current source', async () => {
+test('the packaged servers and their license notices are built from the current source', async () => {
   const built = await build();
   for (const [file, text] of Object.entries(built)) {
     const same = (await Bun.file(path.join(root, file)).text()) === text;
@@ -43,7 +49,19 @@ test('the build stops for a package without a license text', async () => {
   expect(await notices(used)).toContain('## @cook/salt 1.0.0');
 });
 
-test('the packaged server merges a branch and describes the project directory', async () => {
+test('no server sends more instructions than Claude Code keeps', () => {
+  // > The longest case: inside WSL, with uv and the web tools.
+  const longest = {
+    pantry: pantryInstructions(true),
+    'pantry-git': gitInstructions,
+    'pantry-images': imageInstructions,
+    'pantry-web': webInstructions,
+  };
+  for (const [server, text] of Object.entries(longest))
+    expect(text.length, server).toBeLessThan(4_096);
+});
+
+test('the packaged servers merge a branch and describe the project directory', async () => {
   place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
   const identity = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
   for (const role of ['AUTHOR', 'COMMITTER'])
@@ -59,76 +77,118 @@ test('the packaged server merges a branch and describes the project directory', 
   git('switch', '--quiet', '-c', 'pie');
   git('commit', '--quiet', '--allow-empty', '-m', 'pie');
 
-  // > The server lists the image tools where it finds uv. It sees this PATH, and the home folder of
+  // > The image server lists its tools where it finds uv. It sees this PATH, and the home folder of
   // > this process, because the transport passes the default variables on.
   const hasUv = findUv({ PATH: env.PATH }) !== undefined;
-  const client = new Client({ name: 'test', version: '0.0.0' });
-  await client.connect(
-    new StdioClientTransport({
-      command: 'node',
-      args: [packaged],
-      // > An address lists the web tools without a container engine. Nothing answers on port 9.
-      env: { ...env, CLAUDE_PROJECT_DIR: place, PANTRY_SEARXNG_URL: 'http://127.0.0.1:9' },
-    }),
-  );
-  try {
-    const { tools } = await client.listTools();
-    expect(tools.map(({ name }) => name)).toEqual([
-      ...['status', 'commit', 'push', 'pr', 'comment', 'merge'].map(
-        (action) => `git_deliver_${action}`,
-      ),
-      ...['git_worktree_create', 'git_worktree_remove', 'repo_env_overview', 'file_inspect'],
-      'code_trace',
-      ...(hasUv ? ['image_diff', 'image_montage'] : []),
-      ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
-      ...['web_code_search', 'web_code_fetch'],
-    ]);
-    // > Claude Code hides the tools of a plugin until it searches for them. These are always there.
-    expect(tools.filter(({ _meta }) => _meta).map(({ name, _meta }) => [name, _meta])).toEqual([
-      ['file_inspect', { 'anthropic/alwaysLoad': true }],
-      ['code_trace', { 'anthropic/alwaysLoad': true }],
-    ]);
-    // > Claude Code cuts a longer description.
-    for (const { description } of tools) expect(description!.length).toBeLessThan(4_096);
-    // > The instructions reach every session. A tool they name must exist.
-    for (const name of ['image_diff', 'image_montage'])
-      expect(client.getInstructions()?.includes(name)).toBe(hasUv);
-    // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
-    const named = client
-      .getInstructions()
-      ?.match(
-        /\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|repo_env|code|file|web)_[a-z_]+\b/g,
-      );
-    expect(named?.join(' ')).toBe(
-      'code_trace file_inspect repo_env_overview git_worktree_create git_worktree_remove code_trace ' +
-        'git_deliver_status file_inspect file_inspect file_inspect file_inspect web_search web_fetch web_content web_verify web_code_search web_code_fetch',
+  // > What each server offers, what it tells the model, and the tools that this text names.
+  const servers = {
+    pantry: {
+      offers: ['repo_env_overview', 'file_inspect', 'code_trace'],
+      tells: pantryInstructions(insideWsl()),
+      names:
+        'code_trace file_inspect repo_env_overview code_trace file_inspect file_inspect file_inspect file_inspect',
+    },
+    'pantry-git': {
+      offers: [
+        ...['status', 'commit', 'push', 'pr', 'comment', 'merge'].map(
+          (action) => `git_deliver_${action}`,
+        ),
+        ...['git_worktree_create', 'git_worktree_remove'],
+      ],
+      tells: gitInstructions,
+      names: 'git_worktree_create git_worktree_remove git_deliver_status',
+    },
+    'pantry-images': {
+      offers: hasUv ? ['image_diff', 'image_montage'] : [],
+      tells: hasUv ? imageInstructions : undefined,
+      names: hasUv ? 'image_diff image_montage' : '',
+    },
+    'pantry-web': {
+      offers: [
+        ...['web_search', 'web_fetch', 'web_content', 'web_verify'],
+        ...['web_code_search', 'web_code_fetch'],
+      ],
+      tells: webInstructions,
+      names: 'web_search web_fetch web_content web_verify web_code_search web_code_fetch',
+    },
+  };
+  const clients: Client[] = [];
+  const start = async (server: string) => {
+    const client = new Client({ name: 'test', version: '0.0.0' });
+    clients.push(client);
+    await client.connect(
+      new StdioClientTransport({
+        command: 'node',
+        args: [path.join(root, `plugin/server/${server}.mjs`)],
+        // > An address lists the web tools without a container engine. Nothing answers on port 9.
+        env: { ...env, CLAUDE_PROJECT_DIR: place!, PANTRY_SEARXNG_URL: 'http://127.0.0.1:9' },
+      }),
     );
-    expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named!));
-    // > The research subagent may name only tools that the server offers.
+    return client;
+  };
+  try {
+    const started: Record<string, { client: Client; tools: string[] }> = {};
+    for (const [server, { offers, tells, names }] of Object.entries(servers)) {
+      const client = await start(server);
+      expect(client.getServerVersion()?.name).toBe(server);
+      const { tools } = await client.listTools();
+      const listed = tools.map(({ name }) => name);
+      expect(listed, server).toEqual(offers);
+      started[server] = { client, tools: listed };
+      // > Claude Code hides the tools of a plugin until it searches for them. These are always
+      // > there.
+      expect(tools.filter(({ _meta }) => _meta).map(({ name, _meta }) => [name, _meta])).toEqual(
+        server === 'pantry'
+          ? [
+              ['file_inspect', { 'anthropic/alwaysLoad': true }],
+              ['code_trace', { 'anthropic/alwaysLoad': true }],
+            ]
+          : [],
+      );
+      // > Claude Code cuts a longer description.
+      for (const { description } of tools) expect(description!.length).toBeLessThan(4_096);
+      // > The instructions reach every session. A tool they name must be one of this server.
+      expect(client.getInstructions(), server).toBe(tells);
+      // > The bare `deliver` and `worktree` also match a retired name such as `deliver_status`.
+      const named =
+        client
+          .getInstructions()
+          ?.match(
+            /\b(?:git_deliver|git_worktree|deliver|worktree|dev_routines|repo_env|code|file|image|web)_[a-z_]+\b/g,
+          ) ?? [];
+      expect(named.join(' '), server).toBe(names);
+      expect(listed).toEqual(expect.arrayContaining(named));
+
+      // > The packaged server reads its icon from the plugin's assets/ folder.
+      const [icon] = client.getServerVersion()?.icons ?? [];
+      expect(icon).toMatchObject({ mimeType: 'image/png', sizes: ['128x128'] });
+      expect(icon?.src).toStartWith('data:image/png;base64,iVBORw0KGgo'); // < The PNG signature
+      // > The PNG header must give the 128x128 size that the icon declares.
+      const png = Buffer.from(icon?.src.split(',')[1] ?? '', 'base64');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
+    }
+
+    // > The research subagent may name only tools that the web server offers.
     const agent = await Bun.file(path.join(root, 'plugin/agents/web-researcher.md')).text();
     const granted = /^tools: (.+)$/m.exec(agent)?.[1]?.split(/,\s*/) ?? [];
     expect(granted).toHaveLength(4);
-    const offered = tools.map(({ name }) => `mcp__plugin_pantry_pantry__${name}`);
+    const offered = started['pantry-web']!.tools.map(
+      (name) => `mcp__plugin_pantry_pantry-web__${name}`,
+    );
     expect(offered).toEqual(expect.arrayContaining(granted));
 
-    // > The packaged server reads its icon from the plugin's assets/ folder.
-    const [icon] = client.getServerVersion()?.icons ?? [];
-    expect(icon).toMatchObject({ mimeType: 'image/png', sizes: ['128x128'] });
-    expect(icon?.src).toStartWith('data:image/png;base64,iVBORw0KGgo'); // < The PNG signature
-    // > The PNG header must give the 128x128 size that the icon declares.
-    const png = Buffer.from(icon?.src.split(',')[1] ?? '', 'base64');
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([128, 128]);
-
     const head = git('rev-parse', 'HEAD');
-    const reply = await client.callTool({ name: 'git_deliver_merge', arguments: { head } });
+    const merge = { name: 'git_deliver_merge', arguments: { head } };
+    const reply = await started['pantry-git']!.client.callTool(merge);
     expect(JSON.stringify(reply)).toContain('success');
     expect(git('rev-parse', 'main^2')).toBe(head);
 
     writeFileSync(path.join(place, 'package.json'), '{ "scripts": { "simmer": "x" } }');
-    const list = await client.callTool({ name: 'repo_env_overview', arguments: {} });
+    const overview = { name: 'repo_env_overview', arguments: {} };
+    const list = await started.pantry!.client.callTool(overview);
     expect(list.content).toEqual([{ type: 'text', text: expect.stringContaining('\n    simmer') }]);
   } finally {
-    await client.close();
+    await Promise.all(clients.map((client) => client.close()));
   }
 });
 

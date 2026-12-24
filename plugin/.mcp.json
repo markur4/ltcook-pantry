@@ -3,6 +3,18 @@
     "pantry": {
       "command": "node",
       "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry.mjs"]
+    },
+    "pantry-git": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry-git.mjs"]
+    },
+    "pantry-images": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry-images.mjs"]
+    },
+    "pantry-web": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/pantry-web.mjs"]
     }
   }
 }
