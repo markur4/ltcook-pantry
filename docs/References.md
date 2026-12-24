@@ -325,9 +325,9 @@ the `PATH` that Windows gives it.
 | `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | All are offered. Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
 | Repository overview and state at session start | Yes | Not tested. Codex runs a plugin's hooks only after you trust them with `/hooks`. | No |
-| A first line in the server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |
+| A first line in the `pantry` server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |
 | `web-researcher` subagent | Yes | No | No |
-| LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. The MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
+| LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. Each MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
 
 The hint after a search works in Claude Code only. Codex and Pi were not tried.
 

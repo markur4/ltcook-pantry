@@ -31,7 +31,7 @@ function webTools() {
     allowRanges,
   });
   // > The web program and its folder must not outlive the server. The harness closes standard
-  // > input first. A running commit or push still ends on its own.
+  // > input first.
   process.stdin.once('end', () => void reader.close().catch(() => {}));
   process.once('SIGTERM', () => process.exit(143));
   process.once('SIGINT', () => process.exit(130));

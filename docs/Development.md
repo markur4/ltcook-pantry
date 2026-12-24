@@ -348,11 +348,15 @@ src/
 │   ├── verify.ts            Finds a quote in a stored page, word for word
 │   └── tools.ts             `web_search`, `web_fetch`, `web_content` and `web_verify`
 └── mcp/
-    ├── main.ts              Starts the server, or answers a hook
+    ├── main.ts              Starts the `pantry` server, or answers a hook
+    ├── git.ts               Starts the `pantry-git` server
+    ├── images.ts            Starts the `pantry-images` server
+    ├── web.ts               Starts the `pantry-web` server
+    ├── serve.ts             How each server starts on standard input and output
     ├── search-hint.ts       The small program that answers the hook after a search or a read
     ├── hooks.ts             What both share: the hint, the input of a hook, its time limits and the log
     ├── server.ts            Offers tools over MCP
-    └── instructions.ts      Tells a model when to use the tools
+    └── instructions.ts      Tells a model when to use the tools, one part for each server
 .github/                     The checks that GitHub runs, and the form for new issues
 build.ts                     Writes the built files of plugin/
 pyproject.toml               Python project of the image worker: its dependencies and checks

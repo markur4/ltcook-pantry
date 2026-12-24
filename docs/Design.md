@@ -1479,7 +1479,8 @@ The decisions are grouped by what they are about, and not by their date.
 - **The whole window reacts to a tap:** A flat strip is only a few pixels high on a phone, and a
   thumb would miss it.
 - **The description asks to hand the page over:** Claude Code cuts the server's instructions at
-  4,096 characters, and the line about `image_montage` lies beyond that.
+  4,096 characters, and the line about `image_montage` lay beyond that while one server sent
+  the lines of every tool ([decision](#give-each-tool-family-an-mcp-server-of-its-own)).
 - **Built from the sheet:** The page holds the sheet once and cuts each panel out of it by its
   output box. Neither the worker nor its protocol had to change. A PNG of each panel from the
   worker, or an image element for each panel, would hold the same pixels several times.
