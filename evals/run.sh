@@ -36,8 +36,8 @@ claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "
   --scaffold --mocks off --trust-plugin --no-publish --threshold 0 \
   --allow-tools ${bash:+Bash} Write Edit WebSearch WebFetch mcp__plugin_pantry_pantry__repo_env_overview \
   mcp__plugin_pantry_pantry__code_trace mcp__plugin_pantry_pantry__file_inspect \
-  mcp__plugin_pantry_pantry__web_search mcp__plugin_pantry_pantry__web_fetch \
-  mcp__plugin_pantry_pantry__web_content mcp__plugin_pantry_pantry__web_verify \
-  mcp__plugin_pantry_pantry__image_diff mcp__plugin_pantry_pantry__image_montage \
+  mcp__plugin_pantry_pantry-web__web_search mcp__plugin_pantry_pantry-web__web_fetch \
+  mcp__plugin_pantry_pantry-web__web_content mcp__plugin_pantry_pantry-web__web_verify \
+  mcp__plugin_pantry_pantry-images__image_diff mcp__plugin_pantry_pantry-images__image_montage \
   ${EVAL_KEEP:+--keep-temp} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"

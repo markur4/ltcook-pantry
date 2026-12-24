@@ -17,6 +17,24 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.50.0] - 2026-12-24
+
+### 🛠️ Changed
+
+- **Breaking:** 💥 The plugin starts four MCP servers in place of one. `pantry` keeps `repo_env_overview`, `file_inspect` and
+  `code_trace`. `pantry-git` offers the Deliver and worktree tools, `pantry-images` the image tools and `pantry-web` the web tools.
+  The tool names stay, but Claude Code's full names of the Git, image and web tools change, for example from
+  `mcp__plugin_pantry_pantry__git_deliver_merge` to `mcp__plugin_pantry_pantry-git__git_deliver_merge`. Update allow rules, deny
+  lists and agent tool lists that name them. In Codex, call these tools on their new server.
+- Each server is a program of its own and runs as its own process. Together they use about 215 MB more memory per session than
+  the one server before.
+
+### 🐛 Fixed
+
+- Claude Code receives the server instructions in full. Inside WSL, with uv and the web tools, they had 5,219 characters, and
+  Claude Code keeps 4,096. It cut the end of the `image_montage` line and the line about the web tools
+  ([#162](https://github.com/markur4/ltcook-pantry/issues/162)). Each server now sends only the lines of its own tools, unchanged.
+
 ## [0.49.2] - 2026-12-21
 
 ### 🛠️ Changed

@@ -55,6 +55,14 @@ test('counts a tool and the same job by hand only while the agent has the tool',
   ).toEqual(['Commit: hand, no tool', 'Commit: hand', 'Commit: pantry, own', 'Commit: pantry']);
 });
 
+test('counts a tool under the full name with its own server', () => {
+  const tool = 'mcp__plugin_pantry_pantry-git__git_deliver_commit';
+  const attachment = { type: 'deferred_tools_delta', addedNames: [tool], removedNames: [] };
+  expect(
+    chosen([{ type: 'attachment', attachment }, bash('git commit -m Late'), call(tool, {})]),
+  ).toEqual(['Commit: hand', 'Commit: pantry']);
+});
+
 test('counts a search for a name as the job of code_trace', () => {
   const name = 'Search for a name such as `saveOrder`';
   const there = connected('file_inspect');

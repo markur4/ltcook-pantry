@@ -5,6 +5,21 @@
       "type": "stdio",
       "command": "node",
       "args": ["${PLUGIN_ROOT}/server/pantry.mjs"]
+    },
+    "pantry-git": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server/pantry-git.mjs"]
+    },
+    "pantry-images": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server/pantry-images.mjs"]
+    },
+    "pantry-web": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server/pantry-web.mjs"]
     }
   }
 }

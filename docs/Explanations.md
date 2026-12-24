@@ -6,7 +6,7 @@
   - [Domain terminology](#domain-terminology)
 - [How the pantry is put together](#how-the-pantry-is-put-together)
   - [The plugin](#the-plugin)
-  - [The server](#the-server)
+  - [The servers](#the-servers)
   - [Standards and harnesses](#standards-and-harnesses)
 - [What the parts do](#what-the-parts-do)
   - [The three methods](#the-three-methods)
@@ -145,13 +145,28 @@ The repository root is the marketplace: `.claude-plugin/marketplace.json` lists 
 plugin for Claude Code and for Codex. Pi installs the repository itself as a package and
 finds the skills through the `pi` entry of `package.json`.
 
-## The server
+## The servers
 
-`plugin/server/pantry.mjs` is one Node.js program with three uses:
+The plugin starts four MCP servers. Each one is a Node.js program in `plugin/server/`,
+and each runs as its own process:
 
-- **MCP server:** A harness starts it without arguments. It speaks MCP over standard
-  input and output, offers the pantry's tools, and tells the model in a few lines when
-  to use each tool family. Inside WSL, the first line says so.
+- **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
+- **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff` and `image_montage`, only when uv is found.
+- **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
+
+A server without its prerequisite still starts, and it offers no tools. Each server
+sends only the instruction lines of its own tools.
+
+Why four servers? Claude Code keeps only 4,096 characters of each server's instructions.
+One server for every tool would have to fit all tool families into that limit. With one
+server for each family, each family has its own limit.
+
+`plugin/server/pantry.mjs` is also the hook command. It has three uses:
+
+- **MCP server:** Without arguments it is the `pantry` server. It speaks MCP over standard
+  input and output, and it tells the model in a few lines when to use each of its tools.
+  The line that says the session is inside WSL goes with `pantry`.
 - **Session start:** With `session-start` it prints the
   [repository overview](#repository-overview) and the [repository state](#repository-state),
   and ends.
@@ -162,13 +177,14 @@ A second program, `plugin/server/search-hint.mjs`, answers Claude Code's hook af
 line about `code_trace` or `file_inspect`, or with nothing. It is small, because the agent waits for it after each such command.
 For the same reason it runs Git with the `PATH` it was started with, and asks your shell only when Git is not there.
 
-The server runs programs such as Git **where the repository lives**. For a path below
+Each server runs programs such as Git **where the repository lives**. For a path below
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness
 runs on Windows. It starts your shell once, as an interactive one, to learn its `PATH`. Every
 command gets that `PATH`, so the tools find the same programs as your terminal. A repository on Windows
-itself keeps the `PATH` that Windows gives it. From Windows, one small helper program stays
-inside WSL and starts the commands there, because a new `wsl.exe` for each one is slow. It ends
-after a minute without work. On Windows the server also makes sure that no program from the opened repository is started in place of an installed one.
+itself keeps the `PATH` that Windows gives it. From Windows, each server process that runs
+commands keeps its own small helper program inside WSL, which starts the commands there,
+because a new `wsl.exe` for each one is slow. A helper ends after a minute without work.
+On Windows each server also makes sure that no program from the opened repository is started in place of an installed one.
 
 The Design records the reasons:
 [where Git runs](Design.md#run-git-where-the-repository-lives),
@@ -583,7 +599,7 @@ pantry does differently.
 
 ## Web tools and research
 
-Six tools work together on one store of answers inside the server:
+Six tools work together on one store of answers inside the `pantry-web` server:
 
 1. `web_search` asks [SearXNG](https://docs.searxng.org), a search engine you run
    yourself that asks many others. Without an address in `PANTRY_SEARXNG_URL`, the first
@@ -602,13 +618,13 @@ Six tools work together on one store of answers inside the server:
 6. `web_code_fetch` reads a file from GitHub with the GitHub CLI's login.
 
 Searching and reading is LTCook's code. It runs as a program of its own,
-`plugin/server/web.mjs`, which the server starts with the first call and which gets none of
+`plugin/server/web.mjs`, which `pantry-web` starts with the first call and which gets none of
 the harness's keys. The addresses of pages go to their site and to the browser that reads
 them, Lightpanda on your computer or your own Crawl4AI, never to a reading service of others
 ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)).
 
-The store holds the newest 200 answers until the server stops, so a quote can be checked
-only in the session that fetched its page. The server offers the six tools only where an
+The store holds the newest 200 answers until `pantry-web` stops, so a quote can be checked
+only in the session that fetched its page. `pantry-web` offers the six tools only where an
 address or a container engine is available.
 
 The skills `web-lookup` and `web-explore` say how to use them: the first for checking one

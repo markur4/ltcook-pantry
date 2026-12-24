@@ -32,21 +32,21 @@ complete `~/.claude/settings.json`. If you already have one, merge the entries i
   },
   "permissions": {
     "allow": [
-      "mcp__plugin_pantry_pantry__git_deliver_status",
-      "mcp__plugin_pantry_pantry__git_deliver_commit",
-      "mcp__plugin_pantry_pantry__git_deliver_push",
-      "mcp__plugin_pantry_pantry__git_deliver_pr",
-      "mcp__plugin_pantry_pantry__git_deliver_comment",
-      "mcp__plugin_pantry_pantry__git_worktree_create",
+      "mcp__plugin_pantry_pantry-git__git_deliver_status",
+      "mcp__plugin_pantry_pantry-git__git_deliver_commit",
+      "mcp__plugin_pantry_pantry-git__git_deliver_push",
+      "mcp__plugin_pantry_pantry-git__git_deliver_pr",
+      "mcp__plugin_pantry_pantry-git__git_deliver_comment",
+      "mcp__plugin_pantry_pantry-git__git_worktree_create",
       "mcp__plugin_pantry_pantry__repo_env_overview",
       "mcp__plugin_pantry_pantry__file_inspect",
       "mcp__plugin_pantry_pantry__code_trace",
-      "mcp__plugin_pantry_pantry__web_search",
-      "mcp__plugin_pantry_pantry__web_fetch",
-      "mcp__plugin_pantry_pantry__web_content",
-      "mcp__plugin_pantry_pantry__web_verify",
-      "mcp__plugin_pantry_pantry__web_code_search",
-      "mcp__plugin_pantry_pantry__web_code_fetch"
+      "mcp__plugin_pantry_pantry-web__web_search",
+      "mcp__plugin_pantry_pantry-web__web_fetch",
+      "mcp__plugin_pantry_pantry-web__web_content",
+      "mcp__plugin_pantry_pantry-web__web_verify",
+      "mcp__plugin_pantry_pantry-web__web_code_search",
+      "mcp__plugin_pantry_pantry-web__web_code_fetch"
     ]
   },
   "hooks": {

@@ -156,20 +156,26 @@ test('the plugin works in Codex', async (t) => {
       assert(offered.includes(`pantry:${skill}`), `${skill} is not among ${offered.join(', ')}`);
   });
 
-  await t.test('it offers every tool of the packaged server', async () => {
-    const server = connect('node', [path.join(checkout, 'plugin', 'server', 'pantry.mjs')]);
-    running.push(server);
-    const protocolVersion = '2025-06-18';
-    await server.ask('initialize', { ...client, protocolVersion, capabilities: {} });
-    server.tell('notifications/initialized');
-    const { tools } = await server.ask('tools/list');
-    assert(tools.length > 0, 'The server offers no tools, so the comparison proves nothing.');
+  await t.test('it offers every tool of the packaged servers', async () => {
     const { data } = await app.ask('mcpServerStatus/list');
-    const pantry = data.find(({ name }: { name: string }) => name === 'pantry');
-    assert.deepEqual(
-      Object.keys(pantry.tools).sort(),
-      tools.map(({ name }: { name: string }) => name).sort(),
-    );
+    for (const name of ['pantry', 'pantry-git', 'pantry-images', 'pantry-web']) {
+      const server = connect('node', [path.join(checkout, 'plugin', 'server', `${name}.mjs`)]);
+      running.push(server);
+      const protocolVersion = '2025-06-18';
+      await server.ask('initialize', { ...client, protocolVersion, capabilities: {} });
+      server.tell('notifications/initialized');
+      const { tools } = await server.ask('tools/list');
+      // > Without uv or a container engine, the image or web server rightly offers none.
+      if (name === 'pantry' || name === 'pantry-git')
+        assert(tools.length > 0, `${name} offers no tools, so the comparison proves nothing.`);
+      const listed = data.find((each: { name: string }) => each.name === name);
+      assert(listed, `Codex does not list the server ${name}.`);
+      assert.deepEqual(
+        Object.keys(listed.tools).sort(),
+        tools.map((tool: { name: string }) => tool.name).sort(),
+        name,
+      );
+    }
   });
 
   // -- Call a tool without `checkout`, so that it has to take the folder that Codex names
@@ -193,14 +199,14 @@ test('the plugin works in Codex', async (t) => {
   // -- An image answer reaches Codex as a text part and an image part
   await t.test('an image tool answers with its text and a PNG', async (t) => {
     const { data } = await app.ask('mcpServerStatus/list');
-    const pantry = data.find(({ name }: { name: string }) => name === 'pantry');
-    if (!pantry.tools.image_montage) {
+    const images = data.find(({ name }: { name: string }) => name === 'pantry-images');
+    if (!images.tools.image_montage) {
       t.skip('The server lists no image tool, because it found no uv.');
       return;
     }
     writeFileSync(path.join(local, 'plate.png'), smallPng());
     const { thread } = await app.ask('thread/start', { cwd: local, ephemeral: true });
-    const call = { threadId: thread.id, server: 'pantry', tool: 'image_montage' };
+    const call = { threadId: thread.id, server: 'pantry-images', tool: 'image_montage' };
     // > Without a label, so that no caption widens the sheet.
     const panels = [{ file: 'plate.png' }];
     // > The first image call may install the Python packages.

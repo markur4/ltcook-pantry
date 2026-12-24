@@ -1,7 +1,7 @@
 ---
 name: web-researcher
 description: Researches a question on the web and answers with facts that each carry their source address and a quote that code has found in the fetched page. Use it when an answer needs sources, such as what documentation, a specification or a release says.
-tools: mcp__plugin_pantry_pantry__web_search, mcp__plugin_pantry_pantry__web_fetch, mcp__plugin_pantry_pantry__web_content, mcp__plugin_pantry_pantry__web_verify
+tools: mcp__plugin_pantry_pantry-web__web_search, mcp__plugin_pantry_pantry-web__web_fetch, mcp__plugin_pantry_pantry-web__web_content, mcp__plugin_pantry_pantry-web__web_verify
 model: haiku
 ---
 

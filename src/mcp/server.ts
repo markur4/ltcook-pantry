@@ -33,6 +33,7 @@ const failed = (text: string) => ({ isError: true, content: [{ type: 'text' as c
 
 /** Offer pantry tools over MCP. The caller connects the transport. */
 export function createPantryServer({
+  name = 'pantry',
   tools,
   workspace,
   version,
@@ -40,6 +41,8 @@ export function createPantryServer({
   instructions,
   onUnexpectedError,
 }: {
+  /** The name that the server gives itself. */
+  name?: string;
   tools: readonly Tool[];
   /** The checkout for calls with which the harness names no folder. */
   workspace: string;
@@ -54,7 +57,7 @@ export function createPantryServer({
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length) throw new Error('Pantry tools must have unique names.');
   const server = new Server(
-    { name: 'pantry', version, icons },
+    { name, version, icons },
     { capabilities: { tools: {}, experimental: { [codexSession]: {} } }, instructions },
   );
 

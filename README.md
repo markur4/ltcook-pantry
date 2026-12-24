@@ -208,4 +208,4 @@ in the page word for word.
 - [Evals](evals/README.md) — Measure whether a part helps, and read the [results](evals/RESULTS.md).
 - [Changelog](CHANGELOG.md) — See what changed.
 - [Provenance](PROVENANCE.md) — See what came from LTCook.
-- [Third-party notices](plugin/THIRD_PARTY_NOTICES.md) — Read the licenses of the packages inside the server.
+- [Third-party notices](plugin/THIRD_PARTY_NOTICES.md) — Read the licenses of the packages inside the servers.

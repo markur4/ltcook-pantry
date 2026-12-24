@@ -27,6 +27,23 @@ test('both plugin manifests describe the same plugin', async () => {
   expect(portable).toEqual(claude);
 });
 
+test('both MCP files start the same servers, each from its own program', async () => {
+  const [portable, claude] = await Promise.all([json('mcp.json'), json('.mcp.json')]);
+  const servers = ['pantry', 'pantry-git', 'pantry-images', 'pantry-web'];
+  const entry = (folder: string, name: string) => ({
+    command: 'node',
+    args: [`\${${folder}}/server/${name}.mjs`],
+  });
+  expect(claude.mcpServers).toEqual(
+    Object.fromEntries(servers.map((name) => [name, entry('CLAUDE_PLUGIN_ROOT', name)])),
+  );
+  expect(portable.mcpServers).toEqual(
+    Object.fromEntries(
+      servers.map((name) => [name, { type: 'stdio', ...entry('PLUGIN_ROOT', name) }]),
+    ),
+  );
+});
+
 test('the manifests and the newest section of the changelog name the version of the package', async () => {
   const root = path.join(import.meta.dir, '..');
   const { version } = await Bun.file(path.join(root, 'package.json')).json();

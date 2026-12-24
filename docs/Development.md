@@ -196,7 +196,10 @@ plugin/                      What a harness installs
 ├── hooks/hooks.json         Claude Code hooks: the overview and the state, and the hint after a search or a read
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
-├── server/pantry.mjs        MCP server and hook command, built from src/
+├── server/pantry.mjs        MCP server `pantry` and hook command, built from src/
+├── server/pantry-git.mjs    MCP server `pantry-git` for the Deliver and worktree tools, built too
+├── server/pantry-images.mjs MCP server `pantry-images` for the image tools, built too
+├── server/pantry-web.mjs    MCP server `pantry-web` for the web tools, built too
 ├── server/search-hint.mjs   Answers the hook after a search or a read, built too
 ├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
 ├── server/binary-worker.mjs  Reader that `file_inspect` starts for each binary file, built too
@@ -345,11 +348,15 @@ src/
 │   ├── verify.ts            Finds a quote in a stored page, word for word
 │   └── tools.ts             `web_search`, `web_fetch`, `web_content` and `web_verify`
 └── mcp/
-    ├── main.ts              Starts the server, or answers a hook
+    ├── main.ts              Starts the `pantry` server, or answers a hook
+    ├── git.ts               Starts the `pantry-git` server
+    ├── images.ts            Starts the `pantry-images` server
+    ├── web.ts               Starts the `pantry-web` server
+    ├── serve.ts             How each server starts on standard input and output
     ├── search-hint.ts       The small program that answers the hook after a search or a read
     ├── hooks.ts             What both share: the hint, the input of a hook, its time limits and the log
     ├── server.ts            Offers tools over MCP
-    └── instructions.ts      Tells a model when to use the tools
+    └── instructions.ts      Tells a model when to use the tools, one part for each server
 .github/                     The checks that GitHub runs, and the form for new issues
 build.ts                     Writes the built files of plugin/
 pyproject.toml               Python project of the image worker: its dependencies and checks
