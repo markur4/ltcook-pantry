@@ -85,6 +85,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Answer research questions with a subagent that checks its quotes](#answer-research-questions-with-a-subagent-that-checks-its-quotes)
    - [Harnesses and the plugin](#harnesses-and-the-plugin)
      - [Tell the model when a tool beats the built-in route](#tell-the-model-when-a-tool-beats-the-built-in-route)
+     - [Give each tool family an MCP server of its own](#give-each-tool-family-an-mcp-server-of-its-own)
      - [Mark a call that did not do its work as an error](#mark-a-call-that-did-not-do-its-work-as-an-error)
      - [Let each harness install the pantry with its own command](#let-each-harness-install-the-pantry-with-its-own-command)
      - [Keep the plugin in a subdirectory](#keep-the-plugin-in-a-subdirectory)
@@ -503,6 +504,9 @@ The decisions are grouped by what they are about, and not by their date.
   when the server ends. A command that still runs then finishes, at the latest at its time
   limit. If the helper itself dies, the running commands fail with an error, so a tool that
   was changing something answers `unknown`. The next command starts a new helper.
+- **One per server:** The helper belongs to the server process that started it. Each of the
+  [four servers](#give-each-tool-family-an-mcp-server-of-its-own) that runs commands keeps its
+  own.
 - **Without it:** If Node.js is missing inside WSL or does not start within 10 s, the server
   starts `wsl.exe` for each command as before, and does not try the helper again until it
   restarts.
@@ -580,7 +584,7 @@ The decisions are grouped by what they are about, and not by their date.
 - **Decision:** One tool, `repo_env_overview`, replaces `dev_routines_list` and loses none of
   its features. The session-start hook prints the same text.
 - **System:** Codex does not always notice that it works inside WSL. The overview therefore
-  names the system first. The server instructions name WSL too, because a harness can show
+  names the system first. The instructions of the `pantry` server name WSL too, because a harness can show
   them without running the hook. This line is the only part of the instructions that depends
   on the computer.
 - **Programs:** A fixed list of about 30 names, without versions. A version would mean
@@ -641,7 +645,8 @@ The decisions are grouped by what they are about, and not by their date.
   only when it looks made to be started: it begins with `#!`, has a main block in Python, or
   exports nothing in JavaScript. Tests, and scripts that a recipe or a package script already starts, are left out.
 - **Rationale for the hook:** Its limit of 10,000 characters and its firing after
-  compaction are documented. The limit of server instructions is not.
+  compaction are documented. The limit of server instructions was not documented then. It is
+  4,096 characters per server ([decision](#give-each-tool-family-an-mcp-server-of-its-own)).
 - **Trade-offs:** The hook serves Claude Code only. Other harnesses get the tool
   and the instructions. For LTCook the list costs about 3,400 characters per
   session start and compaction. In a small repository the list raised the score
@@ -1404,7 +1409,7 @@ The decisions are grouped by what they are about, and not by their date.
 
 #### List the image tools only where uv is found
 
-- **Decision:** At its start, the server looks for `uv` in `PATH`, `~/.local/bin` and
+- **Decision:** At its start, `pantry-images` looks for `uv` in `PATH`, `~/.local/bin` and
   `~/.cargo/bin`, and outside Windows in `/opt/homebrew/bin` and `/usr/local/bin`. Without it, no
   image tool and no line about them is listed.
 - **Rationale:** An agent never sees a tool that can only fail. The web tools do the same with
@@ -1829,6 +1834,49 @@ The decisions are grouped by what they are about, and not by their date.
 - **Trade-off:** The instructions and descriptions cost context in every session.
   They stay short, and a test checks that the instructions name only tools that
   exist.
+
+#### Give each tool family an MCP server of its own
+
+- **Context:** Claude Code keeps only the first 4,096 characters of a server's instructions
+  ([MCP documentation](https://code.claude.com/docs/en/mcp)). With every tool in one server, the
+  instructions had 5,219 characters inside WSL with uv and the web tools. The cut took the end of
+  the `image_montage` line and the whole line about the web tools
+  ([issue 162](https://github.com/markur4/ltcook-pantry/issues/162)). With tool search, these
+  instructions are what the model knows about the pantry before it searches.
+- **Decision:** The plugin starts four servers: `pantry` with `repo_env_overview`,
+  `file_inspect` and `code_trace`, `pantry-git` with the Deliver and worktree tools,
+  `pantry-images` and `pantry-web`. Each sends the lines of its own tools, word for word, and
+  has a limit of its own. The WSL line goes with `pantry` alone, because the instructions of all
+  servers reach the same session. A server whose prerequisite is missing starts without tools
+  and without instructions. A test fails when one server's text reaches 4,096 characters in the
+  longest case.
+- **Names:** The server names begin with `pantry-`, because Codex lists a plugin's servers by
+  their plain names, and a user's own server named `git` or `web` would collide. The tool names
+  stay. Only the server part of the full name changes, such as
+  `mcp__plugin_pantry_pantry-git__git_deliver_merge`.
+- **One program per server:** Each server is built from its own entry into
+  `plugin/server/<server>.mjs`, so that it loads only its own code. Idle memory, measured in WSL
+  on 2026-12-24:
+
+  | Program | Memory |
+  | --- | --- |
+  | Node.js alone | 47 MB |
+  | A server without tools | 63 MB |
+  | The Git tools only | 66 MB |
+  | The image tools only | 72 MB |
+  | The former server with every tool | 96 MB |
+
+  The four built programs use 89, 67, 71 and 85 MB, together 313 MB: about 215 MB more per
+  session than the former server. The former program, started four times, would have cost
+  about 290 MB more.
+- **Alternatives:** Denser wording would keep one server, but every line would have to shrink
+  by about a fifth, with the risk of losing a fact, and the next sentence would reach the limit
+  again. `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` raises the limit only where a user sets it, not
+  for other installations or the evals. Three servers, with the Git tools in `pantry`, would
+  keep their names, but `pantry` would send 3,941 of 4,096 characters inside WSL.
+- **Trade-off:** Allow rules, deny lists and agent tool lists that name a Git, image or web tool
+  by its full name have to follow. From Windows, each server that runs commands in WSL starts
+  its own helper there.
 
 #### Mark a call that did not do its work as an error
 
