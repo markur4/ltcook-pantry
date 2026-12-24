@@ -304,13 +304,13 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | [uv](https://docs.astral.sh/uv/) | `image_diff` and `image_montage`, which install their Python packages on the first call. Their [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
-| podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the server leaves the web tools out. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
+| podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the `pantry-web` server offers no web tools. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
 
 For a repository in WSL, install them inside WSL. Node.js inside WSL is optional. With it,
 commands that Windows sends there run through one
 [small helper](Design.md#keep-one-helper-running-inside-wsl), which makes them much faster.
 Without it, each command starts `wsl.exe`, and the tools work as before. On Windows the
-SearXNG container runs in WSL too, so the server offers the web tools as soon as WSL is
+SearXNG container runs in WSL too, so `pantry-web` offers the web tools as soon as WSL is
 installed, and the first search reports a missing container engine.
 
 On macOS and Linux, and for a repository in WSL, every command gets the `PATH` of
@@ -380,10 +380,19 @@ After `partial` or `unknown`, look at the current state before you repeat the ca
 
 ## Permission names
 
-Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for example
-`mcp__plugin_pantry_pantry__git_deliver_merge`. An allow rule can end with `*`, as in
-`mcp__plugin_pantry_pantry__git_deliver_*`. The
-[settings example](EXAMPLES.md#claude-code-settings-for-everyday-use) uses them.
+Claude Code names a tool of this plugin `mcp__plugin_pantry_<server>__<tool>`, where
+`<server>` is the part of the server that offers it. The plugin has four servers:
+
+- `pantry`: the repository tools, `file_inspect`, `code_trace` and `repo_env_overview`.
+- `pantry-git`: the Deliver tools and the worktree tools.
+- `pantry-images`: `image_diff` and `image_montage`.
+- `pantry-web`: the six web tools.
+
+For example, `mcp__plugin_pantry_pantry__file_inspect` and
+`mcp__plugin_pantry_pantry-git__git_deliver_merge`. An allow rule can end with `*`, as in
+`mcp__plugin_pantry_pantry-git__git_deliver_*`. The
+[settings example](EXAMPLES.md#claude-code-settings-for-everyday-use) uses them. Codex
+lists the servers by their plain names.
 
 ## Environment variables
 
@@ -403,7 +412,10 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 
 | Command | Result |
 | --- | --- |
-| `node plugin/server/pantry.mjs` | Starts the MCP server on standard input and output. |
+| `node plugin/server/pantry.mjs` | Starts the `pantry` server on standard input and output. |
+| `node plugin/server/pantry-git.mjs` | Starts the `pantry-git` server on standard input and output. |
+| `node plugin/server/pantry-images.mjs` | Starts the `pantry-images` server on standard input and output. |
+| `node plugin/server/pantry-web.mjs` | Starts the `pantry-web` server on standard input and output. |
 | `node plugin/server/search-hint.mjs`, or `pantry.mjs search-hint` with a slower start | Answers Claude Code's PostToolUse hook after a search, or after `cat`, `head`, `sed` or `wc`: the JSON that adds one line about `code_trace` or `file_inspect`, or nothing. It remembers a session in the empty files `pantry-search-hint-<session>` and `pantry-read-hint-<session>` in the folder for temporary files. A problem goes to standard error. |
 | `node plugin/server/pantry.mjs session-start` | Prints the [repository overview](Explanations.md#repository-overview) and the [repository state](Explanations.md#repository-state) of the current directory, or of the `cwd` in a hook's JSON input. Leaves out the session that the input names in `session_id`. Prints nothing for a folder that does not exist, and leaves out what fails. The reason then goes to standard error. |
 | `node plugin/server/pantry.mjs worktree-hook create` | Answers Claude Code's WorktreeCreate hook. |
@@ -470,7 +482,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_pantry__<tool>`, for
 | [CHANGELOG.md](../CHANGELOG.md) | Notable changes. |
 | [PROVENANCE.md](../PROVENANCE.md) | What came from LTCook, and what changed on the way. |
 | [plugin/](../plugin) | The [plugin](Explanations.md#the-plugin) that a harness installs. |
-| [src/](../src) | Source of the [server](Explanations.md#the-server). The [repository layout](Development.md#repository-layout) names each file. |
+| [src/](../src) | Source of the [servers](Explanations.md#the-servers). The [repository layout](Development.md#repository-layout) names each file. |
 | [build.ts](../build.ts) | Writes the built files of `plugin/`. |
 | [tests/](../tests) | Automated checks. |
 | [evals/](../evals/README.md) | Cases that compare Claude Code with and without the plugin, a count of the tools that agents choose, and the [results](../evals/RESULTS.md). |

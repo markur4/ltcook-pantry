@@ -209,10 +209,10 @@ Claude Code decides whether a Deliver tool may run. To allow all of them, add th
 rule to `permissions.allow` in your Claude Code settings:
 
 ```json
-"mcp__plugin_pantry_pantry__git_deliver_*"
+"mcp__plugin_pantry_pantry-git__git_deliver_*"
 ```
 
-Name a single tool instead, such as `mcp__plugin_pantry_pantry__git_deliver_merge`, to
+Name a single tool instead, such as `mcp__plugin_pantry_pantry-git__git_deliver_merge`, to
 allow only that one.
 
 ## Deliver while your SSH key or signer does not answer
@@ -734,7 +734,7 @@ Engines with problems: duckduckgo (blocked)
 - **Your own instance:** set `PANTRY_SEARXNG_URL` to its address. Its settings must allow
   the JSON format in `search.formats`.
 - All of them only read, so you can allow them, for example with
-  `mcp__plugin_pantry_pantry__web_search`.
+  `mcp__plugin_pantry_pantry-web__web_search`.
 - The skills `/pantry:web-lookup` and `/pantry:web-explore` guide an agent through checking
   one source and through comparing several.
 

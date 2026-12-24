@@ -196,7 +196,10 @@ plugin/                      What a harness installs
 ├── hooks/hooks.json         Claude Code hooks: the overview and the state, and the hint after a search or a read
 ├── agents/web-researcher.md Claude Code subagent that answers with checked quotes
 ├── assets/                  Icons that the manifests name
-├── server/pantry.mjs        MCP server and hook command, built from src/
+├── server/pantry.mjs        MCP server `pantry` and hook command, built from src/
+├── server/pantry-git.mjs    MCP server `pantry-git` for the Deliver and worktree tools, built too
+├── server/pantry-images.mjs MCP server `pantry-images` for the image tools, built too
+├── server/pantry-web.mjs    MCP server `pantry-web` for the web tools, built too
 ├── server/search-hint.mjs   Answers the hook after a search or a read, built too
 ├── server/inspect-worker.mjs  Parser that `file_inspect` starts for each file, built too
 ├── server/binary-worker.mjs  Reader that `file_inspect` starts for each binary file, built too
