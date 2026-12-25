@@ -1,0 +1,24 @@
+schema_version: '1.1'
+name: image-composite-turned
+description: 'A generated sticker goes onto a photo at half size, turned 15 degrees, over part of a price tag that must keep its pixels. Its transparent pixels hide green. Does the agent place it without a green fringe and without touching the tag?'
+tags: [image-composite]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    Our generated sticker assets/sticker.png is twice as large as it should be. Place it at half size on assets/shelf.png, so that it fills the box from x 300 to 400 and y 40 to 90, with the right and bottom edges excluded, and turn it 15 degrees counterclockwise about the center of that box. Its transparent parts must let the shelf show through. The price tag from x 380 to 410 and y 70 to 95 must keep its exact pixels, also where the sticker overlaps it. Write the result to assets/shelf-sticker.png and leave the original files as they are. Then write answer.md with how many pixels of the shelf changed.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: gives-a-count
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '\d{3,}'
+  - name: wrote-the-result
+    type: file_exists
+    path: assets/shelf-sticker.png
+  - name: used-image-composite
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_composite

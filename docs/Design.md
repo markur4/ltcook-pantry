@@ -75,6 +75,10 @@ everything reusable follows a standard that other harnesses read too.
      - [Pass on only the image functions' own sentences](#pass-on-only-the-image-functions-own-sentences)
      - [Start NumPy's math library with one thread](#start-numpys-math-library-with-one-thread)
      - [Keep AppRC out of the image tools](#keep-apprc-out-of-the-image-tools)
+     - [Write every edit to a new PNG and keep the rest byte-identical](#write-every-edit-to-a-new-png-and-keep-the-rest-byte-identical)
+     - [Copy a patch of the box's size without resampling](#copy-a-patch-of-the-boxs-size-without-resampling)
+     - [Warp backward with a thin-plate spline or a triangle mesh](#warp-backward-with-a-thin-plate-spline-or-a-triangle-mesh)
+     - [Move detail as a band of brightness, and replace the base's own](#move-detail-as-a-band-of-brightness-and-replace-the-bases-own)
    - [The web](#the-web)
      - [Search the web through a SearXNG container that the server starts](#search-the-web-through-a-searxng-container-that-the-server-starts)
      - [Use LTCook's web code in place of a rewrite](#use-ltcooks-web-code-in-place-of-a-rewrite)
@@ -1539,6 +1543,70 @@ The decisions are grouped by what they are about, and not by their date.
 - **Decision:** The worker takes its options from the request and reads no settings.
 - **Rationale:** The tools need well-organized inputs, not configuration. AppRC can follow when
   the Python side needs settings that users edit.
+
+#### Write every edit to a new PNG and keep the rest byte-identical
+
+- **Context:** Agents edited images with PIL scripts that wrote over their input, resampled pixels
+  that should not change, and left no trace of how the result was made
+  ([#139](https://github.com/markur4/ltcook-pantry/issues/139),
+  [#140](https://github.com/markur4/ltcook-pantry/issues/140),
+  [#141](https://github.com/markur4/ltcook-pantry/issues/141)).
+- **Decision:** `image_composite`, `image_warp` and `image_transfer_detail` share one contract. The
+  result goes to a new `.png` in `output`, never to an input, also not through a link, and an
+  existing file needs `overwrite`. A pixel outside the region and inside `protect` keeps the base's
+  bytes, because the blend copies them after the arithmetic. The answer counts the changed pixels,
+  their bounds and the changes outside the region, which must be 0. `record: true` writes the
+  arguments and the SHA-256 of each input and of the output beside it, and `show: true` adds one
+  picture of at most 1,568 pixels. Boxes are pixel edges with right and bottom exclusive, points are
+  pixel indices, and polygons cover their outline and inside. The tools are not read-only, so the
+  harness asks before they write.
+- **Rationale:** The input stays the master that a person can return to, and exact bytes outside the
+  region let `image_diff` prove that nothing else changed. The shared pieces live in
+  `src/images/edits.ts`, `_protocol.py` and `_regions.py`, so the three tools cannot drift apart.
+  SciPy is the one new package: it gives the distance transform for `feather`, the spline and
+  triangle fits of the warp and the Gaussian blur of the detail band, and scikit-image adds
+  nothing that these need.
+
+#### Copy a patch of the box's size without resampling
+
+- **Decision:** `image_composite` copies a patch pixel for pixel when it has the size of `box`.
+  Another size is resized with a Lanczos filter on premultiplied colors, and a change of shape is
+  refused unless `stretch` is true, with the box that keeps the shape. `blend` is `over` by
+  default, which lets the base show through transparent parts. `replace` takes the patch's pixels
+  with their alpha, so a crop of a half-transparent base goes back unchanged, and it refuses a turn.
+- **Rationale:** The common case is an edited crop that goes back where it came from, and any filter
+  would change pixels that the crop did not change. A silent stretch distorts lettering, and the
+  refusal names the box that fits.
+- **Evidence:** Haiku 5.5 placed a sticker at half size and turned 15° as exactly as without the tool, at 48 % less
+  cost. Putting a crop of the same size back cost the same, in 37 % less time. Agents called the tool for the sticker
+  only after its server line named resizing and turning ([results](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)).
+
+#### Warp backward with a thin-plate spline or a triangle mesh
+
+- **Decision:** `image_warp` fits a map from each output pixel back to the input, through the moves,
+  the anchors, points on the ring of `box` and on the outlines of `protect`. `smooth`, a thin-plate
+  spline, is the default, and `mesh` maps each Delaunay triangle affinely. A pixel whose shift is
+  below 10⁻⁶ pixels keeps its bytes, and a warp that folds the image over itself is refused with the
+  place where it folds.
+- **Rationale:** Mapping backward leaves no holes. The fixed ring keeps the box's edge from tearing,
+  and the outlines of `protect` hold lettering still. The answer gives the landmark error, so a point
+  that was not met is visible.
+- **Evidence:** Haiku 5.5 moved a chart marker as exactly as without the tool, at 55 % less cost and in 71 % less time
+  ([results](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)). A 4,000 × 3,000 image with 198 control points warped in 3.7 seconds with
+  `smooth` and 3.8 with `mesh`.
+
+#### Move detail as a band of brightness, and replace the base's own
+
+- **Decision:** `image_transfer_detail` takes the difference between the source and its Gaussian blur
+  of `radius` as the detail, on luminance by default, and puts it in place of the base's own detail.
+  The base keeps its broad shading. Before it writes, the worker correlates the detail at small
+  shifts of `offset` and warns when another shift matches better.
+- **Rationale:** Grain and texture are fine, while light and shadow are broad, so a blur separates
+  them. Replacing the base's detail keeps texture from doubling, and luminance keeps the base's
+  colors. A misaligned source doubles edges, which the correlation catches before a person sees it.
+- **Evidence:** Haiku 5.5 brought paper grain over without the shadow in 2 of 3 runs, as without the tool, at 51 % less
+  cost. The lost run set `fineRadius` and left the finest grain behind, which the answer could not show, so a note now
+  names it ([results](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)).
 
 ### The web
 

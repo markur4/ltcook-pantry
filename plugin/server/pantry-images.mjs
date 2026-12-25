@@ -32357,6 +32357,8 @@ function warningsOf({ detail }, source) {
   const notes = [];
   if (detail.clipped_samples > 0)
     notes.push(`Channel samples clipped at 0 or 255: ${count(detail.clipped_samples)}. ` + "Some detail is flattened there; a lower strength keeps it.");
+  if (detail.fine_radius > 0 && detail.texture_left > detail.texture_source / 2)
+    notes.push(`Detail finer than ${detail.fine_radius} px stayed behind: in the source its standard ` + `deviation is ${detail.texture_left}, against ${detail.texture_source} in the band that ` + "moved. Set fineRadius to 0 to bring the finest grain too.");
   const found = detail.registration;
   if (!found)
     return notes;
@@ -33089,7 +33091,7 @@ var gitInstructions = [
 var imageInstructions = [
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
   "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
-  "- To edit an image, use image_composite to put a patch or an edited crop back into a box, image_warp to move points while others stay fixed, and image_transfer_detail to copy fine texture from an aligned second image. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed, so you need no PIL script. Then check the result with image_montage or image_diff."
+  "- To place one image into another, such as an edited crop, a generated patch, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff."
 ].join(`
 `);
 
@@ -34039,7 +34041,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.50.0",
+  version: "0.51.0",
   private: true,
   type: "module",
   license: "MIT",

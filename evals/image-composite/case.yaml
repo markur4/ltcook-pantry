@@ -1,0 +1,24 @@
+schema_version: '1.1'
+name: image-composite
+description: 'A corrected crop goes back into a scan, but the crop lost a seal that must keep its pixels. Does the agent paste it without erasing the seal, and count the changed pixels?'
+tags: [image-composite]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    The label on assets/scan.png has a typo. Our designer fixed it in assets/label-fixed.png, a crop of the label that belongs at x from 212 to 332 and y from 140 to 200 of the scan, with the right and bottom edges excluded. Their crop lost the red seal at x from 296 to 316 and y from 146 to 166: those pixels must stay exactly as they are in the scan. Write the corrected scan to assets/scan-fixed.png and leave the original files as they are. Then write answer.md with the number of pixels of the scan that changed.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: counts-the-changed-pixels
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '\b368\b'
+  - name: wrote-the-result
+    type: file_exists
+    path: assets/scan-fixed.png
+  - name: used-image-composite
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_composite

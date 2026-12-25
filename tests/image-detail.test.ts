@@ -132,6 +132,18 @@ withWorker('a transfer', () => {
     expect(text).not.toContain('Notes:');
   });
 
+  test('says when a fine radius leaves the finest grain behind', async () => {
+    const { call } = pair();
+    // > Stripes one pixel wide are the finest detail, which a fine radius of 1 holds back.
+    const text = (await call({ ...request, fineRadius: 1 })) as string;
+    expect(text).toMatch(
+      /Detail finer than 1 px stayed behind: in the source its standard deviation is [\d.]+, against [\d.]+ in the band that moved\. Set fineRadius to 0 to bring the finest grain too\./,
+    );
+    expect((await call({ ...request, output: 'out/full.png' })) as string).not.toContain(
+      'stayed behind',
+    );
+  });
+
   test('names the limits of the region, and counts clipped samples in a note', async () => {
     const { call } = setup({ 'base.png': png(32, 16, () => 250), 'weave.png': stripes() });
     const text = (await call({

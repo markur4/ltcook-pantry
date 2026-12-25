@@ -187,6 +187,12 @@ def transfer_detail(
         "texture_before": _spread(base_band[in_crop], flags),
         "texture_after": _spread(result_band[in_crop], flags),
         "texture_source": _spread(source_band[in_window], flags),
+        # > What `fine_radius` leaves behind in the source, which the band above cannot show.
+        "texture_left": (
+            _spread(_band(source_luma, 0, fine_radius)[in_window], flags)
+            if fine_radius > 0
+            else 0.0
+        ),
         "drift": round(float(broad[in_crop][flags].mean()), 3),
         "clipped_samples": clipped,
         "registration": _registration(

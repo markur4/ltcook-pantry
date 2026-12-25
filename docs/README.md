@@ -67,9 +67,9 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [`file_inspect`](Explanations.md#file-inspection) | `src/files/` | The first look at any file, also several at once, and at what changed in Git. Returns short ones whole, searches with the function around each match, explores large structured files in parts, reads Excel, SQLite, PDF and other binary files, lists what long code declares, and reads single functions. |
 | [`code_trace`](Explanations.md#code-tracing) | `src/code-trace/` | Shows where a name is defined and used, and how functions are connected. |
 | [Web tools](Explanations.md#web-tools-and-research) | The six `web_*` tools in `src/web/` | Search, read pages, read on, check quotes, and find public code. |
-| [Image tools](Explanations.md#image-tools) | `src/images/` | The tools that decode images in the Python worker. Today these are `image_diff` and `image_montage`. |
+| [Image tools](Explanations.md#image-tools) | `src/images/` | The tools that decode images in the Python worker. Today these are `image_diff`, `image_montage`, `image_composite`, `image_warp` and `image_transfer_detail`. |
 | [Python worker](Explanations.md#python-worker) | `src/pantry_images/`, started as `python -m pantry_images` | The short-lived Python process that runs one image operation per call. |
-| [Python environment](Explanations.md#python-environment) | `src/images/environment.ts` | The packages (Pillow, NumPy) that uv installs for the worker in the plugin's data folder. |
+| [Python environment](Explanations.md#python-environment) | `src/images/environment.ts` | The packages (Pillow, NumPy, SciPy) that uv installs for the worker in the plugin's data folder. |
 | [`web-researcher`](Explanations.md#web-tools-and-research) | `plugin/agents/web-researcher.md` | The Claude Code subagent that answers with checked quotes. |
 | [LTCook](References.md#names-that-mislead) | [LTCook Classic](https://github.com/markur4/LTCook-classic) | The application that the pantry's first parts came from. |
 

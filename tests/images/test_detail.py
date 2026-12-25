@@ -78,8 +78,19 @@ class ArithmeticTests(unittest.TestCase):
         # > The edges of the base reflect, so the spread of the result is only close.
         self.assertAlmostEqual(cast(float, result.facts["texture_after"]), 4, delta=0.3)
         self.assertEqual(result.facts["texture_source"], 8)
+        self.assertEqual(result.facts["texture_left"], 0)
         self.assertEqual(result.facts["clipped_samples"], 0)
         self.assertIsNone(result.facts["registration"])
+
+    def test_a_fine_radius_names_the_grain_that_stays_behind(self) -> None:
+        base = Image.new("L", (32, 16), 160)
+        result = transfer_detail(
+            base, stripes(64, 16, 72, 88), offset=(16, 0), radius=3, fine_radius=1
+        )
+        left = cast(float, result.facts["texture_left"])
+        # > Stripes one pixel wide lie almost wholly below a blur of 1 pixel.
+        self.assertGreater(left, cast(float, result.facts["texture_source"]))
+        self.assertGreater(left, 5)
 
     def test_a_fraction_of_the_offset_mixes_neighboring_source_pixels(self) -> None:
         base = Image.new("L", (32, 16), 160)

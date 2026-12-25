@@ -119,6 +119,8 @@ export interface DetailResult extends EditResult {
     texture_before: number;
     texture_after: number;
     texture_source: number;
+    /** The source's detail finer than `fineRadius`, which stayed behind. 0 without it. */
+    texture_left: number;
     drift: number;
     clipped_samples: number;
     registration: Registration | null;
@@ -165,6 +167,13 @@ function warningsOf({ detail }: DetailResult, source: string): string[] {
     notes.push(
       `Channel samples clipped at 0 or 255: ${count(detail.clipped_samples)}. ` +
         'Some detail is flattened there; a lower strength keeps it.',
+    );
+  // > Grain finer than the fine radius stays behind, and the texture line cannot show it.
+  if (detail.fine_radius > 0 && detail.texture_left > detail.texture_source / 2)
+    notes.push(
+      `Detail finer than ${detail.fine_radius} px stayed behind: in the source its standard ` +
+        `deviation is ${detail.texture_left}, against ${detail.texture_source} in the band that ` +
+        'moved. Set fineRadius to 0 to bring the finest grain too.',
     );
   const found = detail.registration;
   if (!found) return notes;

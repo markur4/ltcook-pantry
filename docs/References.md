@@ -53,6 +53,9 @@ work. Update this page in the same change that closes an issue.
 | `code_trace` | Pantry, after the rules and tests of LTCook's `ltcook_repo_locate`, which held Locate and Trace, and of `ltcook_repo_search` | Ready | Shows where a name is defined and used, and how functions are connected. [All it does](#code_trace-in-detail). | Opus 5.5 and Haiku 5.5 needed fewer turns with it. No gain when the name was unknown, and little for renames. [All results](#code_trace-in-detail). |
 | `image_diff` | Pantry. Pixels are compared in a Python worker with Pillow and NumPy | Ready | Compares two images pixel for pixel, inside and outside an allowed box or mask, and answers with a text report. [All it does](#image_diff-in-detail). | Haiku 5.5 found the same stray pixels as without it, in 38 % less time and with one turn fewer, at 4 % less cost. That misses the rule of 10 %, and the tool was kept, because the case holds only plain PNG files ([results](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21)). It needs uv. |
 | `image_montage` | Pantry. Panels are placed in the same Python worker as `image_diff`, with Pillow | Ready | Shows labeled regions of one or more images as one PNG sheet, at one scale, and says where each region lies. [All it does](#image_montage-in-detail). | Haiku 5.5 read a label 7 pixels high in three revisions as often as without it, at 4 % more cost and in 15 % more time. That misses the rule of 10 %, and the tool was kept, because the difference is smaller than the spread between runs ([results](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21)). It needs uv. |
+| `image_composite` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Places a patch image into a box of a base image and writes the result to a new PNG, with a report of the change. [All it does](#image_composite-in-detail). | [Haiku 5.5 placed a turned, resized sticker as exactly as without it, at 48 % less cost and in 64 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). A crop of the same size cost the same, in 37 % less time. It needs uv. |
+| `image_warp` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves points of an image to new places, bends the pixels around them and writes the result to a new PNG. [All it does](#image_warp-in-detail). | [Haiku 5.5 moved a chart marker as exactly as without it, at 55 % less cost and in 71 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
+| `image_transfer_detail` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves fine texture from one image into a region of another and keeps the broad shading of the base. Writes a new PNG. [All it does](#image_transfer_detail-in-detail). | [Haiku 5.5 brought paper grain over without the shadow as often as without it, 2 of 3 runs each, at 51 % less cost and in 65 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Both, LTCook's code since 0.25.0: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content`. `web_verify` is the pantry's | Ready | Search through SearXNG and read pages as Markdown, with Lightpanda where they need a browser. The server runs both in containers when no address is set. Read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
 | `web_code_search`, `web_code_fetch` | Both, LTCook's `codesearch` and `codefetch` | Ready | Find code in public repositories through grep.app, and read a file from GitHub. | Not compared. LTCook offered them by default ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). |
 | `web-lookup`, `web-explore` skills | Both, LTCook's `ltcook-lookup` and `ltcook-explore` | Ready | Say how to check one known source, and how to compare several when the question is open. | Not compared. |
@@ -250,7 +253,178 @@ Limits:
 - **Pixels:** 64 million pixels per image, and 32 million pixels for the sheet.
 - **Answer image:** At most 1,568 pixels on the long side of the sheet. A larger one is refused, as above.
 - **Time:** 60 seconds per call.
-- **Calls:** At most two image calls at once across `image_diff` and `image_montage`. A call waits for its turn as for `image_diff`.
+- **Calls:** At most two image calls at once across the five image tools. A call waits for its turn as for `image_diff`.
+
+### Shared rules of the editing tools
+
+`image_composite`, `image_warp` and `image_transfer_detail` change pixels and write them to a new file. Their sections name these rules and link here.
+
+- **Output:** `output` names a new PNG file. Relative paths start in the workspace, or in `checkout`, and missing folders are created. A name without `.png` is refused. So is an input, also through a link that points to one. An existing file needs `overwrite: true`, and an input is never replaced.
+- **Protected pixels:** `protect` takes up to 64 boxes or polygons. Pixels outside the region and inside `protect` keep their exact bytes.
+- **Feather:** `feather` softens the edge of the region inward, over up to 256 pixels, and no pixel outside the region changes. It is an input of `image_composite` and `image_transfer_detail`, not of `image_warp`.
+- **Coordinates:** A box is `[left, top, right, bottom]` in pixel edges, where right and bottom are exclusive. A point is a pixel index, so `[8, 4]` is the center of the pixel in column 8 and row 4. A polygon covers its outline and its inside, and has 3 to 1,000 points. A coordinate beyond ±10,000,000 is refused.
+- **Record:** `record: true` writes `<output>.json` beside the output. It holds the arguments, and the SHA-256 of each input and of the output, so the same call repeats the edit. A new record replaces an older one of the same output.
+- **Picture:** `show: true` adds one picture to the answer, shrunk to at most 1,568 pixels on its long side.
+- **Answer:** The text gives the size and mode of the new file, then the tool's own lines, then the change. The change says how many pixels changed, within which bounds, how many changed outside the region, and how many pixels the region holds and `protect` keeps. Notes about converted inputs close the text.
+- **Not read-only:** These tools write the output, and with `record` its record.
+
+### `image_composite` in detail
+
+What it does:
+
+- **Patch:** It places `patch` into `box` of `base` and writes the result as a new PNG. The base is not changed. A patch of the size of `box` is copied without resampling. Any other size is resized to `box`, and a change of shape is refused unless `stretch` is true. The refusal names the box that keeps the shape.
+- **Parts and turns:** `patchBox` takes a part of the patch, and `rotate` turns the placed patch counterclockwise about the center of `box`.
+- **Blend:** `over` lets the base show through the transparent parts of the patch. `replace` takes the patch's pixels, alpha included, as a crop that goes back. It needs `rotate` 0.
+- **Limits of the change:** `polygon` or `mask` limit the change, `opacity` mixes the patch in, and `feather` and `protect` are [shared](#shared-rules-of-the-editing-tools).
+
+When it beats the built-in way: [Haiku 5.5 placed a turned, resized sticker as exactly as without it, at 48 % less cost and in 64 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). A crop of the same size cost the same, in 37 % less time.
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
+
+Inputs, where `*` marks a required one:
+
+- **`base`\*:** Path of the image that the patch goes into.
+- **`patch`\*:** Path of the image to place. It may be the same file as `base`.
+- **`box`\*:** `[left, top, right, bottom]` in the base, where right and bottom are exclusive. It must be nonempty and inside the base.
+- **`patchBox`:** `[left, top, right, bottom]` of the patch. It defaults to the whole patch.
+- **`rotate`:** Degrees counterclockwise, from -360 to 360. It defaults to 0.
+- **`polygon`:** A polygon `[[x, y], ...]` that limits the change.
+- **`mask`:** Path of a gray image of the same size as the base: 0 keeps a pixel, 255 takes the edit fully, and values between mix them.
+- **`opacity`:** From 0 to 1. It defaults to 1.
+- **`stretch`:** `true` or `false`, default `false`. Allows a `box` whose shape differs from the patch.
+- **`blend`:** `over` or `replace`. It defaults to `over`.
+- **`protect`, `feather`, `output`, `overwrite`, `record`, `show`:** As in the [shared rules](#shared-rules-of-the-editing-tools). `output` is required.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+Answer, for a logo placed into a box of a base. The numbers are invented, and the lines follow the text that the tool writes:
+
+```text
+Wrote out/logo.png: 640 × 480, RGB.
+Placed patches/logo.png [0, 0, 120, 60] into box [400, 20, 520, 80]: scale 1 × 1, exact pixels.
+Changed 3,912 pixels within [400, 20, 520, 80], none outside the region (region: 7,200 pixels, 288 pixels protected).
+```
+
+With `rotate`, the second line adds the turn, and with `blend` `replace` it ends in `replacing alpha`. With `show`, a line names the picture: the result on the left and its weights on the right, where white takes the patch and black keeps the base. A note follows when the turned patch reaches beyond the base and is cut off, when the patch was converted to gray because the base is gray, or when an input has another mode and became an 8-bit image.
+
+Refusals:
+
+- **Blend and turn:** "blend replace takes the patch's pixels as they are, so it needs rotate 0. Use blend over to turn a patch."
+- **Stretched patch:** "The box is {width} × {height} but the patch region is {width} × {height}, so the patch would be stretched. Use box [l, t, r, b], which keeps its shape, or pass stretch: true."
+- **Nothing to change:** "No pixel is left to change: the polygon or the mask does not overlap the placed patch. Move the box, or widen the polygon or the mask."
+- **Box outside the image:** "The {name} [...] must be nonempty and inside {owner}, which is {width} × {height}. Right and bottom are exclusive."
+
+Limits:
+
+- **Bytes:** 64 MiB per file and 200 MiB per call.
+- **Pixels:** 64 million pixels per image.
+- **Time:** 60 seconds per call.
+- **Calls:** As for `image_montage`, at most two image calls at once across the five image tools.
+
+### `image_warp` in detail
+
+What it does:
+
+- **Moves:** It moves the content at each point `from` to the point `to`, and bends the pixels around them. Its answer gives the moves, the method and the largest move.
+- **Anchors and box:** `anchors` are points whose content stays where it is. `box` is the region whose pixels may move. Its outer ring of pixels stays fixed, and it defaults to the whole image. `protect` holds the warp still along the outlines of its regions.
+- **Method:** `smooth`, a thin-plate spline, bends evenly and is the default. `mesh` maps each triangle between the points affinely, so straight lines stay straight inside it.
+- **Sampling:** `interpolation` is `cubic`, `linear` or `nearest`. `nearest` mixes no colors, as for pixel art.
+
+When it beats the built-in way: [Haiku 5.5 moved a chart marker as exactly as without it, at 55 % less cost and in 71 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25).
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail). The first call also installs SciPy.
+
+Inputs, where `*` marks a required one:
+
+- **`file`\*:** Path of the image to warp.
+- **`moves`\*:** One to 64 entries, each with `from`\* and `to`\*, two-number points `[x, y]` in pixel indices.
+- **`anchors`:** Up to 256 points that stay in place.
+- **`box`:** `[left, top, right, bottom]`, at least 3 × 3 pixels, whose outer ring stays fixed. It defaults to the whole image.
+- **`protect`, `output`, `overwrite`, `record`, `show`:** As in the [shared rules](#shared-rules-of-the-editing-tools). `output` is required. `feather` is not an input.
+- **`method`:** `smooth` or `mesh`. It defaults to `smooth`.
+- **`interpolation`:** `cubic`, `linear` or `nearest`. It defaults to `cubic`.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+Answer, for two moves. The numbers are invented, and the lines follow the text that the tool writes:
+
+```text
+Wrote out/face.png: 512 × 512, RGB.
+Moved 2 points: [120, 80] → [124, 84], [200, 80] → [196, 84].
+Method smooth, cubic sampling, 6 control points.
+0 anchors. The edge of the box [0, 0, 512, 512] stays fixed.
+Largest move 5.66 px, to [124, 84]. Landmark error below 0.001 px.
+Changed 9,870 pixels within [100, 60, 230, 110], none outside the region (region: 245,760 pixels).
+```
+
+With `show`, one more line says that the picture shows the box before and after, side by side or one above the other, and that circles mark the moves and squares the anchors. A note says when pixels took the color of the image border because they came from beyond it, and when the points are not met exactly, which suggests a smaller `box` around them.
+
+Refusals:
+
+- **Moves out of range:** "Give 1 to 64 moves." and "Give up to 256 anchors."
+- **Point outside the box:** The refusal names the move or the anchor and the box, and asks to correct the point or to widen the box.
+- **Two moves to one place:** The refusal names both moves and asks to remove one, or to set their destinations further apart.
+- **Destination on the fixed edge or on a protected pixel:** "The move {n} ends on the edge of the box, which stays fixed. End it further inside, or widen the box." A destination on a protected pixel is refused in the same way, because that pixel keeps its bytes.
+- **Box too small:** "The box must be at least 3 × 3 pixels, because its outer ring stays fixed. Give a larger box."
+
+Limits:
+
+- **Bytes:** 64 MiB per file and 200 MiB per call.
+- **Pixels:** 64 million pixels per image.
+- **Time:** 60 seconds per call.
+- **Calls:** As for `image_montage`, at most two image calls at once across the five image tools.
+
+### `image_transfer_detail` in detail
+
+What it does:
+
+- **Detail:** It moves the fine texture of `source` into the region of `base`. The detail is the part of the brightness that the blur of `radius` removes. The broad shading of the base stays, so the region keeps its light and its shadows.
+- **Band:** `fineRadius` above 0 moves only the band between that blur and `radius`, and leaves the finest grain in the base.
+- **Mode and channels:** `mode` `replace` swaps the base's own detail for the source's, so texture does not double. `add` lays the source's detail on top. `channels` `luminance` moves brightness only, and `color` moves the detail of each channel.
+- **Alignment:** `offset` `[dx, dy]` says which source pixel belongs to each base pixel: the source pixel for (x, y) is (x + dx, y + dy). Fractions are sampled bilinearly. The answer warns when the detail matches better at another offset.
+
+When it beats the built-in way: [Haiku 5.5 brought paper grain over without the shadow as often as without it, 2 of 3 runs each, at 51 % less cost and in 65 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25).
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
+
+Inputs, where `*` marks a required one:
+
+- **`base`\*:** Path of the image to edit. It keeps its broad shading and colors.
+- **`source`\*:** Path of the image that has the detail, aligned with the base. It may be the base itself.
+- **`offset`:** `[dx, dy]`, default `[0, 0]`.
+- **`box`:** `[left, top, right, bottom]` of the base, right and bottom exclusive.
+- **`polygon`:** A polygon `[[x, y], ...]` that limits the edit.
+- **`mask`:** Path of a gray image of the same size as the base: 0 keeps a pixel, 255 takes the edit fully, and values between mix them.
+- **`radius`:** Blur sigma in pixels, above 0 and at most 64. Detail finer than it moves. It defaults to 2.
+- **`fineRadius`:** From 0, and below `radius`. It defaults to 0.
+- **`strength`:** Factor on the source's detail, from 0 to 4. It defaults to 1.
+- **`mode`:** `replace` or `add`. It defaults to `replace`.
+- **`channels`:** `luminance` or `color`. It defaults to `luminance`.
+- **`protect`, `feather`, `output`, `overwrite`, `record`, `show`:** As in the [shared rules](#shared-rules-of-the-editing-tools). `output` is required.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+Answer, for a region of a photograph. The numbers are invented, and the lines follow the text that the tool writes:
+
+```text
+Wrote out/photo.png: 800 × 600, RGB.
+Moved detail finer than a blur radius of 2 px from ref/texture.png (offset [0, 0]) into box [100, 100, 400, 300] of photos/base.png: mode replace, channels luminance, strength 1.
+Texture in the region (standard deviation of the detail brightness): 6.1 → 9.8 (source: 9.9). Broad shading changed by 1.2 of 255 levels on average.
+Changed 58,930 pixels within [100, 100, 400, 300], none outside the region (region: 60,000 pixels).
+```
+
+Notes follow when channel samples were clipped at 0 or 255, when the detail doubles edges at the given offset and matches better at another one, and when the detail of the source hardly correlates with the base's. The last note asks to check the alignment, unless the source is meant to bring a new pattern.
+
+Refusals:
+
+- **Fine radius:** "fineRadius {n} must be below radius {n}. Lower fineRadius or raise radius."
+- **Source too small:** "The source is {width} × {height} and does not cover the region after the offset: it needs the source box [...]. Change the offset or the region, or give a larger source."
+- **No pixel to change:** "The region has no pixel that can change. Check box, polygon, mask and protect."
+- **Mask size:** "The mask is {width} × {height} but the image is {width} × {height}."
+
+Limits:
+
+- **Bytes:** 64 MiB per file and 200 MiB per call.
+- **Pixels:** 64 million pixels per image.
+- **Time:** 60 seconds per call.
+- **Calls:** As for `image_montage`, at most two image calls at once across the five image tools.
 
 ## Planned
 
@@ -301,7 +475,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
-| [uv](https://docs.astral.sh/uv/) | `image_diff` and `image_montage`, which install their Python packages on the first call. Their [requirement](#image_diff-in-detail) lists where uv is found. |
+| [uv](https://docs.astral.sh/uv/) | The five image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the `pantry-web` server offers no web tools. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
@@ -364,6 +538,9 @@ defaults to `main`.
 | `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
 | `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `heatmap`, `heatmapBox`, `checkout`. [Details](#image_diff-in-detail) | No |
 | `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `checkout`. [Details](#image_montage-in-detail) | No file of the workspace. With two or more panels it writes a page to the pantry's data folder. |
+| `image_composite` | `base`\*, `patch`\*, `box`\*, `output`\*, `patchBox`, `rotate`, `polygon`, `mask`, `opacity`, `stretch`, `blend`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_composite-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
+| `image_warp` | `file`\*, `moves`\* with `from` and `to` for each, `anchors`, `box`, `protect`, `method`, `interpolation`, `output`\*, `overwrite`, `record`, `show`, `checkout`. [Details](#image_warp-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
+| `image_transfer_detail` | `base`\*, `source`\*, `output`\*, `offset`, `box`, `polygon`, `mask`, `radius`, `fineRadius`, `strength`, `mode`, `channels`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_transfer_detail-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 
 A call that did not do what it was asked carries MCP's `isError`, so a harness can count it as failed. That holds for every
 refusal, and for every `status` below other than `success`. An answer that nothing was found is no error, and neither is one about
@@ -385,7 +562,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_<server>__<tool>`, w
 
 - `pantry`: the repository tools, `file_inspect`, `code_trace` and `repo_env_overview`.
 - `pantry-git`: the Deliver tools and the worktree tools.
-- `pantry-images`: `image_diff` and `image_montage`.
+- `pantry-images`: `image_diff`, `image_montage`, `image_composite`, `image_warp` and `image_transfer_detail`.
 - `pantry-web`: the six web tools.
 
 For example, `mcp__plugin_pantry_pantry__file_inspect` and
@@ -466,7 +643,7 @@ lists the servers by their plain names.
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| `image_diff` and `image_montage` | 64 MiB per file, 200 MiB per call, 64 million pixels per image, 60 seconds per call, two image calls at once across both tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. [Details](#image_diff-in-detail) and [montage](#image_montage-in-detail) |
+| The five image tools | 64 MiB per file, 200 MiB per call, 64 million pixels per image, 60 seconds per call, two image calls at once across all five tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. [Details](#image_diff-in-detail) and [montage](#image_montage-in-detail) |
 
 <br>
 

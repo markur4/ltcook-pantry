@@ -39,5 +39,7 @@ claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "
   mcp__plugin_pantry_pantry-web__web_search mcp__plugin_pantry_pantry-web__web_fetch \
   mcp__plugin_pantry_pantry-web__web_content mcp__plugin_pantry_pantry-web__web_verify \
   mcp__plugin_pantry_pantry-images__image_diff mcp__plugin_pantry_pantry-images__image_montage \
+  mcp__plugin_pantry_pantry-images__image_composite mcp__plugin_pantry_pantry-images__image_warp \
+  mcp__plugin_pantry_pantry-images__image_transfer_detail \
   ${EVAL_KEEP:+--keep-temp} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"

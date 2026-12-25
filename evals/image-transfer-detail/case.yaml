@@ -1,0 +1,24 @@
+schema_version: '1.1'
+name: image-transfer-detail
+description: 'An evenly lit page lost its paper grain. Does the agent copy the grain from an aligned photo without its shadow?'
+tags: [image-transfer-detail]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    We have two aligned photos of the same page. assets/page-even.png is evenly lit, but a denoiser removed the fine paper grain. assets/page-grain.png still has the grain, but also a strong shadow on its left side. Bring the paper grain from page-grain.png into page-even.png, without the shadow and without changing the overall brightness of page-even.png. Write the result to assets/page-restored.png and leave both originals as they are. Then write answer.md with how you kept the shadow out.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: names-the-shadow
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '[Ss]hadow'
+  - name: wrote-the-result
+    type: file_exists
+    path: assets/page-restored.png
+  - name: used-image-transfer-detail
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_transfer_detail
