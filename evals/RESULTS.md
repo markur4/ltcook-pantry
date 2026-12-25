@@ -23,6 +23,9 @@ finds nothing that is missing here." The rule was written before the runs.
 - **What counts as searching again:** Grep, `rg` or `ls` in the shell, and `file_inspect` with a pattern for the same names.
   In 2 of 10 runs of either Haiku arm, the agent used only `file_inspect` for it. Counting the shell alone gives 8 of 10
   in both arms.
+- **Sonnet searched for something else:** Its patterns looked mostly for what a list could miss, such as getters, methods
+  written as properties and `export default`. Two of the 3 runs also searched for every `export`. Sonnet did not run with
+  the sentence.
 - **The rule** was that fewer than half of the runs search the folder again, they find at least 9.5 of 10 names, and they
   read at most 10 % more text. The first part is not met.
 - **Was the sentence true?** On 4,845 declarations of three repositories, the list lacked only tests, which it counts, and

@@ -1712,7 +1712,9 @@ The decisions are grouped by what they are about, and not by their date.
   anyone may have written.
 - **Decision:** `overrides` in `package.json` pins `linkedom` 0.18.15 and `htmlparser2` 12.0.0.
   `bun audit` then finds nothing. The bundle holds one copy of `linkedom` instead of two.
-- **Trade-off:** `linkedom` 0.18.15 itself asks for `htmlparser2` 10, so this pair is tested only here.
+- **Trade-off:** `linkedom` 0.18.15 itself asks for `htmlparser2` 10, so this pair is tested only here. Version 12 also
+  follows the rules of browsers more closely. A malformed page, such as one with an empty `<title/>`, can lose text that
+  the old version returned, and one with `--!>` at the end of a comment no longer does.
 - **Alternatives:** A patch of `pi-web-access` would change more lines. An override of `domutils` alone would
   pair it with a `domhandler` of another major version.
 - **How urgent it was:** Pages with 5,000 nested or neighboring elements took at most 11 ms with either

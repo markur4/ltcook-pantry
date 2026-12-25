@@ -11,6 +11,7 @@ with the numbers that decided it.
 """
 
 import sys
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -129,6 +130,11 @@ def turned_ok(ws):
 
 
 def photo_ok(ws):
+    # > The result is compared with the workspace's originals, so these must be untouched.
+    originals = Path(__file__).parent / "image-photo" / "assets"
+    for original in sorted(originals.iterdir()):
+        if Path(ws, "assets", original.name).read_bytes() != original.read_bytes():
+            return False, f"the original file {original.name} was changed"
     photo, after = (
         load_upright(f"{ws}/assets/stall.jpg"),
         load_upright(f"{ws}/assets/stall-new.png"),
