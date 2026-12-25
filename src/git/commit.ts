@@ -78,8 +78,8 @@ function rejected({ waitedFor, ...result }: RunResult & { waitedFor?: Child }) {
 }
 
 /**
- * Like `git`. When Git was ended, it leaves no lock file of it behind. After a timeout it also names the
- * program that Git was still waiting for.
+ * Like `git`. When Git was ended, it removes the lock files that are provably left by it. After a timeout
+ * it also names the program that Git was still waiting for.
  */
 async function traced(
   checkout: Checkout,

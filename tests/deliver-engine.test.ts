@@ -135,7 +135,10 @@ test('names a signer that does not answer, and commits unsigned only on request'
 }, 15_000);
 
 /** A commit whose Git is ended while it waits for the signer, as Windows does it: without a chance to clean up. */
-function endedCommit(before: (lock: string) => string, ending: (result: RunResult) => RunResult) {
+function endedCommit(
+  before: (lock: string) => string,
+  ending: (result: RunResult, call: AbortController) => RunResult,
+) {
   const place = kitchen();
   const { git, write, script, at, repo } = place;
   git('config', 'commit.gpgsign', 'true');
@@ -144,10 +147,11 @@ function endedCommit(before: (lock: string) => string, ending: (result: RunResul
   const lock = at('menu/.git/index.lock');
   git('config', 'gpg.ssh.program', script('waiting', `${before(lock)}\nkill -9 $PPID`));
   write('a.md', '1');
+  const controller = new AbortController();
   const run: Run = Object.assign(
     async (...call: Parameters<Run>) => {
       const result = await place.run(...call);
-      return call[2][0] === 'commit' ? ending(result) : result;
+      return call[2][0] === 'commit' ? ending(result, controller) : result;
     },
     { commandLine: place.run.commandLine },
   );
@@ -158,7 +162,7 @@ function endedCommit(before: (lock: string) => string, ending: (result: RunResul
   }).filter(({ name }) => name === 'git_deliver_commit');
   const locks = () => readdirSync(at('menu/.git')).filter((name) => name.endsWith('.lock'));
   const input = { paths: ['a.md'], message: 'a' };
-  const context = { workspace: repo, signal: new AbortController().signal };
+  const context = { workspace: repo, signal: controller.signal };
   const ended = commit!.invoke(input, context) as Promise<DeliverResult>;
   return { ...place, lock, locks, ended };
 }
@@ -166,12 +170,13 @@ function endedCommit(before: (lock: string) => string, ending: (result: RunResul
 const outOfTime = (result: RunResult) => ({ ...result, timedOut: true, seconds: 60 });
 
 test('removes the locks of a commit that could not do so itself, also after a cancelled call', async () => {
-  const cancelled = () => {
-    throw new Error('cancelled');
+  const cancelled = (_: RunResult, call: AbortController) => {
+    call.abort();
+    throw call.signal.reason;
   };
   for (const [ending, code] of [
     [outOfTime, 'SIGNER_NO_ANSWER'],
-    [cancelled, 'UNEXPECTED_ERROR'],
+    [cancelled, 'CANCELLED'],
   ] as const) {
     const seen = (lock: string) => `ls '${path.dirname(lock)}' > '${lock}s-seen'`;
     const { ended, locks, lock, git, deliver } = endedCommit(seen, ending);
