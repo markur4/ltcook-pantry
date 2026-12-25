@@ -828,7 +828,8 @@ This guide is for Codex tasks that you follow in the ChatGPT app. It needs the p
 
 1. Ask Codex for the report as usual, for example: "Create an HTML report of the orders in `orders.csv`, with a summary, a
    table and a filter by status."
-2. Read the preview in the answer. Its filters and sorting work in the conversation.
+2. Read the preview in the answer. Its filters and sorting work in the conversation. This was checked in a desktop browser, and
+   not yet on an iPhone.
 3. Open the linked file on your desktop when you want the complete report.
 
 To get no preview, say that you want only the file. When Codex does not think of the preview itself, name the skill:

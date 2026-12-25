@@ -719,9 +719,12 @@ second, smaller file for Visualize from the same data. The final message holds t
 preview and the link to the report. The skill has three other cases:
 
 - **You want only the file.** The agent links it and adds nothing.
-- **Visualize is missing,** as in the Codex CLI. The agent writes a summary with the most important rows.
+- **Visualize is missing.** The agent writes a summary with the most important rows.
 - **A part of the report needs your desktop,** such as a button that saves through a local server. The preview shows the
   data as it is now, and the message names what works only on the desktop.
+
+The agent goes by its list of skills. The Codex CLI can have Visualize in that list and still not show a preview. There
+you see a line with the path of the preview, beside the main result and the link.
 
 Nothing is published in any of these cases. The [Design](Design.md#show-an-html-report-in-the-conversation-in-codex) says why
 the skill is for Codex alone and how Claude Code keeps it out of its context.

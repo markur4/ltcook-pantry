@@ -2083,23 +2083,24 @@ The decisions are grouped by what they are about, and not by their date.
 - **Exception to requirement 3:** The skill is for one harness, because only the ChatGPT app has the problem.
   Its metadata keeps it away from the others. `disable-model-invocation: true` in `SKILL.md` hides it from the models of
   [Claude Code](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill) and
-  [Pi](https://pi.dev/docs/latest/skills). Codex ignores that field and reads `agents/openai.yaml`, which allows the
+  [Pi](https://pi.dev/docs/latest/skills), as their documentation says. Codex ignores that field and reads `agents/openai.yaml`, which allows the
   model to choose the skill. Codex 0.171 and 0.178 offer it without that file too. The file is there in case a later
   version honors the field.
 - **The name carries the trigger:** Codex gives its list of skills 2 % of the context. When the list is longer, it drops the
-  descriptions. On the computer of the test, the model saw 35 skills and no description. So the skill is called what
+  descriptions. On the computer of the test, the model saw more than 30 skills and no description. So the skill is called what
   people ask for, and the description only helps where it fits.
 - **A preview of its own, not the report:** Visualize takes a fragment without `<html>`, blocks most addresses and styles the controls
   itself. In one trial the agent copied the report's styles, and the filter became wider than the screen. The skill now
   forbids that. It also asks for few lines per row: a first draft gave each column a line, and ten orders were 2,700 pixels high
-  in place of about 900.
-- **Evidence:** Codex showed a working preview in 6 of 6 runs with the skill and in 0 of 3 without it
-  ([results](../evals/RESULTS.md#html-report-in-codex-2026-12-25)).
-- **Limits:** One model and one small table. The previews were measured in a desktop browser at the width of a phone. No full report
-  was tried on an iPhone, only a counter through Visualize.
+  in place of less than 1,000.
+- **Evidence:** With the skill, the agent wrote a preview in 8 of 8 runs, and each one worked in a desktop browser. Without it,
+  0 of 3 runs wrote one ([results](../evals/RESULTS.md#html-report-in-codex-2026-12-25)).
+- **Limits:** One model and one small table. The previews were measured in a desktop browser at the width of a phone. No report was
+  tried on an iPhone. Issue 173 says that a small counter worked there through Visualize.
 - **Trade-offs:** The agent writes the content twice and reads two skills, about half as many input tokens again. The preview depends on a
   preview feature of OpenAI. When an app does not support it, the message shows a raw line with a path, so the
-  skill asks for the main result in words too.
+  skill asks for the main result in words too. Visualize itself asks for one short conclusion at most and for no table beside
+  the preview. The skill allows up to three sentences and keeps the rule about the table.
 - **Alternatives:**
   1. A tool that turns a report into a fragment. It would have to rewrite any page, its scripts and its layout for a phone.
   2. A hosted page. It renders everywhere, but the report would leave the computer.

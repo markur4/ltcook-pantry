@@ -24,7 +24,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 - The skill [`html-report`](docs/How-To-User-Guides.md#read-an-html-report-on-your-phone) makes Codex show an HTML report in
   the conversation, with its filters and sorting, and link the file. Before, Codex only linked it, and the ChatGPT app on an iPhone
   opened it as source code. Without the Visualize plugin, or when a part of the report needs your desktop, the message
-  holds a summary. Claude Code and Pi keep the skill away from their models
+  holds a summary. A preview on an iPhone has not been checked yet. Claude Code and Pi keep the skill away from their models
   ([#173](https://github.com/markur4/ltcook-pantry/issues/173)).
 
 ### 🛠️ Changed
