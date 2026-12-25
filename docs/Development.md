@@ -532,9 +532,11 @@ A merge to `main` publishes the plugin: every marketplace command reads `main`.
 1. Raise the version in `package.json`, `plugin/plugin.json` and
    `plugin/.claude-plugin/plugin.json`, whenever something under `plugin/` changes. Claude
    Code keeps an installed copy while the version is the same.
-2. Run `bun run build`, because the server contains the version.
-3. Give the version its own section in the [changelog](../CHANGELOG.md), below `[Unreleased]` and
+2. Run `bun audit`. It needs the network, so `just check` leaves it out. For an advisory whose package
+   has no fixed version yet, an entry under `overrides` in `package.json` can pin a patched library.
+3. Run `bun run build`, because the server contains the version.
+4. Give the version its own section in the [changelog](../CHANGELOG.md), below `[Unreleased]` and
    with the date of the merge. Move the entries from `[Unreleased]` into it, and leave the six
    empty categories in `[Unreleased]`.
-4. After the merge, [update](How-To-User-Guides.md#update-it) one installation and check
+5. After the merge, [update](How-To-User-Guides.md#update-it) one installation and check
    its version.

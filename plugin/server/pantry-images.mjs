@@ -34115,6 +34115,10 @@ var package_default = {
       "./plugin/skills"
     ]
   },
+  overrides: {
+    htmlparser2: "12.0.0",
+    linkedom: "0.18.15"
+  },
   patchedDependencies: {
     "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch",
     "turndown@7.2.5": "patches/turndown@7.2.5.patch"
