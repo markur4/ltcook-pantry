@@ -13,6 +13,8 @@ DEFAULT_MAX_PIXELS = 32_000_000
 MAX_PANELS = 256
 MAX_LABEL_LENGTH = 200
 _CAPTION_PADDING = 3
+# > From the accent of a capital to the tail of a j: the line that every caption shares.
+_CAPTION_LINE = "\u00c9j|"
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,6 +278,9 @@ def _prepare_panel(
     if panel.label:
         # Round outwards so fractional glyph bounds fit the caption band.
         x0, y0, x1, y1 = font.getbbox(panel.label)
+        # > The height of the line, not of the letters, so that all baselines agree.
+        _, line_top, _, line_bottom = font.getbbox(_CAPTION_LINE)
+        y0, y1 = min(y0, line_top), max(y1, line_bottom)
         label_box = (floor(x0), floor(y0), ceil(x1), ceil(y1))
         left, top, right, bottom = label_box
         cell_width = max(width, right - left + 2 * _CAPTION_PADDING)

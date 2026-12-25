@@ -1618,7 +1618,10 @@ The decisions are grouped by what they are about, and not by their date.
   colors. A misaligned source doubles edges, which the correlation catches before a person sees it.
 - **Evidence:** Haiku 5.5 brought paper grain over without the shadow in 2 of 3 runs, as without the tool, at 51 % less
   cost. The lost run set `fineRadius` and left the finest grain behind, which the answer could not show, so a note now
-  names it ([results](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)).
+  names it ([results](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)). Three later
+  runs were all correct, but none set `fineRadius`, so no run has measured the note ([results](../evals/RESULTS.md#image_transfer_detail-again-with-the-pantry-only-2026-12-25)).
+- **Hard edges:** The default leaves the edge of the region hard, because a feathered edge would change an exact edit
+  unasked. The answer names `feather` when the new texture ends inside the image.
 
 ### The web
 

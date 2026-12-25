@@ -32367,8 +32367,23 @@ function movedLine(result, args) {
 function textureLine({ detail }) {
   return "Texture in the region (standard deviation of the detail brightness): " + `${detail.texture_before} → ${detail.texture_after} (source: ${detail.texture_source}). ` + `Broad shading changed by ${detail.drift} of 255 levels on average.`;
 }
-function warningsOf({ detail }, source) {
+var VISIBLE_TEXTURE = 1;
+function endsHard({ size, detail }, args) {
+  const { box, polygon, mask, feather } = args;
+  if (feather > 0 || mask !== undefined)
+    return false;
+  const [width, height] = size;
+  const [left = 0, top = 0, right = width, bottom = height] = box ?? [];
+  const cut = left > 0 || top > 0 || right < width || bottom < height;
+  const change = Math.abs(detail.texture_after - detail.texture_before);
+  return (cut || polygon !== undefined) && change >= VISIBLE_TEXTURE;
+}
+function warningsOf(result, args) {
+  const { detail } = result;
+  const { source } = args;
   const notes = [];
+  if (endsHard(result, args))
+    notes.push("The new texture ends at a hard edge, which can show as a border. Pass feather, such " + "as 8, to fade it out, unless the region ends where an object does.");
   if (detail.clipped_samples > 0)
     notes.push(`Channel samples clipped at 0 or 255: ${count(detail.clipped_samples)}. ` + "Some detail is flattened there; a lower strength keeps it.");
   if (detail.fine_radius > 0 && detail.texture_left > detail.texture_source / 2)
@@ -32391,7 +32406,7 @@ function createImageTransferDetailTool({
 }) {
   return {
     name: "image_transfer_detail",
-    description: "Copies fine detail, such as a fabric weave, grain or pores, from an aligned source " + "image into a region of a base image, and writes a new PNG. The base keeps its broad " + "shading, colors, alpha and protected pixels: only detail finer than `radius` moves " + "over. The source pixel (x + dx, y + dy) belongs to the base pixel (x, y) with " + "`offset: [dx, dy]`. `mode: replace`, the default, swaps the base's own detail for the " + "source's, so texture does not double; `add` lays it on top. `channels: luminance`, the " + "default, moves brightness detail only. The text gives the texture before and after " + "and how much the broad shading changed, and warns of clipped samples and of detail " + "that seems misaligned. `show: true` adds the base and the result side by side. " + "Use it instead of a script or of blending: pasting or blending also moves the " + "source's shadows and colors, and sharpening cannot invent a pattern that the base " + "lacks. Use `image_composite` for an ordinary masked patch that moves pixels as they " + "are, and `image_montage` to look closely at a region. Without `box`, `polygon` or " + "`mask` the whole image is edited. Relative paths start in the workspace, or in " + "`checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with 8 bits per " + `channel. Limits: ${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per ` + "call, and 64 million pixels per image.",
+    description: "Copies fine detail, such as a fabric weave, grain or pores, from an aligned source " + "image into a region of a base image, and writes a new PNG. The base keeps its broad " + "shading, colors, alpha and protected pixels: only detail finer than `radius` moves " + "over. The source pixel (x + dx, y + dy) belongs to the base pixel (x, y) with " + "`offset: [dx, dy]`. `mode: replace`, the default, swaps the base's own detail for the " + "source's, so texture does not double; `add` lays it on top. `channels: luminance`, the " + "default, moves brightness detail only. The text gives the texture before and after " + "and how much the broad shading changed, and warns of a hard edge, clipped samples and " + "detail that seems misaligned. `show: true` adds the base and the result side by side. " + "Use it instead of a script or of blending: pasting or blending also moves the " + "source's shadows and colors, and sharpening cannot invent a pattern that the base " + "lacks. Use `image_composite` for an ordinary masked patch that moves pixels as they " + "are, and `image_montage` to look closely at a region. Without `box`, `polygon` or " + "`mask` the whole image is edited. Relative paths start in the workspace, or in " + "`checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with 8 bits per " + `channel. Limits: ${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per ` + "call, and 64 million pixels per image.",
     inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
     readOnly: false,
     async invoke(raw, { workspace, signal }) {
@@ -32442,7 +32457,7 @@ function createImageTransferDetailTool({
         result,
         images,
         lines: [movedLine(result, args), textureLine(result)],
-        notes: [...warningsOf(result, source), ...notes]
+        notes: [...warningsOf(result, args), ...notes]
       });
     }
   };
@@ -34055,7 +34070,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.51.1",
+  version: "0.51.2",
   private: true,
   type: "module",
   license: "MIT",

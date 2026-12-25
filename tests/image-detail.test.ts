@@ -144,6 +144,26 @@ withWorker('a transfer', () => {
     );
   });
 
+  test('warns of a hard edge only where new texture ends inside the image', async () => {
+    const { call } = pair();
+    const note = '- The new texture ends at a hard edge, which can show as a border.';
+    let run = 0;
+    const answer = async (options: object) =>
+      (await call({ ...request, output: `edge-${run++}.png`, ...options })) as string;
+    const box = [8, 4, 24, 12];
+    const polygon = [
+      [8, 4],
+      [24, 4],
+      [16, 12],
+    ];
+    expect(await answer({ box })).toContain(note);
+    expect(await answer({ polygon })).toContain(note);
+    expect(await answer({ box, feather: 2 })).not.toContain(note);
+    // < The whole image has no edge inside it, and no strength moves no texture.
+    expect(await answer({ box: [0, 0, 32, 16] })).not.toContain(note);
+    expect(await answer({ box, strength: 0 })).not.toContain(note);
+  });
+
   test('names the limits of the region, and counts clipped samples in a note', async () => {
     const { call } = setup({ 'base.png': png(32, 16, () => 250), 'weave.png': stripes() });
     const text = (await call({

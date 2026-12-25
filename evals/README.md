@@ -11,6 +11,7 @@ just eval                                  # every case, 5 runs per arm on Haiku
 just eval-case 'dev-routine-hidden-*'      # matching cases, 3 runs per arm
 just eval claude-fable-5-2 5 25            # another model, with its own ceiling in USD
 EVAL_WITHOUT_BASH=1 just eval-case 'code-trace-*'  # without a shell, where the sandbox refuses one
+EVAL_ONLY_WITH=1 just eval-case image-warp # only the runs with the pantry
 ```
 
 The runs use your Claude plan. The dollar figures are list-price estimates, and the

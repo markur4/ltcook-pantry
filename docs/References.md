@@ -408,9 +408,11 @@ Wrote out/photo.png: 800 × 600, RGB.
 Moved detail finer than a blur radius of 2 px from ref/texture.png (offset [0, 0]) into box [100, 100, 400, 300] of photos/base.png: mode replace, channels luminance, strength 1.
 Texture in the region (standard deviation of the detail brightness): 6.1 → 9.8 (source: 9.9). Broad shading changed by 1.2 of 255 levels on average.
 Changed 58,930 pixels within [100, 100, 400, 300], none outside the region (region: 60,000 pixels).
+Notes:
+- The new texture ends at a hard edge, which can show as a border. Pass feather, such as 8, to fade it out, unless the region ends where an object does.
 ```
 
-Notes follow when channel samples were clipped at 0 or 255, when the detail doubles edges at the given offset and matches better at another one, and when the detail of the source hardly correlates with the base's. The last note asks to check the alignment, unless the source is meant to bring a new pattern.
+Notes follow when the new texture ends at a hard edge, when channel samples were clipped at 0 or 255, when the detail doubles edges at the given offset and matches better at another one, and when the detail of the source hardly correlates with the base's. The last note asks to check the alignment, unless the source is meant to bring a new pattern. The note about the hard edge names `feather`. It comes when `box` or `polygon` ends the region inside the image without `feather` or `mask`, and the texture changed by at least 1 level.
 
 Refusals:
 

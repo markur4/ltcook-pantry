@@ -3,6 +3,7 @@
 # Usage: evals/run.sh <case glob> <model> <runs> <ceiling in USD>
 # EVAL_KEEP=1 keeps every run's workspace and transcript below ~/.cache/pantry-evals.
 # EVAL_WITHOUT_BASH=1 grants no shell, for a computer on which the sandbox refuses one.
+# EVAL_ONLY_WITH=1 leaves out the runs without the pantry, to measure a change of the pantry alone.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -41,5 +42,5 @@ claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "
   mcp__plugin_pantry_pantry-images__image_diff mcp__plugin_pantry_pantry-images__image_montage \
   mcp__plugin_pantry_pantry-images__image_composite mcp__plugin_pantry_pantry-images__image_warp \
   mcp__plugin_pantry_pantry-images__image_transfer_detail \
-  ${EVAL_KEEP:+--keep-temp} --output-dir "$root/$out" < /dev/null
+  ${EVAL_KEEP:+--keep-temp} ${EVAL_ONLY_WITH:+--ablation none} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"

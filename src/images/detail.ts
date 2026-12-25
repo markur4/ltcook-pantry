@@ -160,9 +160,31 @@ function textureLine({ detail }: DetailResult): string {
   );
 }
 
-/** Notes about clipped samples and about a source that does not seem aligned. */
-function warningsOf({ detail }: DetailResult, source: string): string[] {
+/** From how many levels on a change of the texture shows as a border where it ends. */
+const VISIBLE_TEXTURE = 1;
+
+/** Whether a box or a polygon ends the new texture at once, inside the image. */
+function endsHard({ size, detail }: DetailResult, args: z.infer<typeof input>): boolean {
+  const { box, polygon, mask, feather } = args;
+  // > A mask has soft edges of its own, or hard ones on purpose.
+  if (feather > 0 || mask !== undefined) return false;
+  const [width, height] = size;
+  const [left = 0, top = 0, right = width, bottom = height] = box ?? [];
+  const cut = left > 0 || top > 0 || right < width || bottom < height;
+  const change = Math.abs(detail.texture_after - detail.texture_before);
+  return (cut || polygon !== undefined) && change >= VISIBLE_TEXTURE;
+}
+
+/** Notes about a hard edge, clipped samples and a source that does not seem aligned. */
+function warningsOf(result: DetailResult, args: z.infer<typeof input>): string[] {
+  const { detail } = result;
+  const { source } = args;
   const notes: string[] = [];
+  if (endsHard(result, args))
+    notes.push(
+      'The new texture ends at a hard edge, which can show as a border. Pass feather, such ' +
+        'as 8, to fade it out, unless the region ends where an object does.',
+    );
   if (detail.clipped_samples > 0)
     notes.push(
       `Channel samples clipped at 0 or 255: ${count(detail.clipped_samples)}. ` +
@@ -212,8 +234,8 @@ export function createImageTransferDetailTool({
       "`offset: [dx, dy]`. `mode: replace`, the default, swaps the base's own detail for the " +
       "source's, so texture does not double; `add` lays it on top. `channels: luminance`, the " +
       'default, moves brightness detail only. The text gives the texture before and after ' +
-      'and how much the broad shading changed, and warns of clipped samples and of detail ' +
-      'that seems misaligned. `show: true` adds the base and the result side by side. ' +
+      'and how much the broad shading changed, and warns of a hard edge, clipped samples and ' +
+      'detail that seems misaligned. `show: true` adds the base and the result side by side. ' +
       'Use it instead of a script or of blending: pasting or blending also moves the ' +
       "source's shadows and colors, and sharpening cannot invent a pattern that the base " +
       'lacks. Use `image_composite` for an ordinary masked patch that moves pixels as they ' +
@@ -288,7 +310,7 @@ export function createImageTransferDetailTool({
         result,
         images,
         lines: [movedLine(result, args), textureLine(result)],
-        notes: [...warningsOf(result, source), ...notes],
+        notes: [...warningsOf(result, args), ...notes],
       });
     },
   };
