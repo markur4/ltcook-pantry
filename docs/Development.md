@@ -159,7 +159,7 @@ This installs the plugin of your checkout in an empty, temporary Codex home, so 
 stays as it is. It needs no login and no internet, calls no model and takes a few seconds. It
 checks two things:
 
-- **Codex offers every skill and every tool** of the plugin.
+- **Codex offers every skill and every tool** of the plugin, and its model sees every skill.
 - **A tool works in the project that Codex has open**, although the call names no `checkout`.
 
 Inside WSL, the command runs twice: with the `codex` on your `PATH`, and with the Codex app on
@@ -210,6 +210,7 @@ plugin/                      What a harness installs
 └── skills/                  Agent Skills, shared by all harnesses
     ├── design/, plan/, goal/  The three methods with their templates
     ├── web-lookup/, web-explore/  Check one source, or compare several
+    ├── html-report/         Shows an HTML report in the conversation, for Codex only
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
 ├── images/                  The image tools, their Python environment and the worker start

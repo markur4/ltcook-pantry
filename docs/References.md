@@ -59,6 +59,7 @@ work. Update this page in the same change that closes an issue.
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Both, LTCook's code since 0.25.0: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content`. `web_verify` is the pantry's | Ready | Search through SearXNG and read pages as Markdown, with Lightpanda where they need a browser. The server runs both in containers when no address is set. Read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
 | `web_code_search`, `web_code_fetch` | Both, LTCook's `codesearch` and `codefetch` | Ready | Find code in public repositories through grep.app, and read a file from GitHub. | Not compared. LTCook offered them by default ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). |
 | `web-lookup`, `web-explore` skills | Both, LTCook's `ltcook-lookup` and `ltcook-explore` | Ready | Say how to check one known source, and how to compare several when the question is open. | Not compared. |
+| `html-report` skill | Pantry, for Codex only. LTCook has none | Ready, not tried on an iPhone | Makes Codex show an HTML report in the conversation as an interactive preview, link the file, and write a summary where no preview is possible. | The agent wrote a preview in 8 of 8 runs with it and in 0 of 3 without it. Each one worked in a desktop browser ([results](../evals/RESULTS.md#html-report-in-codex-2026-12-25)). |
 | `web-researcher` subagent | Pantry, Claude Code only. LTCook has none | Ready | Researches a question with the four web tools and answers with each fact's address and a quote that `web_verify` found in the page. | Answered 9 of 9 questions, as Claude Code's general-purpose subagent with WebFetch did, for 7.5 instead of 17.9 ct on Haiku 5.5, one run each ([results](../evals/RESULTS.md#web-research-subagent-2026-12-15)). |
 
 LTCook has one tool, `ltcook_deliver`, with 16 actions. The pantry's six tools cover
@@ -499,6 +500,7 @@ the `PATH` that Windows gives it.
 | Part | Claude Code | Codex | Pi |
 | --- | --- | --- | --- |
 | `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
+| `html-report` skill | Only when you type `/pantry:html-report`. The model does not see it | `pantry:html-report`, which the model also chooses itself | Only when you type `/skill:html-report` |
 | Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | All are offered. Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
 | Repository overview and state at session start | Yes | Not tested. Codex runs a plugin's hooks only after you trust them with `/hooks`. | No |
 | A first line in the `pantry` server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |

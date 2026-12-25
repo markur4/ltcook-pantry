@@ -19,6 +19,7 @@
   - [Code tracing](#code-tracing)
   - [Web tools and research](#web-tools-and-research)
   - [Image tools](#image-tools)
+  - [HTML reports in Codex](#html-reports-in-codex)
 
 This page defines the terms of the pantry and explains what each part does and
 how the parts connect. The [Design](Design.md) records why they are built this way.
@@ -197,7 +198,7 @@ The Design records the reasons:
 A harness is the program that runs the agent, such as Claude Code, Codex or Pi. The
 pantry keeps its skills and tools free of harness-specific behavior and follows a
 published standard for each part. What differs between harnesses lives in thin
-packaging files.
+packaging files. One skill, [`html-report`](#html-reports-in-codex), exists for Codex alone.
 
 | Part | Standard | Reason |
 | --- | --- | --- |
@@ -706,3 +707,24 @@ libraries. The decisions are in the [Design](Design.md#image-processing):
 [the boundary between TypeScript and Python](Design.md#draw-the-boundary-between-typescript-and-python),
 [uv on the first call](Design.md#install-the-python-packages-with-uv-on-the-first-image-call) and
 [tools only where uv is found](Design.md#list-the-image-tools-only-where-uv-is-found).
+
+## HTML reports in Codex
+
+The ChatGPT app on an iPhone opens an HTML file from a Codex task as source code. The app can show interactive
+content in the conversation, though, through OpenAI's plugin Visualize. Codex does not use it
+for a report by itself, because the instructions of Visualize leave out a request for a standalone file.
+
+The skill `html-report` closes that gap. It tells the agent to write the report as before, and then to write a
+second, smaller file for Visualize from the same data. The final message holds the main result, the
+preview and the link to the report. The skill has three other cases:
+
+- **You want only the file.** The agent links it and adds nothing.
+- **Visualize is missing.** The agent writes a summary with the most important rows.
+- **A part of the report needs your desktop,** such as a button that saves through a local server. The preview shows the
+  data as it is now, and the message names what works only on the desktop.
+
+The agent goes by its list of skills. The Codex CLI can have Visualize in that list and still not show a preview. There
+you see a line with the path of the preview, beside the main result and the link.
+
+Nothing is published in any of these cases. The [Design](Design.md#show-an-html-report-in-the-conversation-in-codex) says why
+the skill is for Codex alone and how Claude Code keeps it out of its context.
