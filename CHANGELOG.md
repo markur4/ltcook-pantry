@@ -17,6 +17,13 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.51.3] - 2026-12-26
+
+### 🔒 Security
+
+- The web tools read pages with `linkedom` 0.18.15 and `htmlparser2` 12.0.0. The versions before brought packages with
+  9 published advisories, 2 of them high ([#174](https://github.com/markur4/ltcook-pantry/issues/174)).
+
 ## [0.51.2] - 2026-12-25
 
 ### 🛠️ Changed
