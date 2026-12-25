@@ -1,8 +1,11 @@
 /** The entry point of the `pantry-images` server: the image tools. */
 import path from 'node:path';
+import { createImageCompositeTool } from '../images/composite.js';
+import { createImageTransferDetailTool } from '../images/detail.js';
 import { createImageDiffTool } from '../images/diff.js';
 import { createPythonEnvironment, dataFolder, findUv } from '../images/environment.js';
 import { createImageMontageTool } from '../images/montage.js';
+import { createImageWarpTool } from '../images/warp.js';
 import { createImageWorker } from '../images/worker.js';
 import { imageInstructions } from './instructions.js';
 import { serve } from './serve.js';
@@ -19,10 +22,13 @@ await serve({
 function imageTools(uv: string) {
   const data = dataFolder();
   const environment = createPythonEnvironment({ uv, data });
-  // > One worker, so that its limit of two image calls at once holds across both tools.
+  // > One worker, so that its limit of two image calls at once holds across all tools.
   const worker = createImageWorker({ environment });
   return [
     createImageDiffTool({ worker }),
     createImageMontageTool({ worker, pages: path.join(data, 'pages') }),
+    createImageCompositeTool({ worker }),
+    createImageWarpTool({ worker }),
+    createImageTransferDetailTool({ worker }),
   ];
 }

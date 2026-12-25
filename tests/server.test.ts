@@ -99,9 +99,13 @@ test('the packaged servers merge a branch and describe the project directory', a
       names: 'git_worktree_create git_worktree_remove git_deliver_status',
     },
     'pantry-images': {
-      offers: hasUv ? ['image_diff', 'image_montage'] : [],
+      offers: hasUv
+        ? ['image_diff', 'image_montage', 'image_composite', 'image_warp', 'image_transfer_detail']
+        : [],
       tells: hasUv ? imageInstructions : undefined,
-      names: hasUv ? 'image_diff image_montage' : '',
+      names: hasUv
+        ? 'image_diff image_montage image_composite image_warp image_transfer_detail image_montage image_diff'
+        : '',
     },
     'pantry-web': {
       offers: [

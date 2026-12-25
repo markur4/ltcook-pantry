@@ -25605,7 +25605,7 @@ var require_dist = __commonJS(function(exports, module) {
 });
 
 // src/mcp/images.ts
-import path7 from "node:path";
+import path8 from "node:path";
 
 // node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -32048,8 +32048,13 @@ function placeOf(file, home) {
   return { ...home, directory: join(home.directory, file) };
 }
 
-// src/images/diff.ts
+// src/images/composite.ts
 init_run();
+
+// src/images/edits.ts
+import { createHash as createHash2, randomBytes } from "node:crypto";
+import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import path3 from "node:path";
 
 // src/images/files.ts
 init_run();
@@ -32101,8 +32106,335 @@ function pictureOf(images) {
   return { data: image.bytes, mimeType: "image/png" };
 }
 
-// src/images/diff.ts
+// src/images/edits.ts
+var pointSchema = array(number2().min(-1e7).max(1e7)).length(2);
+var polygonSchema = array(pointSchema).min(3).max(1000);
+var regionSchema = union([boxSchema, polygonSchema]);
+var editFields = {
+  output: path_2.describe("Path of the new PNG file. Relative paths start in the workspace, or in `checkout`. " + "Missing folders are created."),
+  overwrite: boolean2().default(false).describe("Replaces an existing `output`. An input is never replaced."),
+  protect: array(regionSchema).max(64).optional().describe("Regions whose pixels keep their exact bytes: boxes `[left, top, right, bottom]` or " + "polygons `[[x, y], ...]`. The edit fades out before them when `feather` is set."),
+  feather: number2().min(0).max(256).default(0).describe("Softens the edge of the region over this many pixels, inside the region, so no pixel " + "outside it changes. Defaults to 0, a hard edge."),
+  record: boolean2().default(false).describe("Also writes `<output>.json` with the arguments and the SHA-256 of each file, so the " + "same call repeats the edit exactly.")
+};
+var polygonField = polygonSchema.optional().describe("Limits the edit to a polygon `[[x, y], ...]` in pixel indices. It covers the pixels on " + "its outline and inside it.");
+var maskField = path_2.optional().describe("Path of a gray image of the same size as the image that is edited: 0 keeps a pixel, " + "255 takes the edit fully, and values between mix them.");
+var sha256 = (bytes) => createHash2("sha256").update(bytes).digest("hex");
+var sameFile = (one, other) => process.platform === "win32" ? path3.resolve(one).toLowerCase() === path3.resolve(other).toLowerCase() : path3.resolve(one) === path3.resolve(other);
+async function realFile(file) {
+  try {
+    return await realpath(file);
+  } catch {
+    return;
+  }
+}
+async function checkOutput(output, inputs, home, overwrite) {
+  if (!/\.png$/i.test(output))
+    throw new Refusal(`${output} must end in .png. The editing tools write lossless PNG files.`);
+  const file = resolved(output, home);
+  const existing = await realFile(file);
+  for (const input of inputs) {
+    const source = resolved(input, home);
+    const real = await realFile(source);
+    if (sameFile(source, file) || existing && real && sameFile(real, existing))
+      throw new Refusal(`${output} is an input. Write the result to a new file.`);
+  }
+  if (existing && !overwrite)
+    throw new Refusal(`${output} exists. Choose another name, or pass overwrite: true.`);
+  return { name: output, file };
+}
+async function writeNew(target, bytes, overwrite) {
+  await mkdir(path3.dirname(target.file), { recursive: true });
+  if (!overwrite) {
+    await writeFile(target.file, bytes, { flag: "wx" });
+    return;
+  }
+  const temporary = `${target.file}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFile(temporary, bytes, { flag: "wx" });
+    await rename(temporary, target.file);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+function writeRefusal(name, error) {
+  const code = error.code;
+  if (code === "EEXIST")
+    return new Refusal(`${name} exists. Choose another name, or pass overwrite: true.`);
+  return new Refusal(`${name} could not be written (${code ?? "unknown error"}).`);
+}
+function remember(read) {
+  let seen = [];
+  return {
+    read: async () => seen = await read(),
+    seen: () => seen
+  };
+}
+async function answerEdit(edit) {
+  const [output, picture] = edit.images;
+  if (!output)
+    throw new Refusal("The image worker gave no image.");
+  try {
+    await writeNew(edit.target, output.bytes, edit.overwrite);
+  } catch (error) {
+    throw writeRefusal(edit.target.name, error);
+  }
+  const [width, height] = edit.result.size;
+  const text = [
+    `Wrote ${edit.target.name}: ${count(width)} × ${count(height)}, ${edit.result.mode}.`,
+    ...edit.lines,
+    changeLine(edit.result.change)
+  ];
+  if (edit.record) {
+    const name = `${edit.target.name}.json`;
+    const record = {
+      tool: edit.tool,
+      arguments: edit.record,
+      inputs: edit.inputs.map(({ name, bytes }) => ({ file: name, sha256: sha256(bytes) })),
+      output: { file: edit.target.name, sha256: sha256(output.bytes) }
+    };
+    const target = { name, file: `${edit.target.file}.json` };
+    try {
+      await writeNew(target, Buffer.from(`${JSON.stringify(record, null, 2)}
+`), true);
+      text.push(`Record: ${name}`);
+    } catch (error) {
+      text.push(`No record: ${writeRefusal(name, error).message}`);
+    }
+  }
+  if (edit.notes.length > 0)
+    text.push("Notes:", ...edit.notes.map((note) => `- ${note}`));
+  if (!picture || !edit.result.picture)
+    return text.join(`
+`);
+  const { size, factor } = edit.result.picture;
+  const scale = factor === 1 ? "at full size" : `shrunk by ${factor}`;
+  text.push(`The picture is ${count(size[0])} × ${count(size[1])}, ${scale}.`);
+  return new ImageAnswer(text.join(`
+`), [{ data: picture.bytes, mimeType: "image/png" }]);
+}
+function changeLine(change) {
+  const where = change.changed_bounds ? ` within ${bounds(change.changed_bounds)}` : "";
+  const outside = change.outside_changed_pixels === 0 ? "none outside the region" : `${pixels(change.outside_changed_pixels)} outside the region`;
+  const kept = change.protected_pixels > 0 ? `, ${pixels(change.protected_pixels)} protected` : "";
+  return `Changed ${pixels(change.changed_pixels)}${where}, ${outside} ` + `(region: ${pixels(change.allowed_pixels)}${kept}).`;
+}
+
+// src/images/composite.ts
 var input2 = strictObject({
+  base: path_2.describe("Path of the image that the patch goes into. It is not changed."),
+  patch: path_2.describe("Path of the image to place. It may be the same file as `base`."),
+  box: boxSchema.describe("Destination in the base: `[left, top, right, bottom]` in pixels, right and bottom " + "exclusive. The patch is resized to it."),
+  patchBox: boxSchema.optional().describe("The part of the patch to place, as a box. Defaults to the whole patch."),
+  rotate: number2().min(-360).max(360).default(0).describe("Degrees counterclockwise about the center of `box`. Defaults to 0."),
+  polygon: polygonField,
+  mask: maskField,
+  opacity: number2().min(0).max(1).default(1).describe("How much of the patch to take, from 0 to 1. Defaults to 1."),
+  stretch: boolean2().default(false).describe("Allows a `box` whose shape differs from the shape of the patch."),
+  blend: _enum(["over", "replace"]).default("over").describe("`over` lets the base show through transparent parts of the patch. `replace` takes the " + "patch's pixels, alpha included, as for a crop of the base that goes back; it needs " + "`rotate` 0. Defaults to `over`."),
+  ...editFields,
+  show: boolean2().default(false).describe("Also answers with a picture: the result around the box, beside the weights."),
+  checkout: checkoutField
+});
+var KEPT_MODES = new Set(["L", "RGB", "RGBA"]);
+var factor = (value) => Number(value.toFixed(4));
+function linesOf(patch, result) {
+  const { source_box, box, scale, rotate, resampled } = result.placement;
+  const turned = rotate === 0 ? "" : `, rotated ${rotate}° counterclockwise`;
+  const replaced = result.placement.blend === "replace" ? ", replacing alpha" : "";
+  const lines = [
+    `Placed ${patch} ${bounds(source_box)} into box ${bounds(box)}: ` + `scale ${factor(scale[0])} × ${factor(scale[1])}, ` + `${resampled ? "resampled" : "exact pixels"}${turned}${replaced}.`
+  ];
+  if (result.shown_box)
+    lines.push(`The picture shows ${bounds(result.shown_box)} of the result on the left and its weights ` + "on the right: white takes the patch, black keeps the base.");
+  return lines;
+}
+function notesFor(files, result) {
+  const [base, patch] = files;
+  const notes = [];
+  if (result.patch_converted)
+    notes.push(`${patch} was converted to gray, because ${base} is gray.`);
+  if (result.placement.clipped)
+    notes.push(`The turned patch reaches beyond ${base}. The part outside was cut off.`);
+  const inputs = files.map((path, index) => {
+    const facts = result.inputs[index];
+    const converted = facts && !KEPT_MODES.has(facts.mode) ? `${path} has the mode ${facts.mode} and was converted to an 8-bit image.` : undefined;
+    return { path, facts, converted };
+  });
+  return [...notes, ...new Set(notesOf(inputs))];
+}
+function createImageCompositeTool({
+  worker,
+  limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES }
+}) {
+  return {
+    name: "image_composite",
+    description: "Places a patch image into a box of a base image and writes the result to a new PNG. " + "The answer says what was placed, how many pixels changed within which bounds and " + "whether any changed outside the region, and with `show` it has a picture of the result " + "beside its weights. Use it instead of a PIL script to paste an edited or generated crop " + "back into the original, to add a cut-out or logo, or to copy a region within an image. " + "A patch of the size of `box` is copied without resampling, pixels outside the region " + "and in `protect` keep their exact bytes, and a transparent part of the patch lets the " + "base show through unless `blend` is `replace`. Any other size is resized to `box`; a change of shape is refused " + "unless `stretch` is true, with the box that keeps the shape. `patchBox` takes a part " + "of the patch, `rotate` turns it counterclockwise, `polygon` and `mask` limit what " + "changes, `feather` softens the edge inward and `opacity` mixes. The result has the mode " + "of the base. Then look closely with `image_montage`, or verify the change with " + "`image_diff`. Relative paths start in the workspace, or in `checkout`. It reads PNG, " + "JPEG, WebP, GIF, BMP and TIFF files with a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call and 64 million ` + "pixels per image.",
+    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
+    readOnly: false,
+    async invoke(raw, { workspace, signal }) {
+      const request = input2.parse(raw);
+      const { base, patch, mask, output, overwrite, record, checkout } = request;
+      const session = locate(workspace);
+      const home = checkout === undefined ? session : placeOf(checkout, session);
+      const files = [base, patch, ...mask === undefined ? [] : [mask]];
+      const target = await checkOutput(output, files, home, overwrite);
+      const keys = [];
+      const distinct = [];
+      const imageOf = files.map((file) => {
+        const key = resolved(file, home);
+        const known = keys.indexOf(key);
+        if (known >= 0)
+          return known;
+        distinct.push(file);
+        return keys.push(key) - 1;
+      });
+      const read = await checkImages("image_composite", distinct, home, limits, signal);
+      const inputs = remember(async () => {
+        const images = await read();
+        return imageOf.map((index, part) => ({ name: files[part], bytes: images[index].bytes }));
+      });
+      const { box, patchBox, rotate, polygon, protect, feather, opacity, stretch, blend, show } = request;
+      const options = {
+        ...{ box, rotate, feather, opacity, stretch, blend, show },
+        patchBox: patchBox ?? null,
+        polygon: polygon ?? null,
+        protect: protect ?? []
+      };
+      const { result, images } = await worker.run("composite", options, inputs.read, signal);
+      return answerEdit({
+        tool: "image_composite",
+        target,
+        overwrite,
+        record: record ? request : undefined,
+        inputs: inputs.seen(),
+        result,
+        images,
+        lines: linesOf(patch, result),
+        notes: notesFor(files, result)
+      });
+    }
+  };
+}
+
+// src/images/detail.ts
+init_run();
+var MOST_RADIUS = 64;
+var MOST_STRENGTH = 4;
+var input3 = strictObject({
+  base: path_2.describe("Path of the image to edit. It keeps its broad shading and colors."),
+  source: path_2.describe("Path of the image that has the detail, aligned with the base. May be the base itself."),
+  offset: pointSchema.default([0, 0]).describe("`[dx, dy]`: the source pixel for the base pixel (x, y) is (x + dx, y + dy). Fractions " + "are sampled bilinearly. Defaults to `[0, 0]`."),
+  box: boxSchema.optional().describe("Limits the edit to `[left, top, right, bottom]` of the base in pixels, right and " + "bottom exclusive."),
+  polygon: polygonField,
+  mask: maskField,
+  radius: number2().positive().max(MOST_RADIUS).default(2).describe("Blur sigma in pixels. Detail finer than this moves over. Larger takes coarser " + "structure too. Defaults to 2."),
+  fineRadius: number2().min(0).default(0).describe("Above 0, only the band between this blur sigma and `radius` moves, which leaves the " + "finest grain behind. Must be below `radius`. Defaults to 0."),
+  strength: number2().min(0).max(MOST_STRENGTH).default(1).describe("Factor on the source's detail. Defaults to 1."),
+  mode: _enum(["replace", "add"]).default("replace").describe("`replace` swaps the base's own detail for the source's, so texture does not double. " + "`add` lays the source's detail on top. Defaults to `replace`."),
+  channels: _enum(["luminance", "color"]).default("luminance").describe("`luminance` moves brightness detail only, so the base keeps its colors. `color` moves " + "each channel's detail. Defaults to `luminance`."),
+  show: boolean2().default(false).describe("Also answers with a picture: the base and the result around the region."),
+  ...editFields,
+  checkout: checkoutField
+});
+var KEPT_MODES2 = new Set(["L", "RGB", "RGBA"]);
+function movedLine(result, args) {
+  const { offset, radius, fine_radius, strength, mode, channels } = result.detail;
+  const band = fine_radius > 0 ? `detail between the blur radii ${fine_radius} and ${radius} px` : `detail finer than a blur radius of ${radius} px`;
+  const limits = [
+    ...args.box ? [`box ${bounds(args.box)}`] : [],
+    ...args.polygon ? ["the polygon"] : [],
+    ...args.mask !== undefined ? [`mask ${args.mask}`] : []
+  ];
+  const where = limits.length > 0 ? limits.join(" and ") : "the whole image";
+  return `Moved ${band} from ${args.source} (offset ${bounds(offset)}) into ${where} of ` + `${args.base}: mode ${mode}, channels ${channels}, strength ${strength}.`;
+}
+function textureLine({ detail }) {
+  return "Texture in the region (standard deviation of the detail brightness): " + `${detail.texture_before} → ${detail.texture_after} (source: ${detail.texture_source}). ` + `Broad shading changed by ${detail.drift} of 255 levels on average.`;
+}
+function warningsOf({ detail }, source) {
+  const notes = [];
+  if (detail.clipped_samples > 0)
+    notes.push(`Channel samples clipped at 0 or 255: ${count(detail.clipped_samples)}. ` + "Some detail is flattened there; a lower strength keeps it.");
+  const found = detail.registration;
+  if (!found)
+    return notes;
+  const [x, y] = found.best_shift;
+  if ((x !== 0 || y !== 0) && found.best_correlation - found.given_correlation > 0.05) {
+    const better = [detail.offset[0] + x, detail.offset[1] + y];
+    notes.push("Misaligned detail doubles edges; check the offset. The detail matches best at offset " + `${bounds(better)} (correlation ${found.best_correlation}, at the given offset ` + `${found.given_correlation}).`);
+  }
+  if (found.best_correlation < 0.1)
+    notes.push(`The detail of ${source} hardly correlates with the base's (best ` + `${found.best_correlation}). Check that both are aligned, unless the source is meant ` + "to bring a new pattern.");
+  return notes;
+}
+function createImageTransferDetailTool({
+  worker,
+  limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES }
+}) {
+  return {
+    name: "image_transfer_detail",
+    description: "Copies fine detail, such as a fabric weave, grain or pores, from an aligned source " + "image into a region of a base image, and writes a new PNG. The base keeps its broad " + "shading, colors, alpha and protected pixels: only detail finer than `radius` moves " + "over. The source pixel (x + dx, y + dy) belongs to the base pixel (x, y) with " + "`offset: [dx, dy]`. `mode: replace`, the default, swaps the base's own detail for the " + "source's, so texture does not double; `add` lays it on top. `channels: luminance`, the " + "default, moves brightness detail only. The text gives the texture before and after " + "and how much the broad shading changed, and warns of clipped samples and of detail " + "that seems misaligned. `show: true` adds the base and the result side by side. " + "Use it instead of a script or of blending: pasting or blending also moves the " + "source's shadows and colors, and sharpening cannot invent a pattern that the base " + "lacks. Use `image_composite` for an ordinary masked patch that moves pixels as they " + "are, and `image_montage` to look closely at a region. Without `box`, `polygon` or " + "`mask` the whole image is edited. Relative paths start in the workspace, or in " + "`checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with 8 bits per " + `channel. Limits: ${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per ` + "call, and 64 million pixels per image.",
+    inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
+    readOnly: false,
+    async invoke(raw, { workspace, signal }) {
+      const args = input3.parse(raw);
+      const { base, source, mask, output, overwrite, record, checkout, ...settings } = args;
+      if (settings.fineRadius >= settings.radius)
+        throw new Refusal(`fineRadius ${settings.fineRadius} must be below radius ${settings.radius}. ` + "Lower fineRadius or raise radius.");
+      const session = locate(workspace);
+      const home = checkout === undefined ? session : placeOf(checkout, session);
+      const names = [base, source, ...mask !== undefined ? [mask] : []];
+      const target = await checkOutput(output, names, home, overwrite);
+      const files = [];
+      const indexes = new Map;
+      const imageOf = names.map((name) => {
+        const key = resolved(name, home);
+        let index = indexes.get(key);
+        if (index === undefined) {
+          index = files.length;
+          indexes.set(key, index);
+          files.push(name);
+        }
+        return index;
+      });
+      const readFiles = await checkImages("image_transfer_detail", files, home, limits, signal);
+      const inputs = remember(async () => {
+        const read = await readFiles();
+        return names.map((name, role) => ({ name, bytes: read[imageOf[role]].bytes }));
+      });
+      const options = {
+        ...{ offset: settings.offset, box: settings.box ?? null },
+        ...{ polygon: settings.polygon ?? null, protect: settings.protect ?? [] },
+        ...{ feather: settings.feather, radius: settings.radius },
+        ...{ fineRadius: settings.fineRadius, strength: settings.strength },
+        ...{ mode: settings.mode, channels: settings.channels, show: settings.show }
+      };
+      const { result, images } = await worker.run("transfer_detail", options, inputs.read, signal);
+      const notes = notesOf(files.map((name, index) => {
+        const facts = result.inputs[imageOf.indexOf(index)];
+        const converted = facts && !KEPT_MODES2.has(facts.mode) ? `${name} has the mode ${facts.mode} and was converted to an 8-bit image.` : undefined;
+        return { path: name, facts, converted };
+      }));
+      return answerEdit({
+        tool: "image_transfer_detail",
+        target,
+        overwrite,
+        record: record ? args : undefined,
+        inputs: inputs.seen(),
+        result,
+        images,
+        lines: [movedLine(result, args), textureLine(result)],
+        notes: [...warningsOf(result, source), ...notes]
+      });
+    }
+  };
+}
+
+// src/images/diff.ts
+init_run();
+var input4 = strictObject({
   before: path_2.describe("Path of the image before the edit."),
   after: path_2.describe("Path of the image after the edit. It has the size of `before`."),
   allowedBox: boxSchema.optional().describe("Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom " + "exclusive. Not together with `allowedMask`."),
@@ -32162,10 +32494,10 @@ function createImageDiffTool({
   return {
     name: "image_diff",
     description: "Compares two image files pixel for pixel and answers with a short text report. Use it " + "in place of a script with PIL or NumPy to check whether an edit changed only the pixels " + "that it should have changed. The report gives the size and the mode of the comparison, " + "the number of changed pixels with their bounds, the largest change and its position, " + "how many changes lie inside and outside an allowed region and where the outside ones " + "are, the number of pixels above a threshold, and the MAE, RMSE and PSNR. A pixel counts " + "as changed when any channel differs, alpha included. `before` and `after` are the paths " + "of the two images, which need the same size. `allowedBox` is " + "`[left, top, right, bottom]` in pixels, with right and bottom exclusive. `allowedMask` " + "is the path of a grayscale image of the same size, with 255 where changes are allowed " + "and 0 elsewhere. Give at most one of them. `threshold` is from 0 to 255 and defaults " + "to 0. With `heatmap`, the answer also holds a gray PNG of the changes, in which black " + "is unchanged and a changed pixel is brighter the larger its change, so that a change " + "of 1 stays visible; `heatmapBox` limits it to a box and needs `heatmap`. The heatmap " + "may have 1,568 pixels on its long side, and a larger one is refused with a box that " + "fits. Relative paths start in the workspace, or in `checkout`. It reads PNG, JPEG, " + "WebP, GIF, BMP and TIFF files with 8 bits per channel, takes the first frame of an " + "animation, and turns an image upright by its EXIF orientation. Images in different " + "modes are compared in the richer one, and the report says so. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. It never writes.",
-    inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input4, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { before, after, allowedBox, allowedMask, threshold, heatmap, heatmapBox, checkout } = input2.parse(raw);
+      const { before, after, allowedBox, allowedMask, threshold, heatmap, heatmapBox, checkout } = input4.parse(raw);
       if (allowedBox && allowedMask)
         throw new Refusal("Give either allowedBox or allowedMask, not both.");
       if (heatmapBox && !heatmap)
@@ -32194,11 +32526,11 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 
 // src/images/environment.ts
 import { execFile } from "node:child_process";
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readdir, rm, stat as stat2, writeFile } from "node:fs/promises";
+import { mkdir as mkdir2, readdir, rm as rm2, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir } from "node:os";
-import path3 from "node:path";
+import path4 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/web/container.ts
@@ -32215,13 +32547,13 @@ function untilAborted(promise, signal) {
 
 // src/images/environment.ts
 function usualFolders(platform, home) {
-  const own = [path3.join(home, ".local", "bin"), path3.join(home, ".cargo", "bin")];
+  const own = [path4.join(home, ".local", "bin"), path4.join(home, ".cargo", "bin")];
   return platform === "win32" ? own : [...own, "/opt/homebrew/bin", "/usr/local/bin"];
 }
 function findUv(environment = process.env, platform = process.platform, home = homedir()) {
   const name = platform === "win32" ? "uv.exe" : "uv";
-  const onPath = (environment.PATH ?? "").split(path3.delimiter);
-  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path3.join(folder, name)).find((file) => existsSync(file));
+  const onPath = (environment.PATH ?? "").split(path4.delimiter);
+  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path4.join(folder, name)).find((file) => existsSync(file));
 }
 var SYNC_ARGUMENTS = [
   ...["sync", "--frozen", "--no-build", "--no-dev", "--no-install-project"],
@@ -32237,24 +32569,24 @@ var runUv = (command, args, { cwd, env, seconds }) => new Promise((resolve) => {
   });
 });
 function dataFolder(environment = process.env) {
-  return environment.CLAUDE_PLUGIN_DATA || path3.join(homedir(), ".cache", "ltcook-pantry");
+  return environment.CLAUDE_PLUGIN_DATA || path4.join(homedir(), ".cache", "ltcook-pantry");
 }
 function projectFolder() {
   const candidates = ["../python", "../.."].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
-  return candidates.find((folder) => existsSync(path3.join(folder, "uv.lock"))) ?? candidates[0];
+  return candidates.find((folder) => existsSync(path4.join(folder, "uv.lock"))) ?? candidates[0];
 }
 async function removeOld(root) {
   try {
     const finished = await Promise.all((await readdir(root)).map(async (name) => {
-      const folder = path3.join(root, name);
+      const folder = path4.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat2(path3.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat2(path4.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
     }));
     const old = finished.flat().sort((a, b) => b.finishedAt - a.finishedAt).slice(KEPT);
-    const remove = ({ folder }) => rm(path3.join(folder, "ready"), { force: true }).then(() => rm(folder, { recursive: true, force: true })).catch(() => {});
+    const remove = ({ folder }) => rm2(path4.join(folder, "ready"), { force: true }).then(() => rm2(folder, { recursive: true, force: true })).catch(() => {});
     await Promise.all(old.map(remove));
   } catch {}
 }
@@ -32272,20 +32604,20 @@ function createPythonEnvironment({
   run = runUv,
   seconds = 300
 }) {
-  const root = path3.join(data, "python");
+  const root = path4.join(data, "python");
   let folder;
   const where = () => {
     if (folder)
       return folder;
-    const lock = readFileSync(path3.join(project, "uv.lock"));
-    const hash = createHash2("sha256").update(lock).digest("hex");
-    return folder = path3.join(root, hash.slice(0, 16));
+    const lock = readFileSync(path4.join(project, "uv.lock"));
+    const hash = createHash3("sha256").update(lock).digest("hex");
+    return folder = path4.join(root, hash.slice(0, 16));
   };
-  const python = () => platform === "win32" ? path3.join(where(), "Scripts", "python.exe") : path3.join(where(), "bin", "python");
+  const python = () => platform === "win32" ? path4.join(where(), "Scripts", "python.exe") : path4.join(where(), "bin", "python");
   let installing;
   async function install() {
     const target = where();
-    await mkdir(root, { recursive: true });
+    await mkdir2(root, { recursive: true });
     const env = { ...environment, UV_PROJECT_ENVIRONMENT: target };
     delete env.VIRTUAL_ENV;
     const outcome = await run(uv, SYNC_ARGUMENTS, { cwd: project, env, seconds });
@@ -32293,14 +32625,14 @@ function createPythonEnvironment({
       throw new Refusal(outcome.timedOut ? `uv took longer than ${seconds} seconds to install the Python packages for the image ` + "tools. The first use needs a working network connection. Try again." : "uv could not install the Python packages for the image tools. " + `Its last lines were:
 ${lastLines(outcome.stderr)}`);
     }
-    await writeFile(path3.join(target, "ready"), "");
+    await writeFile2(path4.join(target, "ready"), "");
     await removeOld(root);
     return python();
   }
   return {
     async interpreter(signal) {
       signal.throwIfAborted();
-      if (existsSync(path3.join(where(), "ready")))
+      if (existsSync(path4.join(where(), "ready")))
         return python();
       installing ??= install().finally(() => installing = undefined);
       return untilAborted(installing, signal);
@@ -32309,13 +32641,13 @@ ${lastLines(outcome.stderr)}`);
 }
 
 // src/images/montage.ts
-import path5 from "node:path";
+import path6 from "node:path";
 init_run();
 
 // src/images/page.ts
-import { randomBytes } from "node:crypto";
-import { mkdir as mkdir2, readdir as readdir2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import path4 from "node:path";
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
+import path5 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
 var share = (offset, inside, whole) => whole === inside ? 0 : offset / (whole - inside) * 100;
@@ -32356,19 +32688,19 @@ async function removeOld2(folder) {
     const limit = Date.now() - KEPT_MILLISECONDS;
     const pages = (await readdir2(folder)).filter((name) => /^montage-.*\.html$/.test(name));
     await Promise.all(pages.map(async (name) => {
-      const file = path4.join(folder, name);
+      const file = path5.join(folder, name);
       try {
         if ((await stat3(file)).mtimeMs < limit)
-          await rm2(file, { force: true });
+          await rm3(file, { force: true });
       } catch {}
     }));
   } catch {}
 }
 async function writePage(folder, html) {
-  await mkdir2(folder, { recursive: true });
+  await mkdir3(folder, { recursive: true });
   const time = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-  const file = path4.resolve(folder, `montage-${time}-${randomBytes(4).toString("hex")}.html`);
-  await writeFile2(file, html, { flag: "wx", mode: 384 });
+  const file = path5.resolve(folder, `montage-${time}-${randomBytes2(4).toString("hex")}.html`);
+  await writeFile3(file, html, { flag: "wx", mode: 384 });
   await removeOld2(folder);
   return file;
 }
@@ -32376,7 +32708,7 @@ async function writePage(folder, html) {
 // src/images/montage.ts
 var MOST_PANELS = 24;
 var MOST_LABEL = 200;
-var input3 = strictObject({
+var input5 = strictObject({
   panels: array(strictObject({
     file: path_2.describe("Path of the image file."),
     label: string2().max(MOST_LABEL).optional().describe(`A caption on one line, up to ${MOST_LABEL} characters.`),
@@ -32389,7 +32721,7 @@ var input3 = strictObject({
   page: boolean2().default(true).describe("Writes a page for a person that shows one panel at a time and steps to the next with " + "a click or a tap. Needs two or more panels."),
   checkout: checkoutField
 });
-var KEPT_MODES = new Set(["L", "RGB", "RGBA"]);
+var KEPT_MODES3 = new Set(["L", "RGB", "RGBA"]);
 function textOf(result, panels, files) {
   const [width, height] = result.size;
   const placed = result.panels.map(({ label, source_box, output_box }, index) => {
@@ -32399,7 +32731,7 @@ function textOf(result, panels, files) {
   });
   const notes = notesOf(files.map((path, index) => {
     const facts = result.inputs[index];
-    const converted = facts && !KEPT_MODES.has(facts.mode) ? `${path} has the mode ${facts.mode} and was converted to an 8-bit image.` : undefined;
+    const converted = facts && !KEPT_MODES3.has(facts.mode) ? `${path} has the mode ${facts.mode} and was converted to an 8-bit image.` : undefined;
     return { path, facts, converted };
   }));
   return [
@@ -32418,10 +32750,10 @@ function createImageMontageTool({
   return {
     name: "image_montage",
     description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. With two or more panels it also writes a page for a person, which " + "flips between the panels with a click or a tap, and the text ends with its path; " + "`page: false` leaves it out. When a person wants to compare the images, give them that " + "page, for example by sending the file. It changes no file of the workspace, because the " + "page goes to the pantry's data folder, which keeps it for at least a day.",
-    inputSchema: { ...toJSONSchema(input3, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input5, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { panels, layout, columns, box, scale, page, checkout } = input3.parse(raw);
+      const { panels, layout, columns, box, scale, page, checkout } = input5.parse(raw);
       if (columns !== undefined && layout !== "grid")
         throw new Refusal("Give columns only together with the layout grid.");
       const session = locate(workspace);
@@ -32453,7 +32785,7 @@ function createImageMontageTool({
       if (!page || pages === undefined || result.panels.length < 2)
         return new ImageAnswer(text, [picture]);
       const html = pageOf(images[0].bytes, result.size, result.panels.map(({ label, output_box }, index) => ({
-        name: label || path5.basename(panels[index].file),
+        name: label || path6.basename(panels[index].file),
         box: output_box
       })));
       const note = await writePage(pages, html).then((file) => `Page: ${file}`, (error) => `No page: it could not be written (${error.code ?? "unknown error"}).`);
@@ -32463,9 +32795,100 @@ ${note}`, [picture]);
   };
 }
 
+// src/images/warp.ts
+init_run();
+var MOST_MOVES = 64;
+var MOST_ANCHORS = 256;
+var LARGE_ERROR = 0.5;
+var input6 = strictObject({
+  file: path_2.describe("Path of the image to warp."),
+  moves: array(strictObject({
+    from: pointSchema.describe("Where the content is now, `[x, y]`."),
+    to: pointSchema.describe("Where it goes, `[x, y]`.")
+  })).min(1).max(MOST_MOVES).describe(`The points to move, 1 to ${MOST_MOVES}. A point is in pixel indices: \`[8, 4]\` is the ` + "center of the pixel in column 8 and row 4, and fractions lie between centers."),
+  anchors: array(pointSchema).max(MOST_ANCHORS).optional().describe(`Points whose content stays where it is, up to ${MOST_ANCHORS}.`),
+  box: boxSchema.optional().describe("The region whose pixels may move, `[left, top, right, bottom]`, right and bottom " + "exclusive. Its outer ring of pixels stays fixed. Defaults to the whole image."),
+  protect: editFields.protect.describe("Regions whose pixels keep their exact bytes: boxes `[left, top, right, bottom]` or " + "polygons `[[x, y], ...]`. The warp is held still along their outlines."),
+  method: _enum(["smooth", "mesh"]).default("smooth").describe("`smooth`, a thin-plate spline, bends evenly and is the default. `mesh` maps each " + "triangle between the points affinely, so straight lines stay straight inside it."),
+  interpolation: _enum(["cubic", "linear", "nearest"]).default("cubic").describe("How pixels are sampled. `nearest` mixes no colors, as for pixel art."),
+  output: editFields.output,
+  overwrite: editFields.overwrite,
+  record: editFields.record,
+  show: boolean2().default(false).describe("Also shows the box before and after, with a grid that shows the deformation and marks " + "at the points."),
+  checkout: checkoutField
+});
+var KEPT_MODES4 = new Set(["L", "RGB", "RGBA"]);
+var length = (value) => `${Number(value.toFixed(2))} px`;
+var error2 = (value) => value < 0.001 ? "below 0.001 px" : `${value.toFixed(3)} px`;
+function linesOf2(args, result) {
+  const { warp, size } = result;
+  const moves = args.moves.map(({ from, to }) => `${bounds(from)} → ${bounds(to)}`);
+  const anchors = args.anchors?.length ?? 0;
+  const lines = [
+    `Moved ${count(warp.moves)} ${warp.moves === 1 ? "point" : "points"}: ${moves.join(", ")}.`,
+    `Method ${warp.method}, ${warp.interpolation} sampling, ` + `${count(warp.control_points)} control points.`,
+    `${count(anchors)} ${anchors === 1 ? "anchor" : "anchors"}. ` + `The edge of the box ${bounds(args.box ?? [0, 0, ...size])} stays fixed.`,
+    `Largest move ${length(warp.largest_move.length)}, to ${bounds(warp.largest_move.to)}. ` + `Landmark error ${error2(warp.landmark_error)}.`
+  ];
+  if (warp.picture_scale !== undefined) {
+    const places = warp.picture_layout === "side" ? "left and right" : "above and below";
+    lines.push(`The picture shows the box before and after, ${places}, at scale ${warp.picture_scale}. ` + "Circles mark the moves and squares the anchors.");
+  }
+  return lines;
+}
+function notes(file, result) {
+  const { out_of_image_samples: outside, landmark_error: miss } = result.warp;
+  const facts = result.inputs[0];
+  const converted = facts && !KEPT_MODES4.has(facts.mode) ? `${file} has the mode ${facts.mode} and was converted to an 8-bit image.` : undefined;
+  const found = notesOf([{ path: file, facts, converted }]);
+  if (outside > 0)
+    found.push(`${pixels(outside)} took the color of the image border, from beyond it.`);
+  if (miss > LARGE_ERROR)
+    found.push("The points are not met exactly. A smaller `box` around them is more exact.");
+  return found;
+}
+function createImageWarpTool({
+  worker,
+  limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES }
+}) {
+  return {
+    name: "image_warp",
+    description: "Moves chosen points of an image to new places and writes the result as a new PNG: " + "each point in `moves` takes the content at `from` to `to`, while `anchors`, the edge " + "of `box` and `protect` regions stay fixed, and no pixel outside the box changes. It " + "answers with the changed pixels, the largest move and how exactly the points are met. " + "Use it to shift or reshape part of a picture, such as to center a knob, straighten a " + "bent line or nudge a shape, instead of a script: resizing a crop also moves and " + "stretches its lettering, and one affine transform cannot hold three corners and move " + "the center. Give a tight `box`, and anchor or protect what must not bend, such as " + "lettering. `method` is `smooth` (default) or `mesh`, and `show: true` shows before " + "and after with a grid. A warp that would fold the image over itself, and points that " + "conflict, are refused with their place. To place a patch from another image use " + "`image_composite`, and to look closely at a region use `image_montage`. Relative " + "paths start in the workspace, or in `checkout`. Limits: " + `${mebibytes(limits.file)} and 64 million pixels per image.`,
+    inputSchema: { ...toJSONSchema(input6, { io: "input" }), type: "object" },
+    readOnly: false,
+    async invoke(raw, { workspace, signal }) {
+      const args = input6.parse(raw);
+      const { file, moves, anchors, box, protect, method, interpolation, show } = args;
+      const session = locate(workspace);
+      const home = args.checkout === undefined ? session : placeOf(args.checkout, session);
+      const target = await checkOutput(args.output, [file], home, args.overwrite);
+      const source = remember(await checkImages("image_warp", [file], home, limits, signal));
+      const options = {
+        moves,
+        anchors: anchors ?? [],
+        box: box ?? null,
+        protect: protect ?? [],
+        ...{ method, interpolation, show }
+      };
+      const { result, images } = await worker.run("warp", options, source.read, signal);
+      return answerEdit({
+        tool: "image_warp",
+        target,
+        overwrite: args.overwrite,
+        record: args.record ? args : undefined,
+        inputs: source.seen(),
+        result,
+        images,
+        lines: linesOf2(args, result),
+        notes: notes(file, result)
+      });
+    }
+  };
+}
+
 // src/images/worker.ts
 import { existsSync as existsSync2 } from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/files/program.ts
@@ -32564,7 +32987,7 @@ var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
 var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
 function modulesFolder() {
   const candidates = ["../python", ".."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
-  const holds = (folder) => existsSync2(path6.join(folder, "pantry_images", "__main__.py"));
+  const holds = (folder) => existsSync2(path7.join(folder, "pantry_images", "__main__.py"));
   return candidates.find(holds) ?? candidates[0];
 }
 var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
@@ -32665,7 +33088,8 @@ var gitInstructions = [
 `);
 var imageInstructions = [
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
-  "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file."
+  "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
+  "- To edit an image, use image_composite to put a patch or an edited crop back into a box, image_warp to move points while others stay fixed, and image_transfer_detail to copy fine texture from an aligned second image. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed, so you need no PIL script. Then check the result with image_montage or image_diff."
 ].join(`
 `);
 
@@ -35235,6 +35659,9 @@ function imageTools(uv) {
   const worker = createImageWorker({ environment });
   return [
     createImageDiffTool({ worker }),
-    createImageMontageTool({ worker, pages: path7.join(data, "pages") })
+    createImageMontageTool({ worker, pages: path8.join(data, "pages") }),
+    createImageCompositeTool({ worker }),
+    createImageWarpTool({ worker }),
+    createImageTransferDetailTool({ worker })
   ];
 }

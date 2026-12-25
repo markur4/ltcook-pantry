@@ -13,7 +13,7 @@ import { boxSchema, bounds, count, path_, pixels, resolved } from './files.js';
 import type { InputImage, OutputImage } from './worker.js';
 
 /** `[x, y]` in pixel indices: `[8, 4]` is the center of the pixel in column 8 and row 4. */
-export const pointSchema = z.array(z.number()).length(2);
+export const pointSchema = z.array(z.number().min(-10_000_000).max(10_000_000)).length(2);
 export const polygonSchema = z.array(pointSchema).min(3).max(1_000);
 /** A box `[left, top, right, bottom]` or a polygon `[[x, y], ...]`. */
 export const regionSchema = z.union([boxSchema, polygonSchema]);

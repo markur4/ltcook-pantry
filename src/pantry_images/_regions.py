@@ -104,12 +104,14 @@ def feathered(weights: Weights, protected: Flags, radius: float) -> Weights:
     The weight ramps up from the region's edge to its full value ``radius`` pixels
     inside, with a smoothstep curve, so no pixel outside the region changes. A
     protected pixel counts as outside, so the edit fades out before it as well. The
-    image border is no edge: nothing lies beyond it to blend with.
+    image border is no edge: nothing lies beyond it to blend with, so a region that
+    covers the whole image keeps its weights.
 
     :param radius: The width of the ramp in pixels. 0 keeps a hard edge.
     """
     inside = (weights > 0) & ~protected
-    if radius <= 0:
+    # > Without a pixel outside, the distance transform would measure from beyond a corner.
+    if radius <= 0 or inside.all():
         return np.where(inside, weights, 0).astype(np.float64)
     # > The distance from each pixel inside to the nearest pixel outside, 1 at the edge.
     distance = ndimage.distance_transform_edt(inside)
@@ -143,6 +145,7 @@ def blend(
         raise ValueError("The base, the layer and the weights must have one size")
     base_array = np.asarray(base, dtype=np.float64)
     has_alpha = base.mode == "RGBA"
+    exact: NDArray[np.uint8] | None = None
     if over:
         source = layer.convert("RGBA") if layer.mode != "RGBA" else layer
         rgba = np.asarray(source, dtype=np.float64)
@@ -152,10 +155,15 @@ def blend(
     else:
         strength = weights
         target = layer if layer.mode == base.mode else layer.convert(base.mode)
+        exact = np.asarray(target, dtype=np.uint8)
         mixed = _replace(
             base_array, np.asarray(target, dtype=np.float64), strength, has_alpha
         )
     result = np.clip(np.rint(mixed), 0, 255).astype(np.uint8)
+    if exact is not None:
+        # > Exact layer bytes at full weight, also the hidden color of a transparent pixel.
+        full = strength >= 1
+        result[full] = exact[full]
     original = np.asarray(base, dtype=np.uint8)
     # > Exact bytes where nothing changes, so float arithmetic cannot touch them.
     keep = (strength <= 0) | protected
@@ -209,7 +217,10 @@ def _replace(
         layer[..., :3] * layer[..., 3:4] - base[..., :3] * base[..., 3:4]
     )
     safe = np.where(alpha > 0, alpha, 1)
-    return np.concatenate([premultiplied / safe, alpha], axis=2)
+    # < Where both are transparent, the hidden colors mix as they are.
+    straight = base[..., :3] + weight * (layer[..., :3] - base[..., :3])
+    rgb = np.where(alpha > 0, premultiplied / safe, straight)
+    return np.concatenate([rgb, alpha], axis=2)
 
 
 def change_report(

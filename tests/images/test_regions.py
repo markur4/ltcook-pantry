@@ -86,6 +86,11 @@ class FeatherTests(unittest.TestCase):
         self.assertEqual(float(soft[10, 10]), 1)
         self.assertTrue(np.all(np.diff(soft[10, 2:10]) >= 0))
 
+    def test_a_region_that_covers_the_image_keeps_its_weights(self) -> None:
+        weights = allowed_weights((12, 9))
+        none = np.zeros((9, 12), dtype=np.bool_)
+        self.assertEqual(float(feathered(weights, none, 5).min()), 1)
+
     def test_feathering_fades_out_before_a_protected_hole(self) -> None:
         weights = allowed_weights((20, 20))
         protected = region_flags((20, 20), (9, 9, 11, 11))
@@ -143,12 +148,38 @@ class BlendTests(unittest.TestCase):
         self.assertEqual(result.getpixel((0, 0)), (1, 2, 3, 4))
         self.assertEqual(result.getpixel((1, 0)), (10, 20, 30, 255))
 
+    def test_full_weight_keeps_the_hidden_color_of_a_transparent_pixel(self) -> None:
+        base = Image.new("RGBA", (2, 1), (10, 20, 30, 255))
+        layer = Image.new("RGBA", (2, 1), (7, 8, 9, 0))
+        weights = np.array([[1.0, 0.5]])
+        result = blend(base, layer, weights, np.zeros((1, 2), dtype=np.bool_))
+        self.assertEqual(result.getpixel((0, 0)), (7, 8, 9, 0))
+
+    def test_two_transparent_pixels_mix_their_hidden_colors(self) -> None:
+        base = Image.new("RGBA", (1, 1), (10, 20, 30, 0))
+        layer = Image.new("RGBA", (1, 1), (20, 40, 60, 0))
+        weights = np.array([[0.5]])
+        result = blend(base, layer, weights, np.zeros((1, 1), dtype=np.bool_))
+        self.assertEqual(result.getpixel((0, 0)), (15, 30, 45, 0))
+
 
 class ParseRegionTests(unittest.TestCase):
     def test_boxes_and_polygons_parse_into_regions(self) -> None:
         regions = parse_regions([[0, 0, 2, 2], [[1, 1], [3, 1], [2, 2.5]]], "protect")
         self.assertEqual(regions[0], (0, 0, 2, 2))
         self.assertEqual(regions[1], ((1.0, 1.0), (3.0, 1.0), (2.0, 2.5)))
+
+    def test_a_far_coordinate_is_refused(self) -> None:
+        with self.assertRaises(Problem):
+            parse_regions([[[0, 0], [1e12, 0], [0, 1]]], "protect")
+
+    def test_a_polygon_far_beyond_the_image_still_covers_it(self) -> None:
+        polygon = (
+            (-10_000_000.0, -10_000_000.0),
+            (10_000_000.0, -10_000_000.0),
+            (0.0, 10_000_000.0),
+        )
+        self.assertEqual(int(region_flags((8, 8), polygon).sum()), 64)
 
     def test_other_shapes_are_refused_with_the_option_name(self) -> None:
         for value in ([[1, 2, 3]], [[[1, 1], [2, 2]]], "box", [[True, 0, 1, 1]]):

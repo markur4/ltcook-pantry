@@ -21,6 +21,8 @@ MAX_PIXELS = 64_000_000
 MAX_ANSWER_SIDE = 1568
 MAX_POLYGON_POINTS = 1000
 MAX_REGIONS = 64
+# > Pillow's polygon drawing overflows far beyond this, and no image reaches it.
+MAX_COORDINATE = 10_000_000
 
 
 class Outcome(NamedTuple):
@@ -119,6 +121,10 @@ def parse_point(value: object, name: str) -> Point:
     if not isinstance(value, list) or len(value) != 2 or not all(map(is_number, value)):
         raise Problem(f"The option {name} must be a point [x, y] of two numbers.")
     x, y = value
+    if max(abs(x), abs(y)) > MAX_COORDINATE:
+        raise Problem(
+            f"The option {name} must lie within ±{MAX_COORDINATE:,} on both axes."
+        )
     return (float(x), float(y))
 
 
