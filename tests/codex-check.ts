@@ -154,6 +154,11 @@ test('the plugin works in Codex', async (t) => {
     assert(skills.length > 0, 'The plugin has no skills, so the comparison proves nothing.');
     for (const skill of skills)
       assert(offered.includes(`pantry:${skill}`), `${skill} is not among ${offered.join(', ')}`);
+    // > Codex can list a skill and still hide it from the model, as Claude Code does with
+    // > `html-report`. The prompt shows what the model sees.
+    const prompt = run('debug', 'prompt-input', 'soup');
+    for (const skill of skills)
+      assert(prompt.includes(`- pantry:${skill}: `), `The model does not see ${skill}.`);
   });
 
   await t.test('it offers every tool of the packaged servers', async () => {

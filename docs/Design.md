@@ -96,6 +96,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Build the license notices with the server](#build-the-license-notices-with-the-server)
      - [Work in the folder that Codex names](#work-in-the-folder-that-codex-names)
      - [Check the plugin in a real Codex, without a model](#check-the-plugin-in-a-real-codex-without-a-model)
+     - [Show an HTML report in the conversation in Codex](#show-an-html-report-in-the-conversation-in-codex)
      - [Measure components with `claude plugin eval`](#measure-components-with-claude-plugin-eval)
      - [Count tool choices in session logs](#count-tool-choices-in-session-logs)
      - [Shorten long shell output with a hook](#shorten-long-shell-output-with-a-hook)
@@ -129,7 +130,8 @@ everything reusable follows a standard that other harnesses read too.
    component that duplicates a built-in feature stays out. Once a component is in the
    pantry, only the owner decides about its removal.
 3. Skills and tools contain no harness-specific behavior. Differences between
-   harnesses live in thin packaging files.
+   harnesses live in thin packaging files. The skill `html-report` is
+   [the one exception](#show-an-html-report-in-the-conversation-in-codex).
 4. LTCook may depend on the pantry. The pantry never depends on LTCook.
 5. Tool names carry no `ltcook_` prefix.
 
@@ -2068,6 +2070,42 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** With the reading of Windows drives taken out again, only the project on the
   Windows drive failed. Without the capability that asks Codex for its folder, every project
   failed. The runs used Codex 0.171.0 on Linux and 0.178.0-alpha.5 on Windows.
+
+#### Show an HTML report in the conversation in Codex
+
+- **Context:** The ChatGPT app on an iPhone opens an HTML file as source code
+  ([Codex issue 23631](https://github.com/openai/codex/issues/23631)). It can show interactive content through OpenAI's
+  plugin Visualize, but the instructions of Visualize say that a request for a standalone file is no request for
+  a visualization. So Codex only linked its reports ([issue 173](https://github.com/markur4/ltcook-pantry/issues/173)).
+- **Decision:** The skill `html-report` tells Codex to deliver both: the file, and a preview that it writes for Visualize from the
+  same data. Without Visualize, or when a part needs the desktop, the message holds a summary. The skill never publishes the
+  report.
+- **Exception to requirement 3:** The skill is for one harness, because only the ChatGPT app has the problem.
+  Its metadata keeps it away from the others. `disable-model-invocation: true` in `SKILL.md` hides it from the models of
+  [Claude Code](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill) and
+  [Pi](https://pi.dev/docs/latest/skills). Codex ignores that field and reads `agents/openai.yaml`, which allows the
+  model to choose the skill. Codex 0.171 and 0.178 offer it without that file too. The file is there in case a later
+  version honors the field.
+- **The name carries the trigger:** Codex gives its list of skills 2 % of the context. When the list is longer, it drops the
+  descriptions. On the computer of the test, the model saw 35 skills and no description. So the skill is called what
+  people ask for, and the description only helps where it fits.
+- **A preview of its own, not the report:** Visualize takes a fragment without `<html>`, blocks most addresses and styles the controls
+  itself. In one trial the agent copied the report's styles, and the filter became wider than the screen. The skill now
+  forbids that. It also asks for few lines per row: a first draft gave each column a line, and ten orders were 2,700 pixels high
+  in place of about 900.
+- **Evidence:** Codex showed a working preview in 6 of 6 runs with the skill and in 0 of 3 without it
+  ([results](../evals/RESULTS.md#html-report-in-codex-2026-12-25)).
+- **Limits:** One model and one small table. The previews were measured in a desktop browser at the width of a phone. No full report
+  was tried on an iPhone, only a counter through Visualize.
+- **Trade-offs:** The agent writes the content twice and reads two skills, about half as many input tokens again. The preview depends on a
+  preview feature of OpenAI. When an app does not support it, the message shows a raw line with a path, so the
+  skill asks for the main result in words too.
+- **Alternatives:**
+  1. A tool that turns a report into a fragment. It would have to rewrite any page, its scripts and its layout for a phone.
+  2. A hosted page. It renders everywhere, but the report would leave the computer.
+  3. A picture or a PDF. The filters would be lost.
+  4. A sentence in the servers' instructions. It would enter every session and has no room for the four cases.
+- **Reconsider** when the ChatGPT app renders HTML files itself.
 
 #### Measure components with `claude plugin eval`
 

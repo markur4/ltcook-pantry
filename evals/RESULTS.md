@@ -2,6 +2,36 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `html-report` in Codex, 2026-12-25
+
+**With the skill, Codex showed an interactive preview of an HTML report in 6 of 6 runs. Without it, Codex only linked the file
+in 3 of 3 runs. The other cases of the skill worked in 6 of 7 runs, and the failed one led to a new wording. No run was looked at
+on an iPhone.**
+
+| Request | Skill | Runs | Result |
+| --- | --- | --- | --- |
+| A report with a table and a filter, or a page to sort | Without | 3 | Only a link in 3 of 3 |
+| The same | With | 6 | A preview, the main result and a link in 6 of 6 |
+| The same, with Visualize switched off | With | 2 | A summary, a table and a link in 2 of 2, and no raw reference |
+| "I only need the file", "no preview" | With | 2 | Only the link in 2 of 2 |
+| Buttons that save through a local server | First wording | 1 | Only a link |
+| The same | Later wording | 2 | A preview without the buttons, a summary and what needs the desktop in 2 of 2 |
+
+- **The task:** A CSV file with ten invented orders, in a folder of its own for each run. The skill lay in the project as
+  `.agents/skills/html-report`, because the installed pantry did not have it yet.
+- **The harness:** `codex exec` of the Codex app on Windows, 0.178.0-alpha.5, with GPT-6.1 Terra at medium effort. These
+  are not cases of `claude plugin eval`, which starts Claude Code only.
+- **The previews:** A browser showed all eight of them through the renderer of Visualize. Every filter and every order of sorting changed
+  the rows correctly. Seven fitted a width of 320 pixels, and one was 8 pixels too wide, because it had copied the report's
+  styles. After a sentence against that, the last three runs all fitted.
+- **What changed between the runs:** The wording for local servers after the first run of that case, and the sentence about
+  styles before the last three runs of the normal request. The other cases did not run again after that sentence.
+- **Two runs do not count:** In one, a second copy of Visualize was still switched on. In the other, Codex's own rules
+  kept the agent from writing a server.
+- **Cost:** 130,000 input tokens on average in the last three runs, against 87,000 without the skill. Most of them came from the cache.
+- **Limits:** One model, ten rows and few runs. The command line does not render Visualize, so these runs show what the agent writes,
+  not what the app displays.
+
 ## `image_transfer_detail` again, with the pantry only, 2026-12-25
 
 **Version 0.51.2 brought the grain over correctly in 3 of 3 runs, by pixel. Version 0.51.0 had 2 of 3. No run set

@@ -26,6 +26,7 @@
   - [Find public code](#find-public-code)
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
   - [Add a language server for common names](#add-a-language-server-for-common-names)
+  - [Read an HTML report on your phone](#read-an-html-report-on-your-phone)
 - [Work with the methods](#work-with-the-methods)
   - [Design, plan or pursue a goal](#design-plan-or-pursue-a-goal)
   - [Use the work terms in your own instructions](#use-the-work-terms-in-your-own-instructions)
@@ -819,6 +820,27 @@ the program that each language needs.
 > With TypeScript 5.9.3 in its place, the language server found 1 of 16 references in a
 > project that uses TypeScript 7. TypeScript 7's own language server found all 16
 > ([comparison](Design.md#leave-the-file-outline-and-locate-to-claude-codes-own-search)).
+
+## Read an HTML report on your phone
+
+This guide is for Codex tasks that you follow in the ChatGPT app. It needs the pantry
+[in Codex](#install-it-in-codex) and OpenAI's plugin Visualize on the computer that runs the task.
+
+1. Ask Codex for the report as usual, for example: "Create an HTML report of the orders in `orders.csv`, with a summary, a
+   table and a filter by status."
+2. Read the preview in the answer. Its filters and sorting work in the conversation.
+3. Open the linked file on your desktop when you want the complete report.
+
+To get no preview, say that you want only the file. When Codex does not think of the preview itself, name the skill:
+`$pantry:html-report`.
+
+Without Visualize, the answer holds a summary and the most important rows. The [skill](Explanations.md#html-reports-in-codex)
+publishes nothing. On an iPhone you can also open the file, tap Share and pass it to a browser.
+
+> [!NOTE]
+> Some versions of the ChatGPT app show a line with `visualize` and a file path in place of the preview
+> ([Codex issue 37913](https://github.com/openai/codex/issues/37913)). Update the app then. The sentences above the preview and the
+> link still tell you the main result.
 
 <br>
 
