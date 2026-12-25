@@ -4,7 +4,7 @@
  * and the lines of the answer that report the change.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as z from 'zod';
 import type { Place } from '../place/run.js';
@@ -65,7 +65,8 @@ export const maskField = path_
   .optional()
   .describe(
     'Path of a gray image of the same size as the image that is edited: 0 keeps a pixel, ' +
-      '255 takes the edit fully, and values between mix them.',
+      '255 takes the edit fully, and values between mix them. A mask with alpha is ' +
+      'multiplied by it, so a shape on a transparent ground cuts itself out.',
   );
 
 /** What the worker counted for every edit, with the keys that it sends. */
@@ -94,15 +95,16 @@ export interface EditTarget {
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /** Windows treats names without regard to case, so two spellings of one file compare equal. */
-const sameFile = (one: string, other: string) =>
+const sameName = (one: string, other: string) =>
   process.platform === 'win32'
     ? path.resolve(one).toLowerCase() === path.resolve(other).toLowerCase()
     : path.resolve(one) === path.resolve(other);
 
-/** The real path of a file, or nothing when it does not exist. */
-async function realFile(file: string): Promise<string | undefined> {
+/** The device and inode of a file, which name it however it is spelled, or nothing. */
+async function identity(file: string): Promise<string | undefined> {
   try {
-    return await realpath(file);
+    const { dev, ino } = await stat(file, { bigint: true });
+    return `${dev}:${ino}`;
   } catch {
     return undefined;
   }
@@ -111,6 +113,7 @@ async function realFile(file: string): Promise<string | undefined> {
 /**
  * Checks the output before any image is read, so that a call that cannot write costs nothing.
  * @param inputs The files that the call reads, as the agent named them.
+ * @param record Whether the call writes `<output>.json` too, which then must not exist either.
  * @throws A `Refusal` for a name without `.png`, for an input, and for an existing file without
  * `overwrite`.
  */
@@ -119,31 +122,42 @@ export async function checkOutput(
   inputs: string[],
   home: Place,
   overwrite: boolean,
+  record = false,
 ): Promise<EditTarget> {
   if (!/\.png$/i.test(output))
     throw new Refusal(`${output} must end in .png. The editing tools write lossless PNG files.`);
   const file = resolved(output, home);
-  const existing = await realFile(file);
+  // > The same device and inode is the same file, also through a link, a hard link or a name
+  // > in other letters on a folder that ignores case, such as a Windows drive in WSL.
+  const existing = await identity(file);
   for (const input of inputs) {
     const source = resolved(input, home);
-    // < A link to an input counts as the input, so that no edit writes through it.
-    const real = await realFile(source);
-    if (sameFile(source, file) || (existing && real && sameFile(real, existing)))
+    if (sameName(source, file) || (existing && existing === (await identity(source))))
       throw new Refusal(`${output} is an input. Write the result to a new file.`);
   }
   if (existing && !overwrite)
     throw new Refusal(`${output} exists. Choose another name, or pass overwrite: true.`);
+  if (record && !overwrite && (await identity(`${file}.json`)))
+    throw new Refusal(`${output}.json exists. Choose another name, or pass overwrite: true.`);
   return { name: output, file };
 }
 
 /**
- * Writes bytes to a file. Without `overwrite` the write fails where a file appeared meanwhile.
- * With it, a temporary file is renamed over the old one, so no half-written file remains.
+ * Writes bytes to a file, so that no half-written file remains. Without `overwrite` the write
+ * fails where a file appeared meanwhile, and a file that this call began is removed when the
+ * write fails. With it, a temporary file is renamed over the old one.
  */
 async function writeNew(target: EditTarget, bytes: Uint8Array, overwrite: boolean) {
   await mkdir(path.dirname(target.file), { recursive: true });
   if (!overwrite) {
-    await writeFile(target.file, bytes, { flag: 'wx' });
+    try {
+      await writeFile(target.file, bytes, { flag: 'wx' });
+    } catch (error) {
+      // < Only a failure after `wx` created the file leaves one of this call's own.
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
+        await rm(target.file, { force: true });
+      throw error;
+    }
     return;
   }
   const temporary = `${target.file}.${randomBytes(4).toString('hex')}.tmp`;
@@ -220,6 +234,7 @@ export async function answerEdit(edit: EditAnswer): Promise<ImageAnswer | string
     };
     const target = { name, file: `${edit.target.file}.json` };
     try {
+      // < `checkOutput` refused an existing record unless the call may overwrite.
       await writeNew(target, Buffer.from(`${JSON.stringify(record, null, 2)}\n`), true);
       text.push(`Record: ${name}`);
     } catch (error) {

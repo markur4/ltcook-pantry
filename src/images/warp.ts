@@ -185,7 +185,7 @@ export function createImageWarpTool({
       const session = locate(workspace);
       const home = args.checkout === undefined ? session : placeOf(args.checkout, session);
       // > The output is checked first, so that a call that cannot write reads nothing.
-      const target = await checkOutput(args.output, [file], home, args.overwrite);
+      const target = await checkOutput(args.output, [file], home, args.overwrite, args.record);
       const source = remember(await checkImages('image_warp', [file], home, limits, signal));
       const options = {
         moves,

@@ -78,7 +78,8 @@ def allowed_weights(
     their overlap. Without any, the whole image is allowed.
 
     :param mask: A gray image of the same size: 0 keeps the base, 255 takes the edit,
-        and values between take a part of it.
+        and values between take a part of it. A mask with alpha is multiplied by it,
+        so a shape on a transparent ground cuts itself out.
     :raises ImageRefusal: The mask has another size, or the box lies outside.
     """
     width, height = size
@@ -93,8 +94,13 @@ def allowed_weights(
                 f"The mask is {mask.width} × {mask.height}"
                 f" but the image is {width} × {height}"
             )
-        gray = mask if mask.mode == "L" else mask.convert("L")
-        weights *= np.asarray(gray, dtype=np.float64) / 255
+        if mask.mode in ("RGBA", "LA"):
+            # > A shape on a transparent ground: alpha cuts it out, whatever color it hides.
+            gray_alpha = np.asarray(mask.convert("LA"), dtype=np.float64) / 255
+            weights *= gray_alpha[..., 0] * gray_alpha[..., 1]
+        else:
+            gray = mask if mask.mode == "L" else mask.convert("L")
+            weights *= np.asarray(gray, dtype=np.float64) / 255
     return weights
 
 
@@ -113,11 +119,38 @@ def feathered(weights: Weights, protected: Flags, radius: float) -> Weights:
     # > Without a pixel outside, the distance transform would measure from beyond a corner.
     if radius <= 0 or inside.all():
         return np.where(inside, weights, 0).astype(np.float64)
+    result = np.zeros(weights.shape, dtype=np.float64)
+    window = _bounds(inside, margin=1)
+    if window is None:
+        return result
+    # > A ring of one pixel around the region lies outside it, and for every pixel beyond
+    # > the ring a pixel of the ring is at least as near. So the distances in this window
+    # > are those of the whole image, at the cost of the region's size.
+    part = inside[window]
     # > The distance from each pixel inside to the nearest pixel outside, 1 at the edge.
-    distance = ndimage.distance_transform_edt(inside)
+    distance = ndimage.distance_transform_edt(part)
     ramp = np.clip((np.asarray(distance, dtype=np.float64) - 0.5) / radius, 0, 1)
     smooth = ramp * ramp * (3 - 2 * ramp)
-    return np.where(inside, weights * smooth, 0).astype(np.float64)
+    result[window] = np.where(part, weights[window] * smooth, 0)
+    return result
+
+
+def _bounds(flags: Flags, margin: int = 0) -> tuple[slice, slice] | None:
+    """Return the rows and columns that hold every set flag, or ``None`` without any.
+
+    :param margin: Pixels to add on each side, as far as the image reaches.
+    """
+    rows = np.flatnonzero(flags.any(axis=1))
+    if rows.size == 0:
+        return None
+    columns = np.flatnonzero(flags.any(axis=0))
+    height, width = flags.shape
+    return (
+        slice(max(int(rows[0]) - margin, 0), min(int(rows[-1]) + 1 + margin, height)),
+        slice(
+            max(int(columns[0]) - margin, 0), min(int(columns[-1]) + 1 + margin, width)
+        ),
+    )
 
 
 def blend(
@@ -143,31 +176,42 @@ def blend(
     """
     if base.size != layer.size or weights.shape != (base.height, base.width):
         raise ValueError("The base, the layer and the weights must have one size")
-    base_array = np.asarray(base, dtype=np.float64)
+    original = np.asarray(base, dtype=np.uint8)
+    result = original.copy()
+    window = _bounds((weights > 0) & ~protected)
+    if window is None:
+        return Image.fromarray(result, base.mode)
+    # > Each pixel is mixed on its own, so only the region's box is computed, in float64.
+    rows, columns = window
+    box = (columns.start, rows.start, columns.stop, rows.stop)
+    part_weights = weights[window]
+    base_array = original[window].astype(np.float64)
     has_alpha = base.mode == "RGBA"
     exact: NDArray[np.uint8] | None = None
     if over:
-        source = layer.convert("RGBA") if layer.mode != "RGBA" else layer
+        source = layer.crop(box)
+        source = source.convert("RGBA") if source.mode != "RGBA" else source
         rgba = np.asarray(source, dtype=np.float64)
-        strength = weights * rgba[..., 3] / 255
+        strength = part_weights * rgba[..., 3] / 255
         color = _colors_in_mode(source, base.mode)
         mixed = _over(base_array, color, strength, has_alpha)
     else:
-        strength = weights
-        target = layer if layer.mode == base.mode else layer.convert(base.mode)
+        strength = part_weights
+        target = layer.crop(box)
+        target = target if target.mode == base.mode else target.convert(base.mode)
         exact = np.asarray(target, dtype=np.uint8)
         mixed = _replace(
             base_array, np.asarray(target, dtype=np.float64), strength, has_alpha
         )
-    result = np.clip(np.rint(mixed), 0, 255).astype(np.uint8)
+    part = np.clip(np.rint(mixed), 0, 255).astype(np.uint8)
     if exact is not None:
         # > Exact layer bytes at full weight, also the hidden color of a transparent pixel.
         full = strength >= 1
-        result[full] = exact[full]
-    original = np.asarray(base, dtype=np.uint8)
+        part[full] = exact[full]
     # > Exact bytes where nothing changes, so float arithmetic cannot touch them.
-    keep = (strength <= 0) | protected
-    result[keep] = original[keep]
+    keep = (strength <= 0) | protected[window]
+    part[keep] = original[window][keep]
+    result[window] = part
     return Image.fromarray(result, base.mode)
 
 
@@ -229,8 +273,8 @@ def change_report(
     """Count what an edit changed, and check that it stayed in its region.
 
     The counts compare every byte of each pixel, alpha included. A pixel outside the
-    region, where the weight is 0, should never change, so ``outside_changed_pixels``
-    is a check of the edit and not a choice.
+    region, where the weight is 0, and a protected pixel should never change, so
+    ``outside_changed_pixels`` counts both, as a check of the edit and not a choice.
 
     :return: ``changed_pixels``, ``changed_bounds`` as a box or ``None``,
         ``outside_changed_pixels``, ``allowed_pixels`` with a weight above 0, and
@@ -252,7 +296,7 @@ def change_report(
     return {
         "changed_pixels": int(differs.sum()),
         "changed_bounds": bounds,
-        "outside_changed_pixels": int((differs & ~allowed).sum()),
+        "outside_changed_pixels": int((differs & (~allowed | protected)).sum()),
         "allowed_pixels": int(allowed.sum()),
         "protected_pixels": int(protected.sum()),
     }

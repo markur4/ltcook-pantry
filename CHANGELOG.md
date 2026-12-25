@@ -22,7 +22,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### ✨ Added
 
 - Three image tools change pixels and write the result to a new PNG, and each answers with how many pixels changed, within which bounds, and how many changed outside the region. [`image_composite`](docs/References.md#image_composite-in-detail) places a patch into a box of an image, [`image_warp`](docs/References.md#image_warp-in-detail) moves points of an image and bends the pixels around them, and [`image_transfer_detail`](docs/References.md#image_transfer_detail-in-detail) moves fine texture from one image into a region of another. They share the rules of [editing](docs/References.md#shared-rules-of-the-editing-tools): an existing file needs `overwrite`, an input is never written, and `record` writes the arguments and checksums beside the output.
-  With Haiku 5.5 they were as exact as plain Claude Code at about half the cost ([results](evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)).
+  With Haiku 5.5 they were as exact as plain Claude Code at 32 to 55 % less cost ([results](evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)).
 - Four eval cases, `image-composite`, `image-composite-turned`, `image-warp` and `image-transfer-detail`, give each
   editing tool a job that plain Claude Code can also do.
 

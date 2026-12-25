@@ -236,7 +236,7 @@ export function createImageTransferDetailTool({
       const session = locate(workspace);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [base, source, ...(mask !== undefined ? [mask] : [])];
-      const target = await checkOutput(output, names, home, overwrite);
+      const target = await checkOutput(output, names, home, overwrite, record);
       // > A file that has two roles is read once, and its bytes are sent for each.
       const files: string[] = [];
       const indexes = new Map<string, number>();

@@ -65,7 +65,7 @@ const input = z.strictObject({
     .default('over')
     .describe(
       '`over` lets the base show through transparent parts of the patch. `replace` takes the ' +
-        "patch's pixels, alpha included, as for a crop of the base that goes back; it needs " +
+        "patch's pixels, alpha included on an RGBA base, as for a crop of the base that goes back; it needs " +
         '`rotate` 0. Defaults to `over`.',
     ),
   ...editFields,
@@ -174,7 +174,7 @@ export function createImageCompositeTool({
       const home = checkout === undefined ? session : placeOf(checkout, session);
       // > The order of the worker's images: base, patch and the mask.
       const files = [base, patch, ...(mask === undefined ? [] : [mask])];
-      const target = await checkOutput(output, files, home, overwrite);
+      const target = await checkOutput(output, files, home, overwrite, record);
       // > A file that has two parts, as in a copy within one image, is read and counted once.
       const keys: string[] = [];
       const distinct: string[] = [];

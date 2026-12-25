@@ -1555,11 +1555,13 @@ The decisions are grouped by what they are about, and not by their date.
   result goes to a new `.png` in `output`, never to an input, also not through a link, and an
   existing file needs `overwrite`. A pixel outside the region and inside `protect` keeps the base's
   bytes, because the blend copies them after the arithmetic. The answer counts the changed pixels,
-  their bounds and the changes outside the region, which must be 0. `record: true` writes the
+  their bounds and the changes outside the region or in `protect`, which must be 0. `record: true` writes the
   arguments and the SHA-256 of each input and of the output beside it, and `show: true` adds one
   picture of at most 1,568 pixels. Boxes are pixel edges with right and bottom exclusive, points are
   pixel indices, and polygons cover their outline and inside. The tools are not read-only, so the
-  harness asks before they write.
+  harness asks before they write. An output may lie outside the workspace, as an input of the
+  reading tools may. The blend and the feathering compute only the bounding box of the region, so
+  a small region of a large image needs little memory.
 - **Rationale:** The input stays the master that a person can return to, and exact bytes outside the
   region let `image_diff` prove that nothing else changed. The shared pieces live in
   `src/images/edits.ts`, `_protocol.py` and `_regions.py`, so the three tools cannot drift apart.
@@ -1577,7 +1579,7 @@ The decisions are grouped by what they are about, and not by their date.
 - **Rationale:** The common case is an edited crop that goes back where it came from, and any filter
   would change pixels that the crop did not change. A silent stretch distorts lettering, and the
   refusal names the box that fits.
-- **Evidence:** Haiku 5.5 placed a sticker at half size and turned 15° as exactly as without the tool, at 48 % less
+- **Evidence:** Haiku 5.5 placed a sticker at half size and turned 15° as exactly as without the tool, at 32 to 48 % less
   cost. Putting a crop of the same size back cost the same, in 37 % less time. Agents called the tool for the sticker
   only after its server line named resizing and turning ([results](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25)).
 

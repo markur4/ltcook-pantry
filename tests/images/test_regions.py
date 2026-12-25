@@ -4,12 +4,14 @@ import unittest
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from pantry_images._pixels import ImageRefusal
 from pantry_images._protocol import Problem, parse_regions
 from pantry_images._regions import (
     allowed_weights,
     blend,
+    change_report,
     feathered,
     region_flags,
     union_flags,
@@ -59,6 +61,14 @@ class RegionTests(unittest.TestCase):
         self.assertEqual(float(weights[0, 1]), 0)
         self.assertEqual(float(weights[0, 5]), 0)
 
+    def test_a_mask_with_alpha_cuts_out_its_shape(self) -> None:
+        # > White everywhere, as a generated shape on a transparent ground often hides.
+        mask = Image.new("RGBA", (8, 8), (255, 255, 255, 0))
+        mask.paste((255, 255, 255, 255), (0, 0, 4, 8))
+        weights = allowed_weights((8, 8), mask=mask)
+        self.assertEqual(float(weights[0, 1]), 1)
+        self.assertEqual(float(weights[0, 5]), 0)
+
     def test_a_mask_of_another_size_is_refused(self) -> None:
         with self.assertRaises(ImageRefusal):
             allowed_weights((8, 8), mask=Image.new("L", (8, 7)))
@@ -90,6 +100,21 @@ class FeatherTests(unittest.TestCase):
         weights = allowed_weights((12, 9))
         none = np.zeros((9, 12), dtype=np.bool_)
         self.assertEqual(float(feathered(weights, none, 5).min()), 1)
+
+    def test_the_window_gives_the_distances_of_the_whole_image(self) -> None:
+        # > An irregular region away from every border, with a protected hole in it.
+        rng = np.random.default_rng(7)
+        weights = np.zeros((40, 50))
+        weights[8:30, 12:41] = rng.uniform(0.2, 1.0, (22, 29))
+        weights[14:20, 20:26] = 0
+        protected = np.zeros((40, 50), dtype=np.bool_)
+        protected[24:27, 30:33] = True
+        inside = (weights > 0) & ~protected
+        distance = np.asarray(ndimage.distance_transform_edt(inside), dtype=np.float64)
+        ramp = np.clip((distance - 0.5) / 4.0, 0, 1)
+        smooth = ramp * ramp * (3 - 2 * ramp)
+        expected = np.where(inside, weights * smooth, 0)
+        np.testing.assert_array_equal(feathered(weights, protected, 4.0), expected)
 
     def test_feathering_fades_out_before_a_protected_hole(self) -> None:
         weights = allowed_weights((20, 20))
@@ -161,6 +186,17 @@ class BlendTests(unittest.TestCase):
         weights = np.array([[0.5]])
         result = blend(base, layer, weights, np.zeros((1, 1), dtype=np.bool_))
         self.assertEqual(result.getpixel((0, 0)), (15, 30, 45, 0))
+
+
+class ChangeReportTests(unittest.TestCase):
+    def test_a_changed_protected_pixel_counts_as_outside(self) -> None:
+        base = Image.new("L", (4, 1), 0)
+        result = Image.new("L", (4, 1), 9)
+        weights = np.array([[1.0, 1.0, 0.0, 0.0]])
+        protected = np.array([[False, True, False, False]])
+        report = change_report(base, result, weights, protected)
+        self.assertEqual(report["changed_pixels"], 4)
+        self.assertEqual(report["outside_changed_pixels"], 3)
 
 
 class ParseRegionTests(unittest.TestCase):

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
+  linkSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -255,6 +256,23 @@ describe('before the worker', () => {
         await expect(
           call({ ...request, mask: 'mask.png', output, overwrite }, guarded),
         ).rejects.toThrow(`${output} is an input. Write the result to a new file.`);
+  });
+
+  test('a second name of an input is refused, as a folder that ignores case would give', async () => {
+    const { call, at } = setup(files());
+    // < A hard link has another name and the same inode, as `Base.png` has on such a folder.
+    linkSync(at('base.png'), at('alias.png'));
+    await expect(
+      call({ ...request, output: 'alias.png', overwrite: true }, guarded),
+    ).rejects.toThrow('alias.png is an input. Write the result to a new file.');
+    expect(Buffer.compare(readFileSync(at('base.png')), files()['base.png']!)).toBe(0);
+  });
+
+  test('an existing record is refused without overwrite, before any image is read', async () => {
+    const { call } = setup({ ...files(), 'out.png.json': Buffer.from('keep') });
+    await expect(call({ ...request, record: true }, guarded)).rejects.toThrow(
+      'out.png.json exists. Choose another name, or pass overwrite: true.',
+    );
   });
 
   test('an existing output is refused, and so is a name without .png', async () => {

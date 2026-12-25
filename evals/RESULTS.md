@@ -4,8 +4,9 @@
 
 ## `image_composite`, `image_warp` and `image_transfer_detail`, 2026-12-25
 
-**All three tools did their job as exactly as plain Claude Code, and where agents called them they cost about half as
-much: 55 % less for the warp, 51 % less for the detail transfer and 48 % less for a turned, resized sticker. Putting a
+**All three tools did their job as exactly as plain Claude Code, and where agents called them they cost 32 to 55 %
+less: 55 % less for the warp, 51 % less for the detail transfer, and 32 to 48 % less for a turned, resized sticker,
+against each of the two batches without the pantry. Putting a
 crop of the same size back cost the same with and without the tool, in 37 % less time. In the first run of the sticker
 case, 1 of 3 agents called `image_composite`. After its server line named resizing and turning, all 3 did. A script
 checked every output pixel by pixel, because the graders read only text.**

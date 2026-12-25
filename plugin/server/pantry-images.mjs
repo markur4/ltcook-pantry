@@ -32053,7 +32053,7 @@ init_run();
 
 // src/images/edits.ts
 import { createHash as createHash2, randomBytes } from "node:crypto";
-import { mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, stat as stat2, writeFile } from "node:fs/promises";
 import path3 from "node:path";
 
 // src/images/files.ts
@@ -32118,35 +32118,43 @@ var editFields = {
   record: boolean2().default(false).describe("Also writes `<output>.json` with the arguments and the SHA-256 of each file, so the " + "same call repeats the edit exactly.")
 };
 var polygonField = polygonSchema.optional().describe("Limits the edit to a polygon `[[x, y], ...]` in pixel indices. It covers the pixels on " + "its outline and inside it.");
-var maskField = path_2.optional().describe("Path of a gray image of the same size as the image that is edited: 0 keeps a pixel, " + "255 takes the edit fully, and values between mix them.");
+var maskField = path_2.optional().describe("Path of a gray image of the same size as the image that is edited: 0 keeps a pixel, " + "255 takes the edit fully, and values between mix them. A mask with alpha is " + "multiplied by it, so a shape on a transparent ground cuts itself out.");
 var sha256 = (bytes) => createHash2("sha256").update(bytes).digest("hex");
-var sameFile = (one, other) => process.platform === "win32" ? path3.resolve(one).toLowerCase() === path3.resolve(other).toLowerCase() : path3.resolve(one) === path3.resolve(other);
-async function realFile(file) {
+var sameName = (one, other) => process.platform === "win32" ? path3.resolve(one).toLowerCase() === path3.resolve(other).toLowerCase() : path3.resolve(one) === path3.resolve(other);
+async function identity(file) {
   try {
-    return await realpath(file);
+    const { dev, ino } = await stat2(file, { bigint: true });
+    return `${dev}:${ino}`;
   } catch {
     return;
   }
 }
-async function checkOutput(output, inputs, home, overwrite) {
+async function checkOutput(output, inputs, home, overwrite, record = false) {
   if (!/\.png$/i.test(output))
     throw new Refusal(`${output} must end in .png. The editing tools write lossless PNG files.`);
   const file = resolved(output, home);
-  const existing = await realFile(file);
+  const existing = await identity(file);
   for (const input of inputs) {
     const source = resolved(input, home);
-    const real = await realFile(source);
-    if (sameFile(source, file) || existing && real && sameFile(real, existing))
+    if (sameName(source, file) || existing && existing === await identity(source))
       throw new Refusal(`${output} is an input. Write the result to a new file.`);
   }
   if (existing && !overwrite)
     throw new Refusal(`${output} exists. Choose another name, or pass overwrite: true.`);
+  if (record && !overwrite && await identity(`${file}.json`))
+    throw new Refusal(`${output}.json exists. Choose another name, or pass overwrite: true.`);
   return { name: output, file };
 }
 async function writeNew(target, bytes, overwrite) {
   await mkdir(path3.dirname(target.file), { recursive: true });
   if (!overwrite) {
-    await writeFile(target.file, bytes, { flag: "wx" });
+    try {
+      await writeFile(target.file, bytes, { flag: "wx" });
+    } catch (error) {
+      if (error.code !== "EEXIST")
+        await rm(target.file, { force: true });
+      throw error;
+    }
     return;
   }
   const temporary = `${target.file}.${randomBytes(4).toString("hex")}.tmp`;
@@ -32232,7 +32240,7 @@ var input2 = strictObject({
   mask: maskField,
   opacity: number2().min(0).max(1).default(1).describe("How much of the patch to take, from 0 to 1. Defaults to 1."),
   stretch: boolean2().default(false).describe("Allows a `box` whose shape differs from the shape of the patch."),
-  blend: _enum(["over", "replace"]).default("over").describe("`over` lets the base show through transparent parts of the patch. `replace` takes the " + "patch's pixels, alpha included, as for a crop of the base that goes back; it needs " + "`rotate` 0. Defaults to `over`."),
+  blend: _enum(["over", "replace"]).default("over").describe("`over` lets the base show through transparent parts of the patch. `replace` takes the " + "patch's pixels, alpha included on an RGBA base, as for a crop of the base that goes back; it needs " + "`rotate` 0. Defaults to `over`."),
   ...editFields,
   show: boolean2().default(false).describe("Also answers with a picture: the result around the box, beside the weights."),
   checkout: checkoutField
@@ -32279,7 +32287,7 @@ function createImageCompositeTool({
       const session = locate(workspace);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const files = [base, patch, ...mask === undefined ? [] : [mask]];
-      const target = await checkOutput(output, files, home, overwrite);
+      const target = await checkOutput(output, files, home, overwrite, record);
       const keys = [];
       const distinct = [];
       const imageOf = files.map((file) => {
@@ -32388,7 +32396,7 @@ function createImageTransferDetailTool({
       const session = locate(workspace);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [base, source, ...mask !== undefined ? [mask] : []];
-      const target = await checkOutput(output, names, home, overwrite);
+      const target = await checkOutput(output, names, home, overwrite, record);
       const files = [];
       const indexes = new Map;
       const imageOf = names.map((name) => {
@@ -32530,7 +32538,7 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 import { execFile } from "node:child_process";
 import { createHash as createHash3 } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir as mkdir2, readdir, rm as rm2, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readdir, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path4 from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32582,7 +32590,7 @@ async function removeOld(root) {
     const finished = await Promise.all((await readdir(root)).map(async (name) => {
       const folder = path4.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat2(path4.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat3(path4.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
@@ -32648,7 +32656,7 @@ init_run();
 
 // src/images/page.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
 import path5 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
@@ -32692,7 +32700,7 @@ async function removeOld2(folder) {
     await Promise.all(pages.map(async (name) => {
       const file = path5.join(folder, name);
       try {
-        if ((await stat3(file)).mtimeMs < limit)
+        if ((await stat4(file)).mtimeMs < limit)
           await rm3(file, { force: true });
       } catch {}
     }));
@@ -32863,7 +32871,7 @@ function createImageWarpTool({
       const { file, moves, anchors, box, protect, method, interpolation, show } = args;
       const session = locate(workspace);
       const home = args.checkout === undefined ? session : placeOf(args.checkout, session);
-      const target = await checkOutput(args.output, [file], home, args.overwrite);
+      const target = await checkOutput(args.output, [file], home, args.overwrite, args.record);
       const source = remember(await checkImages("image_warp", [file], home, limits, signal));
       const options = {
         moves,
