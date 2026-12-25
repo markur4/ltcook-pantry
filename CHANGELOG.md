@@ -17,6 +17,18 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.51.2] - 2026-12-25
+
+### 🛠️ Changed
+
+- `image_transfer_detail` notes when the new texture ends at a hard edge inside the image, which can show as a border,
+  and names `feather`, which fades it out. The default stays a hard edge.
+
+### 🐛 Fixed
+
+- The captions of `image_montage` stand on one line. Before, a label without tall letters, such as `source`, sat 3
+  pixels higher than `base` beside it. A sheet with captions can be a few pixels taller than before.
+
 ## [0.51.1] - 2026-12-25
 
 ### 🐛 Fixed

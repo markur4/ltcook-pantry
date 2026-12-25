@@ -194,6 +194,23 @@ class MontageTests(unittest.TestCase):
         self.assertEqual(grid.panels[1].output_box[0], single.image.width)
         self.assertEqual(grid.panels[2].output_box[1], single.image.height)
 
+    def test_captions_share_one_baseline(self):
+        image = Image.new("RGB", (60, 4), "red")
+        # > None of these letters reaches below the baseline, and only some are tall.
+        labels = ("source", "base", "Caf\u00e9", "\u00c9")
+        result = montage([Panel(image, label) for label in labels])
+        bottoms: list[int] = []
+        for panel in result.panels:
+            left, _, right, bottom = panel.output_box
+            band = result.image.crop((left, bottom, right, result.image.height))
+            ink = band.convert("L").point([255] * 128 + [0] * 128).getbbox()
+            assert ink is not None
+            bottoms.append(ink[3])
+        self.assertEqual(len(set(bottoms)), 1, bottoms)
+        # < A cell is as tall for one label as for another.
+        heights = {montage([Panel(image, label)]).image.height for label in labels}
+        self.assertEqual(len(heights), 1, heights)
+
     def test_panel_is_immutable(self):
         panel = Panel(Image.new("RGB", (1, 1)))
         with self.assertRaises(FrozenInstanceError):
