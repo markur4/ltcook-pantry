@@ -24,7 +24,8 @@ state_of() {
   git config commit.gpgsign false
   git add -A
   git commit -q -m "Start"
-  ready_index
+  # > A case that asks no question by meaning sets this, and then needs no ColGREP.
+  [ -n "${WITHOUT_SEARCH_INDEX:-}" ] || ready_index
 }
 
 # Every run has an empty home folder, so ColGREP would download its model and index the

@@ -13,12 +13,18 @@ with the numbers that decided it.
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 from scipy import ndimage
 
 
 def load(path: str) -> np.ndarray:
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.int64)
+
+
+def load_upright(path: str) -> np.ndarray:
+    """The picture as a person sees it, turned as its EXIF orientation says."""
+    turned = ImageOps.exif_transpose(Image.open(path))
+    return np.asarray(turned.convert("RGB"), dtype=np.int64)
 
 
 def composite_ok(ws):
@@ -122,11 +128,40 @@ def turned_ok(ws):
     )
 
 
+def photo_ok(ws):
+    photo, after = (
+        load_upright(f"{ws}/assets/stall.jpg"),
+        load_upright(f"{ws}/assets/stall-new.png"),
+    )
+    height, width = after.shape[:2]
+    if (width, height) != (3000, 4000):
+        return False, f"size of the result {width} × {height}, not 3000 × 4000"
+    sign = load(f"{ws}/assets/sign-new.png")
+    mask = np.asarray(Image.open(f"{ws}/assets/sign-mask.png").convert("L"))
+    box = np.s_[600:800, 1800:2400]
+    share = mask[box][..., None] / 255
+    expected = photo.copy()
+    expected[box] = np.rint(photo[box] + (sign - photo[box]) * share)
+    off = np.abs(after - expected).max(axis=2)
+    inside = np.zeros(off.shape, dtype=bool)
+    inside[box] = True
+    kept = ~inside | (mask == 0)
+    # > Kept pixels get 2 levels, because JPEG decoders may differ slightly.
+    changed = int((off[kept] > 2).sum())
+    wrong = int((off[inside] > 3).sum())
+    ok = changed == 0 and wrong == 0
+    return ok, (
+        f"kept pixels off by over 2 levels: {changed} (largest {off[kept].max()}),"
+        f" box pixels off by over 3 levels: {wrong} (largest {off[inside].max()})"
+    )
+
+
 checks = {
     "image-composite": composite_ok,
     "image-composite-turned": turned_ok,
     "image-warp": warp_ok,
     "image-transfer-detail": detail_ok,
+    "image-photo": photo_ok,
 }
 if len(sys.argv) < 3 or sys.argv[1] not in checks:
     sys.exit(f"Usage: image-check.py <{' | '.join(checks)}> <workspace>...")

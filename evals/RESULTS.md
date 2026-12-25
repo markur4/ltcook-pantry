@@ -2,6 +2,28 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_composite` on a large phone photo, 2026-12-26
+
+**`image_composite` placed a sign in a photo of 12 megapixels that is stored turned, through a soft mask, and all 3
+results were right in every pixel. But all 3 agents first tried to get Pillow for a script and came to the tool only
+when that failed. So the runs show that the tool is exact, not that agents prefer it.**
+
+| Arm | Runs | Correct by pixel | Called the tool | Turns | Seconds | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Version 0.51.2 | 3 | 3 of 3 | 3 of 3 | 11.3 | 43.0 | 1.04 ct |
+
+- **The task** was the new case `image-photo`: a JPEG of 4000 × 3000 pixels whose EXIF orientation turns it to
+  3000 × 4000, a sign of 600 × 200 pixels, and a gray mask of the size of the upright photo. The photo is drawn by a
+  script and has invented contents.
+- **The check:** Outside the sign, no pixel differs from the decoded photo. Inside it, no pixel differs from the blend
+  that the mask asks for. All agents gave the box in the upright photo, and none changed an original file.
+- **Pillow first:** Each agent spent 4 to 6 of its calls on looking for Pillow or another image program and on
+  installing it, which the sandbox refused. On a computer with Pillow they might have written a script.
+- **A refusal on the way:** One agent gave the soft mask to `image_diff` as `allowedMask`, which takes only 0 and 255.
+  It was refused, and the agent used the box instead.
+- **Limits:** One model (Haiku 5.5), three runs, one photo, and no runs without the pantry.
+- **Cost:** 3 runs for $0.03, at list prices.
+
 ## `image_transfer_detail` again, with the pantry only, 2026-12-25
 
 **Version 0.51.2 brought the grain over correctly in 3 of 3 runs, by pixel. Version 0.51.0 had 2 of 3. No run set
