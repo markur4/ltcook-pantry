@@ -39,7 +39,8 @@ keeps deferred work at the end. Follow the
 
 - **Problem:** Agents choose the tool, but do not trust its list of a folder. With version 0.45.0, all 6 runs of Haiku 5.5 listed a
   folder with `file_inspect` first and then searched it again, although the list said that it is complete. They read 56 % less text than
-  without the pantry. Their searches return whole signatures, and a trial that listed the parameters did not stop them.
+  without the pantry. Two trials did not stop them: the names of the parameters in the list, and a sentence that names the
+  search which the list replaces. Sonnet 5.6 searches again too ([results](evals/RESULTS.md#a-sentence-that-names-the-search-which-a-list-replaces-2026-12-26)).
 - **Older results:**
   - _Recorded sessions of 2026-12-17, up to version 0.43.0:_ Agents chose the tool for 398 of 418 data and Markdown files and
     for all 8 looks at changes. 314 of the 418 are probably from tests of the pantry ([results](evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).

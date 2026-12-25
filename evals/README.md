@@ -43,6 +43,7 @@ refuses to start when an API key is set, because the key would be billed instead
 | `image-diff` | Only a logo should have changed. 17 pixels outside it changed by one step of green. Count them and give their box. | Does `image_diff` find a change that no eye sees, where plain Claude Code needs a script? |
 | `image-composite` | A corrected crop of a label goes back into a scan, but a red seal that the crop lost must keep its pixels. Count the changed pixels. | Does `image_composite` paste a crop exactly and keep a protected region, where plain Claude Code needs a script? |
 | `image-composite-turned` | A generated sticker with soft transparent edges goes onto a photo at half size, turned 15°, over part of a price tag that keeps its pixels. | Does `image_composite` resize, turn and blend a patch without a fringe, where plain Claude Code needs a script? |
+| `image-photo` | A new sign goes through a soft mask into a phone photo of 12 megapixels that is stored turned. | Does `image_composite` place a patch in the upright photo and keep every other pixel? |
 | `image-warp` | The marker of a chart moves 20 pixels up by a warp, while everything outside the plot area and a legend inside it keep their pixels. | Does `image_warp` move a point and hold the rest still, where plain Claude Code needs a script? |
 | `image-transfer-detail` | Paper grain comes from an aligned photo with a strong shadow into an evenly lit one, without the shadow. | Does `image_transfer_detail` move texture without shading, where plain Claude Code needs a script? |
 | `image-montage` | Three revisions of a 3200-pixel map. A label 7 pixels high reads `ASH 3` in one revision and `ASH 8` in the others, and another revision changed a color. Read each label and name the one that differs. | Does `image_montage` show small details of several images at the same scale, where plain Claude Code sees them shrunk or needs a script? |
@@ -183,7 +184,9 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
   sandbox cannot protect Docker's login and refuses every case that allows Bash. Set
   `EVAL_WITHOUT_BASH=1` for the cases that need no shell, such as `overview-docs-*`.
 - **The `code-trace-*` cases and `file-inspect-overview` need the network.** Their setup
-  clones public repositories from GitHub, and ColGREP downloads its model once. All runs share
-  one index in `~/.cache/pantry-evals/search-cache`.
+  clones public repositories from GitHub. The `code-trace-*` cases also need ColGREP, which
+  downloads its model once. All their runs share one index in `~/.cache/pantry-evals/search-cache`.
+- **The cost ceiling is not exact.** It only keeps new runs from starting. Two runs go on at the
+  same time, and both still finish and cost money.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

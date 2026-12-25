@@ -24972,7 +24972,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.51.2",
+  version: "0.51.3",
   private: true,
   type: "module",
   license: "MIT",
@@ -25016,6 +25016,10 @@ var package_default = {
     skills: [
       "./plugin/skills"
     ]
+  },
+  overrides: {
+    htmlparser2: "12.0.0",
+    linkedom: "0.18.15"
   },
   patchedDependencies: {
     "pi-web-access@0.47.0": "patches/pi-web-access@0.47.0.patch",

@@ -2,6 +2,62 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## A sentence that names the search which a list replaces, 2026-12-26
+
+**The list of a folder said that a search for `export`, functions, classes and methods finds nothing more. All 10 agents
+read it, and all 10 searched again, as all 10 did without it. The sentence was not merged. It is not a habit of Haiku
+alone: 3 of 3 runs of Sonnet searched again too.**
+
+[Issue 86](https://github.com/markur4/ltcook-pantry/issues/86) asked for another sentence on completeness and for a test
+with a stronger model. The sentence was: "A search for `export`, or for top-level functions, classes and their methods,
+finds nothing that is missing here." The rule was written before the runs.
+
+| Arm | Runs | Searched again | Names found | Turns | Seconds | Characters read | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Haiku 5.5, version 0.51.2 | 10 | 10 of 10 | 10 of 10 | 7.7 | 28.9 | 21,768 | 1.06 ct |
+| Haiku 5.5, with the sentence | 10 | 10 of 10 | 10 of 10 | 6.4 | 27.5 | 20,824 | 1.02 ct |
+| Sonnet 5.6, version 0.51.2 | 3 | 3 of 3 | 10 of 10 | 5.3 | 26.3 | 6,585 | 27.2 ct |
+
+- **The task** was the case `file-inspect-overview`, as in the
+  [test of the parameters](#parameters-in-the-list-of-a-folder-2026-12-20).
+- **What counts as searching again:** Grep, `rg` or `ls` in the shell, and `file_inspect` with a pattern for the same names.
+  In 2 of 10 runs of either Haiku arm, the agent used only `file_inspect` for it. Counting the shell alone gives 8 of 10
+  in both arms.
+- **Sonnet searched for something else:** Its patterns looked mostly for what a list could miss, such as getters, methods
+  written as properties and `export default`. Two of the 3 runs also searched for every `export`. Sonnet did not run with
+  the sentence.
+- **The rule** was that fewer than half of the runs search the folder again, they find at least 9.5 of 10 names, and they
+  read at most 10 % more text. The first part is not met.
+- **Was the sentence true?** On 4,845 declarations of three repositories, the list lacked only tests, which it counts, and
+  code inside texts. A first wording was wrong for folders with tests and was corrected before the runs.
+- **What is left as an explanation:** Neither more content (parameters) nor a plainer promise changed the habit. The agents
+  seem to check whatever a tool tells them about completeness. This is a guess.
+- **Limits:** One folder. Five Sonnet runs were planned, but the cost ceiling ended the batch after 3.
+- **ColGREP was not installed,** and the setup of the case no longer asks for it. No agent called `code_trace` after the list.
+- **Cost:** 23 runs for $1.02, at list prices, of which Sonnet cost $0.82.
+
+## `image_composite` on a large phone photo, 2026-12-26
+
+**`image_composite` placed a sign in a photo of 12 megapixels that is stored turned, through a soft mask, and all 3
+results were right in every pixel. But all 3 agents first tried to get Pillow for a script and came to the tool only
+when that failed. So the runs show that the tool is exact, not that agents prefer it.**
+
+| Arm | Runs | Correct by pixel | Called the tool | Turns | Seconds | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Version 0.51.2 | 3 | 3 of 3 | 3 of 3 | 11.3 | 43.0 | 1.04 ct |
+
+- **The task** was the new case `image-photo`: a JPEG of 4000 × 3000 pixels whose EXIF orientation turns it to
+  3000 × 4000, a sign of 600 × 200 pixels, and a gray mask of the size of the upright photo. The photo is drawn by a
+  script and has invented contents.
+- **The check:** Outside the sign, no pixel differs from the decoded photo. Inside it, no pixel differs from the blend
+  that the mask asks for. All agents gave the box in the upright photo, and none changed an original file.
+- **Pillow first:** Each agent spent 4 to 6 of its calls on looking for Pillow or another image program and on
+  installing it, which the sandbox refused. On a computer with Pillow they might have written a script.
+- **A refusal on the way:** One agent gave the soft mask to `image_diff` as `allowedMask`, which takes only 0 and 255.
+  It was refused, and the agent used the box instead.
+- **Limits:** One model (Haiku 5.5), three runs, one photo, and no runs without the pantry.
+- **Cost:** 3 runs for $0.03, at list prices.
+
 ## `image_transfer_detail` again, with the pantry only, 2026-12-25
 
 **Version 0.51.2 brought the grain over correctly in 3 of 3 runs, by pixel. Version 0.51.0 had 2 of 3. No run set

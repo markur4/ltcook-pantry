@@ -1221,6 +1221,10 @@ The decisions are grouped by what they are about, and not by their date.
   them, although it searched less often and read 7 % less. The lists of 145 folders became 12 % longer, so the change was not
   merged. It is kept on the branch `feat/signatures-in-lists`
   ([results](../evals/RESULTS.md#parameters-in-the-list-of-a-folder-2026-12-20)).
+- **A plainer promise did not change it either:** A trial ended the note with "A search for `export`, or for top-level
+  functions, classes and their methods, finds nothing that is missing here." Haiku 5.5 searched again in 10 of 10 runs with
+  and without it, and Sonnet 5.6 in 3 of 3 without it. The sentence was not merged
+  ([results](../evals/RESULTS.md#a-sentence-that-names-the-search-which-a-list-replaces-2026-12-26)).
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
   parts first, so none of them lost methods or names. The instructions have 136 more characters.
 - **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were
@@ -1365,7 +1369,7 @@ The decisions are grouped by what they are about, and not by their date.
 #### Run the image functions in a short-lived Python worker
 
 - **Context:** The image functions are in Python, while the server, its tool list and its hooks
-  are in TypeScript. Geometric transforms with SciPy and scikit-image are planned next.
+  are in TypeScript. Since version 0.51.0 they also warp, with SciPy.
 - **Decision:** TypeScript stays the only MCP server. Each image call reads its files on the
   server's side and starts one Python worker, `python -E -s -B -m pantry_images`, as
   `file_inspect` starts its parsers. The worker gets one JSON line with the operation, its
@@ -1700,6 +1704,27 @@ The decisions are grouped by what they are about, and not by their date.
 - **Limits:** the new version is not compared with Claude Code's own tools, and the numbers of `web-researcher`
   come from the earlier one. grep.app answered 2 of 5 trial searches with a timeout, and one
   of these a moment later.
+
+#### Pin page parsers without known advisories
+
+- **Context:** `pi-web-access` 0.47.0, and still 0.49.0, asks for `linkedom` 0.16. With it came versions of
+  `domutils` and `css-what` with 9 published advisories, 2 of them high. These parsers read pages that
+  anyone may have written.
+- **Decision:** `overrides` in `package.json` pins `linkedom` 0.18.15 and `htmlparser2` 12.0.0.
+  `bun audit` then finds nothing. The bundle holds one copy of `linkedom` instead of two.
+- **Trade-off:** `linkedom` 0.18.15 itself asks for `htmlparser2` 10, so this pair is tested only here. Version 12 also
+  follows the rules of browsers more closely. A malformed page, such as one with an empty `<title/>`, can lose text that
+  the old version returned, and one with `--!>` at the end of a comment no longer does.
+- **Alternatives:** A patch of `pi-web-access` would change more lines. An override of `domutils` alone would
+  pair it with a `domhandler` of another major version.
+- **How urgent it was:** Pages with 5,000 nested or neighboring elements took at most 11 ms with either
+  version, and the parsers run in the web program, which has a time limit and no keys.
+- **Evidence:** 20 public pages gave the same text with both versions, and the tests of the web tools pass.
+- **`bun audit` is a step of publishing,** not of `just check`. It needs the network, and an advisory
+  published today would fail a change that has nothing to do with it.
+- **When it can go:** once `pi-web-access` and `linkedom` ask for versions without advisories themselves. Until
+  then, an update of either one needs a look at both pins.
+- **Agreed by the owner** on 2026-12-26.
 
 #### Read pages that need JavaScript with Lightpanda
 
