@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.51.1] - 2026-12-25
+
+### 🐛 Fixed
+
+- On Windows, `git_deliver_commit` with `unsigned: true` works right after a commit whose signer did not answer. Before, the
+  ended commit left `index.lock` and `next-index-<process ID>.lock` in the Git folder, and every later commit failed until a person
+  deleted them ([#169](https://github.com/markur4/ltcook-pantry/issues/169)). A waiting hook and a cancelled call left them too.
+  A lock that another Git holds stays.
+
 ## [0.51.0] - 2026-12-25
 
 ### ✨ Added

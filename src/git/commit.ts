@@ -1,8 +1,8 @@
 /** The rules for making a commit and signing it, and when a commit may go without a signature. */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { excerpt, hostPath, type RunResult } from '../place/run.js';
+import { excerpt, hostPath, isRunning, type RunResult } from '../place/run.js';
 import type { Checkout, GitOptions } from './checkout.js';
 import { gitReason } from './reason.js';
 
@@ -21,8 +21,8 @@ interface Child {
   argv: string[];
 }
 
-/** The program that Git was still waiting for when its trace ended. */
-function unfinishedChild(trace: string): Child | undefined {
+/** The process ID of Git itself, and the program that it was still waiting for when its trace ended. */
+function readTrace(trace: string): { pid: number; waitedFor?: Child } {
   const running = new Map<number, Child>();
   let own: string | undefined; // < Git commands inside a hook write to the same trace.
   for (const line of trace.split('\n')) {
@@ -33,7 +33,31 @@ function unfinishedChild(trace: string): Child | undefined {
     if (event.event === 'child_start') running.set(event.child_id, event);
     if (event.event === 'child_exit') running.delete(event.child_id);
   }
-  return [...running.values()].at(-1);
+  // > Git names its trace `<time>-H<computer>-P<process ID as a hexadecimal number>`.
+  const pid = Number.parseInt(/-P([0-9a-f]+)$/.exec(own ?? '')?.[1] ?? '', 16);
+  return { pid, waitedFor: [...running.values()].at(-1) };
+}
+
+/**
+ * Remove the lock files of a `git commit` that was ended before it could do so itself. That is how Windows
+ * ends a program. Elsewhere Git gets a signal, also inside WSL, and removes them.
+ *
+ * A commit of named paths first writes `index.lock`, and then `next-index-<process ID>.lock` while it holds
+ * the other one. So an `index.lock` that is not newer belongs to the ended commit.
+ * !! A newer one belongs to another Git, which took it after this commit had let go. It stays.
+ */
+async function removeLocks(checkout: Checkout, pid: number): Promise<void> {
+  if (checkout.place.distro || isRunning(pid)) return;
+  const directory = await checkout.read(['rev-parse', '--absolute-git-dir']);
+  const [index, nextIndex] = ['index.lock', `next-index-${pid}.lock`].map((name) =>
+    hostPath({ directory }, name),
+  ) as [string, string];
+  const written = async (file: string) => (await stat(file).catch(() => undefined))?.mtimeMs;
+  const proof = await written(nextIndex);
+  if (proof === undefined) return;
+  // > The proof goes last, so that nothing is left without it.
+  if (((await written(index)) ?? Infinity) <= proof) await rm(index, { force: true });
+  await rm(nextIndex, { force: true });
 }
 
 /** Why Git made no commit, apart from a signer that answered with an error. */
@@ -53,7 +77,10 @@ function rejected({ waitedFor, ...result }: RunResult & { waitedFor?: Child }) {
   };
 }
 
-/** Like `git`. After a timeout it also names the program that Git was still waiting for. */
+/**
+ * Like `git`. When Git was ended, it leaves no lock file of it behind. After a timeout it also names the
+ * program that Git was still waiting for.
+ */
 async function traced(
   checkout: Checkout,
   args: readonly string[],
@@ -63,15 +90,20 @@ async function traced(
   // > A program that outlives Git cannot write to the trace again once its folder is gone.
   const folder = await mkdtemp(hostPath(temporary, 'pantry-')).catch(() => undefined);
   if (!folder) return checkout.git(args, options);
+  const afterEnding = async () => {
+    const { pid, waitedFor } = readTrace(await readFile(path.join(folder, 'trace'), 'utf8'));
+    await removeLocks(checkout.detached(), pid).catch(() => {}); // < Git names a lock that is left.
+    return waitedFor;
+  };
   try {
     const trace = `${temporary.directory}/${path.basename(folder)}/trace`;
     const env = { ...options.env, GIT_TRACE2_EVENT: trace };
     const result = await checkout.git(args, { ...options, env });
     if (!result.timedOut) return result;
-    const waitedFor = await readFile(path.join(folder, 'trace'), 'utf8')
-      .then(unfinishedChild)
-      .catch(() => undefined); // < The result stands without it.
-    return { ...result, waitedFor };
+    return { ...result, waitedFor: await afterEnding().catch(() => undefined) }; // < The result stands without it.
+  } catch (error) {
+    await afterEnding().catch(() => {}); // < A cancelled call ends Git in the same way.
+    throw error;
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => {});
   }

@@ -301,6 +301,16 @@ The decisions are grouped by what they are about, and not by their date.
   login settings stay as they are. Like any push, it records the branch's upstream.
 - **Who is waiting:** Each commit writes Git's trace to a temporary folder. After a
   timeout, the trace names the program that had started and not ended.
+- **Locks of an ended commit:** Windows ends Git without a chance to clean up, and the locks
+  that stayed blocked every later commit
+  ([issue 169](https://github.com/markur4/ltcook-pantry/issues/169)). The pantry now removes
+  them, but only with proof that they belong to the ended commit. The trace holds its process
+  ID, which is part of the name `next-index-<process ID>.lock`. Git writes that file while it
+  already holds `index.lock`, so an `index.lock` that is newer belongs to another Git and
+  stays. Ending Git more gently was tried on 2026-12-25 with Git 2.52.0 on Windows 11: it
+  ignored Ctrl+C, and it left both locks after Ctrl+Break and after the `kill` of Git for
+  Windows. Without the second file there is no proof, for example when `git add` or the start
+  of the commit takes too long. The lock then stays, and Git's own message names it.
 - **Alternatives:** A separate push tool, which would repeat every rule of `push`.
   Switching by itself, which issue 30 rules out. Changing the remote to HTTPS,
   which changes the user's setup.
