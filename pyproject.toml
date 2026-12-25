@@ -6,7 +6,11 @@ version = "0.1.0"
 description = "Image functions that the pantry's image tools run in a Python worker."
 license = "MIT"
 requires-python = ">=3.12"
-dependencies = ["numpy>=2.2", "pillow>=12"]
+dependencies = [
+    "numpy>=2.2",
+    "pillow>=12",
+    "scipy>=1.15",
+]
 # > The package is never published. PyPI refuses an upload with this classifier.
 classifiers = ["Private :: Do Not Upload"]
 

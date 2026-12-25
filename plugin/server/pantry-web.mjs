@@ -24898,7 +24898,8 @@ var gitInstructions = [
 var webInstructions = "- For the web, web_search runs up to four queries through SearXNG and names the engines that failed. web_fetch reads a page as Markdown, and web_content reads on or finds text in what both stored. web_verify checks quotes word for word against fetched pages. web_code_search finds code in public repositories, and web_code_fetch reads a file from GitHub. Read a source before you rely on its snippet, and use another tool when the evidence is incomplete.";
 var imageInstructions = [
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
-  "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file."
+  "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
+  "- To place one image into another, such as an edited crop, a generated patch, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff."
 ].join(`
 `);
 
@@ -24971,7 +24972,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.50.0",
+  version: "0.51.0",
   private: true,
   type: "module",
   license: "MIT",

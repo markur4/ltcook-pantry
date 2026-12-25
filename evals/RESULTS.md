@@ -2,6 +2,52 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_composite`, `image_warp` and `image_transfer_detail`, 2026-12-25
+
+**All three tools did their job as exactly as plain Claude Code, and where agents called them they cost 32 to 55 %
+less: 55 % less for the warp, 51 % less for the detail transfer, and 32 to 48 % less for a turned, resized sticker,
+against each of the two batches without the pantry. Putting a
+crop of the same size back cost the same with and without the tool, in 37 % less time. In the first run of the sticker
+case, 1 of 3 agents called `image_composite`. After its server line named resizing and turning, all 3 did. A script
+checked every output pixel by pixel, because the graders read only text.**
+
+| Case | Arm | Runs | Correct by pixel | Called the tool | Turns | Seconds | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-composite` | Without the pantry | 3 | 3 of 3 | – | 9.3 | 32.7 | 0.86 ct |
+| `image-composite` | Version 0.51.0, first server line | 3 | 3 of 3 | 3 of 3 | 7.3 | 20.7 | 0.86 ct |
+| `image-composite-turned` | Without the pantry | 3 | 3 of 3 | – | 12.3 | 55.0 | 1.20 ct |
+| `image-composite-turned` | Version 0.51.0, first server line | 3 | 3 of 3 | 1 of 3 | 13.7 | 56.7 | 1.43 ct |
+| `image-composite-turned` | Without the pantry, again | 3 | 3 of 3 | – | 14.0 | 71.7 | 1.57 ct |
+| `image-composite-turned` | Version 0.51.0 | 3 | 3 of 3 | 3 of 3 | 8.3 | 25.7 | 0.82 ct |
+| `image-warp` | Without the pantry | 3 | 3 of 3 | – | 14.7 | 90.0 | 1.79 ct |
+| `image-warp` | Version 0.51.0, first server line | 3 | 3 of 3 | 3 of 3 | 9.0 | 26.0 | 0.81 ct |
+| `image-transfer-detail` | Without the pantry | 3 | 2 of 3 | – | 18.0 | 91.7 | 1.87 ct |
+| `image-transfer-detail` | Version 0.51.0, first server line | 3 | 2 of 3 | 3 of 3 | 9.3 | 31.7 | 0.91 ct |
+
+- **The tasks:** In `image-composite`, a corrected crop of 120 × 60 pixels goes back into a scan, but a red seal that the
+  crop lost must keep its pixels; 368 pixels change. In `image-composite-turned`, a generated sticker of 200 × 100 pixels
+  with soft transparent edges, whose transparent pixels hide pure green, goes onto a shelf photo at half size and turned
+  15°, over part of a price tag that keeps its pixels. In `image-warp`, the marker of a chart moves 20 pixels up by a
+  warp, while everything outside the plot area and a legend inside it keep their pixels. In `image-transfer-detail`,
+  paper grain comes from an aligned photo with a strong shadow into an evenly lit one, without the shadow.
+- **Checked by pixel:** The runs kept their workspaces, and a script compared each output with a correct edit. For the
+  crop it wanted the exact bytes. For the sticker it wanted an overlap of at least 0.85 with the turned shape, no green
+  pixel and no change on the tag or outside the turned box. For the warp it wanted the marker's center within 1.5 pixels
+  of its place and no change outside the plot or on the legend. For the grain it wanted a correlation of at least 0.8
+  with the source's grain and the broad brightness within 3 levels of the base.
+- **The lost points:** With the tool, one agent set `fineRadius: 0.8`, which left the grain of one pixel behind
+  (correlation 0.71). The answer showed only the texture inside the chosen band, so the agent could not see it. A note now
+  names the grain that `fineRadius` leaves behind; no run has measured it yet. Without the pantry, one script let 5.6
+  levels of the shadow through.
+- **The server line of the composite:** The first line said that `image_composite` puts "a patch or an edited crop back
+  into a box". In the sticker case, two agents loaded only `image_diff` and `image_montage` and wrote a script. The line
+  now names a logo or a sticker, resized or turned, and both arms of that case ran again. The runs without the pantry
+  cost 1.20 ct in the first batch and 1.57 ct in the second, which is the spread of three runs.
+- **Limits:** One model (Haiku 5.5), three runs per arm, small 8-bit PNG files. Pillow was not installed in the sandbox,
+  and its network refused PyPI, so the runs without the pantry wrote PNG decoders in plain Python. On a computer with
+  Pillow a script is cheaper, and the gap would likely shrink.
+- **Cost:** 30 runs for $0.36, at list prices.
+
 ## `image_montage` with its page, on the same case, 2026-12-21
 
 **Version 0.49.0 scored 4 of 5, as did the runs without the pantry. Version 0.47.0 had scored 5 of 5. The run that lost

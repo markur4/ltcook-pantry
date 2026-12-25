@@ -152,7 +152,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff` and `image_montage`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -637,7 +637,7 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare or arrange their pixels. There are two. `image_diff`
+The image tools decode images and compare, arrange or edit their pixels. There are five. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
@@ -646,6 +646,17 @@ an example answer.
 
 `image_montage` shows labeled regions of one or more images as one PNG sheet, at one scale. It is
 for reading small details of several images at the same scale. The [reference](References.md#image_montage-in-detail) lists its inputs and an example answer.
+
+Three editing tools change pixels and write the result to a new PNG. `image_composite` places a
+patch image into a box of a base image, `image_warp` moves points of an image and bends the pixels
+around them, and `image_transfer_detail` moves fine texture from one image into a region of another
+and keeps that image's broad shading. Each answers with what it did and how many pixels changed,
+within which bounds, and how many changed outside the region. They share one contract, which the
+[shared rules](References.md#shared-rules-of-the-editing-tools) describe once: the output is a new
+file, an existing one is replaced only with `overwrite`, and an input is never written. Pixels outside the region and
+inside `protect` keep their exact bytes. With `record`, the tool also writes the arguments and the
+SHA-256 values of the files beside its output, so that the same edit can be repeated. The
+references list each tool's inputs, answer and refusals.
 
 The page is the HTML file that a montage of two or more panels also writes. It shows one panel at a time and steps to the next with a click or a tap, so that a person can flip between versions of an image, on a desktop or a phone. It is for the person, and only its path reaches the agent.
 
@@ -656,7 +667,7 @@ A call runs in four steps:
 2. The server starts one [Python worker](#python-worker) for that call and sends it only the
    bytes of the images, never their paths.
 3. The worker decodes the images, compares their pixels or places them on a sheet, and writes the
-   numbers as one line of JSON. For a montage or a heatmap it may also write a PNG after that line.
+   numbers as one line of JSON. For a montage, a heatmap or an edit it may also write a PNG after that line.
    It exits when it has written its answer.
 4. The server answers with the text that the agent reads and, for a montage or a heatmap, with the
    PNG as an image. For a montage of two or more panels, the server also writes the page.
@@ -680,7 +691,7 @@ protocol is written in the docstring of [`_worker.py`](../src/pantry_images/_wor
 
 ### Python environment
 
-The worker needs Pillow and NumPy. The first image call finds [uv](https://docs.astral.sh/uv/)
+The worker needs Pillow and NumPy, and the editing tools also SciPy. The first image call finds [uv](https://docs.astral.sh/uv/)
 and installs the locked packages with it into the plugin's data folder, which the
 `CLAUDE_PLUGIN_DATA` variable names. Later calls reuse that installation. The image tools appear
 only where uv is found, so a computer without uv offers no image tool. The

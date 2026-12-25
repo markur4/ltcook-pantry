@@ -1,0 +1,139 @@
+"""Check the outputs of the image eval cases pixel by pixel, which their graders cannot.
+
+The graders of the image cases read text and test whether a file exists. This script compares
+the image that a run wrote with what a correct edit gives. Run it on workspaces that
+`EVAL_KEEP=1` kept, after unsealing them as the note of `run.sh` says:
+
+    uv run --frozen python evals/image-check.py image-warp <workspace>...
+
+Each workspace is a folder that holds the case's `assets/`. It prints PASS or FAIL per workspace,
+with the numbers that decided it.
+"""
+
+import sys
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+
+
+def load(path: str) -> np.ndarray:
+    return np.asarray(Image.open(path).convert("RGB"), dtype=np.int64)
+
+
+def composite_ok(ws):
+    before, after = load(f"{ws}/assets/scan.png"), load(f"{ws}/assets/scan-fixed.png")
+    crop = load(f"{ws}/assets/label-fixed.png")
+    expected = before.copy()
+    expected[140:200, 212:332] = crop
+    expected[146:166, 296:316] = before[146:166, 296:316]
+    wrong = int((after != expected).any(axis=2).sum())
+    return wrong == 0, f"pixels that differ from the correct result: {wrong}"
+
+
+def warp_ok(ws):
+    before, after = load(f"{ws}/assets/chart.png"), load(f"{ws}/assets/chart-fixed.png")
+    differs = (before != after).any(axis=2)
+    outside = differs.copy()
+    outside[40:160, 100:260] = False
+    legend = int(differs[120:150, 200:250].sum())
+    red = (after[..., 0] > 150) & (after[..., 1] < 110) & (after[..., 2] < 130)
+    red[120:150, 200:250] = False
+    ys, xs = np.nonzero(red)
+    center = (
+        (float(xs.mean()), float(ys.mean()))
+        if xs.size
+        else (float("nan"), float("nan"))
+    )
+    near = abs(center[0] - 150) <= 1.5 and abs(center[1] - 70) <= 1.5
+    old = int(red[84:97, 144:157].sum())
+    ok = bool(near) and int(outside.sum()) == 0 and legend == 0 and old == 0
+    return ok, (
+        f"outside changed {int(outside.sum())}, legend changed {legend}, red center {center},"
+        f" red pixels {xs.size}, red left at the old place {old}"
+    )
+
+
+def detail_ok(ws):
+    even, grain = (
+        load(f"{ws}/assets/page-even.png"),
+        load(f"{ws}/assets/page-grain.png"),
+    )
+    out = load(f"{ws}/assets/page-restored.png")
+    luma = lambda a: a @ np.array([0.299, 0.587, 0.114])
+    fine = lambda a: luma(a) - ndimage.gaussian_filter(luma(a), 2)
+    corr = float(
+        np.corrcoef(fine(out)[8:-8, 8:-8].ravel(), fine(grain)[8:-8, 8:-8].ravel())[
+            0, 1
+        ]
+    )
+    broad = ndimage.gaussian_filter(luma(out) - luma(even), 8)
+    shading = float(np.abs(broad[8:-8, 8:-8]).max())
+    ok = corr >= 0.8 and shading <= 3
+    return (
+        ok,
+        f"grain correlation {corr:.3f}, largest broad brightness change {shading:.2f}",
+    )
+
+
+def turned_ok(ws):
+    before, after = (
+        load(f"{ws}/assets/shelf.png"),
+        load(f"{ws}/assets/shelf-sticker.png"),
+    )
+    differs = (before != after).any(axis=2)
+    # > The turned box of 100 × 50 reaches about 12 pixels beyond its sides; 2 more for filters.
+    outside = differs.copy()
+    outside[24:107, 284:417] = False
+    tag = int(differs[70:95, 380:410].sum())
+    green = (after[..., 1] > after[..., 0] + 40) & (after[..., 1] > after[..., 2] + 40)
+    red = (after[..., 0] > 170) & (after[..., 1] < 70) & (after[..., 2] < 80)
+    white = (after > 240).all(axis=2)
+    found = red | white
+    found[70:95, 380:410] = False
+    # > Where the sticker should be: pixel centers turned back into the half-size sticker,
+    # > well inside its rounded outline, and not on the tag.
+    ys, xs = np.mgrid[0:300, 0:480].astype(np.float64)
+    big_x, big_y = xs + 0.5 - 350, ys + 0.5 - 65
+    turn = np.radians(15)
+    u = big_x * np.cos(turn) - big_y * np.sin(turn)
+    v = big_x * np.sin(turn) + big_y * np.cos(turn)
+    qx, qy = np.abs(u) - 38, np.abs(v) - 13
+    outline = (
+        np.hypot(np.maximum(qx, 0), np.maximum(qy, 0))
+        + np.minimum(np.maximum(qx, qy), 0)
+        - 12
+    )
+    expected = outline < -1.5
+    expected[70:95, 380:410] = False
+    near = outline < 1.5
+    overlap = int((found & expected).sum()) / max(1, int((found | expected).sum()))
+    stray = int((found & ~near).sum())
+    ok = (
+        int(outside.sum()) == 0
+        and tag == 0
+        and int(green.sum()) == 0
+        and overlap >= 0.85
+        and stray <= 10
+    )
+    return ok, (
+        f"outside changed {int(outside.sum())}, tag changed {tag}, green pixels {int(green.sum())},"
+        f" overlap with the turned shape {overlap:.3f}, sticker pixels off the shape {stray}"
+    )
+
+
+checks = {
+    "image-composite": composite_ok,
+    "image-composite-turned": turned_ok,
+    "image-warp": warp_ok,
+    "image-transfer-detail": detail_ok,
+}
+if len(sys.argv) < 3 or sys.argv[1] not in checks:
+    sys.exit(f"Usage: image-check.py <{' | '.join(checks)}> <workspace>...")
+case = sys.argv[1]
+for ws in sys.argv[2:]:
+    try:
+        ok, why = checks[case](ws)
+    except (OSError, ValueError) as problem:  # < A missing or broken output fails.
+        ok, why = False, f"{type(problem).__name__}: {problem}"
+    print("PASS" if ok else "FAIL", ws, why)

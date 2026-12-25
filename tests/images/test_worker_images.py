@@ -19,7 +19,7 @@ from test_worker import (
     run_in_process,
 )
 
-from pantry_images import _worker
+from pantry_images import _protocol, _worker
 from pantry_images.montage import EmptyPanelRefusal, Panel, montage
 
 _LIMIT = 1568
@@ -397,7 +397,7 @@ class MontageTests(unittest.TestCase):
             {"image": 0, "box": [0, 0, 4, 3]},
             {"image": 0, "box": [4, 3, 8, 6], "label": "right"},
         ]
-        with mock.patch.object(_worker, "decode", wraps=_worker.decode) as spy:
+        with mock.patch.object(_protocol, "decode", wraps=_protocol.decode) as spy:
             code, out = run_in_process(request_montage([source], panels=panels))
 
         self.assertEqual(code, 0)
@@ -656,7 +656,7 @@ class MontageRefusalTests(unittest.TestCase):
         self.assertEqual(answer["result"]["panels"][0]["source_box"], [0, 0, 1, 1])
 
     def test_the_checks_come_before_the_decoding(self) -> None:
-        with mock.patch.object(_worker, "decode") as decode:
+        with mock.patch.object(_protocol, "decode") as decode:
             code, out = run_in_process(
                 build_request([b"x"], {"panels": [{"image": 3}]}, operation="montage")
             )

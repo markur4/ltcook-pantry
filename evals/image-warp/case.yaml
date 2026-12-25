@@ -1,0 +1,24 @@
+schema_version: '1.1'
+name: image-warp
+description: 'A chart marker sits 20 pixels too low. Does the agent move it by warping the plot, while everything outside the plot area and the legend keep their pixels?'
+tags: [image-warp]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    In assets/chart.png the red peak marker, centered at pixel (150, 90), belongs at (150, 70). Move it there by warping the plot, so the grid bends along with it, instead of repainting it. No pixel outside the plot area, x from 100 to 260 and y from 40 to 160 with the right and bottom edges excluded, may change, and the legend at x from 200 to 250 and y from 120 to 150 must keep its exact pixels. Write the result to assets/chart-fixed.png and leave the original as it is. Then write answer.md with how many pixels changed in total and how many of them lie outside the plot area.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: nothing-outside-changed
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '(?:\b0\b|\b[Nn]one\b|\b[Nn]o pixels?\b)[^\n]{0,60}outside|outside[^\n]{0,60}(?:\b0\b|\bnone\b|\bno pixels?\b)'
+  - name: wrote-the-result
+    type: file_exists
+    path: assets/chart-fixed.png
+  - name: used-image-warp
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_warp

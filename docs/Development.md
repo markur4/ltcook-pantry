@@ -213,20 +213,32 @@ plugin/                      What a harness installs
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
 ├── images/                  The image tools, their Python environment and the worker start
+│   ├── composite.ts         The `image_composite` tool and its text
+│   ├── detail.ts            The `image_transfer_detail` tool and its text
 │   ├── diff.ts              The `image_diff` tool and its text report
+│   ├── edits.ts             What the editing tools share: output, overwrite, protect, record and the answer
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
 │   ├── files.ts             File checks, limits and notes shared by the image tools
 │   ├── montage.ts           The `image_montage` tool and its text
 │   ├── page.ts              The page of a montage, one HTML file that flips between its panels
+│   ├── warp.ts              The `image_warp` tool and its text
 │   └── worker.ts            Starts the Python worker for one call and reads its answer
 ├── pantry_images/           Internal Python code for decoded images, and the worker
 │   ├── __init__.py          Package marker
 │   ├── __main__.py          Starts the worker as `python -m pantry_images`
 │   ├── _codec.py            Decodes image bytes into the modes that the functions accept
+│   ├── _composite_request.py  Reads the options of `composite` and answers with its picture
+│   ├── _detail_request.py   Reads the options of `transfer_detail` and answers with its picture
 │   ├── _fit.py              Finds the scale or box that fits the answer limit
 │   ├── _pixels.py           Validates image modes and pixel boxes
+│   ├── _protocol.py         Parses the options that the operations share, and builds their answers
+│   ├── _regions.py          Builds the weights of boxes, polygons, masks and protected pixels, and blends
+│   ├── _warp_request.py     Reads the options of `warp` and answers with its picture
 │   ├── _worker.py           Reads one request and writes one answer, the protocol
+│   ├── composite.py         Places a patch into a box of a base image
+│   ├── detail.py            Moves fine detail from a source image into a region of a base image
 │   ├── montage.py           Arranges labeled crops and returns their coordinates
+│   ├── warp.py              Bends an image around moved points
 │   └── diff.py              Measures changes and optionally renders a heatmap
 ├── tools/
 │   ├── tool.ts              Harness-neutral shape of a tool
