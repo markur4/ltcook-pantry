@@ -15,7 +15,7 @@ from unittest import mock
 
 from PIL import Image
 
-from pantry_images import _worker
+from pantry_images import _protocol, _worker
 from pantry_images._pixels import ImageRefusal
 
 _SOURCE = Path(__file__).resolve().parents[2] / "src"
@@ -479,7 +479,7 @@ class LeakTests(unittest.TestCase):
         self.assertNotIn(b"private", out)
 
     def test_a_value_error_of_the_decoder_names_only_its_type(self) -> None:
-        with mock.patch.object(_worker, "decode", side_effect=ValueError("secret")):
+        with mock.patch.object(_protocol, "decode", side_effect=ValueError("secret")):
             code, out = self.run_main(self.request())
 
         self.assertEqual(code, 0)
