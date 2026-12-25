@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanKitchens, kitchen } from './kitchen.js';
 import { createDeliverEngine } from '../src/deliver/engine.js';
-import { createRun, excerpt, locate } from '../src/place/run.js';
+import { createTurns } from '../src/git/turns.js';
+import { createRun, excerpt, locate, type Run, type RunResult } from '../src/place/run.js';
 import { createDeliverTools, type DeliverResult } from '../src/deliver/seam.js';
 
 afterEach(cleanKitchens);
@@ -132,6 +133,72 @@ test('names a signer that does not answer, and commits unsigned only on request'
   });
   expect(mutations.at(-1)).toBe('commit without a signature');
 }, 15_000);
+
+/** A commit whose Git is ended while it waits for the signer, as Windows does it: without a chance to clean up. */
+function endedCommit(
+  before: (lock: string) => string,
+  ending: (result: RunResult, call: AbortController) => RunResult,
+) {
+  const place = kitchen();
+  const { git, write, script, at, repo } = place;
+  git('config', 'commit.gpgsign', 'true');
+  git('config', 'gpg.format', 'ssh');
+  git('config', 'user.signingkey', 'cook');
+  const lock = at('menu/.git/index.lock');
+  git('config', 'gpg.ssh.program', script('waiting', `${before(lock)}\nkill -9 $PPID`));
+  write('a.md', '1');
+  const controller = new AbortController();
+  const run: Run = Object.assign(
+    async (...call: Parameters<Run>) => {
+      const result = await place.run(...call);
+      return call[2][0] === 'commit' ? ending(result, controller) : result;
+    },
+    { commandLine: place.run.commandLine },
+  );
+  const [commit] = createDeliverTools({
+    engine: createDeliverEngine({ run, inTurn: createTurns() }),
+    host: { authorize: async () => ({ allowed: true, scopeId: 'test', scope: undefined }) },
+    onUnexpectedError: () => {},
+  }).filter(({ name }) => name === 'git_deliver_commit');
+  const locks = () => readdirSync(at('menu/.git')).filter((name) => name.endsWith('.lock'));
+  const input = { paths: ['a.md'], message: 'a' };
+  const context = { workspace: repo, signal: controller.signal };
+  const ended = commit!.invoke(input, context) as Promise<DeliverResult>;
+  return { ...place, lock, locks, ended };
+}
+
+const outOfTime = (result: RunResult) => ({ ...result, timedOut: true, seconds: 60 });
+
+test('removes the locks of a commit that could not do so itself, also after a cancelled call', async () => {
+  const cancelled = (_: RunResult, call: AbortController) => {
+    call.abort();
+    throw call.signal.reason;
+  };
+  for (const [ending, code] of [
+    [outOfTime, 'SIGNER_NO_ANSWER'],
+    [cancelled, 'CANCELLED'],
+  ] as const) {
+    const seen = (lock: string) => `ls '${path.dirname(lock)}' > '${lock}s-seen'`;
+    const { ended, locks, lock, git, deliver } = endedCommit(seen, ending);
+    expect(await ended).toMatchObject({ code });
+    // > Without both locks at that time, the rest would prove nothing.
+    expect(readFileSync(`${lock}s-seen`, 'utf8')).toMatch(
+      /^index\.lock\n[^]*^next-index-\d+\.lock$/m,
+    );
+    expect(locks()).toEqual([]);
+    expect(git('status', '--porcelain')).toBe('A  a.md');
+    const again = { paths: ['a.md'], message: 'a', unsigned: true };
+    expect(await deliver('commit', again)).toMatchObject({ status: 'success' });
+  }
+});
+
+test('leaves a lock that another Git took after the ended commit', async () => {
+  const taken = (lock: string) => `rm '${lock}'; sleep 0.1; echo theirs > '${lock}'`;
+  const { ended, locks, lock } = endedCommit(taken, outOfTime);
+  expect(await ended).toMatchObject({ code: 'SIGNER_NO_ANSWER' });
+  expect(locks()).toEqual(['index.lock']);
+  expect(readFileSync(lock, 'utf8')).toBe('theirs\n');
+});
 
 test('names the hook that a commit waited for, also without a signature', async () => {
   const { deliver, git, write, script } = kitchen({ seconds: 2 });

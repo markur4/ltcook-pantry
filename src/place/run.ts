@@ -403,6 +403,15 @@ function searched(place: Place, { path, problem }: SearchPath): string {
   return 'The pantry searched the PATH it was started with.';
 }
 
+/** Whether a process of this system still runs, also one of another user. */
+export function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 /** The end of a command's output with credentials removed, for showing to an agent. */
 export function excerpt({ stdout, stderr }: Pick<RunResult, 'stdout' | 'stderr'>): string {
   return `${stdout}\n${stderr}`

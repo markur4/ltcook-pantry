@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
-import { hostPath, locate, type Place, type Run } from '../place/run.js';
+import { hostPath, isRunning, locate, type Place, type Run } from '../place/run.js';
 
 /** A folder in which Claude Code keeps one file per open session. */
 export interface SessionFolder {
@@ -89,15 +89,7 @@ async function busyIn({ directory, local }: SessionFolder) {
     sessions
       .filter((session) => session !== undefined)
       // > The session that asks has started this process. Its ID changes with /clear.
+      // > A session that crashed leaves its file behind.
       .filter(({ pid }) => !local || (pid !== process.ppid && isRunning(pid)))
   );
-}
-
-/** A session that crashed leaves its file behind. */
-function isRunning(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }

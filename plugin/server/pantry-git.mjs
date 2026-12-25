@@ -420,6 +420,13 @@ function searched(place, { path: path2, problem }) {
     return `The pantry could not read the PATH of your interactive shell${where}, because ${problem}. ` + "It searched the default PATH instead.";
   return "The pantry searched the PATH it was started with.";
 }
+function isRunning(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
 function excerpt({ stdout, stderr }) {
   return `${stdout}
 ${stderr}`.replace(/\/\/[^\s/]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b(token)\s+\S{20,}/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
@@ -13665,7 +13672,7 @@ var UNEXPECTED = "An unexpected error. Its details are in the server's log.";
 
 // src/git/commit.ts
 init_run();
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat as stat2 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path3 from "node:path";
 
@@ -13679,7 +13686,7 @@ function gitReason(result) {
 
 // src/git/commit.ts
 var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
-function unfinishedChild(trace) {
+function readTrace(trace) {
   const running = new Map;
   let own;
   for (const line of trace.split(`
@@ -13695,7 +13702,23 @@ function unfinishedChild(trace) {
     if (event.event === "child_exit")
       running.delete(event.child_id);
   }
-  return [...running.values()].at(-1);
+  const pid = Number.parseInt(/-P([0-9a-f]+)$/.exec(own ?? "")?.[1] ?? "", 16);
+  return { pid, waitedFor: [...running.values()].at(-1) };
+}
+async function removeLocks(checkout, pid) {
+  if (checkout.place.distro || isRunning(pid))
+    return;
+  const directory = await checkout.read(["rev-parse", "--absolute-git-dir"]);
+  const [index, nextIndex] = ["index.lock", `next-index-${pid}.lock`].map((name) => hostPath({ directory }, name));
+  const written = async (file) => (await stat2(file).catch(() => {
+    return;
+  }))?.mtimeMs;
+  const proof = await written(nextIndex);
+  if (proof === undefined)
+    return;
+  if ((await written(index) ?? Infinity) <= proof)
+    await rm(index, { force: true });
+  await rm(nextIndex, { force: true });
 }
 function rejected({ waitedFor, ...result }) {
   if (!result.timedOut)
@@ -13718,16 +13741,23 @@ async function traced(checkout, args, options) {
   });
   if (!folder)
     return checkout.git(args, options);
+  const afterEnding = async () => {
+    const { pid, waitedFor } = readTrace(await readFile(path3.join(folder, "trace"), "utf8"));
+    await removeLocks(checkout.detached(), pid).catch(() => {});
+    return waitedFor;
+  };
   try {
     const trace = `${temporary.directory}/${path3.basename(folder)}/trace`;
     const env = { ...options.env, GIT_TRACE2_EVENT: trace };
     const result = await checkout.git(args, { ...options, env });
     if (!result.timedOut)
       return result;
-    const waitedFor = await readFile(path3.join(folder, "trace"), "utf8").then(unfinishedChild).catch(() => {
+    return { ...result, waitedFor: await afterEnding().catch(() => {
       return;
-    });
-    return { ...result, waitedFor };
+    }) };
+  } catch (error) {
+    await afterEnding().catch(() => {});
+    throw error;
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => {});
   }
@@ -16431,7 +16461,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.51.0",
+  version: "0.51.1",
   private: true,
   type: "module",
   license: "MIT",
