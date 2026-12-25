@@ -2,6 +2,25 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_transfer_detail` again, with the pantry only, 2026-12-25
+
+**Version 0.51.2 brought the grain over correctly in 3 of 3 runs, by pixel. Version 0.51.0 had 2 of 3. No run set
+`fineRadius`, which had cost the lost point, so the note about the grain that it leaves behind is still not
+measured. Three runs cannot show that the tool got better.**
+
+| Arm | Runs | Correct by pixel | Called the tool | Turns | Seconds | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| Version 0.51.2 | 3 | 3 of 3 | 3 of 3 | 10.7 | 37.7 | 1.12 ct |
+
+- **The task and the check** were those of the case `image-transfer-detail` in the section below. The grain
+  correlated with the source's by 0.997 to 0.999, and the broad brightness changed by at most 0.35 levels.
+- **What the agents chose:** Two runs kept `radius` at 2 and one set 3. All edited the whole image, so the new note
+  about a hard edge did not come up either.
+- **Cost beside the runs below:** 1.12 ct against 0.91 ct with version 0.51.0 and 1.87 ct without the pantry. One run
+  first called the tool with inputs that it does not have, was refused, and cost 1.26 ct.
+- **Limits:** One model (Haiku 5.5), three runs, and no new runs without the pantry.
+- **Cost:** 3 runs for $0.03, at list prices.
+
 ## `image_composite`, `image_warp` and `image_transfer_detail`, 2026-12-25
 
 **All three tools did their job as exactly as plain Claude Code, and where agents called them they cost 32 to 55 %
