@@ -4,7 +4,7 @@
  * and the lines of the answer that report the change.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as z from 'zod';
 import type { Place } from '../place/run.js';
@@ -150,12 +150,15 @@ export async function checkOutput(
 async function writeNew(target: EditTarget, bytes: Uint8Array, overwrite: boolean) {
   await mkdir(path.dirname(target.file), { recursive: true });
   if (!overwrite) {
+    // > A failed open created nothing, so its error goes out as it is and no file is removed.
+    const handle = await open(target.file, 'wx');
     try {
-      await writeFile(target.file, bytes, { flag: 'wx' });
+      await handle.writeFile(bytes);
+      await handle.close();
     } catch (error) {
-      // < Only a failure after `wx` created the file leaves one of this call's own.
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
-        await rm(target.file, { force: true });
+      // < This call created the file, so it removes what it began and reports the write.
+      await handle.close().catch(() => undefined);
+      await rm(target.file, { force: true }).catch(() => undefined);
       throw error;
     }
     return;

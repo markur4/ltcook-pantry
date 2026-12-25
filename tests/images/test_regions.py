@@ -116,6 +116,19 @@ class FeatherTests(unittest.TestCase):
         expected = np.where(inside, weights * smooth, 0)
         np.testing.assert_array_equal(feathered(weights, protected, 4.0), expected)
 
+    def test_the_window_needs_no_ring_where_the_region_meets_the_border(self) -> None:
+        # > A region in the top left corner, with a protected pixel on its far edge.
+        weights = np.zeros((30, 40))
+        weights[0:18, 0:25] = 0.75
+        protected = np.zeros((30, 40), dtype=np.bool_)
+        protected[17, 10] = True
+        inside = (weights > 0) & ~protected
+        distance = np.asarray(ndimage.distance_transform_edt(inside), dtype=np.float64)
+        ramp = np.clip((distance - 0.5) / 6.0, 0, 1)
+        smooth = ramp * ramp * (3 - 2 * ramp)
+        expected = np.where(inside, weights * smooth, 0)
+        np.testing.assert_array_equal(feathered(weights, protected, 6.0), expected)
+
     def test_feathering_fades_out_before_a_protected_hole(self) -> None:
         weights = allowed_weights((20, 20))
         protected = region_flags((20, 20), (9, 9, 11, 11))

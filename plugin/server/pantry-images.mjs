@@ -32053,7 +32053,7 @@ init_run();
 
 // src/images/edits.ts
 import { createHash as createHash2, randomBytes } from "node:crypto";
-import { mkdir, rename, rm, stat as stat2, writeFile } from "node:fs/promises";
+import { mkdir, open as open3, rename, rm, stat as stat2, writeFile } from "node:fs/promises";
 import path3 from "node:path";
 
 // src/images/files.ts
@@ -32148,11 +32148,17 @@ async function checkOutput(output, inputs, home, overwrite, record = false) {
 async function writeNew(target, bytes, overwrite) {
   await mkdir(path3.dirname(target.file), { recursive: true });
   if (!overwrite) {
+    const handle = await open3(target.file, "wx");
     try {
-      await writeFile(target.file, bytes, { flag: "wx" });
+      await handle.writeFile(bytes);
+      await handle.close();
     } catch (error) {
-      if (error.code !== "EEXIST")
-        await rm(target.file, { force: true });
+      await handle.close().catch(() => {
+        return;
+      });
+      await rm(target.file, { force: true }).catch(() => {
+        return;
+      });
       throw error;
     }
     return;
