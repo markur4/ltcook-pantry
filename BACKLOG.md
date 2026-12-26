@@ -11,9 +11,8 @@ keeps deferred work at the end. Follow the
 ### Table of Contents
 
 1. [Planned Passes](#planned-passes)
-   1. [P2 / E2 - Find every place of a rename](#issue-85)
-   2. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
-   3. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   1. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
+   2. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -22,16 +21,6 @@ keeps deferred work at the end. Follow the
 <br>
 
 # Planned Passes
-
-<a id="issue-85"></a>
-
-## P2 / E2 [Feature] - _Find every place of a rename, also under another word_
-
-- **Problem:** `code_trace` lists every place with the name since version 0.33.0, but it misses files
-  that call the renamed thing by another word. Agents rarely used the tool for a rename, and no agent has tried the new answer.
-- **Expected outcome:** The tool leads agents to those files, they choose it for most renames, and
-  their plans become more complete or cheaper.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/85
 
 <a id="issue-86"></a>
 
