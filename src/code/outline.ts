@@ -193,16 +193,17 @@ export function treeOf(
     mode: 'structure',
     ...(checkout === undefined ? {} : { checkout }),
   };
-  const bare = `Signatures are left out. For those of one file, call file_inspect again, such as with \`${JSON.stringify(next)}\`.`;
+  const bare = `Signatures and fields are left out. For those of one file, call file_inspect again, such as with \`${JSON.stringify(next)}\`.`;
   type View = [
     shown: readonly CodeFile[],
     note: string,
     view: (file: CodeFile) => string[],
     end?: (shown: readonly CodeFile[]) => string[],
   ];
+  const ends = (shown: readonly CodeFile[]) => [...explained(shown), ...checked(shown)];
   const views: View[] = [
-    [files, `${whole}${guess}`, (file) => fileTree(folder, file, 'signatures'), checked],
-    [written, `${whole}${left}`, (file) => fileTree(folder, file, 'signatures'), checked],
+    [files, `${whole}${guess}`, (file) => fileTree(folder, file, 'signatures'), ends],
+    [written, `${whole}${left}`, (file) => fileTree(folder, file, 'signatures'), ends],
     [files, `${whole} ${bare}${guess}`, (file) => fileTree(folder, file, 'all'), checked],
     [written, `${whole} ${bare}${left}`, (file) => fileTree(folder, file, 'all'), checked],
     [
@@ -243,6 +244,41 @@ export function treeOf(
   );
   const hint = 'Name one of them to see what it declares.';
   return fitted([`${head} Only folders are shown. ${hint}`, ...lines], most, 'folders', hint);
+}
+
+const isMemberOf = (block: Block, { path, name }: Block) => path === `${block.path}.${name}`;
+/** `get total()`, `static make()` and `stir = () => …`, which agents searched for beside the list. */
+const special =
+  /^(?:(?:public|override|abstract|async|readonly|declare|accessor)\s+)*(?:static|get|set)\s/;
+const isHeld = ({ signature }: Block) => /^[^(]*=/.test(signature);
+
+/** Which members of a class the list has, and which it leaves out. */
+function explained(files: readonly CodeFile[]): string[] {
+  const parsed = files.filter(({ code }) => code.exports !== undefined);
+  const members = parsed.flatMap(({ code }) =>
+    code.blocks
+      .filter((block) => block.kind === 'class' && isTop(code, block))
+      .flatMap((block) => code.blocks.filter((each) => isMemberOf(block, each))),
+  );
+  const methods = members.filter(({ kind, inner }) => kind === 'function' && !inner);
+  const some = methods.some((each) => special.test(each.signature) || isHeld(each));
+  const hidden = members.some(({ kind, inner }) => kind === 'field' && inner);
+  const inferred = parsed.some(({ code }) =>
+    code.blocks.some(
+      (each) => each.inferred && !each.inner && (isTop(code, each) || methods.includes(each)),
+    ),
+  );
+  return [
+    [
+      ...(methods.length > 0
+        ? [
+            `Public methods include getters, setters, \`static\` ones and properties that hold a function${some ? '' : ', but these classes have none of those'}.`,
+          ]
+        : []),
+      ...(hidden ? ['Private and protected fields are left out.'] : []),
+      ...(inferred ? [`\`${INFERRED}\` stands where the code names no return type.`] : []),
+    ].join(' '),
+  ].filter(Boolean);
 }
 
 /** So many places at most that a check did not find in the list. */
@@ -347,13 +383,15 @@ function passedOn(name: string, { imports, renames }: Code): string[] {
   ];
 }
 
+/** Agents opened the file when a signature merely ended without a return type. */
+const INFERRED = '(inferred)';
 /** A return type from which the reader knows that a function is async or a generator. */
 const saysHow = /\)\s*:\s*(?:Promise|Async|Iter|Generator)/;
 /** A text in quotes, or a space or comma that is left where a signature had several lines. */
 const looseEnds = /(["'`])(?:\\.|(?!\1).)*\1|([([]) |,? ([)\]])|,(?= \})/g;
 
 /** A signature without the words that its heading says already. */
-function shortSignature({ name, signature, overloads }: Block): string {
+function shortSignature({ name, signature, overloads, inferred }: Block): string {
   const short = signature
     .replace(/^(?:(?:export|default|declare|public)\s+)+/, '')
     // > In C, `const` belongs to the type, as in `const char *name()`.
@@ -371,7 +409,8 @@ function shortSignature({ name, signature, overloads }: Block): string {
   const named = `${saysHow.test(rest) ? '' : how}${/^[(<]/.test(rest) ? name : ''}${rest}`;
   // > A language without a parser is read by its lines, so the rest stands on the next one.
   const cut = /[(,]$/.test(named) ? ' ...' : '';
-  return `${named}${cut}${overloads ? ` (+${plural(overloads, 'overload')})` : ''}`;
+  const returns = inferred && !cut ? `: ${INFERRED}` : '';
+  return `${named}${cut}${returns}${overloads ? ` (+${plural(overloads, 'overload')})` : ''}`;
 }
 
 /**
@@ -399,9 +438,7 @@ function fileTree(
   const classes = top
     .filter(({ kind }) => kind === 'class')
     .flatMap((block) => {
-      const own = code.blocks.filter(
-        ({ path, name, kind }) => kind === 'function' && path === `${block.path}.${name}`,
-      );
+      const own = code.blocks.filter((each) => each.kind === 'function' && isMemberOf(block, each));
       const bases = block.bases.length > 0 ? ` (${block.bases.join(', ')})` : '';
       const free = own.filter(({ inner }) => !inner);
       const closed = own.filter(({ inner }) => inner);
@@ -415,11 +452,23 @@ function fileTree(
       const title = `${block.inner ? '' : shared}class ${block.name}${bases} ${spanOf(block)}${block.inner ? ' (not exported)' : ''}`;
       const word = code.exports === undefined ? 'method' : 'public method';
       const count = free.length > 0 ? plural(free.length, word) : `no ${word}s`;
+      const fields = code.blocks.filter(
+        (each) => each.kind === 'field' && !each.inner && isMemberOf(block, each),
+      );
+      const data = code.exports === undefined ? 'field' : 'public field';
+      // > Only TypeScript makes a class declare its fields. Elsewhere it can have more.
+      const held =
+        fields.length > 0 ? `, ${plural(fields.length, data)}` : code.typed ? `, no ${data}s` : '';
       if (detail === 'names') return [`  ${title}`];
       if (signed)
         return [
-          `  ${title}, ${count}`,
+          `  ${title}, ${count}${held}`,
           ...free.map((each) => `    ${each.start} ${shortSignature(each)}`),
+          ...(fields.length > 0
+            ? [
+                `    fields: ${fields.map((each) => `${/^(?:\w+\s+)*?static\s/.test(each.signature) ? 'static ' : ''}${each.name} ${each.start}`).join(', ')}`,
+              ]
+            : []),
           ...kept.map((line) => `    ${line}`),
         ];
       const parts = [starts(free), ...kept].filter(Boolean);

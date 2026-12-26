@@ -465,7 +465,9 @@ changed and how a parser is kept from harming the server.
 Code and other text under 12,000 characters come back whole, with line numbers. For longer code, the overview is a list of what the file declares: its classes, functions, types and
 longer values, each with its first and last line. It has about 5 % of the characters of
 the file. With `names`, the tool returns single functions, and with `around` the function that
-holds a line. A folder gives a list for all of its files, with the signatures of what other files can use. Its last
+holds a line. A folder gives a list for all of its files, with the signatures of what other files can use.
+It names the public fields of a class, says which kinds of methods it has, and writes `(inferred)` where TypeScript code names no
+return type. "No public fields" stands only in TypeScript, because other languages can add a field without declaring it. Its last
 line says how many lines with `export` in the text the list covers. That count comes from the text itself, not from the parser
 that made the list, and it names the lines that are missing. It also names files with such lines that no parser could read.
 

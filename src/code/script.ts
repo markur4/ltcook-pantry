@@ -48,6 +48,8 @@ interface Declared {
   at?: Node | undefined;
   /** Where the body starts. The signature ends before it, or else at the end of the line. */
   until?: number | undefined;
+  /** Whether a function names no type of what it returns. */
+  inferred?: boolean;
 }
 
 const isNode = (value: unknown): value is Node =>
@@ -57,6 +59,9 @@ const lineOf = (node: Node) => node.loc.start.line;
 const rangeOf = (node: Node): Lines => [node.loc.start.line, node.loc.end.line];
 const isFunction = (value: unknown): value is Node & { body: Node } =>
   isNode(value) && /^(?:Arrow)?Function(?:Expression|Declaration)$/.test(value.type);
+/** Whether a function names no type of what it returns, although it could. */
+const isInferred = ({ returnType, kind }: Node) =>
+  !isNode(returnType) && kind !== 'constructor' && kind !== 'set';
 const skipped = /^(?:loc|extra|errors|tokens|.*Comments)$/;
 
 /** The text of a name or of a quoted key. */
@@ -110,6 +115,8 @@ export function readScript(file: string, text: string): Code {
   if (!/\.[cm]?ts(?:\.tmpl)?$/i.test(file)) plugins.push('jsx');
   const tree = parse(source, { sourceType: 'unambiguous', errorRecovery: true, plugins });
   const reader = new ScriptReader(source, /\.d\.[cm]?ts$/i.test(file));
+  // > A component can hold plain JavaScript, although it is parsed as TypeScript.
+  if (/\.[cm]?tsx?(?:\.tmpl)?$/i.test(file)) reader.code.typed = true;
   for (const { start, end } of tree.comments ?? [])
     if (typeof start === 'number' && typeof end === 'number')
       reader.code.comments.push([start, end]);
@@ -179,7 +186,11 @@ class ScriptReader {
   }
 
   /** Records a declaration. `outer` starts where it starts, also with `export` before it. */
-  private declare(scope: Scope, { name, kind, node, at, until }: Declared, outer = node): Scope {
+  private declare(
+    scope: Scope,
+    { name, kind, node, at, until, inferred }: Declared,
+    outer = node,
+  ): Scope {
     if (at) this.use(at, name, 'definition');
     const from = Math.max(outer.start, ...nodes(node.decorators).map(({ end }) => end));
     const path = [...scope.path, name];
@@ -193,6 +204,7 @@ class ScriptReader {
         LONGEST_SIGNATURE,
       ),
       ...(overloads === undefined ? {} : { overloads }),
+      ...(inferred && this.code.typed ? { inferred } : {}),
     });
     return { ...scope, path };
   }
@@ -353,7 +365,10 @@ class ScriptReader {
     for (const each of nodes(node.decorators)) this.walk(each, scope, node);
     const until = isNode(held.body) ? held.body.start : node.end;
     const name = nameOf(at)!;
-    this.enter(held, this.declare(scope, { name, kind: 'function', node, at, until }, outer));
+    const inferred =
+      isInferred(held) && !isNode(((node.id as Node | undefined) ?? node).typeAnnotation);
+    const made: Declared = { name, kind: 'function', node, at, until, inferred };
+    this.enter(held, this.declare(scope, made, outer));
   }
 
   private variable(node: Node, scope: Scope, outer: Node): void {
@@ -471,7 +486,8 @@ class ScriptReader {
     else if (declaration.type === 'ClassDeclaration')
       return this.enterClass(declaration, scope, { name: 'default', node: declaration }, node);
     else if (isFunction(declaration)) {
-      const made = { name: 'default', kind: 'function', node: declaration } as const;
+      const inferred = isInferred(declaration);
+      const made = { name: 'default', kind: 'function', node: declaration, inferred } as const;
       const until = declaration.body.start;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     } else if (declaration.type === 'TSDeclareFunction') {

@@ -22,6 +22,8 @@ export interface Block {
   inner?: boolean;
   /** How many other signatures stand before a function. In TypeScript, callers see only those. */
   overloads?: number;
+  /** Whether TypeScript has to work out what it returns, because the code does not name it. */
+  inferred?: boolean;
 }
 
 /** One place of a name in the code. */
@@ -68,6 +70,8 @@ export interface Code {
   read: 'parsed' | 'lines';
   /** Whether the file says with `export` what others can use. Python and CommonJS do not. */
   exports?: boolean;
+  /** Whether it is TypeScript, where a class has to declare every field. */
+  typed?: boolean;
   /** In the order of the file, so that an outer block comes before an inner one. */
   blocks: Block[];
   /** Every name, by its position in the text. */
