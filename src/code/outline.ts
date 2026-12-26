@@ -247,22 +247,46 @@ export function treeOf(
 }
 
 const isMemberOf = (block: Block, { path, name }: Block) => path === `${block.path}.${name}`;
-/** `get total()`, `static make()` and `stir = () => …`, which agents searched for beside the list. */
+/**
+ * `get total()`, `static make()`, `@property def total(self)` and `stir = () => …`, which agents searched
+ * for beside the list.
+ */
 const special =
-  /^(?:(?:public|override|abstract|async|readonly|declare|accessor)\s+)*(?:static|get|set)\s/;
-const isHeld = ({ signature }: Block) => /^[^(]*=/.test(signature);
+  /^(?:(?:public|override|abstract|async|readonly|declare|accessor)\s+)*(?:static|get|set)\s|(?:^|\s)@(?:(?:\w+\.)?(?:cached_)?property|(?:\w+\.)?staticmethod|\w+\.(?:getter|setter|deleter))(?=\s|$)/;
+/** Whether a member holds its function in a field, as in `stir = () => …` or `taste: (x: number) => void = …`. */
+const isHeld = ({ signature }: Block): boolean => {
+  // > Brackets hide the `=` of a default value, `<T = string>` included, but not the `=` of a field after its type.
+  let depth = 0;
+  for (let at = 0; at < signature.length; at++) {
+    const char = signature[at]!;
+    if ('([{<'.includes(char)) depth++;
+    else if (char === '>' && signature[at - 1] === '=') continue;
+    else if (')]}>'.includes(char)) depth--;
+    else if (char === '=' && depth === 0 && signature[at + 1] !== '>') return true;
+  }
+  return false;
+};
+/**
+ * Whether other code can use a member. Python has no `export`, so a name with `_` is private there by
+ * convention.
+ */
+const isPublic = ({ exports }: Code, { inner, name }: Block) =>
+  !inner && (exports !== undefined || !name.startsWith('_'));
 
 /** Which members of a class the list has, and which it leaves out. */
 function explained(files: readonly CodeFile[]): string[] {
-  const parsed = files.filter(({ code }) => code.exports !== undefined);
+  const parsed = files.filter(({ code }) => code.read === 'parsed');
   const members = parsed.flatMap(({ code }) =>
     code.blocks
       .filter((block) => block.kind === 'class' && isTop(code, block))
-      .flatMap((block) => code.blocks.filter((each) => isMemberOf(block, each))),
+      .flatMap((block) => code.blocks.filter((each) => isMemberOf(block, each)))
+      .map((each) => ({ each, open: isPublic(code, each) })),
   );
-  const methods = members.filter(({ kind, inner }) => kind === 'function' && !inner);
+  const methods = members
+    .filter(({ each, open }) => each.kind === 'function' && open)
+    .map(({ each }) => each);
   const some = methods.some((each) => special.test(each.signature) || isHeld(each));
-  const hidden = members.some(({ kind, inner }) => kind === 'field' && inner);
+  const hidden = members.some(({ each, open }) => each.kind === 'field' && !open);
   const inferred = parsed.some(({ code }) =>
     code.blocks.some(
       (each) => each.inferred && !each.inner && (isTop(code, each) || methods.includes(each)),
@@ -276,7 +300,7 @@ function explained(files: readonly CodeFile[]): string[] {
           ]
         : []),
       ...(hidden ? ['Private and protected fields are left out.'] : []),
-      ...(inferred ? [`\`${INFERRED}\` stands where the code names no return type.`] : []),
+      ...(inferred ? [`\`${INFERRED}\` stands where TypeScript code names no return type.`] : []),
     ].join(' '),
   ].filter(Boolean);
 }
@@ -453,7 +477,7 @@ function fileTree(
       const word = code.exports === undefined ? 'method' : 'public method';
       const count = free.length > 0 ? plural(free.length, word) : `no ${word}s`;
       const fields = code.blocks.filter(
-        (each) => each.kind === 'field' && !each.inner && isMemberOf(block, each),
+        (each) => each.kind === 'field' && isPublic(code, each) && isMemberOf(block, each),
       );
       const data = code.exports === undefined ? 'field' : 'public field';
       // > Only TypeScript makes a class declare its fields. Elsewhere it can have more.
@@ -466,7 +490,7 @@ function fileTree(
           ...free.map((each) => `    ${each.start} ${shortSignature(each)}`),
           ...(fields.length > 0
             ? [
-                `    fields: ${fields.map((each) => `${/^(?:\w+\s+)*?static\s/.test(each.signature) ? 'static ' : ''}${each.name} ${each.start}`).join(', ')}`,
+                `    fields: ${fields.map((each) => `${/^(?:\w+\s+)*?static\s(?!\s*[=:;?!(])/.test(each.signature) ? 'static ' : ''}${each.name} ${each.start}`).join(', ')}`,
               ]
             : []),
           ...kept.map((line) => `    ${line}`),

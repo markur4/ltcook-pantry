@@ -88,6 +88,9 @@ When it beats the built-in way:
 - **The same folder, since 0.52.0:** With signatures and a check against the text, 6 of 12 runs of Haiku 5.5 looked again, in
   place of 12 of 12, and read 45 % less. Sonnet 5.6 still looked again, but read 48 % less
   ([results](../evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
+- **The same folder, since 0.53.0:** The list also says which members its classes have. Then 4 of 12 runs of Haiku 5.5 and none of 12
+  of Sonnet 5.6 looked again
+  ([results](../evals/RESULTS.md#class-members-and-return-types-in-the-list-of-a-folder-2026-12-26)).
 - **A long file:** Opus 5.5 opened a file of about 1,400 lines with it in 2 of 2 runs, and with version 0.32.0 in 0 of 1
   ([results](../evals/RESULTS.md#file_inspect-as-the-first-look-at-a-long-file-2026-12-16)).
 - **What changed in Git, since 0.40.0:** Agents began with it. Haiku 5.5 needed fewer steps, and Opus 5.5 saved nothing

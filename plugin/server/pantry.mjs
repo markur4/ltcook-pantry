@@ -19505,7 +19505,8 @@ function readScript(file, text) {
     plugins.push("jsx");
   const tree = import_parser.parse(source, { sourceType: "unambiguous", errorRecovery: true, plugins });
   const reader = new ScriptReader(source, /\.d\.[cm]?ts$/i.test(file));
-  if (/\.[cm]?tsx?(?:\.tmpl)?$/i.test(file))
+  const typed = /\.[cm]?tsx?(?:\.tmpl)?$/i.test(file) || component && /<script\b[^>]*\blang\s*=\s*["']tsx?["']/i.test(text);
+  if (typed)
     reader.code.typed = true;
   for (const { start, end } of tree.comments ?? [])
     if (typeof start === "number" && typeof end === "number")
@@ -19712,11 +19713,11 @@ class ScriptReader {
       this.walk(part, scope, node);
     this.walk(body, { ...inside, inClass: rangeOf(node), inType: false }, node);
   }
-  enterFunction(node, scope, at, held = node, outer = node) {
+  enterFunction(node, scope, at, held = node, outer = node, named) {
     for (const each of nodes(node.decorators))
       this.walk(each, scope, node);
     const until = isNode(held.body) ? held.body.start : node.end;
-    const name = nameOf(at);
+    const name = named ?? nameOf(at);
     const inferred = isInferred(held) && !isNode((node.id ?? node).typeAnnotation);
     const made = { name, kind: "function", node, at, until, inferred };
     this.enter(held, this.declare(scope, made, outer));
@@ -19743,17 +19744,27 @@ class ScriptReader {
       return this.enterFunction(node, scope, id, init, outer);
     this.walk(init, this.declare(scope, { name, kind: "value", node, at: id }, outer), node);
   }
-  member(node, scope) {
+  computedName(node, parent) {
+    if (!node.computed || parent.type !== "ClassBody")
+      return;
+    const key = node.key;
+    return `[${oneLine(this.source.slice(key.start, key.end), 80)}]`;
+  }
+  member(node, scope, parent) {
     const at = node.key ?? node.id;
-    const name = node.computed ? undefined : nameOf(at);
+    const computed = this.computedName(node, parent);
+    const name = computed ?? (node.computed ? undefined : nameOf(at));
     if (!name)
       return this.parts(node, scope);
+    const named = computed === undefined ? at : undefined;
+    if (computed)
+      this.walk(at, scope, node);
     const { value } = node;
-    if (scope.inClass && !scope.inType)
+    if (named && scope.inClass && !scope.inType)
       this.typed(`this.${name}`, this.annotated(node) ?? this.classOf(value), scope.inClass);
     if (isFunction(value))
-      return this.enterFunction(node, scope, at, value);
-    const inside = this.declare(scope, { name, kind: "field", node, at, until: node.end });
+      return this.enterFunction(node, scope, named, value, node, computed);
+    const inside = this.declare(scope, { name, kind: "field", node, at: named, until: node.end });
     const parts = [node.decorators, node.typeAnnotation, node.parameters, node.params, value];
     for (const part of [...parts, node.returnType, node.initializer].flatMap(nodes))
       this.walk(part, inside, node);
@@ -19887,11 +19898,13 @@ class ScriptReader {
       case "TSDeclareFunction":
       case "TSDeclareMethod": {
         const at = node.id ?? node.key;
+        const computed = this.computedName(node, parent);
         if (node.abstract || node.declare || scope.isDescribed || this.describes)
-          return this.enterFunction(node, scope, at, node, around);
-        const name = nameOf(at) ?? "";
+          return this.enterFunction(node, scope, computed ? undefined : at, node, around, computed);
+        const name = computed ?? nameOf(at) ?? "";
         this.countOverload(scope, name);
-        this.use(at, name, "definition");
+        if (!computed)
+          this.use(at, name, "definition");
         return this.enter(node, scope);
       }
       case "ClassDeclaration": {
@@ -19905,20 +19918,32 @@ class ScriptReader {
       }
       case "ClassMethod":
       case "ClassPrivateMethod":
-      case "ObjectMethod":
+      case "ObjectMethod": {
         if (!node.computed && nameOf(node.key))
           return this.enterFunction(node, scope, node.key);
         this.walk(node.key, scope, node);
+        const computed = this.computedName(node, parent);
+        if (computed)
+          return this.enterFunction(node, scope, undefined, node, node, computed);
         return this.enter(node, scope);
+      }
       case "ClassProperty":
       case "ClassPrivateProperty":
       case "ClassAccessorProperty":
       case "TSEnumMember":
-        return this.member(node, scope);
+        return this.member(node, scope, parent);
+      case "TSIndexSignature": {
+        const [param] = nodes(node.parameters);
+        if (parent.type === "ClassBody" && param) {
+          const name = `[${oneLine(this.source.slice(param.start, param.end), 80)}]`;
+          this.declare(scope, { name, kind: "field", node, until: node.end });
+        }
+        break;
+      }
       case "TSPropertySignature":
       case "TSMethodSignature":
         if (scope.inType)
-          return this.member(node, scope);
+          return this.member(node, scope, parent);
         this.key(node, scope);
         for (const part of [node.typeAnnotation, node.parameters, node.params].flatMap(nodes))
           this.walk(part, scope, node);
@@ -20525,11 +20550,11 @@ function treeOf(folder, files, most, others, checkout) {
   return fitted([`${head} Only folders are shown. ${hint}`, ...lines], most, "folders", hint);
 }
 function explained(files) {
-  const parsed = files.filter(({ code }) => code.exports !== undefined);
-  const members = parsed.flatMap(({ code }) => code.blocks.filter((block) => block.kind === "class" && isTop(code, block)).flatMap((block) => code.blocks.filter((each) => isMemberOf(block, each))));
-  const methods = members.filter(({ kind, inner }) => kind === "function" && !inner);
+  const parsed = files.filter(({ code }) => code.read === "parsed");
+  const members = parsed.flatMap(({ code }) => code.blocks.filter((block) => block.kind === "class" && isTop(code, block)).flatMap((block) => code.blocks.filter((each) => isMemberOf(block, each))).map((each) => ({ each, open: isPublic(code, each) })));
+  const methods = members.filter(({ each, open }) => each.kind === "function" && open).map(({ each }) => each);
   const some = methods.some((each) => special.test(each.signature) || isHeld(each));
-  const hidden = members.some(({ kind, inner }) => kind === "field" && inner);
+  const hidden = members.some(({ each, open }) => each.kind === "field" && !open);
   const inferred = parsed.some(({ code }) => code.blocks.some((each) => each.inferred && !each.inner && (isTop(code, each) || methods.includes(each))));
   return [
     [
@@ -20537,7 +20562,7 @@ function explained(files) {
         `Public methods include getters, setters, \`static\` ones and properties that hold a function${some ? "" : ", but these classes have none of those"}.`
       ] : [],
       ...hidden ? ["Private and protected fields are left out."] : [],
-      ...inferred ? [`\`${INFERRED}\` stands where the code names no return type.`] : []
+      ...inferred ? [`\`${INFERRED}\` stands where TypeScript code names no return type.`] : []
     ].join(" ")
   ].filter(Boolean);
 }
@@ -20632,7 +20657,7 @@ function fileTree(folder, { file, text, code }, detail) {
     const title = `${block.inner ? "" : shared}class ${block.name}${bases} ${spanOf(block)}${block.inner ? " (not exported)" : ""}`;
     const word = code.exports === undefined ? "method" : "public method";
     const count = free.length > 0 ? plural(free.length, word) : `no ${word}s`;
-    const fields = code.blocks.filter((each) => each.kind === "field" && !each.inner && isMemberOf(block, each));
+    const fields = code.blocks.filter((each) => each.kind === "field" && isPublic(code, each) && isMemberOf(block, each));
     const data = code.exports === undefined ? "field" : "public field";
     const held = fields.length > 0 ? `, ${plural(fields.length, data)}` : code.typed ? `, no ${data}s` : "";
     if (detail === "names")
@@ -20642,7 +20667,7 @@ function fileTree(folder, { file, text, code }, detail) {
         `  ${title}, ${count}${held}`,
         ...free.map((each) => `    ${each.start} ${shortSignature(each)}`),
         ...fields.length > 0 ? [
-          `    fields: ${fields.map((each) => `${/^(?:\w+\s+)*?static\s/.test(each.signature) ? "static " : ""}${each.name} ${each.start}`).join(", ")}`
+          `    fields: ${fields.map((each) => `${/^(?:\w+\s+)*?static\s(?!\s*[=:;?!(])/.test(each.signature) ? "static " : ""}${each.name} ${each.start}`).join(", ")}`
         ] : [],
         ...kept.map((line) => `    ${line}`)
       ];
@@ -20725,13 +20750,27 @@ function aroundLine(file, line, most) {
 }
 var LONG_VALUE = 4, spanOf = ({ start, end }) => start === end ? `${start}` : `${start}-${end}`, NOTE = 80, HEAD_AND_NOTE = 200, linesIn = (text) => text.split(`
 `).length - (text.endsWith(`
-`) ? 1 : 0), isLandmark = ({ kind, start, end }) => kind !== "field" && (kind !== "value" || end - start + 1 >= LONG_VALUE), titleOf = ({ kind, signature, name }) => kind === "test" ? `test ${name}` : signature, lengthOf = (lines) => lines.reduce((sum, line) => sum + line.length + 1, 0), OTHERS = 300, isMemberOf = (block, { path, name }) => path === `${block.path}.${name}`, special, isHeld = ({ signature }) => /^[^(]*=/.test(signature), MOST_MISSING = 5, isOuter = ({ blocks }, block) => block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end), isTop = (code, block) => isLandmark(block) && isOuter(code, block), INFERRED = "(inferred)", saysHow, looseEnds, numbered = (text, start, end) => text.split(`
+`) ? 1 : 0), isLandmark = ({ kind, start, end }) => kind !== "field" && (kind !== "value" || end - start + 1 >= LONG_VALUE), titleOf = ({ kind, signature, name }) => kind === "test" ? `test ${name}` : signature, lengthOf = (lines) => lines.reduce((sum, line) => sum + line.length + 1, 0), OTHERS = 300, isMemberOf = (block, { path, name }) => path === `${block.path}.${name}`, special, isHeld = ({ signature }) => {
+  let depth = 0;
+  for (let at = 0;at < signature.length; at++) {
+    const char = signature[at];
+    if ("([{<".includes(char))
+      depth++;
+    else if (char === ">" && signature[at - 1] === "=")
+      continue;
+    else if (")]}>".includes(char))
+      depth--;
+    else if (char === "=" && depth === 0 && signature[at + 1] !== ">")
+      return true;
+  }
+  return false;
+}, isPublic = ({ exports }, { inner, name }) => !inner && (exports !== undefined || !name.startsWith("_")), MOST_MISSING = 5, isOuter = ({ blocks }, block) => block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end), isTop = (code, block) => isLandmark(block) && isOuter(code, block), INFERRED = "(inferred)", saysHow, looseEnds, numbered = (text, start, end) => text.split(`
 `).slice(start - 1, end).map((line, at) => `${start + at} | ${line.replace(/\r$/, "")}`);
 var init_outline = __esm(() => {
   init_code();
   init_exports();
   init_sources();
-  special = /^(?:(?:public|override|abstract|async|readonly|declare|accessor)\s+)*(?:static|get|set)\s/;
+  special = /^(?:(?:public|override|abstract|async|readonly|declare|accessor)\s+)*(?:static|get|set)\s|(?:^|\s)@(?:(?:\w+\.)?(?:cached_)?property|(?:\w+\.)?staticmethod|\w+\.(?:getter|setter|deleter))(?=\s|$)/;
   saysHow = /\)\s*:\s*(?:Promise|Async|Iter|Generator)/;
   looseEnds = /(["'`])(?:\\.|(?!\1).)*\1|([([]) |,? ([)\]])|,(?= \})/g;
 });

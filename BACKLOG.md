@@ -11,8 +11,7 @@ keeps deferred work at the end. Follow the
 ### Table of Contents
 
 1. [Planned Passes](#planned-passes)
-   1. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
-   2. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   1. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -21,24 +20,6 @@ keeps deferred work at the end. Follow the
 <br>
 
 # Planned Passes
-
-<a id="issue-86"></a>
-
-## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
-
-- **Problem:** Agents choose the tool, but do not always trust its list of a folder. Since version 0.52.0 the list shows signatures and
-  what was checked. After it, 6 of 12 runs of Haiku 5.5 looked again, in place of 12 of 12, and read 45 % less text. Sonnet 5.6 still looked again in 5 of
-  5 runs, mostly for getters and for methods written as properties, but read 48 % less text
-  ([results](evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
-- **Older results:**
-  - _Recorded sessions of 2026-12-17, up to version 0.43.0:_ Agents chose the tool for 398 of 418 data and Markdown files and
-    for all 8 looks at changes. 314 of the 418 are probably from tests of the pantry ([results](evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).
-  - _Version 0.40.0, what changed in Git:_ In a small trial, Haiku 5.5 needed fewer steps, and Opus 5.5 went on in the shell.
-  - _Version 0.38.0, several files in one call:_ Opus 5.5 used it in 5 of 5 runs and Haiku 5.5 in 9 of 14. Haiku followed the
-    hint after a shell command in 1 of 6 runs.
-- **Expected outcome:** Real sessions show that agents choose the tool for files that they can name, and do not search again after
-  its answer. `just tool-choice` counts both jobs, reading files and looking at changes, by version.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/86
 
 <a id="issue-19"></a>
 

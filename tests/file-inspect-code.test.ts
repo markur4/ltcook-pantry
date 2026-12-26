@@ -262,7 +262,7 @@ test('a folder comes back as the classes and functions of its files', async () =
       '    5 warm(to: number, time = 5): Promise<void>\n    71 get hot(): (inferred)\n    fields: heat 3\n' +
       '  exported functions\n    139 cook = (dish: string): (inferred)\n  exported types Hot 76-78\n' +
       'Public methods include getters, setters, `static` ones and properties that hold a function. ' +
-      '`(inferred)` stands where the code names no return type.\n' +
+      '`(inferred)` stands where TypeScript code names no return type.\n' +
       covers('all 3 lines that begin'),
   );
   expect(await ask('src', { paths: ['**/*.py'] })).toStartWith('src: 1 file with code, 3 lines.');
@@ -432,7 +432,7 @@ test('the list of a folder says which members its classes have', async () => {
     9 set warm(to: boolean)
     10 static make(): Soup
     fields: static count 2, salt 3, pot 7
-Public methods include getters, setters, \`static\` ones and properties that hold a function. Private and protected fields are left out. \`(inferred)\` stands where the code names no return type.
+Public methods include getters, setters, \`static\` ones and properties that hold a function. Private and protected fields are left out. \`(inferred)\` stands where TypeScript code names no return type.
 `,
   );
   // > Only TypeScript makes a class declare its fields, so nothing is claimed for others.
@@ -445,6 +445,74 @@ Public methods include getters, setters, \`static\` ones and properties that hol
   );
   expect(plain).toContain(
     'properties that hold a function, but these classes have none of those.\n',
+  );
+});
+
+test('the list of a folder counts computed, index and function-valued members', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/tags.ts',
+    `const key = 'x';
+export class Tags {
+  [key] = 1;
+  static = 2;
+  taste: (x: number) => void = (x) => {};
+  save<T = string>(x: T): void {}
+  get [Symbol.toStringTag](): string { return 'Tags'; }
+}
+`,
+  );
+  write(
+    'src/bag.ts',
+    'export class Bag {\n  [index: string]: unknown;\n  save(x: number): void {}\n}\n',
+  );
+  write(
+    'src/card.vue',
+    '<script lang="ts">\nexport function f(x: number) { return x; }\n</script>\n',
+  );
+  const folder = await ask('src');
+  expect(folder).toContain(
+    '  exported class Tags 2-8, 3 public methods, 2 public fields\n' +
+      '    5 taste: (x: number) => void = (x)\n    6 save<T = string>(x: T): void\n' +
+      '    7 get [Symbol.toStringTag](): string\n    fields: [key] 3, static 4\n',
+  );
+  expect(folder).toContain(
+    '  exported class Bag 1-4, 1 public method, 1 public field\n' +
+      '    3 save(x: number): void\n    fields: [index: string] 2\n',
+  );
+  expect(folder).toContain(
+    'card.vue 3 lines\n  exported functions\n    2 f(x: number): (inferred)\n',
+  );
+  expect(folder).toContain(
+    'Public methods include getters, setters, `static` ones and properties that hold a function. `(inferred)` stands where TypeScript code names no return type.\n',
+  );
+  // > `save<T = string>` has a default type, not a function that a field holds, so the answer says there is none.
+  write('other/repo.ts', 'export class Repo {\n  save<T = string>(x: T): void {}\n}\n');
+  expect(await ask('other')).toContain(
+    'properties that hold a function, but these classes have none of those.\n',
+  );
+});
+
+test('the list of a folder reads Python members by their names', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/pets.py',
+    'class Pets:\n    @property\n    def total(self):\n        return 1\n\n    @staticmethod\n    def make():\n        return Pets()\n',
+  );
+  write(
+    'src/lamp.py',
+    'class Lamp:\n    _secret = 1\n    kind = 2\n\n    def __init__(self):\n        self.glow = 3\n',
+  );
+  const folder = await ask('src');
+  expect(folder).toContain(
+    '  class Pets 1-8, 2 methods\n    2 @property def total(self)\n    6 @staticmethod def make()\n',
+  );
+  // > `_secret` is private by the convention of Python, so it is not named as a public field.
+  expect(folder).toContain(
+    '  class Lamp 1-6, 1 method, 2 fields\n    5 __init__(self)\n    fields: kind 3, glow 6\n',
+  );
+  expect(folder).toContain(
+    'Public methods include getters, setters, `static` ones and properties that hold a function. Private and protected fields are left out.',
   );
 });
 
