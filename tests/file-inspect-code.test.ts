@@ -258,9 +258,11 @@ test('a folder comes back as the classes and functions of its files', async () =
       `${whole} ${mixed}\n` +
       'nested/lamp.py 3 lines\n  class Lamp (Base) 1-3, 1 method\n    2 glow(self)\n' +
       'oven.test.ts 1 line\n  1 test\n' +
-      'oven.ts 139 lines\n  exported class Stove (Base, Hot) 2-74, 2 public methods\n' +
-      '    5 warm(to: number, time = 5): Promise<void>\n    71 get hot()\n' +
-      '  exported functions\n    139 cook = (dish: string)\n  exported types Hot 76-78\n' +
+      'oven.ts 139 lines\n  exported class Stove (Base, Hot) 2-74, 2 public methods, 1 public field\n' +
+      '    5 warm(to: number, time = 5): Promise<void>\n    71 get hot(): (inferred)\n    fields: heat 3\n' +
+      '  exported functions\n    139 cook = (dish: string): (inferred)\n  exported types Hot 76-78\n' +
+      'Public methods include getters, setters, `static` ones and properties that hold a function. ' +
+      '`(inferred)` stands where TypeScript code names no return type.\n' +
       covers('all 3 lines that begin'),
   );
   expect(await ask('src', { paths: ['**/*.py'] })).toStartWith('src: 1 file with code, 3 lines.');
@@ -305,9 +307,9 @@ export default dry;
   );
   write('src/run.cjs', 'function start() {}\nstart();\n');
   expect(await ask('src')).toContain(
-    'pot.ts 12 lines\n  class Lid 1 (not exported), no public methods\n' +
-      '  exported class Pot 2-7, 1 public method\n    6 stir(): void\n    protected: drain 5\n    private: seal 4\n' +
-      '  exported functions\n    9 rinse()\n    10 dry = ()\n  exports dry as default\n  not exported: scrub 8\n' +
+    'pot.ts 12 lines\n  class Lid 1 (not exported), no public methods, no public fields\n' +
+      '  exported class Pot 2-7, 1 public method, no public fields\n    6 stir(): void\n    protected: drain 5\n    private: seal 4\n' +
+      '  exported functions\n    9 rinse(): (inferred)\n    10 dry = (): (inferred)\n  exports dry as default\n  not exported: scrub 8\n' +
       'run.cjs 2 lines\n  functions\n    1 start()',
   );
 });
@@ -352,8 +354,8 @@ function saw() {}
   expect(folder).toContain(mixed);
   expect(folder).toContain('run.cjs 2 lines\n  functions\n    1 helper()\n');
   expect(folder).toContain(
-    'shelf.ts 16 lines\n  exported class Shelf 6-11, 1 public method\n    7 static of(one: string, two = 1): void\n' +
-      '  exported functions\n    12-14 default({ size }: Size)\n    15 async *boards()\n' +
+    'shelf.ts 16 lines\n  exported class Shelf 6-11, 1 public method, no public fields\n    7 static of(one: string, two = 1): void\n' +
+      '  exported functions\n    12-14 default({ size }: Size): (inferred)\n    15 async *boards(): (inferred)\n' +
       '  exported short constants a 3, b 4\n  1 short constant not exported\n' +
       '  re-exports dep from ./dep.js\n  exports own as renamed\n  not exported: saw 16\n',
   );
@@ -403,6 +405,117 @@ test('a folder says which files its check left out', async () => {
   );
 });
 
+test('the list of a folder says which members its classes have', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/soup.ts',
+    `export class Soup {
+  static count = 0;
+  salt = 1;
+  stir = async (times: number) => times;
+  taste: () => void = () => {};
+  private secret = 2;
+  constructor(readonly pot: string) {}
+  get warm() { return true; }
+  set warm(to: boolean) {}
+  static make(): Soup { return new Soup(''); }
+}
+`,
+  );
+  const special = await ask('src');
+  expect(special).toContain(
+    `  exported class Soup 1-11, 6 public methods, 3 public fields
+    4 stir = async (times: number): (inferred)
+    5 taste: () => void = ()
+    7 constructor(readonly pot: string)
+    8 get warm(): (inferred)
+    9 set warm(to: boolean)
+    10 static make(): Soup
+    fields: static count 2, salt 3, pot 7
+Public methods include getters, setters, \`static\` ones and properties that hold a function. Private and protected fields are left out. \`(inferred)\` stands where TypeScript code names no return type.
+`,
+  );
+  // > Only TypeScript makes a class declare its fields, so nothing is claimed for others.
+  write('src/soup.ts', 'export class Soup {\n  stir(): void {}\n}\n');
+  write('src/pan.js', 'export class Pan {\n  constructor() { this.lid = 1; }\n  fry() {}\n}\n');
+  const plain = await ask('src');
+  expect(plain).toContain('exported class Soup 1-3, 1 public method, no public fields\n');
+  expect(plain).toContain(
+    'exported class Pan 1-4, 2 public methods\n    2 constructor()\n    3 fry()\n',
+  );
+  expect(plain).toContain(
+    'properties that hold a function, but these classes have none of those.\n',
+  );
+});
+
+test('the list of a folder counts computed, index and function-valued members', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/tags.ts',
+    `const key = 'x';
+export class Tags {
+  [key] = 1;
+  static = 2;
+  taste: (x: number) => void = (x) => {};
+  save<T = string>(x: T): void {}
+  get [Symbol.toStringTag](): string { return 'Tags'; }
+}
+`,
+  );
+  write(
+    'src/bag.ts',
+    'export class Bag {\n  [index: string]: unknown;\n  save(x: number): void {}\n}\n',
+  );
+  write(
+    'src/card.vue',
+    '<script lang="ts">\nexport function f(x: number) { return x; }\n</script>\n',
+  );
+  const folder = await ask('src');
+  expect(folder).toContain(
+    '  exported class Tags 2-8, 3 public methods, 2 public fields\n' +
+      '    5 taste: (x: number) => void = (x)\n    6 save<T = string>(x: T): void\n' +
+      '    7 get [Symbol.toStringTag](): string\n    fields: [key] 3, static 4\n',
+  );
+  expect(folder).toContain(
+    '  exported class Bag 1-4, 1 public method, 1 public field\n' +
+      '    3 save(x: number): void\n    fields: [index: string] 2\n',
+  );
+  expect(folder).toContain(
+    'card.vue 3 lines\n  exported functions\n    2 f(x: number): (inferred)\n',
+  );
+  expect(folder).toContain(
+    'Public methods include getters, setters, `static` ones and properties that hold a function. `(inferred)` stands where TypeScript code names no return type.\n',
+  );
+  // > `save<T = string>` has a default type, not a function that a field holds, so the answer says there is none.
+  write('other/repo.ts', 'export class Repo {\n  save<T = string>(x: T): void {}\n}\n');
+  expect(await ask('other')).toContain(
+    'properties that hold a function, but these classes have none of those.\n',
+  );
+});
+
+test('the list of a folder reads Python members by their names', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/pets.py',
+    'class Pets:\n    @property\n    def total(self):\n        return 1\n\n    @staticmethod\n    def make():\n        return Pets()\n',
+  );
+  write(
+    'src/lamp.py',
+    'class Lamp:\n    _secret = 1\n    kind = 2\n\n    def __init__(self):\n        self.glow = 3\n',
+  );
+  const folder = await ask('src');
+  expect(folder).toContain(
+    '  class Pets 1-8, 2 methods\n    2 @property def total(self)\n    6 @staticmethod def make()\n',
+  );
+  // > `_secret` is private by the convention of Python, so it is not named as a public field.
+  expect(folder).toContain(
+    '  class Lamp 1-6, 1 method, 2 fields\n    5 __init__(self)\n    fields: kind 3, glow 6\n',
+  );
+  expect(folder).toContain(
+    'Public methods include getters, setters, `static` ones and properties that hold a function. Private and protected fields are left out.',
+  );
+});
+
 test('a signature in the list of a folder says how a function is called', async () => {
   const { write, ask } = inspected();
   write(
@@ -432,12 +545,14 @@ export const pots = await import('./pots.js');
   write('src/pot.h', 'const char *name(void);\nvoid boil(int to,\n  int from);\n');
   const folder = await ask('src');
   expect(folder).toContain(
-    '    1 pick = (dish: Dish)\n    2 same = (x)\n    3 async heat(to)\n    4 async default(x)\n' +
-      "    5-10 mix<T>(one: T, glob = '**/*.ts', end = '*/', mark = ' )')\n" +
+    '    1 pick = (dish: Dish): (inferred)\n    2 same = (x): (inferred)\n    3 async heat(to): (inferred)\n    4 async default(x): (inferred)\n' +
+      "    5-10 mix<T>(one: T, glob = '**/*.ts', end = '*/', mark = ' )'): (inferred)\n" +
       '    13 cut(dish: any): any (+2 overloads)\n',
   );
-  expect(folder).toContain('  exported class Pan 14-15, no public methods\n');
-  expect(folder).toContain('  exported class Lid 16-18, 1 public method\n    17 close(): void;\n');
+  expect(folder).toContain('  exported class Pan 14-15, no public methods, no public fields\n');
+  expect(folder).toContain(
+    '  exported class Lid 16-18, 1 public method, no public fields\n    17 close(): void;\n',
+  );
   expect(folder).toContain('  re-exports pots from ./pots.js\n');
   expect(folder).toContain('    1-4 async stir(dish, times=1)\n');
   expect(folder).toContain('const char *name(void);\n');
@@ -450,7 +565,9 @@ test('a default function without a name may have several signatures', async () =
   write('src/pan.ts', `${one}${one}export default function (a: any) {}\n`);
   write('src/pot.d.ts', one);
   const folder = await ask('src');
-  expect(folder).toContain('exported functions\n    3 default(a: any) (+2 overloads)\n');
+  expect(folder).toContain(
+    'exported functions\n    3 default(a: any): (inferred) (+2 overloads)\n',
+  );
   expect(folder).toContain('exported functions\n    1 default(a: string): void;\n');
   expect(folder).toEndWith(covers('all 4 lines that begin'));
 });
@@ -499,7 +616,7 @@ ${filler.join('\n')}
     '__init__.py 6 lines\n  short constants SIZE 6\n  re-exports Stove from kitchen.stove; Pot from .pans\n',
   );
   expect(folder).toContain(
-    `menu.ts 130 lines\n  exported functions\n    7-10 serve()\n  ${inside.join('\n  ')}`,
+    `menu.ts 130 lines\n  exported functions\n    7-10 serve(): (inferred)\n  ${inside.join('\n  ')}`,
   );
   // > On Windows the path may have backslashes.
   const text = 'from kitchen.stove import Stove\n';
@@ -842,10 +959,10 @@ test('a large folder gives up details in steps, and says which', async () => {
   }
   write('src/part.test.ts', "test('x', () => {});\n");
   const tokens = (maxOutputTokens: number) => ask('src', { maxOutputTokens });
-  expect(await tokens(6_000)).toContain('    2 method0()\n');
+  expect(await tokens(8_000)).toContain('    2 method0(): (inferred)\n');
   // > Signatures go first, and the answer names the call that shows them.
   const unsigned = await tokens(4_000);
-  expect(unsigned).toContain(`${whole} Signatures are left out.`);
+  expect(unsigned).toContain(`${whole} Signatures and fields are left out.`);
   expect(unsigned).toContain('`{"file":"src/part0/file12.ts","mode":"structure"}`');
   expect(unsigned).toContain('exported class Part0 1-14: method0 2,');
   const smaller = await tokens(2_900);

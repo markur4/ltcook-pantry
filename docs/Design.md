@@ -1255,6 +1255,11 @@ The decisions are grouped by what they are about, and not by their date.
   the parser shows. Then 6 of 12 runs of Haiku 5.5 looked again, in place of 12 of 12, and read 45 % less text. Sonnet 5.6 still looked again in 5 of 5
   runs, but read 48 % less text. The list says only what was checked, because the agents did not believe a promise
   ([results](../evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
+- **Answering what agents looked for solved it:** Recordings showed that Sonnet searched for getters, `static` members, and properties
+  that hold a function, and Haiku for return types. Since version 0.53.0, the list names public fields, says which kinds of methods
+  there are or that there are none, and marks return types that the code does not name. Then 0 of 12 runs of Sonnet 5.6 and 4 of 12
+  of Haiku 5.5 looked again. So the list says what it covers and what is absent, and never only that it is complete
+  ([results](../evals/RESULTS.md#class-members-and-return-types-in-the-list-of-a-folder-2026-12-26)).
 - **The price of signatures:** The lists of 152 folders became 43 % longer. Signatures go first when a list gets too long, and the
   answer then names the call that shows those of one file. The owner agreed on 2026-12-26.
 - **No next call at the end of every list:** 6 of 11 runs searched again with it, so it was no better than the check. Only

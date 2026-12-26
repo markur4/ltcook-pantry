@@ -48,6 +48,8 @@ interface Declared {
   at?: Node | undefined;
   /** Where the body starts. The signature ends before it, or else at the end of the line. */
   until?: number | undefined;
+  /** Whether a function names no type of what it returns. */
+  inferred?: boolean;
 }
 
 const isNode = (value: unknown): value is Node =>
@@ -57,6 +59,9 @@ const lineOf = (node: Node) => node.loc.start.line;
 const rangeOf = (node: Node): Lines => [node.loc.start.line, node.loc.end.line];
 const isFunction = (value: unknown): value is Node & { body: Node } =>
   isNode(value) && /^(?:Arrow)?Function(?:Expression|Declaration)$/.test(value.type);
+/** Whether a function names no type of what it returns, although it could. */
+const isInferred = ({ returnType, kind }: Node) =>
+  !isNode(returnType) && kind !== 'constructor' && kind !== 'set';
 const skipped = /^(?:loc|extra|errors|tokens|.*Comments)$/;
 
 /** The text of a name or of a quoted key. */
@@ -110,6 +115,11 @@ export function readScript(file: string, text: string): Code {
   if (!/\.[cm]?ts(?:\.tmpl)?$/i.test(file)) plugins.push('jsx');
   const tree = parse(source, { sourceType: 'unambiguous', errorRecovery: true, plugins });
   const reader = new ScriptReader(source, /\.d\.[cm]?ts$/i.test(file));
+  // > A component can hold plain JavaScript, although it is parsed as TypeScript. Only `lang="ts"` makes it TypeScript.
+  const typed =
+    /\.[cm]?tsx?(?:\.tmpl)?$/i.test(file) ||
+    (component && /<script\b[^>]*\blang\s*=\s*["']tsx?["']/i.test(text));
+  if (typed) reader.code.typed = true;
   for (const { start, end } of tree.comments ?? [])
     if (typeof start === 'number' && typeof end === 'number')
       reader.code.comments.push([start, end]);
@@ -179,7 +189,11 @@ class ScriptReader {
   }
 
   /** Records a declaration. `outer` starts where it starts, also with `export` before it. */
-  private declare(scope: Scope, { name, kind, node, at, until }: Declared, outer = node): Scope {
+  private declare(
+    scope: Scope,
+    { name, kind, node, at, until, inferred }: Declared,
+    outer = node,
+  ): Scope {
     if (at) this.use(at, name, 'definition');
     const from = Math.max(outer.start, ...nodes(node.decorators).map(({ end }) => end));
     const path = [...scope.path, name];
@@ -193,6 +207,7 @@ class ScriptReader {
         LONGEST_SIGNATURE,
       ),
       ...(overloads === undefined ? {} : { overloads }),
+      ...(inferred && this.code.typed ? { inferred } : {}),
     });
     return { ...scope, path };
   }
@@ -348,12 +363,22 @@ class ScriptReader {
     this.walk(body, { ...inside, inClass: rangeOf(node), inType: false }, node);
   }
 
-  /** A function, a method, or a member that holds a function. */
-  private enterFunction(node: Node, scope: Scope, at: Node, held: Node = node, outer = node) {
+  /** A function, a method, or a member that holds a function. `named` is the text of a computed key. */
+  private enterFunction(
+    node: Node,
+    scope: Scope,
+    at: Node | undefined,
+    held: Node = node,
+    outer = node,
+    named?: string,
+  ) {
     for (const each of nodes(node.decorators)) this.walk(each, scope, node);
     const until = isNode(held.body) ? held.body.start : node.end;
-    const name = nameOf(at)!;
-    this.enter(held, this.declare(scope, { name, kind: 'function', node, at, until }, outer));
+    const name = named ?? nameOf(at)!;
+    const inferred =
+      isInferred(held) && !isNode(((node.id as Node | undefined) ?? node).typeAnnotation);
+    const made: Declared = { name, kind: 'function', node, at, until, inferred };
+    this.enter(held, this.declare(scope, made, outer));
   }
 
   private variable(node: Node, scope: Scope, outer: Node): void {
@@ -377,15 +402,26 @@ class ScriptReader {
     this.walk(init, this.declare(scope, { name, kind: 'value', node, at: id }, outer), node);
   }
 
-  private member(node: Node, scope: Scope): void {
+  /** The name of a member of a class whose key is computed, such as `[Symbol.iterator]`, as its text. */
+  private computedName(node: Node, parent: Node): string | undefined {
+    if (!node.computed || parent.type !== 'ClassBody') return undefined;
+    const key = node.key as Node;
+    return `[${oneLine(this.source.slice(key.start, key.end), 80)}]`;
+  }
+
+  private member(node: Node, scope: Scope, parent: Node): void {
     const at = (node.key ?? node.id) as Node;
-    const name = node.computed ? undefined : nameOf(at);
+    // > A computed key names the member by its text. The key itself is read as a use, not as a definition.
+    const computed = this.computedName(node, parent);
+    const name = computed ?? (node.computed ? undefined : nameOf(at));
     if (!name) return this.parts(node, scope);
+    const named = computed === undefined ? at : undefined;
+    if (computed) this.walk(at, scope, node);
     const { value } = node;
-    if (scope.inClass && !scope.inType)
+    if (named && scope.inClass && !scope.inType)
       this.typed(`this.${name}`, this.annotated(node) ?? this.classOf(value), scope.inClass);
-    if (isFunction(value)) return this.enterFunction(node, scope, at, value);
-    const inside = this.declare(scope, { name, kind: 'field', node, at, until: node.end });
+    if (isFunction(value)) return this.enterFunction(node, scope, named, value, node, computed);
+    const inside = this.declare(scope, { name, kind: 'field', node, at: named, until: node.end });
     const parts = [node.decorators, node.typeAnnotation, node.parameters, node.params, value];
     for (const part of [...parts, node.returnType, node.initializer].flatMap(nodes))
       this.walk(part, inside, node);
@@ -471,7 +507,8 @@ class ScriptReader {
     else if (declaration.type === 'ClassDeclaration')
       return this.enterClass(declaration, scope, { name: 'default', node: declaration }, node);
     else if (isFunction(declaration)) {
-      const made = { name: 'default', kind: 'function', node: declaration } as const;
+      const inferred = isInferred(declaration);
+      const made = { name: 'default', kind: 'function', node: declaration, inferred } as const;
       const until = declaration.body.start;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     } else if (declaration.type === 'TSDeclareFunction') {
@@ -515,11 +552,12 @@ class ScriptReader {
       case 'TSDeclareMethod': {
         // > Other signatures of a function that follows are no declaration of their own.
         const at = (node.id ?? node.key) as Node;
+        const computed = this.computedName(node, parent);
         if (node.abstract || node.declare || scope.isDescribed || this.describes)
-          return this.enterFunction(node, scope, at, node, around);
-        const name = nameOf(at) ?? '';
+          return this.enterFunction(node, scope, computed ? undefined : at, node, around, computed);
+        const name = computed ?? nameOf(at) ?? '';
         this.countOverload(scope, name);
-        this.use(at, name, 'definition');
+        if (!computed) this.use(at, name, 'definition');
         return this.enter(node, scope);
       }
       case 'ClassDeclaration': {
@@ -531,19 +569,32 @@ class ScriptReader {
       }
       case 'ClassMethod':
       case 'ClassPrivateMethod':
-      case 'ObjectMethod':
+      case 'ObjectMethod': {
         if (!node.computed && nameOf(node.key))
           return this.enterFunction(node, scope, node.key as Node);
         this.walk(node.key, scope, node);
+        // > `[Symbol.iterator]()` is a member of its class too, under the text of its key.
+        const computed = this.computedName(node, parent);
+        if (computed) return this.enterFunction(node, scope, undefined, node, node, computed);
         return this.enter(node, scope);
+      }
       case 'ClassProperty':
       case 'ClassPrivateProperty':
       case 'ClassAccessorProperty':
       case 'TSEnumMember':
-        return this.member(node, scope);
+        return this.member(node, scope, parent);
+      case 'TSIndexSignature': {
+        // > `[key: string]: unknown` in a class declares what any name can hold, so it counts as a field.
+        const [param] = nodes(node.parameters);
+        if (parent.type === 'ClassBody' && param) {
+          const name = `[${oneLine(this.source.slice(param.start, param.end), 80)}]`;
+          this.declare(scope, { name, kind: 'field', node, until: node.end });
+        }
+        break;
+      }
       case 'TSPropertySignature':
       case 'TSMethodSignature':
-        if (scope.inType) return this.member(node, scope);
+        if (scope.inType) return this.member(node, scope, parent);
         this.key(node, scope);
         for (const part of [node.typeAnnotation, node.parameters, node.params].flatMap(nodes))
           this.walk(part, scope, node);

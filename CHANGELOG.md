@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.53.0] - 2026-12-26
+
+### ✨ Added
+
+- The list that `file_inspect` gives of a folder names the public fields of each class, and says that its methods include
+  getters, setters, `static` ones and properties that hold a function, or that there are none of those
+  ([#86](https://github.com/markur4/ltcook-pantry/issues/86)).
+- In that list, `(inferred)` stands where TypeScript code names no return type.
+
 ## [0.52.0] - 2026-12-26
 
 ### ✨ Added

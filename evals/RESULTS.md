@@ -2,6 +2,34 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Class members and return types in the list of a folder, 2026-12-26
+
+**The list now says which members its classes have and where the code names no return type. After it, none of 12 agents on
+Sonnet 5.6 looked at the folder again, in place of 5 of 5, and 4 of 12 on Haiku 5.5, in place of 6 of 12. The change was merged in
+version 0.53.0 and solves [issue 86](https://github.com/markur4/ltcook-pantry/issues/86).**
+
+The recordings of the section below showed what agents still looked for. Sonnet searched for getters, `static` members and
+methods written as properties. The list had them, but did not say so, and it left out public fields without a word. Haiku opened
+functions whose signature ended without a return type.
+
+| Arm, on the case `file-inspect-overview` | Runs | Looked again after the list | Names found | Turns | Characters read, mean | Median | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Sonnet 5.6, 0.52.0 before its review | 5 | 5 of 5 | 10 of 10 | 4.6 | 8,597 | | 23.8 ct |
+| Sonnet 5.6, 0.53.0 | 12 | 0 of 12 | 10 of 10 | 3.0 | 6,280 | 6,280 | 21.5 ct |
+| Haiku 5.5, 0.52.0 | 12 | 6 of 12 | 10 of 10 | 5.3 | 8,365 | | 0.9 ct |
+| Haiku 5.5, 0.53.0 before its review | 12 | 5 of 12 | 10 of 10 | 4.4 | 8,163 | 6,648 | 0.8 ct |
+| Haiku 5.5, 0.53.0 | 12 | 4 of 12 | 10 of 10 | 4.4 | 9,216 | 6,743 | 0.8 ct |
+
+- **The rule, written before the runs:** Fewer than half look again on both models, and they find at least 9.5 of 10 names. The
+  runs that decide came after the review, with the merged code. A mere `ls` does not count as looking again.
+- **What Haiku still does:** The 4 runs searched for `export`, which the checked line had just answered. None looked up a return type.
+- **More text on Haiku:** The mean rose although fewer looked again, because 2 runs asked a question together with the folder first
+  and read 9,560 characters. Both then followed the next call in that answer and got the list.
+- **Length:** The lists of 152 folders in three repositories became 5.7 % longer, and as many as before keep their signatures.
+- **Limits:** One folder and one task, and the wording was chosen after reading recordings of that same task. On Sonnet, chance
+  alone hardly explains the difference. On Haiku it can. The Sonnet runs of 0.52.0 used the state before its review.
+- **Cost:** 36 runs for $2.77, at list prices, of which Sonnet cost $2.57.
+
 ## Signatures and a check in the list of a folder, 2026-12-26
 
 **With signatures and a line that says what was checked, 6 of 12 agents on Haiku 5.5 looked at the folder again, in place of
@@ -33,7 +61,7 @@ does not show. So the list did lack something that agents wanted, and two statem
   one with 4 of 10. Both batches together give 10 of 22.
 - **What Sonnet looked for:** Mostly methods written as properties, getters and `static` members. The checked line speaks only
   of `export`, so it does not answer this. One of the 5 runs read lines in place of searching.
-- **What Haiku still looked for:** 2 of the 6 runs looked up functions whose code names no return type. The list cannot show one there.
+- **What Haiku still looked for:** 3 of the 6 runs looked up functions whose code names no return type. This page first said 2.
 - **Two runs asked a question** together with the folder and got parts of the code, not the list. The answer now names the
   call that lists everything, but neither run followed it. With these two, that arm read 13,915 characters per run.
 - **An everyday task:** The new case `file-inspect-reuse` asks which exported functions can shorten a text to a budget of tokens.
