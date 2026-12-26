@@ -1,5 +1,7 @@
 /** Shows code in short: the declarations of a file or a folder, or one of them with its lines. */
+import path from 'node:path';
 import { blockAt, oneLine, type Block, type Code } from './code.js';
+import { checkExports } from './exports.js';
 import { plural } from '../tools/words.js';
 import { isTest } from './sources.js';
 
@@ -170,16 +172,29 @@ export function treeOf(
   const smaller = 'Name a smaller folder to see';
   // > Agents searched again for exports when the answer did not say that it has them all.
   const whole = [
-    'Their top-level classes with methods, functions, types and constants are all listed, with lines.',
-    ...(files.some(({ code }) => code.blocks.some(({ inner }) => inner))
-      ? [
-          'What is not exported, or private, is marked, and short constants of that kind are only counted.',
-        ]
+    'Their top-level classes with their named methods, functions, types and constants are all listed, with lines.',
+    ...(files.some(({ code }) => code.exports) &&
+    files.some(({ code }) => !code.exports && code.blocks.some((block) => isTop(code, block)))
+      ? ['The word `exported` stands only in files that use `export`.']
       : []),
   ].join(' ');
-  const views: [shown: readonly CodeFile[], note: string, view: (file: CodeFile) => string[]][] = [
-    [files, `${whole}${guess}`, (file) => fileTree(folder, file, 'all')],
-    [written, `${whole}${left}`, (file) => fileTree(folder, file, 'all')],
+  const longest = written.reduce((a, b) => (b.text.length > a.text.length ? b : a), written[0]!);
+  const next = {
+    file: path.posix.join(folder.replaceAll('\\', '/'), longest.file),
+    mode: 'structure',
+  };
+  const bare = `Signatures are left out. For those of one file, call file_inspect again, such as with \`${JSON.stringify(next)}\`.`;
+  type View = [
+    shown: readonly CodeFile[],
+    note: string,
+    view: (file: CodeFile) => string[],
+    end?: (shown: readonly CodeFile[]) => string[],
+  ];
+  const views: View[] = [
+    [files, `${whole}${guess}`, (file) => fileTree(folder, file, 'signatures'), checked],
+    [written, `${whole}${left}`, (file) => fileTree(folder, file, 'signatures'), checked],
+    [files, `${whole} ${bare}${guess}`, (file) => fileTree(folder, file, 'all'), checked],
+    [written, `${whole} ${bare}${left}`, (file) => fileTree(folder, file, 'all'), checked],
     [
       written,
       `Short constants and re-exports are left out. ${smaller} them.${left}`,
@@ -191,7 +206,7 @@ export function treeOf(
       (file) => fileTree(folder, file, 'names'),
     ],
     [written, `Only names are shown. ${smaller} more.${left}`, (file) => namesOf(file, Infinity)],
-    ...[8, 5, 3].map((most): (typeof views)[number] => [
+    ...[8, 5, 3].map((most): View => [
       written,
       `Only the first names of each file are shown. ${smaller} more.${left}`,
       (file) => namesOf(file, most),
@@ -202,8 +217,8 @@ export function treeOf(
       ({ file, text }) => [`${file} ${linesIn(text)}`],
     ],
   ];
-  for (const [shown, note, view] of views) {
-    const lines = [`${head} ${note}`, ...shown.flatMap(view)];
+  for (const [shown, note, view, end] of views) {
+    const lines = [`${head} ${note}`, ...shown.flatMap(view), ...(end?.(shown) ?? [])];
     if (lengthOf(lines) <= most) return lines.join('\n');
   }
   const folders = new Map<string, { files: number; lines: number }>();
@@ -218,6 +233,32 @@ export function treeOf(
   );
   const hint = 'Name one of them to see what it declares.';
   return fitted([`${head} Only folders are shown. ${hint}`, ...lines], most, 'folders', hint);
+}
+
+/** So many places at most that a check did not find in the list. */
+const MOST_MISSING = 5;
+
+/**
+ * What a search for `export` finds beside the list. It says only what was compared, because a mere
+ * promise that the list is complete would hide a mistake of the parser.
+ */
+function checked(files: readonly CodeFile[]): string[] {
+  let count = 0;
+  const missing: string[] = [];
+  for (const { file, text, code } of files) {
+    if (code.exports === undefined) continue;
+    const found = checkExports(text, code);
+    count += found.count;
+    missing.push(...found.missing.map((line) => `${file}:${line}`));
+  }
+  if (count === 0) return [];
+  const lines = `${plural(count, 'line')} that ${count === 1 ? 'begins' : 'begin'} with \`export\``;
+  if (missing.length === 0)
+    return [`Checked against the text: the list covers ${count === 1 ? 'the' : 'all'} ${lines}.`];
+  const more = missing.length > MOST_MISSING ? ` and ${missing.length - MOST_MISSING} more` : '';
+  return [
+    `Checked against the text: of ${lines}, the list does not cover ${missing.length}, which may stand inside a longer text: ${missing.slice(0, MOST_MISSING).join(', ')}${more}.`,
+  ];
 }
 
 function namesOf({ file, text, code }: CodeFile, most: number): string[] {
@@ -247,11 +288,14 @@ function constantsOf(code: Code): string[] {
   );
   const open = short.filter(({ inner }) => !inner);
   const closed = short.length - open.length;
-  const parts = [
-    open.map(({ name, start }) => `${name} ${start}`).join(', '),
-    closed > 0 ? `${closed} not exported` : '',
-  ].filter(Boolean);
-  return parts.length > 0 ? [`short constants ${parts.join('; ')}`] : [];
+  return [
+    ...(open.length > 0
+      ? [
+          `${code.exports ? 'exported ' : ''}short constants ${open.map(({ name, start }) => `${name} ${start}`).join(', ')}`,
+        ]
+      : []),
+    ...(closed > 0 ? [`${plural(closed, 'short constant')} not exported`] : []),
+  ];
 }
 
 /**
@@ -279,14 +323,34 @@ function passedOn(name: string, { imports, renames }: Code): string[] {
   ];
 }
 
-/** @param detail `members` leaves out short constants and re-exports, and `names` also methods. */
+/** A signature without the words that its heading says already. */
+function shortSignature({ name, signature }: Block): string {
+  const short = signature
+    .replace(/^(?:(?:export|default|declare|async|public|const|let|var|def)\s+)+/, '')
+    .replace(/^function\b\s*\*?\s*/, '')
+    .replace(/\s*(?:=>|:)$/, '')
+    // > What was written over several lines leaves spaces and a last comma.
+    .replace(/([([]) /g, '$1')
+    .replace(/,? ([)\]])/g, '$1')
+    .replace(/, }/g, ' }');
+  return short.startsWith('(') ? name + short : short;
+}
+
+/**
+ * What a file declares.
+ * @param detail `all` leaves out signatures, `members` also short constants and re-exports, and
+ * `names` also methods.
+ */
 function fileTree(
   folder: string,
   { file, text, code }: CodeFile,
-  detail: 'all' | 'members' | 'names',
+  detail: 'signatures' | 'all' | 'members' | 'names',
 ): string[] {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === 'test').length;
+  // > Agents searched again for `export` when the list named only what is not exported.
+  const shared = code.exports ? 'exported ' : '';
+  const signed = detail === 'signatures';
   const listed = (title: string, own: readonly Block[]) =>
     own.length > 0
       ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(', ')}`]
@@ -296,28 +360,46 @@ function fileTree(
     own.map(({ name, start }) => `${name} ${start}`).join(', ');
   const classes = top
     .filter(({ kind }) => kind === 'class')
-    .map((block) => {
+    .flatMap((block) => {
       const own = code.blocks.filter(
         ({ path, name, kind }) => kind === 'function' && path === `${block.path}.${name}`,
       );
       const bases = block.bases.length > 0 ? ` (${block.bases.join(', ')})` : '';
+      const free = own.filter(({ inner }) => !inner);
       const closed = own.filter(({ inner }) => inner);
-      const parts = [
-        starts(own.filter(({ inner }) => !inner)),
-        closed.length > 0 ? `private ${starts(closed)}` : '',
-      ].filter(Boolean);
-      return (
-        `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? ' (not exported)' : ''}` +
-        (detail !== 'names' && parts.length > 0 ? `: ${parts.join('; ')}` : '')
+      const isProtected = ({ signature }: Block) => /^(?:\w+\s+)*?protected\b/.test(signature);
+      const kept = [
+        ['protected', closed.filter(isProtected)],
+        ['private', closed.filter((each) => !isProtected(each))],
+      ].flatMap(([word, each]) =>
+        each!.length > 0 ? [`${word}: ${starts(each as Block[])}`] : [],
       );
+      const title = `${block.inner ? '' : shared}class ${block.name}${bases} ${spanOf(block)}${block.inner ? ' (not exported)' : ''}`;
+      const word = code.exports === undefined ? 'method' : 'public method';
+      const count = free.length > 0 ? plural(free.length, word) : `no ${word}s`;
+      if (detail === 'names') return [`  ${title}`];
+      if (signed)
+        return [
+          `  ${title}, ${count}`,
+          ...free.map((each) => `    ${each.start} ${shortSignature(each)}`),
+          ...kept.map((line) => `    ${line}`),
+        ];
+      const parts = [starts(free), ...kept].filter(Boolean);
+      return [`  ${title}${parts.length > 0 ? `: ${parts.join('; ')}` : ''}`];
     });
+  const functions = open('function');
   return [
     `${file} ${plural(linesIn(text), 'line')}`,
     ...classes,
-    ...listed('functions', open('function')),
-    ...listed('types', open('type')),
-    ...listed('values', open('value')),
-    ...(detail === 'all'
+    ...(signed && functions.length > 0
+      ? [
+          `  ${shared}functions`,
+          ...functions.map((block) => `    ${spanOf(block)} ${shortSignature(block)}`),
+        ]
+      : listed(`${shared}functions`, functions)),
+    ...listed(`${shared}types`, open('type')),
+    ...listed(`${shared}values`, open('value')),
+    ...(signed || detail === 'all'
       ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`)
       : []),
     ...listed(

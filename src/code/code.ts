@@ -64,6 +64,8 @@ export interface Local extends Bound {
 export interface Code {
   /** `lines` when no parser knows the language and only its lines were read. */
   read: 'parsed' | 'lines';
+  /** Whether the file says with `export` what others can use. Python and CommonJS do not. */
+  exports?: boolean;
   /** In the order of the file, so that an outer block comes before an inner one. */
   blocks: Block[];
   /** Every name, by its position in the text. */
@@ -154,6 +156,9 @@ export function lineCounter(text: string): (position: number) => number {
     return low + 1;
   };
 }
+
+/** A signature is cut after so many characters. Agents searched for the rest of a shorter one. */
+export const LONGEST_SIGNATURE = 400;
 
 /** Puts several lines on one, and shortens them. */
 export function oneLine(text: string, most = 200): string {

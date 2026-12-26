@@ -2,6 +2,7 @@
 import { parser } from '@lezer/python';
 import {
   classIn,
+  LONGEST_SIGNATURE,
   lineCounter,
   noCode,
   oneLine,
@@ -59,7 +60,7 @@ class PythonReader {
     const from = decorators.length > 0 ? decorators.at(-1)!.to : node.from;
     const signature = [
       ...decorators.map((each) => oneLine(this.textOf(each), 60)),
-      oneLine(this.text.slice(from, body?.from ?? this.lineEnd(at.to))),
+      oneLine(this.text.slice(from, body?.from ?? this.lineEnd(at.to)), LONGEST_SIGNATURE),
     ].join(' ');
     const name = path.at(-1)!;
     this.code.blocks.push({ name, path: path.join('.'), kind, start, end, signature, bases: [] });

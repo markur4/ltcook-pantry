@@ -2,6 +2,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readCode } from '../src/code/code.js';
+import { checkExports } from '../src/code/exports.js';
 import { outlineOf } from '../src/code/outline.js';
 import { readHint } from '../src/files/hint.js';
 import { createFileInspectTool } from '../src/files/tool.js';
@@ -234,7 +235,11 @@ test('lines reads a part of a code file', async () => {
 });
 
 const whole =
-  'Their top-level classes with methods, functions, types and constants are all listed, with lines.';
+  'Their top-level classes with their named methods, functions, types and constants are all listed, with lines.';
+const mixed = 'The word `exported` stands only in files that use `export`.';
+/** The line that says what the check found. */
+const covers = (lines: string) =>
+  `Checked against the text: the list covers ${lines} with \`export\`.`;
 
 test('a folder comes back as the classes and functions of its files', async () => {
   const { write, ask, at } = inspected();
@@ -250,10 +255,13 @@ test('a folder comes back as the classes and functions of its files', async () =
   const tree = await ask('src');
   expect(tree).toBe(
     'src: 3 files with code, 143 lines. 3 other files: .env, all.js, notes.md. ' +
-      `${whole}\n` +
-      'nested/lamp.py 3 lines\n  class Lamp (Base) 1-3: glow 2\n' +
+      `${whole} ${mixed}\n` +
+      'nested/lamp.py 3 lines\n  class Lamp (Base) 1-3, 1 method\n    2 glow(self)\n' +
       'oven.test.ts 1 line\n  1 test\n' +
-      'oven.ts 139 lines\n  class Stove (Base, Hot) 2-74: warm 5, hot 71\n  functions cook 139\n  types Hot 76-78',
+      'oven.ts 139 lines\n  exported class Stove (Base, Hot) 2-74, 2 public methods\n' +
+      '    5 warm(to: number, time = 5): Promise<void>\n    71 get hot()\n' +
+      '  exported functions\n    139 cook = (dish: string)\n  exported types Hot 76-78\n' +
+      covers('all 3 lines that begin'),
   );
   expect(await ask('src', { paths: ['**/*.py'] })).toStartWith('src: 1 file with code, 3 lines.');
   expect(await ask('src', { paths: ['!nested'], match: 'lamp', mode: 'structure' })).toBe(
@@ -267,14 +275,14 @@ test('a folder comes back as the classes and functions of its files', async () =
   // > A folder outside of any repository works too.
   mkdirSync(at('loose'));
   writeFileSync(at('loose/a.ts'), 'export function loose() {}\n');
-  expect(await ask(at('loose'))).toContain('a.ts 1 line\n  functions loose 1');
+  expect(await ask(at('loose'))).toContain('a.ts 1 line\n  exported functions\n    1 loose()');
   expect(await ask(at('bin'))).toContain('none holds code');
   mkdirSync(at('loose/kept/vendor'), { recursive: true });
   writeFileSync(at('loose/kept/vendor/lib.ts'), 'export function grill() {}\n');
   expect(await ask(at('loose/kept'))).toContain(
     'has 1 text file, and none holds code that a person wrote',
   );
-  expect(await ask(at('loose/kept/vendor'))).toContain('functions grill 1');
+  expect(await ask(at('loose/kept/vendor'))).toContain('exported functions\n    1 grill()');
 });
 
 test('a folder tells what other files cannot use', async () => {
@@ -297,9 +305,89 @@ export default dry;
   );
   write('src/run.cjs', 'function start() {}\nstart();\n');
   expect(await ask('src')).toContain(
-    'pot.ts 12 lines\n  class Lid 1 (not exported)\n  class Pot 2-7: stir 6; private seal 4, drain 5\n' +
-      '  functions rinse 9, dry 10\n  exports dry as default\n  not exported: scrub 8\nrun.cjs 2 lines\n  functions start 1',
+    'pot.ts 12 lines\n  class Lid 1 (not exported), no public methods\n' +
+      '  exported class Pot 2-7, 1 public method\n    6 stir(): void\n    protected: drain 5\n    private: seal 4\n' +
+      '  exported functions\n    9 rinse()\n    10 dry = ()\n  exports dry as default\n  not exported: scrub 8\n' +
+      'run.cjs 2 lines\n  functions\n    1 start()',
   );
+});
+
+test('a question to a folder names the call that lists everything', async () => {
+  const { write, ask } = inspected();
+  write('src/oven.ts', oven);
+  const all =
+    'For everything that a folder declares, call file_inspect without a question: `{"file":"src"}`.';
+  expect(await ask('src', { question: 'Which functions warm the stove?' })).toContain(all);
+  // > A single file was read whole for the question.
+  expect(await ask('src/oven.ts', { question: 'Which functions warm the stove?' })).not.toContain(
+    'without a question',
+  );
+});
+
+test('a folder calls exported what other files can use, and nothing else', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/shelf.ts',
+    `import { dep, other as own } from './dep.js';
+export { dep, own as renamed };
+export let a = 1,
+  b = 2;
+const hidden = 3;
+export abstract class Shelf<T> {
+  static of(
+    one: string,
+    two = 1,
+  ): void {}
+}
+export default function ({
+  size,
+}: Size) {}
+export async function* boards() {}
+function saw() {}
+`,
+  );
+  // > A module of CommonJS and a file of Python do not say with \`export\` what others can use.
+  write('src/run.cjs', 'function helper() {}\nmodule.exports = {};\n');
+  const folder = await ask('src');
+  expect(folder).toContain(mixed);
+  expect(folder).toContain('run.cjs 2 lines\n  functions\n    1 helper()\n');
+  expect(folder).toContain(
+    'shelf.ts 16 lines\n  exported class Shelf 6-11, 1 public method\n    7 static of(one: string, two = 1): void\n' +
+      '  exported functions\n    12-14 default({ size }: Size)\n    15 boards()\n' +
+      '  exported short constants a 3, b 4\n  1 short constant not exported\n' +
+      '  re-exports dep from ./dep.js\n  exports own as renamed\n  not exported: saw 16\n',
+  );
+  expect(folder).toEndWith(covers('all 5 lines that begin'));
+});
+
+test('a folder names the lines with export that its list does not cover', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/text.ts',
+    `export const page = \`
+export function onlyText() {}
+\`;
+// a comment
+/*
+export function onlyComment() {}
+*/
+export {
+  page as sheet, // another name
+};
+export const { left, right } = { left: 1, right: 2 };
+export * as pans from './pans.js';
+`,
+  );
+  expect(await ask('src')).toEndWith(
+    'Checked against the text: of 5 lines that begin with `export`, the list does not cover 1, ' +
+      'which may stand inside a longer text: text.ts:2.',
+  );
+  // > The check reads the text itself, so it notices when the list has lost something.
+  const text = "import { dep } from './dep.js';\nexport { dep };\nexport class Pan {}\n";
+  const code = readCode('pan.ts', text)!;
+  expect(checkExports(text, code)).toEqual({ count: 2, missing: [] });
+  expect(checkExports(text, { ...code, imports: [] })).toEqual({ count: 2, missing: [2] });
+  expect(checkExports(text, { ...code, blocks: [] })).toEqual({ count: 2, missing: [3] });
 });
 
 test('a list has the short constants, and what a file passes on from others', async () => {
@@ -325,14 +413,17 @@ ${filler.join('\n')}
     'import os\nimport kitchen.sink\nfrom typing import Any\nfrom kitchen.stove import Stove\nfrom .pans import Pan as Pot\nSIZE = 3\n',
   );
   const inside = [
-    'short constants portions 4; 2 not exported',
+    'exported short constants portions 4',
+    '2 short constants not exported',
     're-exports bake, cook from ./oven.js; * from ./pans.js',
   ];
   const folder = await ask('src');
   expect(folder).toContain(
     '__init__.py 6 lines\n  short constants SIZE 6\n  re-exports Stove from kitchen.stove; Pot from .pans\n',
   );
-  expect(folder).toContain(`menu.ts 130 lines\n  functions serve 7-10\n  ${inside.join('\n  ')}`);
+  expect(folder).toContain(
+    `menu.ts 130 lines\n  exported functions\n    7-10 serve()\n  ${inside.join('\n  ')}`,
+  );
   // > On Windows the path may have backslashes.
   const text = 'from kitchen.stove import Stove\n';
   const onWindows = { file: 'src\\kitchen\\__init__.py', text };
@@ -644,9 +735,11 @@ test('every export of a file is listed, also a default one and one with another 
   write('src/pan.js', 'export default fry;\nfunction fry() {}\n');
   const folder = await ask('src');
   expect(folder).toContain(
-    'oven.ts 4 lines\n  short constants warm 1, default 4; 1 not exported\n  exports warm as heat\n',
+    'oven.ts 4 lines\n  exported short constants warm 1, default 4\n  1 short constant not exported\n  exports warm as heat\n',
   );
-  expect(folder).toContain('pan.js 2 lines\n  functions fry 2\n  exports fry as default');
+  expect(folder).toContain(
+    'pan.js 2 lines\n  exported functions\n    2 fry()\n  exports fry as default',
+  );
 });
 
 test('the file may have the names that other tools give it', async () => {
@@ -672,7 +765,12 @@ test('a large folder gives up details in steps, and says which', async () => {
   }
   write('src/part.test.ts', "test('x', () => {});\n");
   const tokens = (maxOutputTokens: number) => ask('src', { maxOutputTokens });
-  expect(await tokens(4_000)).toContain(whole);
+  expect(await tokens(6_000)).toContain('    2 method0()\n');
+  // > Signatures go first, and the answer names the call that shows them.
+  const unsigned = await tokens(4_000);
+  expect(unsigned).toContain(`${whole} Signatures are left out.`);
+  expect(unsigned).toContain('`{"file":"src/part0/file12.ts","mode":"structure"}`');
+  expect(unsigned).toContain('exported class Part0 1-14: method0 2,');
   const smaller = await tokens(2_900);
   expect(smaller).toContain('Short constants and re-exports are left out.');
   expect(smaller).toContain('method11 13');
@@ -726,12 +824,12 @@ test('a function may be called like a statement of another language', async () =
     'class Pot {\n  void boil() {\n    classes.add(x);\n    assert isHot(x);\n  }\n}\n',
   );
   const answer = await ask('src');
-  expect(answer).toContain('pan.go 5 lines\n  functions fry 1-5\n');
-  expect(answer).toContain('class Pot 1-6: boil 2\n');
-  expect(answer).toContain('class Pan 1-5: new 2');
-  expect(answer).toContain('functions delete 1');
-  expect(answer).toContain('functions sudo 1');
-  expect(answer).toContain('class Pan 1-6: heat 2');
+  expect(answer).toContain('pan.go 5 lines\n  functions\n    1-5 func fry()\n');
+  expect(answer).toContain('class Pot 1-6, 1 method\n    2 void boil()\n');
+  expect(answer).toContain('class Pan 1-5, 1 method\n    2 pub fn new(size: u8) -> Pan');
+  expect(answer).toContain('functions\n    1-3 delete(dish)');
+  expect(answer).toContain('functions\n    1-3 sudo()');
+  expect(answer).toContain('class Pan 1-6, 1 method\n    2 int heat(int to)');
   expect(answer).not.toContain(' if ');
 });
 
@@ -742,8 +840,10 @@ test('broken code and languages without a parser are outlined by their lines', a
   write('lib/c.go', 'func (o *Oven) Heat(to int) error {\n\treturn nil\n}\n');
   write('lib/d.java', 'public class Oven {\n  public int heat(int to) {\n    return to;\n  }\n}\n');
   expect(await ask('lib')).toContain(
-    'a.lua 3 lines\n  functions cook 1-3\nb.scala 3 lines\n  class Dish 1-3: serve 2\n' +
-      'c.go 3 lines\n  functions Heat 1-3\nd.java 5 lines\n  class Oven 1-5: heat 2',
+    'a.lua 3 lines\n  functions\n    1-3 local function cook(dish)\n' +
+      'b.scala 3 lines\n  class Dish 1-3, 1 method\n    2 serve() = name\n' +
+      'c.go 3 lines\n  functions\n    1-3 func (o *Oven) Heat(to int) error\n' +
+      'd.java 5 lines\n  class Oven 1-5, 1 method\n    2 int heat(int to)',
   );
   write(
     'src/broken.ts',

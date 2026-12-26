@@ -2,6 +2,7 @@
 import { parse, type ParserPlugin } from '@babel/parser';
 import {
   classIn,
+  LONGEST_SIGNATURE,
   lineCounter,
   noCode,
   oneLine,
@@ -139,6 +140,8 @@ class ScriptReader {
   private readonly everyLine: Lines;
   /** What `export { name }` and `export default name` share. */
   private readonly shared = new Set<string>();
+  /** What `export { name }` shares under its own name. It can be an import. */
+  private readonly passed = new Set<string>();
 
   constructor(
     private readonly source: string,
@@ -151,11 +154,16 @@ class ScriptReader {
 
   /** Marks what no other file can use. One that exports nothing may be a program or a CommonJS module. */
   markInner(): void {
-    const { blocks } = this.code;
+    const { blocks, imports, renames } = this.code;
+    for (const each of imports) if (this.passed.has(each.local)) each.exported = true;
     const isTop = ({ name, path }: Block) => name === path;
     const isShared = ({ name, signature }: Block) =>
       /^export\b/.test(signature) || this.shared.has(name);
-    const shares = blocks.some((block) => isTop(block) && isShared(block));
+    const shares =
+      renames.length > 0 ||
+      imports.some(({ exported }) => exported) ||
+      blocks.some((block) => isTop(block) && isShared(block));
+    this.code.exports = shares;
     for (const block of blocks)
       block.inner = isTop(block) ? shares && !isShared(block) : hidden.test(block.signature);
   }
@@ -178,6 +186,7 @@ class ScriptReader {
         this.source
           .slice(from, until ?? this.lineEnd(at?.end ?? from))
           .replace(/\/\*.*?\*\//gs, ''),
+        LONGEST_SIGNATURE,
       ),
     });
     return { ...scope, path };
@@ -410,7 +419,8 @@ class ScriptReader {
       const as = nameOf(exported);
       if (!name || !as) continue;
       this.shared.add(name);
-      if (name !== as) this.code.renames.push({ name, as });
+      if (name === as) this.passed.add(name);
+      else this.code.renames.push({ name, as });
       if (name !== as) this.use(exported as Node, as, 'use');
       this.use(local as Node, name, 'use');
     }
@@ -497,8 +507,12 @@ class ScriptReader {
       case 'TSModuleDeclaration':
         return this.type(node, scope, around);
       case 'VariableDeclaration':
-        for (const [index, each] of nodes(node.declarations).entries())
+        for (const [index, each] of nodes(node.declarations).entries()) {
           this.variable(each, scope, index === 0 ? around : each);
+          // > In `export let a, b`, only `a` stands behind the word, but both are exported.
+          if (outer && index > 0 && scope.path.length === 0)
+            for (const at of boundIn(each.id)) this.shared.add(at.name as string);
+        }
         return;
       case 'ArrowFunctionExpression':
       case 'FunctionExpression':
