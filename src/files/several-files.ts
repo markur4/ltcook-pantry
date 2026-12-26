@@ -142,6 +142,7 @@ async function answer(
       ),
     );
   const sources: Searched[] = [];
+  const folders: string[] = [];
   let others = 0;
   for (const { file } of open)
     try {
@@ -149,6 +150,7 @@ async function answer(
       isAnswered = true;
       sources.push(...found.written);
       others += found.others;
+      if (found.isFolder && found.written.some(({ code }) => code)) folders.push(file);
       if ('overview' in found) answers.push(found.overview);
       else if (found.written.length === 0)
         answers.push(`${file} has no text to search${request.paths ? ' in these paths' : ''}.`);
@@ -163,6 +165,14 @@ async function answer(
         ? `The question was not used, because ${shared.join(' and ')} already says what to read.`
         : 'Every file names its own part, so the question was not used.',
     );
+  // > Agents who wanted all declarations of a folder asked a question too, and got only some parts.
+  if (folders.length > 0) {
+    const { checkout } = call;
+    const next = { file: folders[0], ...(checkout === undefined ? {} : { checkout }) };
+    answers.push(
+      `For everything that a folder declares, call file_inspect without a question: \`${JSON.stringify(next)}\`.`,
+    );
+  }
   if (others > 0) answers.push(notSearched(others));
   if (!isAnswered) throw new Refusal(answers.join('\n\n'));
   return answers.join('\n\n');

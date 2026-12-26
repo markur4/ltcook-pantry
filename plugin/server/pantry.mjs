@@ -3882,6 +3882,7 @@ class PythonReader {
   code = noCode("parsed");
   lineAt;
   assigned = new Set;
+  overloads = new Map;
   constructor(text) {
     this.text = text;
     this.lineAt = lineCounter(text);
@@ -3899,10 +3900,30 @@ class PythonReader {
     const from = decorators.length > 0 ? decorators.at(-1).to : node.from;
     const signature = [
       ...decorators.map((each) => oneLine(this.textOf(each), 60)),
-      oneLine(this.text.slice(from, body?.from ?? this.lineEnd(at.to)))
+      oneLine(body ? this.withoutComments(node, from, body.from) : this.text.slice(from, this.lineEnd(at.to)), LONGEST_SIGNATURE)
     ].join(" ");
     const name = path.at(-1);
-    this.code.blocks.push({ name, path: path.join("."), kind, start, end, signature, bases: [] });
+    const own = path.join(".");
+    const overloads = this.overloads.get(own);
+    this.overloads.delete(own);
+    this.code.blocks.push({
+      ...{ name, path: own, kind, start, end, signature, bases: [] },
+      ...overloads === undefined ? {} : { overloads }
+    });
+  }
+  withoutComments(node, from, to) {
+    let text = "";
+    let at = from;
+    const cursor = node.cursor();
+    do {
+      if (cursor.from >= to)
+        break;
+      if (cursor.name !== "Comment" || cursor.from < at)
+        continue;
+      text += this.text.slice(at, cursor.from);
+      at = cursor.to;
+    } while (cursor.next());
+    return text + this.text.slice(at, to);
   }
   lineEnd(from) {
     const end = this.text.indexOf(`
@@ -4049,9 +4070,11 @@ class PythonReader {
     }
     const overload = outer.getChildren("Decorator").some((d) => /overload\b/.test(this.textOf(d)));
     const kind = /^test(?:_|$)/.test(name) ? "test" : "function";
-    if (overload)
+    const own = path.join(".");
+    if (overload) {
+      this.overloads.set(own, (this.overloads.get(own) ?? 0) + 1);
       this.use(at, "definition");
-    else
+    } else
       this.declare(path, kind, at, outer, body);
     if (scope.lines) {
       const [start, end] = scope.lines;
@@ -19510,6 +19533,8 @@ class ScriptReader {
   lineAt;
   everyLine;
   shared = new Set;
+  passed = new Set;
+  overloads = new Map;
   constructor(source, describes) {
     this.source = source;
     this.describes = describes;
@@ -19517,10 +19542,14 @@ class ScriptReader {
     this.everyLine = [1, this.lineAt(source.length)];
   }
   markInner() {
-    const { blocks } = this.code;
+    const { blocks, imports, renames } = this.code;
+    for (const each of imports)
+      if (this.passed.has(each.local))
+        each.exported = true;
     const isTop = ({ name, path }) => name === path;
     const isShared = ({ name, signature }) => /^export\b/.test(signature) || this.shared.has(name);
-    const shares = blocks.some((block) => isTop(block) && isShared(block));
+    const shares = renames.length > 0 || imports.some(({ exported }) => exported) || blocks.some((block) => isTop(block) && isShared(block));
+    this.code.exports = shares;
     for (const block of blocks)
       block.inner = isTop(block) ? shares && !isShared(block) : hidden.test(block.signature);
   }
@@ -19532,12 +19561,40 @@ class ScriptReader {
       this.use(at, name, "definition");
     const from = Math.max(outer.start, ...nodes(node.decorators).map(({ end }) => end));
     const path = [...scope.path, name];
+    const overloads = this.overloads.get(path.join("."));
+    this.overloads.delete(path.join("."));
     this.code.blocks.push({
       ...{ name, path: path.join("."), kind, bases: [] },
       ...{ start: this.lineAt(Math.min(outer.start, node.start)), end: node.loc.end.line },
-      signature: oneLine(this.source.slice(from, until ?? this.lineEnd(at?.end ?? from)).replace(/\/\*.*?\*\//gs, ""))
+      signature: oneLine(this.withoutComments(from, until ?? this.lineEnd(at?.end ?? from), until !== undefined), LONGEST_SIGNATURE),
+      ...overloads === undefined ? {} : { overloads }
     });
     return { ...scope, path };
+  }
+  countOverload(scope, name) {
+    const path = [...scope.path, name].join(".");
+    this.overloads.set(path, (this.overloads.get(path) ?? 0) + 1);
+  }
+  withoutComments(from, to, isWhole) {
+    const { comments } = this.code;
+    let [low, high] = [0, comments.length];
+    while (low < high) {
+      const middle = low + high >> 1;
+      if (comments[middle][0] < from)
+        low = middle + 1;
+      else
+        high = middle;
+    }
+    let text = "";
+    let at = from;
+    for (;low < comments.length && comments[low][0] < to; low++) {
+      const [start, end] = comments[low];
+      if (start < at || !isWhole && this.source.startsWith("//", start))
+        continue;
+      text += this.source.slice(at, start);
+      at = end;
+    }
+    return text + this.source.slice(at, Math.max(at, to));
   }
   lineEnd(from) {
     const end = this.source.indexOf(`
@@ -19756,9 +19813,14 @@ class ScriptReader {
       const as = nameOf(exported);
       if (!name || !as)
         continue;
-      this.shared.add(name);
+      if (scope.path.length === 0) {
+        this.shared.add(name);
+        if (name === as)
+          this.passed.add(name);
+      }
+      const [start, end] = rangeOf(node);
       if (name !== as)
-        this.code.renames.push({ name, as });
+        this.code.renames.push({ name, as, start, end });
       if (name !== as)
         this.use(exported, as, "use");
       this.use(local, name, "use");
@@ -19770,13 +19832,22 @@ class ScriptReader {
     const name = nameOf(declaration.id) ?? nameOf(declaration);
     if (name)
       this.shared.add(name);
+    const [start, end] = rangeOf(node);
     if (name)
-      this.code.renames.push({ name, as: "default" });
+      this.code.renames.push({ name, as: "default", start, end });
     else if (declaration.type === "ClassDeclaration")
       return this.enterClass(declaration, scope, { name: "default", node: declaration }, node);
     else if (isFunction(declaration)) {
       const made = { name: "default", kind: "function", node: declaration };
       const until = declaration.body.start;
+      return this.enter(declaration, this.declare(scope, { ...made, until }, node));
+    } else if (declaration.type === "TSDeclareFunction") {
+      if (!this.describes) {
+        this.countOverload(scope, "default");
+        return this.enter(declaration, scope);
+      }
+      const made = { name: "default", kind: "function", node: declaration };
+      const until = declaration.end;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     }
     const made = { name: "default", kind: "value", node: declaration };
@@ -19810,9 +19881,11 @@ class ScriptReader {
       case "TSDeclareFunction":
       case "TSDeclareMethod": {
         const at = node.id ?? node.key;
-        if (node.abstract || node.declare || this.describes)
+        if (node.abstract || node.declare || scope.isDescribed || this.describes)
           return this.enterFunction(node, scope, at, node, around);
-        this.use(at, nameOf(at) ?? "", "definition");
+        const name = nameOf(at) ?? "";
+        this.countOverload(scope, name);
+        this.use(at, name, "definition");
         return this.enter(node, scope);
       }
       case "ClassDeclaration": {
@@ -19821,7 +19894,8 @@ class ScriptReader {
           break;
         if (scope.lines)
           this.local(at, scope.lines);
-        return this.enterClass(node, scope, { name: at.name, node, at }, around);
+        const inside = node.declare ? { ...scope, isDescribed: true } : scope;
+        return this.enterClass(node, inside, { name: at.name, node, at }, around);
       }
       case "ClassMethod":
       case "ClassPrivateMethod":
@@ -19849,8 +19923,15 @@ class ScriptReader {
       case "TSModuleDeclaration":
         return this.type(node, scope, around);
       case "VariableDeclaration":
-        for (const [index, each] of nodes(node.declarations).entries())
+        for (const [index, each] of nodes(node.declarations).entries()) {
           this.variable(each, scope, index === 0 ? around : each);
+          if (outer && scope.path.length === 0)
+            for (const at of boundIn(each.id)) {
+              if (index > 0)
+                this.shared.add(at.name);
+              this.passed.add(at.name);
+            }
+        }
         return;
       case "ArrowFunctionExpression":
       case "FunctionExpression":
@@ -20065,7 +20146,7 @@ function classIn(annotation) {
 var noCode = (read) => ({
   ...{ read, blocks: [], uses: new Map, comments: [] },
   ...{ imports: [], renames: [], locals: [], types: [] }
-}), script, python, other, LONGEST, size = ({ start, end }) => end - start;
+}), script, python, other, LONGEST, size = ({ start, end }) => end - start, LONGEST_SIGNATURE = 400;
 var init_code = __esm(() => {
   init_lines();
   init_python();
@@ -20236,10 +20317,63 @@ var init_sources = __esm(() => {
   foreign = /(?:^|\/)(?:node_modules|dist|vendor|__pycache__|\.venv|\.next|\.cache)\//;
 });
 
+// src/code/exports.ts
+function sharedAt(statement) {
+  const several = /^export\s*(?:type\s*)?\{([^}]*)\}/.exec(statement);
+  if (several) {
+    const each = several[1].replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, "").split(",");
+    const names = each.map((one) => /(?:"[^"]*"|'[^']*'|\S+)$/.exec(one.trim())?.[0] ?? "");
+    return { names: names.map((name) => name.replace(/^["']|["']$/g, "")).filter(Boolean) };
+  }
+  const all = new RegExp(String.raw`^export\s*(?:type\s*)?\*(?:\s*as\s+${NAME})?`, "u").exec(statement);
+  if (all)
+    return { names: [all[1] ?? "*"] };
+  if (/^export\s+default\b/.test(statement))
+    return { names: ["default"], declares: true };
+  const name = declared2.exec(statement)?.[1];
+  return name === undefined ? undefined : { names: [name], declares: true };
+}
+function checkExports(text, { blocks, imports, renames, comments }) {
+  const open = new Map;
+  for (const block of blocks)
+    if (block.name === block.path && !block.inner)
+      open.set(block.name, [...open.get(block.name) ?? [], block]);
+  const starts = new Set([...open.values()].flat().map(({ start }) => start));
+  const passed = imports.filter(({ exported }) => exported);
+  const names = new Set([
+    ...open.keys(),
+    ...passed.map(({ local }) => local),
+    ...renames.map(({ as }) => as)
+  ]);
+  const holds = (line) => (each) => each.start <= line && line <= each.end;
+  const isDeclared = (name, line) => (open.get(name) ?? []).some((each) => each.overloads !== undefined || holds(line)(each)) || renames.some((each) => each.as === name && holds(line)(each)) || passed.some((each) => each.local === name && each.line === line);
+  const lineAt = lineCounter(text);
+  const missing = [];
+  let count = 0;
+  for (const { index } of text.matchAll(/^export(?=[\s{*=])/gm)) {
+    if (comments.some(([start, end]) => start <= index && index < end))
+      continue;
+    const own = sharedAt(text.slice(index, index + 20000));
+    count++;
+    const line = lineAt(index);
+    const isListed = own ? own.names.every((name) => own.declares || name === "*" ? isDeclared(name, line) : names.has(name)) : starts.has(line) || passed.some((each) => each.line === line);
+    if (!isListed)
+      missing.push(line);
+  }
+  return { count, missing };
+}
+var NAME, declared2;
+var init_exports = __esm(() => {
+  init_code();
+  NAME = String.raw`([\p{L}_$][\p{L}\p{N}_$]*)`;
+  declared2 = new RegExp(String.raw`^export\s+(?:(?:default|declare|abstract|async|const(?=\s+enum\b))\s+)*` + String.raw`(?:function\b(?:\s*\*)?|(?:class|const|let|var|interface|type|enum|namespace|module)\s)\s*` + NAME, "u");
+});
+
 // src/tools/words.ts
 var plural = (count, noun) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
 
 // src/code/outline.ts
+import path4 from "node:path";
 function* shareRoom(lengths, room) {
   let left = room;
   const shortestFirst = lengths.map((_, at) => at).sort((a, b) => lengths[a] - lengths[b]);
@@ -20316,7 +20450,11 @@ function filesOf(folder, files, others) {
   const more = names.length > kept ? ` and ${names.length - kept} more` : "";
   return `${head} ${plural(others.length, "other file")}: ${names.slice(0, kept).join(", ")}${more}.`;
 }
-function treeOf(folder, files, most, others) {
+function pathIn(folder, file) {
+  const named = folder.replaceAll("\\", "/");
+  return (/^\/\/[^/]/.test(named) ? "/" : "") + path4.posix.join(named, file);
+}
+function treeOf(folder, files, most, others, checkout) {
   const head = filesOf(folder, files, others);
   const tests = files.filter(({ file, text }) => isTest(file, text));
   const folded = tests.length < files.length && tests.length > 0;
@@ -20326,14 +20464,21 @@ function treeOf(folder, files, most, others) {
   const left = (folded ? ` ${plural(tests.length, "file")} with tests left out.` : "") + guess;
   const smaller = "Name a smaller folder to see";
   const whole = [
-    "Their top-level classes with methods, functions, types and constants are all listed, with lines.",
-    ...files.some(({ code }) => code.blocks.some(({ inner }) => inner)) ? [
-      "What is not exported, or private, is marked, and short constants of that kind are only counted."
-    ] : []
+    "Their top-level classes with their named methods, functions, types and constants are all listed, with lines.",
+    ...files.some(({ code }) => code.exports) && files.some(({ code }) => !code.exports && code.blocks.some((block) => isTop(code, block))) ? ["The word `exported` stands only in files that use `export`."] : []
   ].join(" ");
+  const longest = written.reduce((a, b) => b.text.length > a.text.length ? b : a, written[0]);
+  const next = {
+    file: pathIn(folder, longest.file),
+    mode: "structure",
+    ...checkout === undefined ? {} : { checkout }
+  };
+  const bare = `Signatures are left out. For those of one file, call file_inspect again, such as with \`${JSON.stringify(next)}\`.`;
   const views = [
-    [files, `${whole}${guess}`, (file) => fileTree(folder, file, "all")],
-    [written, `${whole}${left}`, (file) => fileTree(folder, file, "all")],
+    [files, `${whole}${guess}`, (file) => fileTree(folder, file, "signatures"), checked],
+    [written, `${whole}${left}`, (file) => fileTree(folder, file, "signatures"), checked],
+    [files, `${whole} ${bare}${guess}`, (file) => fileTree(folder, file, "all"), checked],
+    [written, `${whole} ${bare}${left}`, (file) => fileTree(folder, file, "all"), checked],
     [
       written,
       `Short constants and re-exports are left out. ${smaller} them.${left}`,
@@ -20356,8 +20501,8 @@ function treeOf(folder, files, most, others) {
       ({ file, text }) => [`${file} ${linesIn(text)}`]
     ]
   ];
-  for (const [shown, note, view] of views) {
-    const lines = [`${head} ${note}`, ...shown.flatMap(view)];
+  for (const [shown, note, view, end] of views) {
+    const lines = [`${head} ${note}`, ...shown.flatMap(view), ...end?.(shown) ?? []];
     if (lengthOf(lines) <= most)
       return lines.join(`
 `);
@@ -20372,6 +20517,31 @@ function treeOf(folder, files, most, others) {
   const hint = "Name one of them to see what it declares.";
   return fitted([`${head} Only folders are shown. ${hint}`, ...lines], most, "folders", hint);
 }
+function checked(files) {
+  let count = 0;
+  const missing = [];
+  for (const { file, text, code } of files) {
+    if (code.exports === undefined)
+      continue;
+    const found = checkExports(text, code);
+    count += found.count;
+    missing.push(...found.missing.map((line) => `${file}:${line}`));
+  }
+  if (count === 0)
+    return [];
+  const skipped = files.filter(({ text, code }) => code.read === "lines" && /^export(?=[\s{*=])/m.test(text));
+  const others = skipped.length > MOST_MISSING ? ` and ${skipped.length - MOST_MISSING} more` : "";
+  const unread = skipped.length > 0 ? ` Not checked, because no parser read them: ${skipped.slice(0, MOST_MISSING).map(({ file }) => file).join(", ")}${others}.` : "";
+  const lines = `${plural(count, "line")} that ${count === 1 ? "begins" : "begin"} with \`export\``;
+  if (missing.length === 0)
+    return [
+      `Checked against the text: the list covers ${count === 1 ? "the" : "all"} ${lines}.${unread}`
+    ];
+  const more = missing.length > MOST_MISSING ? ` and ${missing.length - MOST_MISSING} more` : "";
+  return [
+    `Checked against the text: of ${lines}, the list does not cover ${missing.length}, which may stand inside a longer text or be a rare form: ${missing.slice(0, MOST_MISSING).join(", ")}${more}.${unread}`
+  ];
+}
 function namesOf({ file, text, code }, most) {
   const top = code.blocks.filter((block) => block.kind !== "value" && isTop(code, block));
   const names = [...top.filter(({ inner }) => !inner), ...top.filter(({ inner }) => inner)];
@@ -20383,11 +20553,12 @@ function constantsOf(code) {
   const short = code.blocks.filter((block) => block.kind === "value" && !isLandmark(block) && isOuter(code, block));
   const open = short.filter(({ inner }) => !inner);
   const closed = short.length - open.length;
-  const parts = [
-    open.map(({ name, start }) => `${name} ${start}`).join(", "),
-    closed > 0 ? `${closed} not exported` : ""
-  ].filter(Boolean);
-  return parts.length > 0 ? [`short constants ${parts.join("; ")}`] : [];
+  return [
+    ...open.length > 0 ? [
+      `${code.exports ? "exported " : ""}short constants ${open.map(({ name, start }) => `${name} ${start}`).join(", ")}`
+    ] : [],
+    ...closed > 0 ? [`${plural(closed, "short constant")} not exported`] : []
+  ];
 }
 function passedOn(name, { imports, renames }) {
   const file = name.replaceAll("\\", "/");
@@ -20408,29 +20579,56 @@ function passedOn(name, { imports, renames }) {
     ...others.length > 0 ? [`exports ${others.join(", ")}`] : []
   ];
 }
+function shortSignature({ name, signature, overloads }) {
+  const short = signature.replace(/^(?:(?:export|default|declare|public)\s+)+/, "").replace(/^(?:const|let|var)\s+(?=[\p{L}\p{N}_$]+\s*(?:=|:(?!:)))/u, "").replace(/^(async\s+)?(?:function|def)\b\s*(\*?)\s*/, "$1$2").replace(/([\p{L}\p{N}_$]+)\s*=>[\s(]*$/u, (all, last, at, whole) => /(?:^|=\s*|\basync\s+)$/.test(whole.slice(0, at)) ? `(${last})` : all).replace(/\s*(?:=>[\s(]*|:)$/, "").replace(looseEnds, (all, quote, open, close) => quote ? all : open ?? close ?? "");
+  const [, how = "", rest = ""] = /^((?:async\s+)?\*?)(.*)$/.exec(short);
+  const named = `${saysHow.test(rest) ? "" : how}${/^[(<]/.test(rest) ? name : ""}${rest}`;
+  const cut = /[(,]$/.test(named) ? " ..." : "";
+  return `${named}${cut}${overloads ? ` (+${plural(overloads, "overload")})` : ""}`;
+}
 function fileTree(folder, { file, text, code }, detail) {
   const top = code.blocks.filter((block) => isTop(code, block));
   const tests = code.blocks.filter(({ kind }) => kind === "test").length;
+  const shared = code.exports ? "exported " : "";
+  const signed = detail === "signatures";
   const listed = (title, own) => own.length > 0 ? [`  ${title} ${own.map((block) => `${block.name} ${spanOf(block)}`).join(", ")}`] : [];
   const open = (kind) => top.filter((block) => block.kind === kind && !block.inner);
   const starts = (own) => own.map(({ name, start }) => `${name} ${start}`).join(", ");
-  const classes = top.filter(({ kind }) => kind === "class").map((block) => {
+  const classes = top.filter(({ kind }) => kind === "class").flatMap((block) => {
     const own = code.blocks.filter(({ path, name, kind }) => kind === "function" && path === `${block.path}.${name}`);
     const bases = block.bases.length > 0 ? ` (${block.bases.join(", ")})` : "";
+    const free = own.filter(({ inner }) => !inner);
     const closed = own.filter(({ inner }) => inner);
-    const parts = [
-      starts(own.filter(({ inner }) => !inner)),
-      closed.length > 0 ? `private ${starts(closed)}` : ""
-    ].filter(Boolean);
-    return `  class ${block.name}${bases} ${spanOf(block)}${block.inner ? " (not exported)" : ""}` + (detail !== "names" && parts.length > 0 ? `: ${parts.join("; ")}` : "");
+    const isProtected = ({ signature }) => /^(?:\w+\s+)*?protected\b/.test(signature);
+    const kept = [
+      ["protected", closed.filter(isProtected)],
+      ["private", closed.filter((each) => !isProtected(each))]
+    ].flatMap(([word, each]) => each.length > 0 ? [`${word}: ${starts(each)}`] : []);
+    const title = `${block.inner ? "" : shared}class ${block.name}${bases} ${spanOf(block)}${block.inner ? " (not exported)" : ""}`;
+    const word = code.exports === undefined ? "method" : "public method";
+    const count = free.length > 0 ? plural(free.length, word) : `no ${word}s`;
+    if (detail === "names")
+      return [`  ${title}`];
+    if (signed)
+      return [
+        `  ${title}, ${count}`,
+        ...free.map((each) => `    ${each.start} ${shortSignature(each)}`),
+        ...kept.map((line) => `    ${line}`)
+      ];
+    const parts = [starts(free), ...kept].filter(Boolean);
+    return [`  ${title}${parts.length > 0 ? `: ${parts.join("; ")}` : ""}`];
   });
+  const functions = open("function");
   return [
     `${file} ${plural(linesIn(text), "line")}`,
     ...classes,
-    ...listed("functions", open("function")),
-    ...listed("types", open("type")),
-    ...listed("values", open("value")),
-    ...detail === "all" ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`) : [],
+    ...signed && functions.length > 0 ? [
+      `  ${shared}functions`,
+      ...functions.map((block) => `    ${spanOf(block)} ${shortSignature(block)}`)
+    ] : listed(`${shared}functions`, functions),
+    ...listed(`${shared}types`, open("type")),
+    ...listed(`${shared}values`, open("value")),
+    ...signed || detail === "all" ? [...constantsOf(code), ...passedOn(`${folder}/${file}`, code)].map((line) => `  ${line}`) : [],
     ...listed("not exported:", top.filter(({ inner, kind }) => inner && kind !== "class")),
     ...tests > 0 ? [`  ${plural(tests, "test")}`] : []
   ];
@@ -20496,11 +20694,14 @@ function aroundLine(file, line, most) {
 }
 var LONG_VALUE = 4, spanOf = ({ start, end }) => start === end ? `${start}` : `${start}-${end}`, NOTE = 80, HEAD_AND_NOTE = 200, linesIn = (text) => text.split(`
 `).length - (text.endsWith(`
-`) ? 1 : 0), isLandmark = ({ kind, start, end }) => kind !== "field" && (kind !== "value" || end - start + 1 >= LONG_VALUE), titleOf = ({ kind, signature, name }) => kind === "test" ? `test ${name}` : signature, lengthOf = (lines) => lines.reduce((sum, line) => sum + line.length + 1, 0), OTHERS = 300, isOuter = ({ blocks }, block) => block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end), isTop = (code, block) => isLandmark(block) && isOuter(code, block), numbered = (text, start, end) => text.split(`
+`) ? 1 : 0), isLandmark = ({ kind, start, end }) => kind !== "field" && (kind !== "value" || end - start + 1 >= LONG_VALUE), titleOf = ({ kind, signature, name }) => kind === "test" ? `test ${name}` : signature, lengthOf = (lines) => lines.reduce((sum, line) => sum + line.length + 1, 0), OTHERS = 300, MOST_MISSING = 5, isOuter = ({ blocks }, block) => block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end), isTop = (code, block) => isLandmark(block) && isOuter(code, block), saysHow, looseEnds, numbered = (text, start, end) => text.split(`
 `).slice(start - 1, end).map((line, at) => `${start + at} | ${line.replace(/\r$/, "")}`);
 var init_outline = __esm(() => {
   init_code();
+  init_exports();
   init_sources();
+  saysHow = /\)\s*:\s*(?:Promise|Async|Iter|Generator)/;
+  looseEnds = /(["'`])(?:\\.|(?!\1).)*\1|([([]) |,? ([)\]])|,(?= \})/g;
 });
 
 // src/code/names.ts
@@ -20518,7 +20719,7 @@ function piecesOf(file, lines, prose = isProse(file)) {
     if (start === end)
       return [];
     const own = lines.slice(start, end);
-    const name = prose ? heading2(own[0]) : declared3(own);
+    const name = prose ? heading2(own[0]) : declared4(own);
     return [{ file, line: start + 1, end, name, text: own.join(`
 `) }];
   });
@@ -20603,7 +20804,7 @@ function cut(lines, start, end) {
   }
   return [...ranges, [start, end]];
 }
-function declared3(lines) {
+function declared4(lines) {
   const code = lines.filter((line) => !/^\s*(?:\/\/|\/?\*|#(?!\s*define)|--|;|@|""")/.test(line));
   for (const pattern of [declaration, assigned])
     for (const line of code.slice(0, 12)) {
@@ -35136,7 +35337,7 @@ init_sources();
 init_code();
 init_outline();
 var WITH_SIGNATURE = 8;
-function declared2(definitions, { limit }) {
+function declared3(definitions, { limit }) {
   if (definitions.length === 0)
     return [];
   const many = definitions.length > 1;
@@ -35752,7 +35953,7 @@ function listed(found, spellings, others, byKind, view, level, { deep, routeLine
   };
   return [
     (all.size + others.places.length + left === 0 && found.generated.size > 0 ? `${name}: nothing that a person wrote contains it.` : `${name}: ${sizeOf(all.size, files.size, others)}`) + (left > 0 ? ` The filter leaves out ${plural(left, "other line")}.` : ""),
-    ...declared2(definitions, view),
+    ...declared3(definitions, view),
     ...upwards ? [
       ...deep,
       ...callers("may be called by", mayCalledBy.filter(unlinked)),
@@ -43725,7 +43926,7 @@ var roomFor = (request, share) => estimateCharacters(Math.min(request.maxOutputT
 init_code();
 init_run();
 import { stat as stat3 } from "node:fs/promises";
-import path4 from "node:path";
+import path5 from "node:path";
 
 // src/files/source.ts
 import { isUtf8 } from "node:buffer";
@@ -43960,7 +44161,7 @@ function partsOf(file, part, name) {
 function formatOf(file) {
   if (/(?:^|[\\/])(?:uv|Cargo|poetry|pdm)\.lock$/.test(file))
     return "toml";
-  switch (path4.extname(file).toLowerCase()) {
+  switch (path5.extname(file).toLowerCase()) {
     case ".json":
       return "json";
     case ".jsonl":
@@ -43985,7 +44186,7 @@ function formatOf(file) {
 function placeOf2(file, home) {
   if (/^(?:[a-z]:)?[\\/]/i.test(file))
     return locate(file, home);
-  const join = home.distro ? path4.posix.join : path4.join;
+  const join = home.distro ? path5.posix.join : path5.join;
   return { ...home, directory: join(home.directory, file) };
 }
 var sourceOf = (file, { home, kept }) => kept.get(file) ?? new DiskFile(file, hostPath(placeOf2(file, home)));
@@ -44024,7 +44225,7 @@ async function withShared({ file, ...own }, shared, call) {
 // src/files/program.ts
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import path5 from "node:path";
+import path6 from "node:path";
 import { fileURLToPath } from "node:url";
 import { totalmem } from "node:os";
 var SMALL2 = { megabytes: 1024, seconds: 10 };
@@ -44058,7 +44259,7 @@ function runCommand(command, args, request, bytes, { seconds, output, cwd, env }
 }
 async function runProgram(node, program, request, bytes, { megabytes, seconds, output }, signal) {
   const args = [`--max-old-space-size=${megabytes}`, "--stack_size=1024", program];
-  const limits = { seconds, output, cwd: path5.dirname(program), env: bareEnvironment() };
+  const limits = { seconds, output, cwd: path6.dirname(program), env: bareEnvironment() };
   const stdout = await runCommand(node, args, request, bytes, limits, signal);
   if (!stdout)
     return;
@@ -44420,7 +44621,7 @@ function partsFor(sources, question, most) {
 // src/files/text-files.ts
 init_code();
 import { createHash as createHash3, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import path6 from "node:path";
+import path7 from "node:path";
 
 // src/files/inspect/response-budget.ts
 function inspectResponseBudget({ budgetBytes, budgetCharacters }, reserve = 0) {
@@ -44579,7 +44780,7 @@ class TextFiles {
     const budgetCharacters = estimateCharacters(Math.min(request.maxOutputTokens ?? TOKENS, share));
     const bytes = await source.size();
     const format = named ?? made ?? formatOf(name);
-    const start = format || path6.extname(name) ? "" : await source.start();
+    const start = format || path7.extname(name) ? "" : await source.start();
     const isCode = !named && !made && Boolean(languageOf(name, start));
     const mayBeSmall = !isCode && format !== undefined && bytes < WHOLE * 4;
     if (mayBeSmall) {
@@ -44911,7 +45112,6 @@ init_sources();
 init_outline();
 init_read();
 init_run();
-import path7 from "node:path";
 var NOT_SEARCHED = 100;
 
 class FolderReader {
@@ -44952,10 +45152,8 @@ class FolderReader {
     if ("problem" in texts)
       return texts;
     const { wanted, open, codeOf } = texts;
-    const named = folder.replaceAll("\\", "/");
-    const share = /^\/\/[^/]/.test(named) ? "/" : "";
     const written = open.map((source) => ({
-      file: share + path7.posix.join(named, source.file),
+      file: pathIn(folder, source.file),
       text: source.text,
       code: codeOf(source)
     }));
@@ -44976,7 +45174,8 @@ ${notSearched(others)}`;
     folder,
     match,
     paths,
-    most
+    most,
+    checkout
   }, signal) {
     const [texts, listed] = await Promise.all([
       this.textsIn(place, paths, signal),
@@ -44994,7 +45193,8 @@ ${notSearched(others)}`;
     if (match === undefined) {
       const code = new Set(files.map(({ file }) => file));
       const others = listed?.filter((file) => !code.has(file) && allows(file));
-      return treeOf(folder, files, most, paths && others?.length === 0 ? undefined : others);
+      const known = paths && others?.length === 0 ? undefined : others;
+      return treeOf(folder, files, most, known, checkout);
     }
     const part = match.toLowerCase();
     const found = files.flatMap(({ file, code }) => code.blocks.filter(({ path, signature }) => `${path} ${signature}`.toLowerCase().includes(part)).map((block) => `${file}:${spanOf(block)} ${block.signature}`));
@@ -45020,7 +45220,7 @@ class Explorer {
     this.binaries = binaries;
   }
   async explore(request, call, share = Infinity) {
-    const { signal } = call;
+    const { signal, checkout } = call;
     const { file, names, around, lines, match, paths } = request;
     const source = sourceOf(file, call);
     if (await source.isFolder()) {
@@ -45029,7 +45229,7 @@ class Explorer {
       checkCodeInputs(request, "A folder");
       const place = placeOf2(file, call.home);
       const about = { folder: file, match, paths, most: roomFor(request, share) };
-      return match !== undefined && isSearch(request) ? this.folders.search(place, { ...about, match, limit: request.limit }, signal) : this.folders.read(place, about, signal);
+      return match !== undefined && isSearch(request) ? this.folders.search(place, { ...about, match, limit: request.limit }, signal) : this.folders.read(place, { ...about, checkout }, signal);
     }
     const size = await source.size();
     const kind = request.options?.format ? undefined : await kindOf(source);
@@ -45042,7 +45242,7 @@ class Explorer {
       const found = await this.folders.sources(place, { folder: file, paths }, call.signal);
       if ("problem" in found)
         throw new Refusal(found.problem);
-      return found;
+      return { ...found, isFolder: true };
     }
     const size = await source.size();
     const kind = await kindOf(source);
@@ -46131,6 +46331,7 @@ async function answer(explorer, entries, question, request, call) {
       return reasonOf(error);
     }));
   const sources = [];
+  const folders = [];
   let others = 0;
   for (const { file } of open)
     try {
@@ -46138,6 +46339,8 @@ async function answer(explorer, entries, question, request, call) {
       isAnswered = true;
       sources.push(...found.written);
       others += found.others;
+      if (found.isFolder && found.written.some(({ code }) => code))
+        folders.push(file);
       if ("overview" in found)
         answers.push(found.overview);
       else if (found.written.length === 0)
@@ -46149,6 +46352,11 @@ async function answer(explorer, entries, question, request, call) {
     answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
   else if (open.length === 0)
     answers.push(shared.length > 0 ? `The question was not used, because ${shared.join(" and ")} already says what to read.` : "Every file names its own part, so the question was not used.");
+  if (folders.length > 0) {
+    const { checkout } = call;
+    const next = { file: folders[0], ...checkout === undefined ? {} : { checkout } };
+    answers.push(`For everything that a folder declares, call file_inspect without a question: \`${JSON.stringify(next)}\`.`);
+  }
   if (others > 0)
     answers.push(notSearched(others));
   if (!isAnswered)
@@ -46227,7 +46435,7 @@ function createFileInspectTool({
   const explorer = new Explorer(new FolderReader(run), texts, binaries);
   return {
     name: "file_inspect",
-    description: "Opens and searches files and folders, and shows what changed in Git. In place of `git diff`, " + "`git log` and `git show`, name `main...HEAD`, a commit or `changes` in `file`. It returns the commits " + "with their texts, the files, and each changed line of code inside its whole function, so no second " + "call has to open the changed files. Use it as the first look at a file whose size you do not " + "know, in place of `wc -l`, `cat`, `head` or Read, and in place of `grep` in files that you can " + "name. One call takes several files, each with its own part. Code or other text under " + `${OPENED.toLocaleString("en-US")} characters comes back whole, with line numbers. Longer code ` + "comes back as its length and its classes and functions with their lines: read the ones you " + "need in one more call with `names`, or the one around a line with `around`. Longer text " + "comes back from its first line, and `lines` reads on. `match` returns every line that fits a " + "pattern, with the whole function or section around it, so no second call has to read it. " + "`question` returns the functions and sections that fit it. Mode `structure` lists the functions " + "of a short code file too. A folder of code comes back as everything that each file declares " + "or re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Data and Markdown under ${WHOLE.toLocaleString("en-US")} characters come back whole too. ` + "It also reads binary files, in place of a script with openpyxl, PIL or sqlite3: Excel and " + "SQLite (tables, columns, and rows with SQL), PDF, Word and PowerPoint (as Markdown), images " + "(pixel size, sha256, embedded text, EXIF), safetensors, and ZIP or tar archives with the " + "files inside. " + "It never writes. To edit a file, Read it first, as editing requires.",
+    description: "Opens and searches files and folders, and shows what changed in Git. In place of `git diff`, " + "`git log` and `git show`, name `main...HEAD`, a commit or `changes` in `file`. It returns the commits " + "with their texts, the files, and each changed line of code inside its whole function, so no second " + "call has to open the changed files. Use it as the first look at a file whose size you do not " + "know, in place of `wc -l`, `cat`, `head` or Read, and in place of `grep` in files that you can " + "name. One call takes several files, each with its own part. Code or other text under " + `${OPENED.toLocaleString("en-US")} characters comes back whole, with line numbers. Longer code ` + "comes back as its length and its classes and functions with their lines: read the ones you " + "need in one more call with `names`, or the one around a line with `around`. Longer text " + "comes back from its first line, and `lines` reads on. `match` returns every line that fits a " + "pattern, with the whole function or section around it, so no second call has to read it. " + "`question` returns the functions and sections that fit it. Mode `structure` lists the functions " + "of a short code file too. A folder of code comes back as the top-level declarations of each " + "file with their signatures, and what it re-exports. " + "JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an " + "overview: its fields, counts and the paths to use next, or the headings of Markdown. Then " + "read exact values with `paths`, filter rows with mode `select`, and " + "summarize with `profile` or `aggregate`. Use it in place of jq, yq, xmllint or a script. " + `Data and Markdown under ${WHOLE.toLocaleString("en-US")} characters come back whole too. ` + "It also reads binary files, in place of a script with openpyxl, PIL or sqlite3: Excel and " + "SQLite (tables, columns, and rows with SQL), PDF, Word and PowerPoint (as Markdown), images " + "(pixel size, sha256, embedded text, EXIF), safetensors, and ZIP or tar archives with the " + "files inside. " + "It never writes. To edit a file, Read it first, as editing requires.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     alwaysVisible: true,
@@ -46242,7 +46450,8 @@ function createFileInspectTool({
         const missing = checkout === undefined ? undefined : await missingFolder(home);
         if (missing)
           throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
-        const call = { home, signal, git: new GitReader(run, home, signal), kept: new Map };
+        const git = new GitReader(run, home, signal);
+        const call = { home, checkout, signal, git, kept: new Map };
         const named = typeof file === "string" ? [file] : file;
         const problems = [];
         const found = await Promise.all(named.map((each) => entriesOf(each, call).catch((error) => {
@@ -50797,7 +51006,7 @@ var instructions = [
   '- To understand a function, to find who calls or uses something, or before you change or rename it, call code_trace with its name in place of Grep and Read. One call lists the definition with its code, every caller, the tests, and every other place, also in prose, paths and longer names. To understand how something works across several functions, give it your question, all names you know and `code: "whole"`: it returns their uncut code and lists the functions around them, and a second such call returns all that you chose from the list.',
   "- To open a file, start with file_inspect in place of `wc -l`, `cat`, `head` or Read, because you do not know its length yet. Code or other text under 12,000 characters comes back whole, with line numbers. Longer code comes back as its length and its functions with their lines, and one more call with `names` reads the functions you need. So a short file costs no extra call, and a long one does not fill your context.",
   '- To search or read several files that you can name, use one file_inspect call in place of `grep` and then `sed -n`: `file: ["justfile?retry|sleep", "src/order.ts:save", "docs/guide.md#Setup", "src/menu.ts"]`. After `?` stands a pattern, and each match comes back with the whole function or section around it. When you have no pattern, add your `question` in place of the parts.',
-  "- To see what a folder of code declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists every export, function and class with its methods and lines, and names the other files of the folder. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole.",
+  "- To see what a folder of code declares, call file_inspect with its path in place of searching for `export`, `def` or `class`, or reading files. One call lists the exports, functions and classes with their methods, signatures and lines, and names the other files of the folder. For JSON, JSONL, YAML, TOML, XML, CSV or Markdown, use it in place of jq, yq, a script or reading the file whole.",
   "- For an Excel, SQLite, PDF, Word, PowerPoint, image, safetensors, ZIP or tar file, call file_inspect before you write a script with openpyxl, PIL, sqlite3 or zipfile. It shows what is inside and how to read the parts."
 ].join(`
 `);
@@ -51764,7 +51973,7 @@ import { readFileSync as readFileSync3 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.51.3",
+  version: "0.52.0",
   private: true,
   type: "module",
   license: "MIT",

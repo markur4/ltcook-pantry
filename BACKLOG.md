@@ -26,10 +26,10 @@ keeps deferred work at the end. Follow the
 
 ## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
 
-- **Problem:** Agents choose the tool, but do not trust its list of a folder. With version 0.45.0, all 6 runs of Haiku 5.5 listed a
-  folder with `file_inspect` first and then searched it again, although the list said that it is complete. They read 56 % less text than
-  without the pantry. Two trials did not stop them: the names of the parameters in the list, and a sentence that names the
-  search which the list replaces. Sonnet 5.6 searches again too ([results](evals/RESULTS.md#a-sentence-that-names-the-search-which-a-list-replaces-2026-12-26)).
+- **Problem:** Agents choose the tool, but do not always trust its list of a folder. Since version 0.52.0 the list shows signatures and
+  what was checked. After it, 6 of 12 runs of Haiku 5.5 looked again, in place of 12 of 12, and read 45 % less text. Sonnet 5.6 still looked again in 5 of
+  5 runs, mostly for getters and for methods written as properties, but read 48 % less text
+  ([results](evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
 - **Older results:**
   - _Recorded sessions of 2026-12-17, up to version 0.43.0:_ Agents chose the tool for 398 of 418 data and Markdown files and
     for all 8 looks at changes. 314 of the 418 are probably from tests of the pantry ([results](evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).

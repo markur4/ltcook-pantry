@@ -25,7 +25,7 @@ export class Explorer {
   ) {}
 
   async explore(request: Input, call: Call, share = Infinity): Promise<object | string> {
-    const { signal } = call;
+    const { signal, checkout } = call;
     const { file, names, around, lines, match, paths } = request;
     const source = sourceOf(file, call);
     if (await source.isFolder()) {
@@ -38,7 +38,7 @@ export class Explorer {
       const about = { folder: file, match, paths, most: roomFor(request, share) };
       return match !== undefined && isSearch(request)
         ? this.folders.search(place, { ...about, match, limit: request.limit }, signal)
-        : this.folders.read(place, about, signal);
+        : this.folders.read(place, { ...about, checkout }, signal);
     }
     // > No text under this number of characters has more bytes.
     const size = await source.size();
@@ -53,13 +53,15 @@ export class Explorer {
     file: string,
     paths: readonly string[] | undefined,
     call: Call,
-  ): Promise<{ written: Searched[]; others: number } & ({} | { overview: string })> {
+  ): Promise<
+    { written: Searched[]; others: number; isFolder?: boolean } & ({} | { overview: string })
+  > {
     const source = sourceOf(file, call);
     if (await source.isFolder()) {
       const place = placeOf(file, call.home);
       const found = await this.folders.sources(place, { folder: file, paths }, call.signal);
       if ('problem' in found) throw new Refusal(found.problem);
-      return found;
+      return { ...found, isFolder: true };
     }
     const size = await source.size();
     const kind = await kindOf(source);

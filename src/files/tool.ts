@@ -49,8 +49,8 @@ export function createFileInspectTool({
       'comes back from its first line, and `lines` reads on. `match` returns every line that fits a ' +
       'pattern, with the whole function or section around it, so no second call has to read it. ' +
       '`question` returns the functions and sections that fit it. Mode `structure` lists the functions ' +
-      'of a short code file too. A folder of code comes back as everything that each file declares ' +
-      'or re-exports. ' +
+      'of a short code file too. A folder of code comes back as the top-level declarations of each ' +
+      'file with their signatures, and what it re-exports. ' +
       'JSON, JSONL, YAML, TOML, XML, CSV or Markdown, also a huge file, comes back as an ' +
       'overview: its fields, counts and the paths to use next, or the headings of Markdown. Then ' +
       'read exact values with `paths`, filter rows with mode `select`, and ' +
@@ -76,7 +76,8 @@ export function createFileInspectTool({
         const missing = checkout === undefined ? undefined : await missingFolder(home);
         if (missing)
           throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
-        const call: Call = { home, signal, git: new GitReader(run, home, signal), kept: new Map() };
+        const git = new GitReader(run, home, signal);
+        const call: Call = { home, checkout, signal, git, kept: new Map() };
         const named = typeof file === 'string' ? [file] : file;
         // > One wrong name among several must not cost the agent the others.
         const problems: string[] = [];

@@ -20,6 +20,8 @@ export interface Block {
   bases: string[];
   /** Whether the code keeps it from others: not exported, or private. */
   inner?: boolean;
+  /** How many other signatures stand before a function. In TypeScript, callers see only those. */
+  overloads?: number;
 }
 
 /** One place of a name in the code. */
@@ -64,6 +66,8 @@ export interface Local extends Bound {
 export interface Code {
   /** `lines` when no parser knows the language and only its lines were read. */
   read: 'parsed' | 'lines';
+  /** Whether the file says with `export` what others can use. Python and CommonJS do not. */
+  exports?: boolean;
   /** In the order of the file, so that an outer block comes before an inner one. */
   blocks: Block[];
   /** Every name, by its position in the text. */
@@ -71,8 +75,8 @@ export interface Code {
   /** Start and end of every comment. */
   comments: [start: number, end: number][];
   imports: Import[];
-  /** `export { name as as }` of something that the file has itself. */
-  renames: { name: string; as: string }[];
+  /** `export { name as as }` of something that the file has itself, with the lines of the statement. */
+  renames: { name: string; as: string; start: number; end: number }[];
   locals: Local[];
   /** The class of a variable, or the function that made it, where the code names it. */
   types: (Bound & { type: string })[];
@@ -154,6 +158,9 @@ export function lineCounter(text: string): (position: number) => number {
     return low + 1;
   };
 }
+
+/** A signature is cut after so many characters. Agents searched for the rest of a shorter one. */
+export const LONGEST_SIGNATURE = 400;
 
 /** Puts several lines on one, and shortens them. */
 export function oneLine(text: string, most = 200): string {
