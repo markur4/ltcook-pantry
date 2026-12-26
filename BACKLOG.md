@@ -27,7 +27,7 @@ keeps deferred work at the end. Follow the
 ## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
 
 - **Problem:** Agents choose the tool, but do not always trust its list of a folder. Since version 0.52.0 the list shows signatures and
-  what was checked. After it, 4 of 10 runs of Haiku 5.5 searched again, in place of 12 of 12. Sonnet 5.6 still looked again in 5 of
+  what was checked. After it, 6 of 12 runs of Haiku 5.5 looked again, in place of 12 of 12, and read 45 % less text. Sonnet 5.6 still looked again in 5 of
   5 runs, mostly for getters and for methods written as properties, but read 48 % less text
   ([results](evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
 - **Older results:**

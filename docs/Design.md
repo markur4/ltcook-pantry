@@ -1250,14 +1250,14 @@ The decisions are grouped by what they are about, and not by their date.
   functions, classes and their methods, finds nothing that is missing here." Haiku 5.5 searched again in 10 of 10 runs with
   and without it, and Sonnet 5.6 in 3 of 3 without it. The sentence was not merged
   ([results](../evals/RESULTS.md#a-sentence-that-names-the-search-which-a-list-replaces-2026-12-26)).
-- **Signatures and a check did:** Since version 0.52.0, the list shows whole signatures, says "exported" on each line that is, and
+- **Signatures and a check did in part:** Since version 0.52.0, the list shows whole signatures, says "exported" on each line that is, and
   ends with how many lines with `export` in the text it covers. Code reads the text for this without the parser, so that a mistake of
-  the parser shows. Then 4 of 10 runs of Haiku 5.5 searched again, in place of 12 of 12. Sonnet 5.6 still looked again in 5 of 5
+  the parser shows. Then 6 of 12 runs of Haiku 5.5 looked again, in place of 12 of 12, and read 45 % less text. Sonnet 5.6 still looked again in 5 of 5
   runs, but read 48 % less text. The list says only what was checked, because the agents did not believe a promise
   ([results](../evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
 - **The price of signatures:** The lists of 152 folders became 43 % longer. Signatures go first when a list gets too long, and the
   answer then names the call that shows those of one file. The owner agreed on 2026-12-26.
-- **No next call at the end of every list:** 6 of 11 runs searched again with it, so it was not better than the check. Only
+- **No next call at the end of every list:** 6 of 11 runs searched again with it, so it was no better than the check. Only
   shortened lists and questions to a folder name a next call.
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
   parts first, so none of them lost methods or names. The instructions have 136 more characters.

@@ -20,6 +20,8 @@ export interface Block {
   bases: string[];
   /** Whether the code keeps it from others: not exported, or private. */
   inner?: boolean;
+  /** How many other signatures stand before a function. In TypeScript, callers see only those. */
+  overloads?: number;
 }
 
 /** One place of a name in the code. */
@@ -73,8 +75,8 @@ export interface Code {
   /** Start and end of every comment. */
   comments: [start: number, end: number][];
   imports: Import[];
-  /** `export { name as as }` of something that the file has itself. */
-  renames: { name: string; as: string }[];
+  /** `export { name as as }` of something that the file has itself, with the lines of the statement. */
+  renames: { name: string; as: string; start: number; end: number }[];
   locals: Local[];
   /** The class of a variable, or the function that made it, where the code names it. */
   types: (Bound & { type: string })[];

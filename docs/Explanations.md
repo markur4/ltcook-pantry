@@ -467,7 +467,7 @@ longer values, each with its first and last line. It has about 5 % of the charac
 the file. With `names`, the tool returns single functions, and with `around` the function that
 holds a line. A folder gives a list for all of its files, with the signatures of what other files can use. Its last
 line says how many lines with `export` in the text the list covers. That count comes from the text itself, not from the parser
-that made the list, and it names the lines that are missing.
+that made the list, and it names the lines that are missing. It also names files with such lines that no parser could read.
 
 So an agent can open any file this way without knowing how long it is. Text that is neither code nor data, such as a
 `justfile`, comes back with line numbers as far as it fits, and `lines` reads on. Such text takes no `names`, `around` or `mode: "structure"`, and the answer says so.

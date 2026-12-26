@@ -85,8 +85,8 @@ When it beats the built-in way:
   ([decision](Design.md#explore-structured-files-with-ltcooks-file-explorer)).
 - **The exports of a folder:** All 11 agents chose it with a draft of version 0.30.0. Haiku 5.5 read as much as with the version
   before, because it searched again ([results](../evals/RESULTS.md#the-complete-list-of-a-folder-2026-12-16)).
-- **The same folder, since 0.52.0:** With signatures and a check against the text, 4 of 10 runs of Haiku 5.5 searched again, in
-  place of 12 of 12. Sonnet 5.6 still looked again, but read 48 % less
+- **The same folder, since 0.52.0:** With signatures and a check against the text, 6 of 12 runs of Haiku 5.5 looked again, in
+  place of 12 of 12, and read 45 % less. Sonnet 5.6 still looked again, but read 48 % less
   ([results](../evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
 - **A long file:** Opus 5.5 opened a file of about 1,400 lines with it in 2 of 2 runs, and with version 0.32.0 in 0 of 1
   ([results](../evals/RESULTS.md#file_inspect-as-the-first-look-at-a-long-file-2026-12-16)).

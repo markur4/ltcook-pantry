@@ -4,9 +4,10 @@
 
 ## Signatures and a check in the list of a folder, 2026-12-26
 
-**With signatures and a line that says what was checked, 4 of 10 agents on Haiku 5.5 searched the folder again, in place of
-12 of 12, and they read about half as much. On Sonnet 5.6, all 5 still looked again, but read 48 % less. The change was
-merged in version 0.52.0. It reaches the goal of [issue 86](https://github.com/markur4/ltcook-pantry/issues/86) on Haiku only.**
+**With signatures and a line that says what was checked, 6 of 12 agents on Haiku 5.5 looked at the folder again, in place of
+12 of 12, and they read 45 % less. On Sonnet 5.6, all 5 still looked again, but read 48 % less. The change was merged in version
+0.52.0 because agents read less. The goal of [issue 86](https://github.com/markur4/ltcook-pantry/issues/86), fewer than half, is
+narrowly missed on Haiku and clearly on Sonnet.**
 
 First, the recordings of 2026-12-20 were read again. All 20 answers of the agents held parameters, which the published list
 does not show. So the list did lack something that agents wanted, and two statements in the sections below are corrected there.
@@ -15,10 +16,11 @@ does not show. So the list did lack something that agents wanted, and two statem
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Haiku 5.5, version 0.51.3 | 12 | 12 | 12 of 12 | 10 of 10 | 6.6 | 15,287 | 1.0 ct |
 | Haiku 5.5, signatures and "exported" on each line | 12 | 12 | 10 of 12 | 10 of 10 | 5.3 | 12,747 | 0.9 ct |
-| Haiku 5.5, the same with the checked line, merged | 12 | 10 | 4 of 10 | 10 of 10 | 4.6 | 7,728 | 0.8 ct |
+| Haiku 5.5, the same with the checked line, before the review | 12 | 10 | 4 of 10 | 10 of 10 | 4.6 | 7,728 | 0.8 ct |
+| Haiku 5.5, the merged version, after the review | 12 | 12 | 6 of 12 | 10 of 10 | 5.3 | 8,365 | 0.9 ct |
 | Haiku 5.5, signatures and a next call, no checked line | 12 | 11 | 6 of 11 | 10 of 10 | 4.8 | 10,600 | 0.8 ct |
 | Sonnet 5.6, version 0.51.3 | 5 | 5 | 5 of 5 | 10 of 10 | 4.8 | 16,600 | 29.7 ct |
-| Sonnet 5.6, merged version | 5 | 5 | 5 of 5 | 10 of 10 | 4.6 | 8,597 | 23.8 ct |
+| Sonnet 5.6, with the checked line, before the review | 5 | 5 | 5 of 5 | 10 of 10 | 4.6 | 8,597 | 23.8 ct |
 
 - **The checked line** is "Checked against the text: the list covers all 40 lines that begin with `export`." Code reads the
   text for it without the parser that made the list, and names the lines that the list does not cover. Earlier trials only
@@ -27,13 +29,15 @@ does not show. So the list did lack something that agents wanted, and two statem
   Turns, characters and cost are means of the runs that got the list.
 - **The rule, written before the runs:** Fewer than half look again, they find at least 9.5 of 10 names, and they read no more
   text than today. If only the last two hold and they read at least 20 % less in no more turns, the signatures are merged, but
-  the issue is not solved. Haiku meets the first part and Sonnet only the second.
+  the issue is not solved. The merged version meets only the second part, on both models. Before the review, Haiku met the first
+  one with 4 of 10. Both batches together give 10 of 22.
 - **What Sonnet looked for:** Mostly methods written as properties, getters and `static` members. The checked line speaks only
   of `export`, so it does not answer this. One of the 5 runs read lines in place of searching.
+- **What Haiku still looked for:** 2 of the 6 runs looked up functions whose code names no return type. The list cannot show one there.
 - **Two runs asked a question** together with the folder and got parts of the code, not the list. The answer now names the
-  call that lists everything, but neither run followed it. With these two, the merged version read 13,915 characters per run.
+  call that lists everything, but neither run followed it. With these two, that arm read 13,915 characters per run.
 - **An everyday task:** The new case `file-inspect-reuse` asks which exported functions can shorten a text to a budget of tokens.
-  Six runs each of version 0.51.3 and the merged version found all of it. After the list, all went on to the one right file, and
+  Six runs each of version 0.51.3 and the version before the review found all of it. After the list, all went on to the one right file, and
   they read 23,826 and 25,556 characters. So the longer list neither helps nor harms there.
 - **Length:** The lists of 152 folders in three repositories, tests and nested folders included, became 43 % longer together.
   134 keep all signatures at the default size of an answer. 18 leave out signatures or more, as 5 did before, and one of
@@ -41,7 +45,9 @@ does not show. So the list did lack something that agents wanted, and two statem
 - **Limits:** One folder for the main result, few runs, and two models. Between the second and the third arm, chance alone gives such a
   difference in about 1 of 14 cases (Fisher's exact test, two sides), so the part of the checked line is likely, not proven.
   The server instructions and the description of the tool were corrected after the runs, because they promised every export.
-- **Cost:** 70 runs for $3.23, at list prices, of which Sonnet cost $2.67.
+  The review corrected signatures after the runs too: they now say `async` where no return type tells it, count overloads and
+  leave out comments. The check now names files that no parser could read. Only the 12 runs of Haiku and the lengths were measured again.
+- **Cost:** 82 runs for $3.33, at list prices, of which Sonnet cost $2.67.
 
 ## A sentence that names the search which a list replaces, 2026-12-26
 

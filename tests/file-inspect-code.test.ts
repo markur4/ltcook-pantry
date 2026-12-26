@@ -3,7 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readCode } from '../src/code/code.js';
 import { checkExports } from '../src/code/exports.js';
-import { outlineOf } from '../src/code/outline.js';
+import { outlineOf, pathIn } from '../src/code/outline.js';
 import { readHint } from '../src/files/hint.js';
 import { createFileInspectTool } from '../src/files/tool.js';
 import { cleanKitchens, kitchen } from './kitchen.js';
@@ -353,7 +353,7 @@ function saw() {}
   expect(folder).toContain('run.cjs 2 lines\n  functions\n    1 helper()\n');
   expect(folder).toContain(
     'shelf.ts 16 lines\n  exported class Shelf 6-11, 1 public method\n    7 static of(one: string, two = 1): void\n' +
-      '  exported functions\n    12-14 default({ size }: Size)\n    15 boards()\n' +
+      '  exported functions\n    12-14 default({ size }: Size)\n    15 async *boards()\n' +
       '  exported short constants a 3, b 4\n  1 short constant not exported\n' +
       '  re-exports dep from ./dep.js\n  exports own as renamed\n  not exported: saw 16\n',
   );
@@ -380,14 +380,91 @@ export * as pans from './pans.js';
   );
   expect(await ask('src')).toEndWith(
     'Checked against the text: of 5 lines that begin with `export`, the list does not cover 1, ' +
-      'which may stand inside a longer text: text.ts:2.',
+      'which may stand inside a longer text or be a rare form: text.ts:2.',
   );
+  // > A text can repeat what the file exports too.
+  const twice =
+    "export * from './a.js';\nconst t = `\nexport * from './b.js';\nexport default 3;\n`;\nexport default t;\n";
+  expect(checkExports(twice, readCode('twice.ts', twice)!)).toEqual({ count: 4, missing: [3, 4] });
   // > The check reads the text itself, so it notices when the list has lost something.
   const text = "import { dep } from './dep.js';\nexport { dep };\nexport class Pan {}\n";
   const code = readCode('pan.ts', text)!;
   expect(checkExports(text, code)).toEqual({ count: 2, missing: [] });
   expect(checkExports(text, { ...code, imports: [] })).toEqual({ count: 2, missing: [2] });
   expect(checkExports(text, { ...code, blocks: [] })).toEqual({ count: 2, missing: [3] });
+});
+
+test('a folder says which files its check left out', async () => {
+  const { write, ask } = inspected();
+  write('src/pan.ts', 'export function fry() {}\nexport {};\n');
+  write('src/broken.ts', 'export function boil( {\n  a: 1 }}}\n');
+  expect(await ask('src')).toEndWith(
+    `${covers('all 2 lines that begin')} Not checked, because no parser read them: broken.ts.`,
+  );
+});
+
+test('a signature in the list of a folder says how a function is called', async () => {
+  const { write, ask } = inspected();
+  write(
+    'src/pan.ts',
+    `export const pick = (dish: Dish) => ({ dish });
+export const same = x => x;
+export async function heat(to) {}
+export default async x => x;
+export function mix<T>(
+  one: T, // the first
+  glob = '**/*.ts',
+  end = '*/', // the last
+  mark = ' )',
+) {}
+export function cut(dish: string): string;
+export function cut(dish: number): number;
+export function cut(dish: any): any {}
+@Kept() // for later
+export class Pan {}
+export declare class Lid {
+  close(): void;
+}
+export const pots = await import('./pots.js');
+`,
+  );
+  write('src/wok.py', 'async def stir(\n    dish,  # what\n    times=1,\n): pass\n');
+  write('src/pot.h', 'const char *name(void);\nvoid boil(int to,\n  int from);\n');
+  const folder = await ask('src');
+  expect(folder).toContain(
+    '    1 pick = (dish: Dish)\n    2 same = (x)\n    3 async heat(to)\n    4 async default(x)\n' +
+      "    5-10 mix<T>(one: T, glob = '**/*.ts', end = '*/', mark = ' )')\n" +
+      '    13 cut(dish: any): any (+2 overloads)\n',
+  );
+  expect(folder).toContain('  exported class Pan 14-15, no public methods\n');
+  expect(folder).toContain('  exported class Lid 16-18, 1 public method\n    17 close(): void;\n');
+  expect(folder).toContain('  re-exports pots from ./pots.js\n');
+  expect(folder).toContain('    1-4 async stir(dish, times=1)\n');
+  expect(folder).toContain('const char *name(void);\n');
+  expect(folder).toContain('void boil(int to, ...\n');
+});
+
+test('a default function without a name may have several signatures', async () => {
+  const { write, ask } = inspected();
+  const one = 'export default function (a: string): void;\n';
+  write('src/pan.ts', `${one}${one}export default function (a: any) {}\n`);
+  write('src/pot.d.ts', one);
+  const folder = await ask('src');
+  expect(folder).toContain('exported functions\n    3 default(a: any) (+2 overloads)\n');
+  expect(folder).toContain('exported functions\n    1 default(a: string): void;\n');
+  expect(folder).toEndWith(covers('all 4 lines that begin'));
+});
+
+test('a call that an answer about a folder names keeps the checkout', async () => {
+  const { write, ask, repo } = inspected();
+  const checkout = `${repo}/other`;
+  write('other/src/oven.ts', oven);
+  const next = JSON.stringify({ file: 'src', checkout });
+  expect(await ask('src', { checkout, question: 'Which functions warm the stove?' })).toContain(
+    `call file_inspect without a question: \`${next}\`.`,
+  );
+  // > `join` alone would lose a slash of a Windows share.
+  expect(pathIn('\\\\server\\share\\src', 'oven.ts')).toBe('//server/share/src/oven.ts');
 });
 
 test('a list has the short constants, and what a file passes on from others', async () => {

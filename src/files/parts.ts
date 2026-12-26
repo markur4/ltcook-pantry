@@ -13,6 +13,8 @@ import { DiskFile, type FileSource } from './source.js';
 export interface Call {
   /** Where relative paths start. */
   home: Place;
+  /** What the agent named as `checkout`. A next call that an answer suggests has to name it too. */
+  checkout?: string | undefined;
   signal: AbortSignal;
   git: GitReader;
   /** The files that were found in a commit, by the name that the agent gave them. */

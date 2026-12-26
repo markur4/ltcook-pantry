@@ -76,7 +76,8 @@ export function createFileInspectTool({
         const missing = checkout === undefined ? undefined : await missingFolder(home);
         if (missing)
           throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
-        const call: Call = { home, signal, git: new GitReader(run, home, signal), kept: new Map() };
+        const git = new GitReader(run, home, signal);
+        const call: Call = { home, checkout, signal, git, kept: new Map() };
         const named = typeof file === 'string' ? [file] : file;
         // > One wrong name among several must not cost the agent the others.
         const problems: string[] = [];

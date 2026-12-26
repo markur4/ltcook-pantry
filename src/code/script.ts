@@ -31,6 +31,8 @@ interface Scope {
   lines?: Lines | undefined;
   /** The lines of the class around it. */
   inClass?: Lines | undefined;
+  /** Whether it stands in `declare class`, whose methods have no body. */
+  isDescribed?: boolean;
   /** Whether it stands in a type or an interface, whose properties are fields. */
   inType?: boolean;
 }
@@ -140,8 +142,10 @@ class ScriptReader {
   private readonly everyLine: Lines;
   /** What `export { name }` and `export default name` share. */
   private readonly shared = new Set<string>();
-  /** What `export { name }` shares under its own name. It can be an import. */
+  /** What `export { name }` and `export const name = await import('x')` share. It can be an import. */
   private readonly passed = new Set<string>();
+  /** How many signatures without a body were read for a function that follows. */
+  private readonly overloads = new Map<string, number>();
 
   constructor(
     private readonly source: string,
@@ -179,17 +183,44 @@ class ScriptReader {
     if (at) this.use(at, name, 'definition');
     const from = Math.max(outer.start, ...nodes(node.decorators).map(({ end }) => end));
     const path = [...scope.path, name];
+    const overloads = this.overloads.get(path.join('.'));
+    this.overloads.delete(path.join('.'));
     this.code.blocks.push({
       ...{ name, path: path.join('.'), kind, bases: [] },
       ...{ start: this.lineAt(Math.min(outer.start, node.start)), end: node.loc.end.line },
       signature: oneLine(
-        this.source
-          .slice(from, until ?? this.lineEnd(at?.end ?? from))
-          .replace(/\/\*.*?\*\//gs, ''),
+        this.withoutComments(from, until ?? this.lineEnd(at?.end ?? from), until !== undefined),
         LONGEST_SIGNATURE,
       ),
+      ...(overloads === undefined ? {} : { overloads }),
     });
     return { ...scope, path };
+  }
+
+  /** Counts a signature without a body, for the function that follows it. */
+  private countOverload(scope: Scope, name: string): void {
+    const path = [...scope.path, name].join('.');
+    this.overloads.set(path, (this.overloads.get(path) ?? 0) + 1);
+  }
+
+  /** @param isWhole Whether the text may go on after a comment to the end of a line. */
+  private withoutComments(from: number, to: number, isWhole: boolean): string {
+    const { comments } = this.code;
+    let [low, high] = [0, comments.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (comments[middle]![0] < from) low = middle + 1;
+      else high = middle;
+    }
+    let text = '';
+    let at = from;
+    for (; low < comments.length && comments[low]![0] < to; low++) {
+      const [start, end] = comments[low]!;
+      if (start < at || (!isWhole && this.source.startsWith('//', start))) continue;
+      text += this.source.slice(at, start);
+      at = end;
+    }
+    return text + this.source.slice(at, Math.max(at, to));
   }
 
   private lineEnd(from: number): number {
@@ -418,9 +449,13 @@ class ScriptReader {
       const name = nameOf(local);
       const as = nameOf(exported);
       if (!name || !as) continue;
-      this.shared.add(name);
-      if (name === as) this.passed.add(name);
-      else this.code.renames.push({ name, as });
+      // > What a namespace exports does not leave the file.
+      if (scope.path.length === 0) {
+        this.shared.add(name);
+        if (name === as) this.passed.add(name);
+      }
+      const [start, end] = rangeOf(node);
+      if (name !== as) this.code.renames.push({ name, as, start, end });
       if (name !== as) this.use(exported as Node, as, 'use');
       this.use(local as Node, name, 'use');
     }
@@ -431,12 +466,21 @@ class ScriptReader {
     const declaration = node.declaration as Node;
     const name = nameOf(declaration.id) ?? nameOf(declaration);
     if (name) this.shared.add(name);
-    if (name) this.code.renames.push({ name, as: 'default' });
+    const [start, end] = rangeOf(node);
+    if (name) this.code.renames.push({ name, as: 'default', start, end });
     else if (declaration.type === 'ClassDeclaration')
       return this.enterClass(declaration, scope, { name: 'default', node: declaration }, node);
     else if (isFunction(declaration)) {
       const made = { name: 'default', kind: 'function', node: declaration } as const;
       const until = declaration.body.start;
+      return this.enter(declaration, this.declare(scope, { ...made, until }, node));
+    } else if (declaration.type === 'TSDeclareFunction') {
+      if (!this.describes) {
+        this.countOverload(scope, 'default');
+        return this.enter(declaration, scope);
+      }
+      const made = { name: 'default', kind: 'function', node: declaration } as const;
+      const until = declaration.end;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     }
     const made = { name: 'default', kind: 'value', node: declaration } as const;
@@ -471,16 +515,19 @@ class ScriptReader {
       case 'TSDeclareMethod': {
         // > Other signatures of a function that follows are no declaration of their own.
         const at = (node.id ?? node.key) as Node;
-        if (node.abstract || node.declare || this.describes)
+        if (node.abstract || node.declare || scope.isDescribed || this.describes)
           return this.enterFunction(node, scope, at, node, around);
-        this.use(at, nameOf(at) ?? '', 'definition');
+        const name = nameOf(at) ?? '';
+        this.countOverload(scope, name);
+        this.use(at, name, 'definition');
         return this.enter(node, scope);
       }
       case 'ClassDeclaration': {
         const at = node.id;
         if (!isNode(at)) break;
         if (scope.lines) this.local(at, scope.lines);
-        return this.enterClass(node, scope, { name: at.name as string, node, at }, around);
+        const inside = node.declare ? { ...scope, isDescribed: true } : scope;
+        return this.enterClass(node, inside, { name: at.name as string, node, at }, around);
       }
       case 'ClassMethod':
       case 'ClassPrivateMethod':
@@ -510,8 +557,11 @@ class ScriptReader {
         for (const [index, each] of nodes(node.declarations).entries()) {
           this.variable(each, scope, index === 0 ? around : each);
           // > In `export let a, b`, only `a` stands behind the word, but both are exported.
-          if (outer && index > 0 && scope.path.length === 0)
-            for (const at of boundIn(each.id)) this.shared.add(at.name as string);
+          if (outer && scope.path.length === 0)
+            for (const at of boundIn(each.id)) {
+              if (index > 0) this.shared.add(at.name as string);
+              this.passed.add(at.name as string);
+            }
         }
         return;
       case 'ArrowFunctionExpression':

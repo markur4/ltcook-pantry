@@ -151,15 +151,24 @@ function filesOf(
   return `${head} ${plural(others.length, 'other file')}: ${names.slice(0, kept).join(', ')}${more}.`;
 }
 
+/** The path of a file in a folder that an agent named, for its next call. */
+export function pathIn(folder: string, file: string): string {
+  const named = folder.replaceAll('\\', '/');
+  // > `join` makes one slash of the two that start the name of a Windows share.
+  return (/^\/\/[^/]/.test(named) ? '/' : '') + path.posix.join(named, file);
+}
+
 /**
  * What each code file of a folder declares. Details go first when it gets long, and tests before code.
  * @param others The files without code, when they are known.
+ * @param checkout What the next call has to name too, to look at the same folder.
  */
 export function treeOf(
   folder: string,
   files: readonly CodeFile[],
   most: number,
   others?: readonly string[],
+  checkout?: string,
 ): string {
   const head = filesOf(folder, files, others);
   const tests = files.filter(({ file, text }) => isTest(file, text));
@@ -180,8 +189,9 @@ export function treeOf(
   ].join(' ');
   const longest = written.reduce((a, b) => (b.text.length > a.text.length ? b : a), written[0]!);
   const next = {
-    file: path.posix.join(folder.replaceAll('\\', '/'), longest.file),
+    file: pathIn(folder, longest.file),
     mode: 'structure',
+    ...(checkout === undefined ? {} : { checkout }),
   };
   const bare = `Signatures are left out. For those of one file, call file_inspect again, such as with \`${JSON.stringify(next)}\`.`;
   type View = [
@@ -252,12 +262,26 @@ function checked(files: readonly CodeFile[]): string[] {
     missing.push(...found.missing.map((line) => `${file}:${line}`));
   }
   if (count === 0) return [];
+  // > Without a parser, nobody knows what such a file exports, and its lines are not in the count.
+  const skipped = files.filter(
+    ({ text, code }) => code.read === 'lines' && /^export(?=[\s{*=])/m.test(text),
+  );
+  const others = skipped.length > MOST_MISSING ? ` and ${skipped.length - MOST_MISSING} more` : '';
+  const unread =
+    skipped.length > 0
+      ? ` Not checked, because no parser read them: ${skipped
+          .slice(0, MOST_MISSING)
+          .map(({ file }) => file)
+          .join(', ')}${others}.`
+      : '';
   const lines = `${plural(count, 'line')} that ${count === 1 ? 'begins' : 'begin'} with \`export\``;
   if (missing.length === 0)
-    return [`Checked against the text: the list covers ${count === 1 ? 'the' : 'all'} ${lines}.`];
+    return [
+      `Checked against the text: the list covers ${count === 1 ? 'the' : 'all'} ${lines}.${unread}`,
+    ];
   const more = missing.length > MOST_MISSING ? ` and ${missing.length - MOST_MISSING} more` : '';
   return [
-    `Checked against the text: of ${lines}, the list does not cover ${missing.length}, which may stand inside a longer text: ${missing.slice(0, MOST_MISSING).join(', ')}${more}.`,
+    `Checked against the text: of ${lines}, the list does not cover ${missing.length}, which may stand inside a longer text or be a rare form: ${missing.slice(0, MOST_MISSING).join(', ')}${more}.${unread}`,
   ];
 }
 
@@ -323,17 +347,31 @@ function passedOn(name: string, { imports, renames }: Code): string[] {
   ];
 }
 
+/** A return type from which the reader knows that a function is async or a generator. */
+const saysHow = /\)\s*:\s*(?:Promise|Async|Iter|Generator)/;
+/** A text in quotes, or a space or comma that is left where a signature had several lines. */
+const looseEnds = /(["'`])(?:\\.|(?!\1).)*\1|([([]) |,? ([)\]])|,(?= \})/g;
+
 /** A signature without the words that its heading says already. */
-function shortSignature({ name, signature }: Block): string {
+function shortSignature({ name, signature, overloads }: Block): string {
   const short = signature
-    .replace(/^(?:(?:export|default|declare|async|public|const|let|var|def)\s+)+/, '')
-    .replace(/^function\b\s*\*?\s*/, '')
-    .replace(/\s*(?:=>|:)$/, '')
-    // > What was written over several lines leaves spaces and a last comma.
-    .replace(/([([]) /g, '$1')
-    .replace(/,? ([)\]])/g, '$1')
-    .replace(/, }/g, ' }');
-  return short.startsWith('(') ? name + short : short;
+    .replace(/^(?:(?:export|default|declare|public)\s+)+/, '')
+    // > In C, `const` belongs to the type, as in `const char *name()`.
+    .replace(/^(?:const|let|var)\s+(?=[\p{L}\p{N}_$]+\s*(?:=|:(?!:)))/u, '')
+    .replace(/^(async\s+)?(?:function|def)\b\s*(\*?)\s*/, '$1$2')
+    // > `x => x` and `(x) => ({ … })` end before the body.
+    .replace(/([\p{L}\p{N}_$]+)\s*=>[\s(]*$/u, (all, last: string, at: number, whole: string) =>
+      /(?:^|=\s*|\basync\s+)$/.test(whole.slice(0, at)) ? `(${last})` : all,
+    )
+    .replace(/\s*(?:=>[\s(]*|:)$/, '')
+    .replace(looseEnds, (all, quote?: string, open?: string, close?: string) =>
+      quote ? all : (open ?? close ?? ''),
+    );
+  const [, how = '', rest = ''] = /^((?:async\s+)?\*?)(.*)$/.exec(short)!;
+  const named = `${saysHow.test(rest) ? '' : how}${/^[(<]/.test(rest) ? name : ''}${rest}`;
+  // > A language without a parser is read by its lines, so the rest stands on the next one.
+  const cut = /[(,]$/.test(named) ? ' ...' : '';
+  return `${named}${cut}${overloads ? ` (+${plural(overloads, 'overload')})` : ''}`;
 }
 
 /**

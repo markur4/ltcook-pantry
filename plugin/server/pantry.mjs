@@ -3882,6 +3882,7 @@ class PythonReader {
   code = noCode("parsed");
   lineAt;
   assigned = new Set;
+  overloads = new Map;
   constructor(text) {
     this.text = text;
     this.lineAt = lineCounter(text);
@@ -3899,10 +3900,30 @@ class PythonReader {
     const from = decorators.length > 0 ? decorators.at(-1).to : node.from;
     const signature = [
       ...decorators.map((each) => oneLine(this.textOf(each), 60)),
-      oneLine(this.text.slice(from, body?.from ?? this.lineEnd(at.to)), LONGEST_SIGNATURE)
+      oneLine(body ? this.withoutComments(node, from, body.from) : this.text.slice(from, this.lineEnd(at.to)), LONGEST_SIGNATURE)
     ].join(" ");
     const name = path.at(-1);
-    this.code.blocks.push({ name, path: path.join("."), kind, start, end, signature, bases: [] });
+    const own = path.join(".");
+    const overloads = this.overloads.get(own);
+    this.overloads.delete(own);
+    this.code.blocks.push({
+      ...{ name, path: own, kind, start, end, signature, bases: [] },
+      ...overloads === undefined ? {} : { overloads }
+    });
+  }
+  withoutComments(node, from, to) {
+    let text = "";
+    let at = from;
+    const cursor = node.cursor();
+    do {
+      if (cursor.from >= to)
+        break;
+      if (cursor.name !== "Comment" || cursor.from < at)
+        continue;
+      text += this.text.slice(at, cursor.from);
+      at = cursor.to;
+    } while (cursor.next());
+    return text + this.text.slice(at, to);
   }
   lineEnd(from) {
     const end = this.text.indexOf(`
@@ -4049,9 +4070,11 @@ class PythonReader {
     }
     const overload = outer.getChildren("Decorator").some((d) => /overload\b/.test(this.textOf(d)));
     const kind = /^test(?:_|$)/.test(name) ? "test" : "function";
-    if (overload)
+    const own = path.join(".");
+    if (overload) {
+      this.overloads.set(own, (this.overloads.get(own) ?? 0) + 1);
       this.use(at, "definition");
-    else
+    } else
       this.declare(path, kind, at, outer, body);
     if (scope.lines) {
       const [start, end] = scope.lines;
@@ -19511,6 +19534,7 @@ class ScriptReader {
   everyLine;
   shared = new Set;
   passed = new Set;
+  overloads = new Map;
   constructor(source, describes) {
     this.source = source;
     this.describes = describes;
@@ -19537,12 +19561,40 @@ class ScriptReader {
       this.use(at, name, "definition");
     const from = Math.max(outer.start, ...nodes(node.decorators).map(({ end }) => end));
     const path = [...scope.path, name];
+    const overloads = this.overloads.get(path.join("."));
+    this.overloads.delete(path.join("."));
     this.code.blocks.push({
       ...{ name, path: path.join("."), kind, bases: [] },
       ...{ start: this.lineAt(Math.min(outer.start, node.start)), end: node.loc.end.line },
-      signature: oneLine(this.source.slice(from, until ?? this.lineEnd(at?.end ?? from)).replace(/\/\*.*?\*\//gs, ""), LONGEST_SIGNATURE)
+      signature: oneLine(this.withoutComments(from, until ?? this.lineEnd(at?.end ?? from), until !== undefined), LONGEST_SIGNATURE),
+      ...overloads === undefined ? {} : { overloads }
     });
     return { ...scope, path };
+  }
+  countOverload(scope, name) {
+    const path = [...scope.path, name].join(".");
+    this.overloads.set(path, (this.overloads.get(path) ?? 0) + 1);
+  }
+  withoutComments(from, to, isWhole) {
+    const { comments } = this.code;
+    let [low, high] = [0, comments.length];
+    while (low < high) {
+      const middle = low + high >> 1;
+      if (comments[middle][0] < from)
+        low = middle + 1;
+      else
+        high = middle;
+    }
+    let text = "";
+    let at = from;
+    for (;low < comments.length && comments[low][0] < to; low++) {
+      const [start, end] = comments[low];
+      if (start < at || !isWhole && this.source.startsWith("//", start))
+        continue;
+      text += this.source.slice(at, start);
+      at = end;
+    }
+    return text + this.source.slice(at, Math.max(at, to));
   }
   lineEnd(from) {
     const end = this.source.indexOf(`
@@ -19761,11 +19813,14 @@ class ScriptReader {
       const as = nameOf(exported);
       if (!name || !as)
         continue;
-      this.shared.add(name);
-      if (name === as)
-        this.passed.add(name);
-      else
-        this.code.renames.push({ name, as });
+      if (scope.path.length === 0) {
+        this.shared.add(name);
+        if (name === as)
+          this.passed.add(name);
+      }
+      const [start, end] = rangeOf(node);
+      if (name !== as)
+        this.code.renames.push({ name, as, start, end });
       if (name !== as)
         this.use(exported, as, "use");
       this.use(local, name, "use");
@@ -19777,13 +19832,22 @@ class ScriptReader {
     const name = nameOf(declaration.id) ?? nameOf(declaration);
     if (name)
       this.shared.add(name);
+    const [start, end] = rangeOf(node);
     if (name)
-      this.code.renames.push({ name, as: "default" });
+      this.code.renames.push({ name, as: "default", start, end });
     else if (declaration.type === "ClassDeclaration")
       return this.enterClass(declaration, scope, { name: "default", node: declaration }, node);
     else if (isFunction(declaration)) {
       const made = { name: "default", kind: "function", node: declaration };
       const until = declaration.body.start;
+      return this.enter(declaration, this.declare(scope, { ...made, until }, node));
+    } else if (declaration.type === "TSDeclareFunction") {
+      if (!this.describes) {
+        this.countOverload(scope, "default");
+        return this.enter(declaration, scope);
+      }
+      const made = { name: "default", kind: "function", node: declaration };
+      const until = declaration.end;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     }
     const made = { name: "default", kind: "value", node: declaration };
@@ -19817,9 +19881,11 @@ class ScriptReader {
       case "TSDeclareFunction":
       case "TSDeclareMethod": {
         const at = node.id ?? node.key;
-        if (node.abstract || node.declare || this.describes)
+        if (node.abstract || node.declare || scope.isDescribed || this.describes)
           return this.enterFunction(node, scope, at, node, around);
-        this.use(at, nameOf(at) ?? "", "definition");
+        const name = nameOf(at) ?? "";
+        this.countOverload(scope, name);
+        this.use(at, name, "definition");
         return this.enter(node, scope);
       }
       case "ClassDeclaration": {
@@ -19828,7 +19894,8 @@ class ScriptReader {
           break;
         if (scope.lines)
           this.local(at, scope.lines);
-        return this.enterClass(node, scope, { name: at.name, node, at }, around);
+        const inside = node.declare ? { ...scope, isDescribed: true } : scope;
+        return this.enterClass(node, inside, { name: at.name, node, at }, around);
       }
       case "ClassMethod":
       case "ClassPrivateMethod":
@@ -19858,9 +19925,12 @@ class ScriptReader {
       case "VariableDeclaration":
         for (const [index, each] of nodes(node.declarations).entries()) {
           this.variable(each, scope, index === 0 ? around : each);
-          if (outer && index > 0 && scope.path.length === 0)
-            for (const at of boundIn(each.id))
-              this.shared.add(at.name);
+          if (outer && scope.path.length === 0)
+            for (const at of boundIn(each.id)) {
+              if (index > 0)
+                this.shared.add(at.name);
+              this.passed.add(at.name);
+            }
         }
         return;
       case "ArrowFunctionExpression":
@@ -20248,37 +20318,45 @@ var init_sources = __esm(() => {
 });
 
 // src/code/exports.ts
-function namesAt(statement) {
-  const several = /^export\s+(?:type\s+)?\{([^}]*)\}/.exec(statement.replace(/^export\{/, "export {"));
-  if (several)
-    return several[1].replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, "").split(",").map((each) => each.trim().split(/\s+/).at(-1).replace(/^["']|["']$/g, "")).filter(Boolean);
+function sharedAt(statement) {
+  const several = /^export\s*(?:type\s*)?\{([^}]*)\}/.exec(statement);
+  if (several) {
+    const each = several[1].replace(/\/\*.*?\*\/|\/\/[^\n]*/gs, "").split(",");
+    const names = each.map((one) => /(?:"[^"]*"|'[^']*'|\S+)$/.exec(one.trim())?.[0] ?? "");
+    return { names: names.map((name) => name.replace(/^["']|["']$/g, "")).filter(Boolean) };
+  }
   const all = new RegExp(String.raw`^export\s*(?:type\s*)?\*(?:\s*as\s+${NAME})?`, "u").exec(statement);
   if (all)
-    return [all[1] ?? "*"];
+    return { names: [all[1] ?? "*"] };
   if (/^export\s+default\b/.test(statement))
-    return ["default"];
+    return { names: ["default"], declares: true };
   const name = declared2.exec(statement)?.[1];
-  return name === undefined ? undefined : [name];
+  return name === undefined ? undefined : { names: [name], declares: true };
 }
 function checkExports(text, { blocks, imports, renames, comments }) {
-  const open = blocks.filter(({ name, path, inner }) => name === path && !inner);
+  const open = new Map;
+  for (const block of blocks)
+    if (block.name === block.path && !block.inner)
+      open.set(block.name, [...open.get(block.name) ?? [], block]);
+  const starts = new Set([...open.values()].flat().map(({ start }) => start));
+  const passed = imports.filter(({ exported }) => exported);
   const names = new Set([
-    ...open.map(({ name }) => name),
-    ...imports.filter(({ exported }) => exported).map(({ local }) => local),
+    ...open.keys(),
+    ...passed.map(({ local }) => local),
     ...renames.map(({ as }) => as)
   ]);
+  const holds = (line) => (each) => each.start <= line && line <= each.end;
+  const isDeclared = (name, line) => (open.get(name) ?? []).some((each) => each.overloads !== undefined || holds(line)(each)) || renames.some((each) => each.as === name && holds(line)(each)) || passed.some((each) => each.local === name && each.line === line);
   const lineAt = lineCounter(text);
   const missing = [];
   let count = 0;
   for (const { index } of text.matchAll(/^export(?=[\s{*=])/gm)) {
     if (comments.some(([start, end]) => start <= index && index < end))
       continue;
-    const own = namesAt(text.slice(index, index + 20000));
-    if (own?.length === 0)
-      continue;
+    const own = sharedAt(text.slice(index, index + 20000));
     count++;
     const line = lineAt(index);
-    const isListed = own ? own.every((name) => names.has(name)) : open.some(({ start }) => start === line);
+    const isListed = own ? own.names.every((name) => own.declares || name === "*" ? isDeclared(name, line) : names.has(name)) : starts.has(line) || passed.some((each) => each.line === line);
     if (!isListed)
       missing.push(line);
   }
@@ -20288,7 +20366,7 @@ var NAME, declared2;
 var init_exports = __esm(() => {
   init_code();
   NAME = String.raw`([\p{L}_$][\p{L}\p{N}_$]*)`;
-  declared2 = new RegExp(String.raw`^export\s+(?:(?:default|declare|abstract|async|const(?=\s+enum\b))\s+)*` + String.raw`(?:function\b\s*\*?|(?:class|const|let|var|interface|type|enum|namespace|module)\s)\s*` + NAME, "u");
+  declared2 = new RegExp(String.raw`^export\s+(?:(?:default|declare|abstract|async|const(?=\s+enum\b))\s+)*` + String.raw`(?:function\b(?:\s*\*)?|(?:class|const|let|var|interface|type|enum|namespace|module)\s)\s*` + NAME, "u");
 });
 
 // src/tools/words.ts
@@ -20372,7 +20450,11 @@ function filesOf(folder, files, others) {
   const more = names.length > kept ? ` and ${names.length - kept} more` : "";
   return `${head} ${plural(others.length, "other file")}: ${names.slice(0, kept).join(", ")}${more}.`;
 }
-function treeOf(folder, files, most, others) {
+function pathIn(folder, file) {
+  const named = folder.replaceAll("\\", "/");
+  return (/^\/\/[^/]/.test(named) ? "/" : "") + path4.posix.join(named, file);
+}
+function treeOf(folder, files, most, others, checkout) {
   const head = filesOf(folder, files, others);
   const tests = files.filter(({ file, text }) => isTest(file, text));
   const folded = tests.length < files.length && tests.length > 0;
@@ -20387,8 +20469,9 @@ function treeOf(folder, files, most, others) {
   ].join(" ");
   const longest = written.reduce((a, b) => b.text.length > a.text.length ? b : a, written[0]);
   const next = {
-    file: path4.posix.join(folder.replaceAll("\\", "/"), longest.file),
-    mode: "structure"
+    file: pathIn(folder, longest.file),
+    mode: "structure",
+    ...checkout === undefined ? {} : { checkout }
   };
   const bare = `Signatures are left out. For those of one file, call file_inspect again, such as with \`${JSON.stringify(next)}\`.`;
   const views = [
@@ -20446,12 +20529,17 @@ function checked(files) {
   }
   if (count === 0)
     return [];
+  const skipped = files.filter(({ text, code }) => code.read === "lines" && /^export(?=[\s{*=])/m.test(text));
+  const others = skipped.length > MOST_MISSING ? ` and ${skipped.length - MOST_MISSING} more` : "";
+  const unread = skipped.length > 0 ? ` Not checked, because no parser read them: ${skipped.slice(0, MOST_MISSING).map(({ file }) => file).join(", ")}${others}.` : "";
   const lines = `${plural(count, "line")} that ${count === 1 ? "begins" : "begin"} with \`export\``;
   if (missing.length === 0)
-    return [`Checked against the text: the list covers ${count === 1 ? "the" : "all"} ${lines}.`];
+    return [
+      `Checked against the text: the list covers ${count === 1 ? "the" : "all"} ${lines}.${unread}`
+    ];
   const more = missing.length > MOST_MISSING ? ` and ${missing.length - MOST_MISSING} more` : "";
   return [
-    `Checked against the text: of ${lines}, the list does not cover ${missing.length}, which may stand inside a longer text: ${missing.slice(0, MOST_MISSING).join(", ")}${more}.`
+    `Checked against the text: of ${lines}, the list does not cover ${missing.length}, which may stand inside a longer text or be a rare form: ${missing.slice(0, MOST_MISSING).join(", ")}${more}.${unread}`
   ];
 }
 function namesOf({ file, text, code }, most) {
@@ -20491,9 +20579,12 @@ function passedOn(name, { imports, renames }) {
     ...others.length > 0 ? [`exports ${others.join(", ")}`] : []
   ];
 }
-function shortSignature({ name, signature }) {
-  const short = signature.replace(/^(?:(?:export|default|declare|async|public|const|let|var|def)\s+)+/, "").replace(/^function\b\s*\*?\s*/, "").replace(/\s*(?:=>|:)$/, "").replace(/([([]) /g, "$1").replace(/,? ([)\]])/g, "$1").replace(/, }/g, " }");
-  return short.startsWith("(") ? name + short : short;
+function shortSignature({ name, signature, overloads }) {
+  const short = signature.replace(/^(?:(?:export|default|declare|public)\s+)+/, "").replace(/^(?:const|let|var)\s+(?=[\p{L}\p{N}_$]+\s*(?:=|:(?!:)))/u, "").replace(/^(async\s+)?(?:function|def)\b\s*(\*?)\s*/, "$1$2").replace(/([\p{L}\p{N}_$]+)\s*=>[\s(]*$/u, (all, last, at, whole) => /(?:^|=\s*|\basync\s+)$/.test(whole.slice(0, at)) ? `(${last})` : all).replace(/\s*(?:=>[\s(]*|:)$/, "").replace(looseEnds, (all, quote, open, close) => quote ? all : open ?? close ?? "");
+  const [, how = "", rest = ""] = /^((?:async\s+)?\*?)(.*)$/.exec(short);
+  const named = `${saysHow.test(rest) ? "" : how}${/^[(<]/.test(rest) ? name : ""}${rest}`;
+  const cut = /[(,]$/.test(named) ? " ..." : "";
+  return `${named}${cut}${overloads ? ` (+${plural(overloads, "overload")})` : ""}`;
 }
 function fileTree(folder, { file, text, code }, detail) {
   const top = code.blocks.filter((block) => isTop(code, block));
@@ -20603,12 +20694,14 @@ function aroundLine(file, line, most) {
 }
 var LONG_VALUE = 4, spanOf = ({ start, end }) => start === end ? `${start}` : `${start}-${end}`, NOTE = 80, HEAD_AND_NOTE = 200, linesIn = (text) => text.split(`
 `).length - (text.endsWith(`
-`) ? 1 : 0), isLandmark = ({ kind, start, end }) => kind !== "field" && (kind !== "value" || end - start + 1 >= LONG_VALUE), titleOf = ({ kind, signature, name }) => kind === "test" ? `test ${name}` : signature, lengthOf = (lines) => lines.reduce((sum, line) => sum + line.length + 1, 0), OTHERS = 300, MOST_MISSING = 5, isOuter = ({ blocks }, block) => block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end), isTop = (code, block) => isLandmark(block) && isOuter(code, block), numbered = (text, start, end) => text.split(`
+`) ? 1 : 0), isLandmark = ({ kind, start, end }) => kind !== "field" && (kind !== "value" || end - start + 1 >= LONG_VALUE), titleOf = ({ kind, signature, name }) => kind === "test" ? `test ${name}` : signature, lengthOf = (lines) => lines.reduce((sum, line) => sum + line.length + 1, 0), OTHERS = 300, MOST_MISSING = 5, isOuter = ({ blocks }, block) => block.kind !== "test" && block.path === block.name && !blocks.some((each) => each !== block && each.start < block.start && each.end >= block.end), isTop = (code, block) => isLandmark(block) && isOuter(code, block), saysHow, looseEnds, numbered = (text, start, end) => text.split(`
 `).slice(start - 1, end).map((line, at) => `${start + at} | ${line.replace(/\r$/, "")}`);
 var init_outline = __esm(() => {
   init_code();
   init_exports();
   init_sources();
+  saysHow = /\)\s*:\s*(?:Promise|Async|Iter|Generator)/;
+  looseEnds = /(["'`])(?:\\.|(?!\1).)*\1|([([]) |,? ([)\]])|,(?= \})/g;
 });
 
 // src/code/names.ts
@@ -45019,7 +45112,6 @@ init_sources();
 init_outline();
 init_read();
 init_run();
-import path8 from "node:path";
 var NOT_SEARCHED = 100;
 
 class FolderReader {
@@ -45060,10 +45152,8 @@ class FolderReader {
     if ("problem" in texts)
       return texts;
     const { wanted, open, codeOf } = texts;
-    const named = folder.replaceAll("\\", "/");
-    const share = /^\/\/[^/]/.test(named) ? "/" : "";
     const written = open.map((source) => ({
-      file: share + path8.posix.join(named, source.file),
+      file: pathIn(folder, source.file),
       text: source.text,
       code: codeOf(source)
     }));
@@ -45084,7 +45174,8 @@ ${notSearched(others)}`;
     folder,
     match,
     paths,
-    most
+    most,
+    checkout
   }, signal) {
     const [texts, listed] = await Promise.all([
       this.textsIn(place, paths, signal),
@@ -45102,7 +45193,8 @@ ${notSearched(others)}`;
     if (match === undefined) {
       const code = new Set(files.map(({ file }) => file));
       const others = listed?.filter((file) => !code.has(file) && allows(file));
-      return treeOf(folder, files, most, paths && others?.length === 0 ? undefined : others);
+      const known = paths && others?.length === 0 ? undefined : others;
+      return treeOf(folder, files, most, known, checkout);
     }
     const part = match.toLowerCase();
     const found = files.flatMap(({ file, code }) => code.blocks.filter(({ path, signature }) => `${path} ${signature}`.toLowerCase().includes(part)).map((block) => `${file}:${spanOf(block)} ${block.signature}`));
@@ -45128,7 +45220,7 @@ class Explorer {
     this.binaries = binaries;
   }
   async explore(request, call, share = Infinity) {
-    const { signal } = call;
+    const { signal, checkout } = call;
     const { file, names, around, lines, match, paths } = request;
     const source = sourceOf(file, call);
     if (await source.isFolder()) {
@@ -45137,7 +45229,7 @@ class Explorer {
       checkCodeInputs(request, "A folder");
       const place = placeOf2(file, call.home);
       const about = { folder: file, match, paths, most: roomFor(request, share) };
-      return match !== undefined && isSearch(request) ? this.folders.search(place, { ...about, match, limit: request.limit }, signal) : this.folders.read(place, about, signal);
+      return match !== undefined && isSearch(request) ? this.folders.search(place, { ...about, match, limit: request.limit }, signal) : this.folders.read(place, { ...about, checkout }, signal);
     }
     const size = await source.size();
     const kind = request.options?.format ? undefined : await kindOf(source);
@@ -45150,7 +45242,7 @@ class Explorer {
       const found = await this.folders.sources(place, { folder: file, paths }, call.signal);
       if ("problem" in found)
         throw new Refusal(found.problem);
-      return found;
+      return { ...found, isFolder: true };
     }
     const size = await source.size();
     const kind = await kindOf(source);
@@ -45541,9 +45633,9 @@ init_read();
 // src/place/root.ts
 init_run();
 import { access } from "node:fs/promises";
-import path9 from "node:path";
+import path8 from "node:path";
 async function checkoutRoot(place) {
-  const { dirname } = place.distro ? path9.posix : path9;
+  const { dirname } = place.distro ? path8.posix : path8;
   let { directory } = place;
   for (;; ) {
     const here = { ...place, directory };
@@ -45556,7 +45648,7 @@ async function checkoutRoot(place) {
   }
 }
 function relative(place, target) {
-  return (place.distro ? path9.posix : path9).relative(place.directory, target).replaceAll(path9.sep, "/");
+  return (place.distro ? path8.posix : path8).relative(place.directory, target).replaceAll(path8.sep, "/");
 }
 function isMissing(error) {
   const code = error.code;
@@ -46247,7 +46339,7 @@ async function answer(explorer, entries, question, request, call) {
       isAnswered = true;
       sources.push(...found.written);
       others += found.others;
-      if (found.written.some((each) => each.code && each.file !== file))
+      if (found.isFolder && found.written.some(({ code }) => code))
         folders.push(file);
       if ("overview" in found)
         answers.push(found.overview);
@@ -46260,8 +46352,11 @@ async function answer(explorer, entries, question, request, call) {
     answers.push(partsFor(sources, question, estimateCharacters(maxOutputTokens)));
   else if (open.length === 0)
     answers.push(shared.length > 0 ? `The question was not used, because ${shared.join(" and ")} already says what to read.` : "Every file names its own part, so the question was not used.");
-  if (folders.length > 0)
-    answers.push(`For everything that a folder declares, call file_inspect without a question: \`${JSON.stringify({ file: folders[0] })}\`.`);
+  if (folders.length > 0) {
+    const { checkout } = call;
+    const next = { file: folders[0], ...checkout === undefined ? {} : { checkout } };
+    answers.push(`For everything that a folder declares, call file_inspect without a question: \`${JSON.stringify(next)}\`.`);
+  }
   if (others > 0)
     answers.push(notSearched(others));
   if (!isAnswered)
@@ -46355,7 +46450,8 @@ function createFileInspectTool({
         const missing = checkout === undefined ? undefined : await missingFolder(home);
         if (missing)
           throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
-        const call = { home, signal, git: new GitReader(run, home, signal), kept: new Map };
+        const git = new GitReader(run, home, signal);
+        const call = { home, checkout, signal, git, kept: new Map };
         const named = typeof file === "string" ? [file] : file;
         const problems = [];
         const found = await Promise.all(named.map((each) => entriesOf(each, call).catch((error) => {
@@ -46400,7 +46496,7 @@ import { access as access3 } from "node:fs/promises";
 
 // src/dev-routines/list.ts
 import { readdir as readdir3, readFile as readFile2 } from "node:fs/promises";
-import path10 from "node:path";
+import path9 from "node:path";
 init_run();
 
 // src/dev-routines/scripts.ts
@@ -46610,7 +46706,7 @@ function managerOf(files) {
   return ["bun", "pnpm", "yarn"].find((name) => files.some((file) => file.startsWith(`${name}.lock`) || file.startsWith(`${name}-lock`)));
 }
 async function justSource(run, root, folder, signal, justfile) {
-  const join = (place, name) => (place.distro ? path10.posix : path10).join(place.directory, name);
+  const join = (place, name) => (place.distro ? path9.posix : path9).join(place.directory, name);
   const place = { ...root, directory: join(root, folder) };
   const title = folder ? `${folder}/${justfile}` : justfile;
   const just = (...args) => run(place, "just", [...args, "--no-dotenv", "--color", "never"], {
@@ -46641,13 +46737,13 @@ function moduleFiles(place, folder, dump) {
     const top = moduleSchema.parse(JSON.parse(dump));
     if (!top.source)
       return files;
-    const { dirname } = place.distro ? path10.posix : path10;
+    const { dirname } = place.distro ? path9.posix : path9;
     const own = { ...place, directory: dirname(top.source) };
     const visit = ({ modules = {} }, above) => {
       for (const [name, module] of Object.entries(modules)) {
         const names = [...above, name];
         if (module.source)
-          files.set(names.join(" "), path10.posix.join(folder, relative(own, module.source)));
+          files.set(names.join(" "), path9.posix.join(folder, relative(own, module.source)));
         visit(module, names);
       }
     };
@@ -46677,7 +46773,7 @@ function parseJustList(list, folder, moduleFiles) {
       entries.push({
         ...{ kind: "module", depth },
         text: file ? `${text} (${file})` : text,
-        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path10.posix.join(folder, ...modules)
+        folder: file ? file.slice(0, Math.max(file.lastIndexOf("/"), 0)) : path9.posix.join(folder, ...modules)
       });
     } else {
       const [own = "", ...comment] = text.split(/\s+# /);
@@ -48752,7 +48848,7 @@ function documentLines({ documents, more }, level, wanted) {
 // src/overview/programs.ts
 init_run();
 import { readdir as readdir5 } from "node:fs/promises";
-import path11 from "node:path";
+import path10 from "node:path";
 var common = [
   ...["git", "gh", "just", "make", "direnv"],
   ...["python3", "python", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno"],
@@ -48799,7 +48895,7 @@ async function onWindows(environment) {
   const folders = (environment.PATH ?? environment.Path ?? "").split(";").filter((folder) => folder && !/\\WindowsApps\\?$/i.test(folder));
   const listed = await Promise.all(folders.map((folder) => readdir5(folder).catch(() => [])));
   const names = listed.flat().filter((file) => /\.(?:exe|cmd|bat|com)$/i.test(file));
-  return new Map(names.map((file) => [path11.parse(file).name.toLowerCase(), file]));
+  return new Map(names.map((file) => [path10.parse(file).name.toLowerCase(), file]));
 }
 
 // src/overview/system.ts
@@ -48845,7 +48941,7 @@ async function linuxName(root) {
 // src/overview/variables.ts
 init_run();
 import { access as access2, readdir as readdir6, readFile as readFile5, stat as stat6 } from "node:fs/promises";
-import path12 from "node:path";
+import path11 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
 async function readVariables(root, folders) {
@@ -49027,7 +49123,7 @@ function stepsIn(text) {
 var environments = /^(?:anaconda|asdf|bun|conda|deno|devenv|flake|go|guix|java|julia|micromamba|mise|nix|node|nvm|perl|php|pipenv|pixi|pnpm|poetry|pyenv|python[23]?|rbenv|ruby|rust|rvm|uv|venv|volta)$/;
 async function shownSteps(root, file, steps) {
   const exists = async (given) => {
-    const target = path12.posix.join(path12.posix.dirname(file), given);
+    const target = path11.posix.join(path11.posix.dirname(file), given);
     if (!/^[\w.@+-][\w./@+-]*$/.test(given) || target.startsWith(".."))
       return false;
     return access2(hostPath(root, target)).then(() => true, () => false);
@@ -49177,7 +49273,7 @@ var UNEXPECTED = "An unexpected error. Its details are in the server's log.";
 init_run();
 import { mkdtemp, readFile as readFile6, rm as rm2, stat as stat7 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import path13 from "node:path";
+import path12 from "node:path";
 var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
 function readTrace(trace) {
   const running = new Map;
@@ -49235,12 +49331,12 @@ async function traced(checkout, args, options) {
   if (!folder)
     return checkout.git(args, options);
   const afterEnding = async () => {
-    const { pid, waitedFor } = readTrace(await readFile6(path13.join(folder, "trace"), "utf8"));
+    const { pid, waitedFor } = readTrace(await readFile6(path12.join(folder, "trace"), "utf8"));
     await removeLocks(checkout.detached(), pid).catch(() => {});
     return waitedFor;
   };
   try {
-    const trace = `${temporary.directory}/${path13.basename(folder)}/trace`;
+    const trace = `${temporary.directory}/${path12.basename(folder)}/trace`;
     const env = { ...options.env, GIT_TRACE2_EVENT: trace };
     const result = await checkout.git(args, { ...options, env });
     if (!result.timedOut)
@@ -49667,7 +49763,7 @@ init_run();
 // src/repository/agents.ts
 import { readdir as readdir7, readFile as readFile7 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import path14 from "node:path";
+import path13 from "node:path";
 init_run();
 var sessionFile = object({
   pid: number2().int().positive(),
@@ -49678,8 +49774,8 @@ var sessionFile = object({
   statusUpdatedAt: number2()
 });
 async function sessionFolders(run, place, signal) {
-  const own = process.env.CLAUDE_CONFIG_DIR || path14.join(homedir2(), ".claude");
-  const folders = [{ directory: path14.join(own, "sessions"), local: true }];
+  const own = process.env.CLAUDE_CONFIG_DIR || path13.join(homedir2(), ".claude");
+  const folders = [{ directory: path13.join(own, "sessions"), local: true }];
   if (place.distro) {
     const script = 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 5 });
@@ -49691,7 +49787,7 @@ async function sessionFolders(run, place, signal) {
   } else if (process.env.WSL_DISTRO_NAME) {
     const users = "/mnt/c/Users";
     for (const user of await readdir7(users).catch(() => []))
-      folders.push({ directory: path14.join(users, user, ".claude", "sessions"), local: false });
+      folders.push({ directory: path13.join(users, user, ".claude", "sessions"), local: false });
   }
   return folders;
 }
@@ -49707,7 +49803,7 @@ async function busyIn({ directory, local }) {
   const files = (await readdir7(directory).catch(() => [])).filter((name) => name.endsWith(".json"));
   const sessions = await Promise.all(files.map(async (name) => {
     try {
-      return sessionFile.parse(JSON.parse(await readFile7(path14.join(directory, name), "utf8")));
+      return sessionFile.parse(JSON.parse(await readFile7(path13.join(directory, name), "utf8")));
     } catch {
       return;
     }
@@ -50073,7 +50169,7 @@ init_run();
 // src/worktree/folders.ts
 import { realpath } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import path15 from "node:path";
+import path14 from "node:path";
 async function isListed(checkout, wanted) {
   const worktrees = await checkout.worktrees().catch(() => {
     return;
@@ -50081,7 +50177,7 @@ async function isListed(checkout, wanted) {
   return worktrees?.some(wanted);
 }
 async function worktreesRoot({ run, place, signal }) {
-  let root = process.env.AGENT_WORKTREES || path15.join(homedir3(), "_WORKTREES");
+  let root = process.env.AGENT_WORKTREES || path14.join(homedir3(), "_WORKTREES");
   if (place.distro || process.platform !== "win32") {
     const script = 'printf %s "${AGENT_WORKTREES:-$HOME/_WORKTREES}"';
     const told = await run(place, "sh", ["-c", script], { signal, timeoutSeconds: 30 });
@@ -50115,10 +50211,10 @@ async function followLinks(folder) {
   const real = await realpath(folder).catch(() => {
     return;
   });
-  const above = path15.dirname(folder);
+  const above = path14.dirname(folder);
   if (real || above === folder)
     return real ?? folder;
-  return path15.join(await followLinks(above), path15.basename(folder));
+  return path14.join(await followLinks(above), path14.basename(folder));
 }
 
 // src/worktree/create.ts
@@ -50203,7 +50299,7 @@ async function newestTarget(checkout, remote, via, timeoutSeconds = 120) {
 
 // src/worktree/remove.ts
 import { lstat as lstat4, readdir as readdir8, rmdir } from "node:fs/promises";
-import path16 from "node:path";
+import path15 from "node:path";
 init_read();
 init_run();
 var caches = new Set([
@@ -50326,7 +50422,7 @@ async function isEmpty(file) {
     if (!found.isDirectory())
       return found.isFile() && found.size === 0;
     for (const name of await readdir8(file))
-      if (!await isEmpty(path16.join(file, name)))
+      if (!await isEmpty(path15.join(file, name)))
         return false;
     return true;
   } catch {
@@ -50482,12 +50578,12 @@ function failed(message) {
 // src/code-trace/hint.ts
 import { existsSync as existsSync4 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import path19 from "node:path";
+import path18 from "node:path";
 init_run();
 
 // src/tools/once.ts
 import { existsSync as existsSync3, readFileSync, writeFileSync } from "node:fs";
-import path17 from "node:path";
+import path16 from "node:path";
 function readEvent(input) {
   const fieldsOf = (value, name) => {
     if (typeof value !== "object" || value === null)
@@ -50520,7 +50616,7 @@ function readEvent(input) {
 var SEARCH = /^(?:git\s+grep|grep|rg)\s/;
 var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync(transcript, "utf8"));
 function markOf(marks, name, { session_id }) {
-  const mark = path17.join(marks, `${name}-${session_id}`);
+  const mark = path16.join(marks, `${name}-${session_id}`);
   return existsSync3(mark) ? undefined : mark;
 }
 function isFirst(mark, { transcript_path }, tool) {
@@ -50536,7 +50632,7 @@ function isFirst(mark, { transcript_path }, tool) {
 // src/tools/ran.ts
 init_run();
 import { readFileSync as readFileSync2, statSync } from "node:fs";
-import path18 from "node:path";
+import path17 from "node:path";
 var HERE_TEXT = /<<-?\s*['"\\]?\w/;
 var SHELL = String.raw`\b(?:ba|da|k|z)?sh\s+(?:-\w+\s+)*`;
 var WSL = /(?:^|[\n;&|(])[ \t]*(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"';&|]*)[ \t]+|timeout[ \t]+\S+[ \t]+)*(?:[\w:.\\/-]*[\\/])?wsl(?:\.exe)?(?=\s)/g;
@@ -50570,7 +50666,7 @@ function startOf(before, cwd, distro) {
   const whole = (isAbsolute ? folder : [cwd, folder].filter(Boolean).join("/")).replaceAll("\\", "/");
   const [, drive, below = ""] = /^\/?([a-z])(?::\/*|\/|$)(.*)$/i.exec(whole) ?? [];
   if (drive)
-    return path18.posix.join(`/mnt/${drive.toLowerCase()}`, below);
+    return path17.posix.join(`/mnt/${drive.toLowerCase()}`, below);
   const share = locate(whole.replace(/^\/{1,2}(?=wsl[.$])/i, "//"), undefined, "win32");
   if (share.distro !== distro)
     return;
@@ -50697,7 +50793,7 @@ function commandsOf(command, start) {
       return;
     if (/^(?:\/|[a-z]:[\\/])/i.test(to))
       return to;
-    return folder === undefined ? undefined : path18.posix.join(folder, to);
+    return folder === undefined ? undefined : path17.posix.join(folder, to);
   };
   let folder = start === "" ? "" : after("", start ?? "~");
   const outside = [];
@@ -50740,7 +50836,7 @@ async function searchHint(run, sent, {
   workspace
 }) {
   const { cwd, tool_name, tool_input } = sent;
-  const searched = tool_name === "Grep" ? { folder: path19.resolve(cwd, tool_input.path ?? ""), words: wordsOf(tool_input.pattern) } : searchIn(tool_input.command ?? "", cwd);
+  const searched = tool_name === "Grep" ? { folder: path18.resolve(cwd, tool_input.path ?? ""), words: wordsOf(tool_input.pattern) } : searchIn(tool_input.command ?? "", cwd);
   if (!searched || !isWorthwhile(searched.words))
     return;
   const mark = markOf(marks, "pantry-search-hint", sent);
@@ -50786,7 +50882,7 @@ function searchIn(command, cwd) {
   for (const [folder, texts] of patterns) {
     const words = wordsOf(texts.join("|"));
     if (isWorthwhile(words))
-      return { folder: path19.resolve(ran.cwd, folder), words };
+      return { folder: path18.resolve(ran.cwd, folder), words };
   }
   return;
 }
@@ -50797,7 +50893,7 @@ var wordsOf = (pattern = "") => [...new Set(pattern.replace(/\\[a-zA-Z]/g, " ").
 init_run();
 import { statSync as statSync2 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import path20 from "node:path";
+import path19 from "node:path";
 var MOST_FILES3 = 6;
 var LONGEST_PATTERN = 80;
 var READS = /^(?:cat|head|sed\s+-n|wc)\s/;
@@ -50820,11 +50916,11 @@ function readHint(sent, { marks = tmpdir3(), workspace } = {}) {
   return `Next call: file_inspect with ${JSON.stringify(call)}. ` + (isSearch ? "It searches and reads up to 12 files at once, and around each match it returns the whole function or section. " : "It returns the functions and sections of all these files that fit the question. ") + "So one call takes the place of the next `grep`, `cat` and `sed -n`. After `?` you can write any pattern.";
 }
 function seenFrom(workspace, cwd, file) {
-  const whole = path20.resolve(cwd, file);
+  const whole = path19.resolve(cwd, file);
   if (file.startsWith("/"))
     return locate(workspace).distro === locate(cwd).distro ? file : whole;
-  const near = path20.relative(workspace, whole);
-  return near.startsWith("..") || path20.isAbsolute(near) ? whole : near.split(path20.sep).join("/");
+  const near = path19.relative(workspace, whole);
+  return near.startsWith("..") || path19.isAbsolute(near) ? whole : near.split(path19.sep).join("/");
 }
 var isBasic = (command) => /^(?:git\s+)?grep\s/.test(command) && !/\s(?:-\w*[EPF]|--(?:extended|perl|fixed))/.test(command);
 var fromBasic = (pattern) => pattern.replace(/\\([(){}+?])|[(){}+?]/g, (all, escaped) => escaped ?? `\\${all}`);
@@ -50847,9 +50943,9 @@ function filesOf2(commands, cwd) {
     for (const { text, isQuoted } of words.slice(1)) {
       if (text === pattern || text.startsWith("-") || isQuoted && !/[./]/.test(text))
         continue;
-      const file = text.startsWith("/") ? text : path20.posix.join(folder, text);
+      const file = text.startsWith("/") ? text : path19.posix.join(folder, text);
       const isLinesOfData = part.startsWith(":") && DATA2.test(file);
-      if (isFile2(hostPath(locate(path20.resolve(cwd, file)))))
+      if (isFile2(hostPath(locate(path19.resolve(cwd, file)))))
         found.push({ file, part: isLinesOfData ? "" : part });
     }
   }
