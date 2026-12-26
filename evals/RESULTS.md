@@ -2,6 +2,47 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## Signatures and a check in the list of a folder, 2026-12-26
+
+**With signatures and a line that says what was checked, 4 of 10 agents on Haiku 5.5 searched the folder again, in place of
+12 of 12, and they read about half as much. On Sonnet 5.6, all 5 still looked again, but read 48 % less. The change was
+merged in version 0.52.0. It reaches the goal of [issue 86](https://github.com/markur4/ltcook-pantry/issues/86) on Haiku only.**
+
+First, the recordings of 2026-12-20 were read again. All 20 answers of the agents held parameters, which the published list
+does not show. So the list did lack something that agents wanted, and two statements in the sections below are corrected there.
+
+| Arm, on the case `file-inspect-overview` | Runs | Got the list | Looked again after it | Names found | Turns | Characters read | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Haiku 5.5, version 0.51.3 | 12 | 12 | 12 of 12 | 10 of 10 | 6.6 | 15,287 | 1.0 ct |
+| Haiku 5.5, signatures and "exported" on each line | 12 | 12 | 10 of 12 | 10 of 10 | 5.3 | 12,747 | 0.9 ct |
+| Haiku 5.5, the same with the checked line, merged | 12 | 10 | 4 of 10 | 10 of 10 | 4.6 | 7,728 | 0.8 ct |
+| Haiku 5.5, signatures and a next call, no checked line | 12 | 11 | 6 of 11 | 10 of 10 | 4.8 | 10,600 | 0.8 ct |
+| Sonnet 5.6, version 0.51.3 | 5 | 5 | 5 of 5 | 10 of 10 | 4.8 | 16,600 | 29.7 ct |
+| Sonnet 5.6, merged version | 5 | 5 | 5 of 5 | 10 of 10 | 4.6 | 8,597 | 23.8 ct |
+
+- **The checked line** is "Checked against the text: the list covers all 40 lines that begin with `export`." Code reads the
+  text for it without the parser that made the list, and names the lines that the list does not cover. Earlier trials only
+  promised that the list is complete, and none of their agents believed it.
+- **What counts as looking again:** any search or reading in the folder after the list. A mere `ls` does not count.
+  Turns, characters and cost are means of the runs that got the list.
+- **The rule, written before the runs:** Fewer than half look again, they find at least 9.5 of 10 names, and they read no more
+  text than today. If only the last two hold and they read at least 20 % less in no more turns, the signatures are merged, but
+  the issue is not solved. Haiku meets the first part and Sonnet only the second.
+- **What Sonnet looked for:** Mostly methods written as properties, getters and `static` members. The checked line speaks only
+  of `export`, so it does not answer this. One of the 5 runs read lines in place of searching.
+- **Two runs asked a question** together with the folder and got parts of the code, not the list. The answer now names the
+  call that lists everything, but neither run followed it. With these two, the merged version read 13,915 characters per run.
+- **An everyday task:** The new case `file-inspect-reuse` asks which exported functions can shorten a text to a budget of tokens.
+  Six runs each of version 0.51.3 and the merged version found all of it. After the list, all went on to the one right file, and
+  they read 23,826 and 25,556 characters. So the longer list neither helps nor harms there.
+- **Length:** The lists of 152 folders in three repositories, tests and nested folders included, became 43 % longer together.
+  134 keep all signatures at the default size of an answer. 18 leave out signatures or more, as 5 did before, and one of
+  them lost more than signatures because of the longer labels.
+- **Limits:** One folder for the main result, few runs, and two models. Between the second and the third arm, chance alone gives such a
+  difference in about 1 of 14 cases (Fisher's exact test, two sides), so the part of the checked line is likely, not proven.
+  The server instructions and the description of the tool were corrected after the runs, because they promised every export.
+- **Cost:** 70 runs for $3.23, at list prices, of which Sonnet cost $2.67.
+
 ## A sentence that names the search which a list replaces, 2026-12-26
 
 **The list of a folder said that a search for `export`, functions, classes and methods finds nothing more. All 10 agents
@@ -31,7 +72,9 @@ finds nothing that is missing here." The rule was written before the runs.
 - **Was the sentence true?** On 4,845 declarations of three repositories, the list lacked only tests, which it counts, and
   code inside texts. A first wording was wrong for folders with tests and was corrected before the runs.
 - **What is left as an explanation:** Neither more content (parameters) nor a plainer promise changed the habit. The agents
-  seem to check whatever a tool tells them about completeness. This is a guess.
+  seem to check whatever a tool tells them about completeness. This is a guess. The
+  [test above](#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26) shows otherwise: whole signatures and a check that
+  code really made did change it.
 - **Limits:** One folder. Five Sonnet runs were planned, but the cost ceiling ended the batch after 3.
 - **ColGREP was not installed,** and the setup of the case no longer asks for it. No agent called `code_trace` after the list.
 - **Cost:** 23 runs for $1.02, at list prices, of which Sonnet cost $0.82.
@@ -269,8 +312,10 @@ back. The rules were written before the runs.
 | With parameters | 10 | 10 of 10 | 2.6 | 10 of 10 | 7.4 | 20,328 | 1.0 ct |
 
 - **The task** was the case `file-inspect-overview`: name the exported functions, and the exported classes with their public
-  methods, of each file in one folder. The list already holds exactly this, so the searches did not look for anything it
-  lacked. In 8 of the 10 runs with parameters, the next call was Grep for `^export` in the folder, in 5 of them together
+  methods, of each file in one folder. The list already holds exactly this. _Corrected on 2026-12-26:_ This section first said
+  that the searches therefore looked for nothing that the list lacked. But all 20 answers held parameters, and with their names
+  in the list, 5 of 8 agents still added types or return values. Only 15 of the 20 runs had got the list: 4 asked
+  a question with the folder, and 1 named the files. In 8 of the 10 runs with parameters, the next call was Grep for `^export` in the folder, in 5 of them together
   with a pattern for the lines of methods. The other 2 listed its files with `find`. The agents seem to check the list
   rather than complete it. This is a guess.
 - **The rule** was that fewer than half of the runs search the folder again, they find at least 9.5 of 10 names, and they

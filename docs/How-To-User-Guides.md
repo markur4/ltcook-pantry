@@ -460,21 +460,22 @@ orders.xlsx: Result: 3 rows
 ## Read code in parts
 
 Ask what a folder or a source file contains, or for one function. The agent calls `file_inspect`
-with the folder, which lists what each file declares and the lines. This is the answer for
-`{ "file": "src/worktree" }` in the pantry, shortened after the third name of a list:
+with the folder, which lists what each file declares, with signatures and lines. This is the answer for
+`{ "file": "src/worktree" }` in the pantry, shortened to two of its files:
 
 ```text
-src/worktree: 2 files, 657 lines. All hold code, and Git knows no others here. Their top-level classes with methods, functions, types and constants are all listed, with lines. What is not exported, or private, is marked, and short constants of that kind are only counted.
-hook.ts 133 lines
-  functions hookBranch 26-34, worktreeHook 40-56
-  types HookOutcome 14-18
-  short constants 3 not exported
-  not exported: onCreate 58-76, newestKnown 83-103, onRemove 105-122, …
-tools.ts 524 lines
-  functions createWorktreeTools 46-82, create 101-172, newestTarget 175-192, …
-  types Start 92-95
-  short constants 1 not exported
-  not exported: creation 13-31, removal 33-44, schema 84-86, …
+src/worktree: 5 files, 703 lines. All hold code, and Git knows no others here. Their top-level classes with their named methods, functions, types and constants are all listed, with lines.
+folders.ts 66 lines
+  exported functions
+    10-16 isListed(checkout: Checkout, wanted: (worktree: { directory: string; branch?: string }) => boolean): Promise<boolean | undefined>
+    19-29 worktreesRoot({ run, place, signal }: Checkout): Promise<string>
+    36-58 withoutLinks({ run, place, signal }: Checkout, folders: readonly string[]): Promise<string[]>
+  not exported: followLinks 61-66
+tools.ts 102 lines
+  exported functions
+    45-87 createWorktreeTools({ run, inTurn }: { run: Run; inTurn: ReturnType<typeof createTurns>; }): Tool[]
+  not exported: creation 12-30, removal 32-43, reported 93-98, schema 100-102
+Checked against the text: the list covers all 11 lines that begin with `export`.
 ```
 
 | You want | Inputs |

@@ -17,6 +17,27 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.52.0] - 2026-12-26
+
+### ✨ Added
+
+- The list that `file_inspect` gives of a folder ends with a check: how many lines that begin with `export` it covers, and
+  which it does not. The count comes from the text, not from the parser that made the list
+  ([#86](https://github.com/markur4/ltcook-pantry/issues/86)).
+
+### 🛠️ Changed
+
+- That list shows the signatures of exported functions and of public methods, and says "exported" where something is. It is
+  about 43 % longer. A list that gets too long gives up signatures first and names the call that shows those of one file.
+- A question to a folder names the call that lists everything the folder declares.
+- Signatures are cut at 400 characters in place of 200.
+
+### 🐛 Fixed
+
+- The list of a folder lacked an import that a file exports again with `export { name }`, called the second name of
+  `export let a, b` not exported, and called protected methods private. It said that it marks what is not exported, also for
+  CommonJS files, where it cannot know.
+
 ## [0.51.3] - 2026-12-26
 
 ### 🔒 Security

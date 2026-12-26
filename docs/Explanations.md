@@ -465,7 +465,9 @@ changed and how a parser is kept from harming the server.
 Code and other text under 12,000 characters come back whole, with line numbers. For longer code, the overview is a list of what the file declares: its classes, functions, types and
 longer values, each with its first and last line. It has about 5 % of the characters of
 the file. With `names`, the tool returns single functions, and with `around` the function that
-holds a line. A folder gives the same list for all of its files.
+holds a line. A folder gives a list for all of its files, with the signatures of what other files can use. Its last
+line says how many lines with `export` in the text the list covers. That count comes from the text itself, not from the parser
+that made the list, and it names the lines that are missing.
 
 So an agent can open any file this way without knowing how long it is. Text that is neither code nor data, such as a
 `justfile`, comes back with line numbers as far as it fits, and `lines` reads on. Such text takes no `names`, `around` or `mode: "structure"`, and the answer says so.
