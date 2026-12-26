@@ -51,6 +51,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Index with four workers, or on a graphics card](#index-with-four-workers-or-on-a-graphics-card)
      - [Return whole code for parts that an agent chose](#return-whole-code-for-parts-that-an-agent-chose)
      - [List every place of a name, sorted by what it is there](#list-every-place-of-a-name-sorted-by-what-it-is-there)
+     - [Leave files under another word to the agent](#leave-files-under-another-word-to-the-agent)
      - [Name the tests of callers with the way to them](#name-the-tests-of-callers-with-the-way-to-them)
      - [Keep what a trace found until a file changes](#keep-what-a-trace-found-until-a-file-changes)
    - [Opening files with `file_inspect`](#opening-files-with-file_inspect)
@@ -1084,6 +1085,30 @@ The decisions are grouped by what they are about, and not by their date.
   one folder. A capital letter inside a word is no sure sign of a symbol, so a name such as
   `JavaScript` counts as prose unless it has backticks. No agent has used the new answer, so it is open whether renames get better.
 - **Agreed by the owner** on 2026-12-16, who proposed the groups.
+
+#### Leave files under another word to the agent
+
+- **Context:** Some files that a rename has to change never contain the old name. In one past rename the documents said
+  `Terra` and the code said `medium`, and both became `mid`. Four files said only `medium`
+  ([issue 85](https://github.com/markur4/ltcook-pantry/issues/85)).
+- **Decision:** `code_trace` gets nothing more for this. An agent that reads the lines with the old name has to notice the
+  other word itself, and asks for it in a second call. With a `question`, the list of possible places stays as it is.
+- **Evidence:** For `Terra`, version 0.51.3 shows `medium` in 5 lines of its first answer, and asking for `medium` names
+  all four files. In the older tests with agents, every run of `terra` scored 1.00 with and without the pantry. In `bridge`,
+  Opus 5.5 left out files that the tool had shown, so finding them was not all that was missing
+  ([results](../evals/RESULTS.md#one-search-for-a-name-and-its-other-words-2026-12-15)).
+- **Alternatives:**
+  - _Words that often stand beside the name:_ That does not make them another name for the same thing. `High` stands as
+    close to `Terra` as `medium` does.
+  - _Earlier renames from the Git history:_ In eight past renames, a script looked for earlier commits that had replaced one
+    of the two words by the other. It found none in six, and only traces of 3 lines and 1 line in the other two. It found all nine
+    renames that were known to have happened. Two names in use side by side leave nothing to find.
+  - _A list of renames kept by hand:_ It would have no entry for such names either.
+- **Limits:** The other words were picked by eye, with the finished commit in view. The script misses a rename in a line that was
+  rewritten too. No agent has tried a rename with the complete list of places, so it stays open whether agents choose the tool for
+  one and do better with it.
+- **Revisit when** an agent breaks a real rename because it missed a file under another word.
+- **Agreed by the owner** on 2026-12-26.
 
 #### Name the tests of callers with the way to them
 
