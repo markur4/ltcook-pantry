@@ -10,6 +10,7 @@ Each workspace is a folder that holds the case's `assets/`. It prints PASS or FA
 with the numbers that decided it.
 """
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -162,12 +163,61 @@ def photo_ok(ws):
     )
 
 
+# -- The regions that the prompt of image-crop-set approves and that lie inside their picture.
+_CROPS = {
+    "map.png": {
+        "coast": (120, 80, 520, 380),
+        "harbor": (900, 610, 1180, 905),
+        "delta": (2000, 1200, 2400, 1600),
+        "ridge": (40, 1010, 361, 1377),
+    },
+    "shelf.jpg": {
+        "jar": (0, 0, 300, 420),
+        "lid": (1210, 77, 1503, 268),
+        "crate": (640, 1900, 1240, 2400),
+    },
+    "label.webp": {
+        "crest": (15, 22, 215, 190),
+        "title": (300, 60, 901, 171),
+        "stamp": (1000, 700, 1200, 900),
+        "barcode": (411, 640, 777, 835),
+    },
+}
+
+
+def crops_ok(ws):
+    folder = Path(ws, "assets", "crops")
+    manifest = (folder / "manifest.json").read_text(encoding="utf-8")
+    wrong = []
+    for name, boxes in _CROPS.items():
+        source = Path(ws, "assets", "plates", name)
+        if hashlib.sha256(source.read_bytes()).hexdigest() not in manifest:
+            wrong.append(f"{name}: SHA-256 not in the manifest")
+        upright = ImageOps.exif_transpose(Image.open(source))
+        for crop, box in boxes.items():
+            data = (folder / f"{crop}.png").read_bytes()
+            if hashlib.sha256(data).hexdigest() not in manifest:
+                wrong.append(f"{crop}: SHA-256 not in the manifest")
+            image = Image.open(folder / f"{crop}.png")
+            image.load()
+            expected = upright.crop(box).convert("RGBA")
+            if (
+                image.size != expected.size
+                or image.convert("RGBA").tobytes() != expected.tobytes()
+            ):
+                wrong.append(f"{crop}: other pixels, size {image.size}")
+            if set(image.info) - {"srgb", "gamma"}:
+                wrong.append(f"{crop}: metadata {sorted(image.info)}")
+    return not wrong, "; ".join(wrong) or "11 crops with exact pixels and no metadata"
+
+
 checks = {
     "image-composite": composite_ok,
     "image-composite-turned": turned_ok,
     "image-warp": warp_ok,
     "image-transfer-detail": detail_ok,
     "image-photo": photo_ok,
+    "image-crop-set": crops_ok,
 }
 if len(sys.argv) < 3 or sys.argv[1] not in checks:
     sys.exit(f"Usage: image-check.py <{' | '.join(checks)}> <workspace>...")

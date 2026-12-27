@@ -51,6 +51,7 @@ refuses to start when an API key is set, because the key would be billed instead
 | `image-inventory` | Check 40 picture cards in four folders, without the drafts. Two lack their text, two texts lack a picture, two pictures share one text, three are damaged, and five are copies. | Does `image_inventory` find what is wrong in a folder of images, where plain Claude Code needs a script? |
 | `image-inventory-collection` | Check 160 picture cards in eight folders before they go to print: texts, damage, wrong types, copies that were saved again, and sizes. Two damaged pictures still open. | Does `image_inventory` find as much as a script with Pillow, also what a decoder accepts, and for less? |
 | `image-inventory-control` | Give the size and the SHA-256 of a single photo. | Does `image_inventory` stay out of a task that needs only `file_inspect` or a short command, and what does it cost there? |
+| `image-crop-set` | Save twelve approved regions of three pictures as files with a manifest. One region leaves its picture, and one picture is a photo that is stored turned and says where it was taken. | Does `image_crop_set` export exact crops without metadata for less than a script with Pillow? |
 
 The graders of the image cases read only text, so they cannot see whether an edit is right. [image-check.py](image-check.py) checks the outputs pixel by pixel. Run the cases with `EVAL_KEEP=1`, unseal each kept folder as the note of `run.sh` says, and pass the folders that hold `assets/`: `uv run --frozen python evals/image-check.py image-warp <folder>...`.
 
@@ -197,6 +198,6 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
   same time, and both still finish and cost money.
 - **The older `image-*` cases have no Pillow.** Plain Claude Code decodes and writes PNG files by itself
   there, so on a computer with Pillow the image tools may save less than their results say. Only the
-  `image-inventory` cases put it into the workspace.
+  `image-inventory` cases and `image-crop-set` put it into the workspace.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

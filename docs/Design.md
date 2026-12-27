@@ -1678,6 +1678,32 @@ The decisions are grouped by what they are about, and not by their date.
 - **Hard edges:** The default leaves the edge of the region hard, because a feathered edge would change an exact edit
   unasked. The answer names `feather` when the new texture ends inside the image.
 
+#### Export crops as a new folder with a manifest, completely or not at all
+
+- **Context:** To save the approved regions of a picture, an agent wrote a script, and often a second one that
+  checked the first. A script easily takes a box in the stored picture instead of the upright one, Pillow
+  fills a box beyond the edge with black, and the files do not say which version of the picture they came from
+  ([#181](https://github.com/markur4/ltcook-pantry/issues/181)).
+- **Decision:** `image_crop_set` writes one PNG for each box, with the pixels of the upright image and nothing else,
+  and a `manifest.json` with the box and the SHA-256 of the source and the crop. It takes only a new folder. The
+  files are written to a folder beside it under another name, which is renamed at the end. A failure removes only
+  what the call made. One answer names every image that cannot be decoded and every box with a problem, so that
+  one corrected call is mostly enough. A missing file, a wrong name and a limit are found earlier, one at a time.
+- **Strict names:** A name must work on Linux, macOS and Windows, and two names that differ only in case are refused,
+  because a set that is made on one system is used on another.
+- **Paths in the manifest:** They start at the manifest, so that a set can move together with its pictures. Outside
+  the workspace only the file name is kept, because a path could name a private folder. The SHA-256 still identifies the image.
+- **No option to leave out bad boxes:** The issue asks that one bad crop leaves no set. A caller that wants the others
+  calls again without it.
+- **Color profiles:** The crops leave out the profile as every PNG of the image tools does, and the answer and the manifest say so for a
+  profile other than sRGB.
+- **An answer that saves a second look:** Agents listed the folder after the first version, and one called `preview` before the set. So the answer
+  names the files, says that the pixels were compared, and the description says that no preview is needed. A run
+  then cost 0.69 instead of 0.76 ct. Two rounds of plain Claude Code differed by more, 0.84 and 0.96 ct, so the
+  gain of this change alone is not proven.
+- **Evidence:** Haiku 5.5 exported 11 regions as exactly as plain Claude Code with Pillow, for 0.69 instead of 0.90 ct
+  over 8 runs each. Looking at a region with `image_montage` cost the same with and without the new tool ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)).
+
 #### Examine a folder of images in batches, and report what does not match up
 
 - **Context:** To check a folder of images with text files beside them, an agent combined a file
