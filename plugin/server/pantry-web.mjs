@@ -221,9 +221,16 @@ function locate(directory, workspace, platform = process.platform) {
   const share = /^\/\/wsl(?:\.localhost|\$)\/([^/]+)(\/.*)?$/i.exec(slashed);
   if (share)
     return { distro: share[1], directory: share[2] ?? "/" };
-  if (/^\/(?!\/)/.test(slashed) && workspace?.distro)
-    return { distro: workspace.distro, directory: slashed };
-  return { directory };
+  if (/^\/(?!\/)/.test(slashed) && workspace) {
+    if (workspace.distro)
+      return { distro: workspace.distro, directory: slashed };
+    const drive = windowsDrive(slashed);
+    if (drive)
+      return { ...workspace, directory: drive };
+    if (workspace.linuxPathsIn)
+      return { distro: workspace.linuxPathsIn, directory: slashed };
+  }
+  return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
 }
 function environmentFor(environment, env, path) {
   const variables = {
@@ -397,6 +404,10 @@ function createRun(environment = process.env, lookup = {}) {
       return `wsl.exe -d ${place.distro} -- ${inShell} 'cd ${directory} && ${command}'`;
     }
   });
+}
+function windowsDrive(directory) {
+  const [, drive, below = ""] = /^\/mnt\/([a-z])(?:\/(.*))?$/.exec(directory) ?? [];
+  return drive && `${drive.toUpperCase()}:\\${below.replaceAll("/", "\\")}`;
 }
 function searched(place, { path, problem }) {
   const where = place.distro ? ` in WSL (${place.distro})` : "";
@@ -7957,6 +7968,15 @@ import { randomBytes as randomBytes2 } from "node:crypto";
 // src/web/container.ts
 init_run();
 import { setTimeout as sleep } from "node:timers/promises";
+
+// src/place/session.ts
+init_run();
+async function defaultDistribution(run, signal) {
+  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
+  return asked.code === 0 && asked.stdout.trim() || undefined;
+}
+
+// src/web/container.ts
 var engines = ["podman", "docker"];
 var startLimit = 30 * 60000;
 function createLocalService({
@@ -8047,11 +8067,7 @@ async function engineHome({
   const home = locate(workspace, undefined, platform);
   if (home.distro)
     return { distro: home.distro, directory: "/" };
-  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], {
-    signal,
-    timeoutSeconds: 60
-  });
-  const distro = asked.code === 0 ? asked.stdout.trim() : "";
+  const distro = await defaultDistribution(run, signal);
   if (distro)
     return { distro, directory: "/" };
   return {
@@ -24972,7 +24988,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.54.0",
+  version: "0.54.1",
   private: true,
   type: "module",
   license: "MIT",

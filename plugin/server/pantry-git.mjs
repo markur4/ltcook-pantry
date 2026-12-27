@@ -221,9 +221,16 @@ function locate(directory, workspace, platform = process.platform) {
   const share = /^\/\/wsl(?:\.localhost|\$)\/([^/]+)(\/.*)?$/i.exec(slashed);
   if (share)
     return { distro: share[1], directory: share[2] ?? "/" };
-  if (/^\/(?!\/)/.test(slashed) && workspace?.distro)
-    return { distro: workspace.distro, directory: slashed };
-  return { directory };
+  if (/^\/(?!\/)/.test(slashed) && workspace) {
+    if (workspace.distro)
+      return { distro: workspace.distro, directory: slashed };
+    const drive = windowsDrive(slashed);
+    if (drive)
+      return { ...workspace, directory: drive };
+    if (workspace.linuxPathsIn)
+      return { distro: workspace.linuxPathsIn, directory: slashed };
+  }
+  return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
 }
 function environmentFor(environment, env, path2) {
   const variables = {
@@ -13635,11 +13642,12 @@ function within(place, directory, folder) {
   return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 async function missingFolder(place) {
+  const where = place.distro ? ` in WSL (${place.distro})` : "";
   const found = await stat(hostPath(place)).catch((error) => error);
   if (!(found instanceof Error))
     return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
   if (found.code === "ENOENT" || found.code === "ENOTDIR")
-    return await isBehindLink(place) ? undefined : `${place.directory} does not exist.`;
+    return await isBehindLink(place) ? undefined : `${place.directory} does not exist${where}.`;
   return `${place.directory} cannot be read${found.code ? ` (${found.code})` : ""}.`;
 }
 async function isBehindLink(place) {
@@ -14225,6 +14233,28 @@ async function routeTo(checkout, remote, via) {
 
 // src/deliver/engine.ts
 init_run();
+
+// src/place/session.ts
+init_run();
+import { stat as stat3 } from "node:fs/promises";
+async function defaultDistribution(run, signal) {
+  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
+  return asked.code === 0 && asked.stdout.trim() || undefined;
+}
+var asked;
+var askOnce = () => asked ??= defaultDistribution(createRun(process.env, false), new AbortController().signal).catch(() => {
+  return;
+});
+async function sessionPlace(workspace, named, { platform = process.platform, ask = askOnce } = {}) {
+  const home = locate(workspace, undefined, platform);
+  if (platform !== "win32" || home.distro)
+    return home;
+  const needsWsl = await Promise.all(named.map(async (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name) && !await stat3(name).catch(() => {
+    return;
+  })));
+  const distro = needsWsl.includes(true) ? await ask() : undefined;
+  return distro ? { ...home, linuxPathsIn: distro } : home;
+}
 
 // src/deliver/seam.ts
 function defineDeliverAction(action) {
@@ -14995,7 +15025,7 @@ function createDeliverEngine({
 }) {
   function act(work, place, { workspace, signal, beforeMutation }) {
     return inTurn(signal, async () => {
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [place]);
       const directory = place === undefined ? home : locate(place, home);
       return work(await Checkout.open(run, directory, signal), beforeMutation);
     });
@@ -15010,11 +15040,11 @@ function createDeliverEngine({
         pullRequest: union([number2(), string2()]).refine((name) => pullRequestName.test(String(name)), "Give a number, owner/repository#12 or the address of a pull request.").optional().describe("Number of any pull request of this repository. For another repository, `owner/repository#12` or the address, which need no checkout."),
         commentsSince: string2().refine((time) => /T.*(?:Z|[+-]\d\d:\d\d)$/.test(time) && !Number.isNaN(Date.parse(time)), "Give a date and time with its zone, such as 2026-12-01T12:00:00Z.").optional().describe("Show the comments from this time on, such as `2026-12-01T12:00:00Z`. Defaults to the last push.")
       }),
-      run({ checkout: named, pullRequest, commentsSince, target }, operation) {
+      async run({ checkout: named, pullRequest, commentsSince, target }, operation) {
         const { signal } = operation;
         const [, repository, number] = pullRequestName.exec(String(pullRequest)) ?? [];
         if (repository) {
-          const home = locate(operation.workspace);
+          const home = await sessionPlace(operation.workspace, [named]);
           const place = named === undefined ? home : locate(named, home);
           const github = new GitHub({ run, place, signal }, repository);
           return inTurn(signal, () => anyPullRequest(github, Number(number), { commentsSince, onUnexpectedError }));
@@ -15433,7 +15463,7 @@ function createWorktreeTools({
       hasFailed,
       async invoke(raw, { workspace, signal }) {
         const { checkout, ...input } = creation.parse(raw);
-        const home = locate(workspace);
+        const home = await sessionPlace(workspace, [checkout]);
         return reported(inTurn(signal, async () => {
           const place = checkout === undefined ? home : locate(checkout, home);
           return create(await Checkout.open(run, place, signal), input);
@@ -15448,7 +15478,7 @@ function createWorktreeTools({
       hasFailed,
       async invoke(raw, { workspace, signal }) {
         const input = removal.parse(raw);
-        const home = locate(workspace);
+        const home = await sessionPlace(workspace, [input.checkout]);
         return reported(inTurn(signal, () => remove(run, locate(input.checkout, home), home, input, signal)));
       }
     }
@@ -16461,7 +16491,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.54.0",
+  version: "0.54.1",
   private: true,
   type: "module",
   license: "MIT",

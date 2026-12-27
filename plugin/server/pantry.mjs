@@ -234,9 +234,16 @@ function locate(directory, workspace, platform = process.platform) {
   const share = /^\/\/wsl(?:\.localhost|\$)\/([^/]+)(\/.*)?$/i.exec(slashed);
   if (share)
     return { distro: share[1], directory: share[2] ?? "/" };
-  if (/^\/(?!\/)/.test(slashed) && workspace?.distro)
-    return { distro: workspace.distro, directory: slashed };
-  return { directory };
+  if (/^\/(?!\/)/.test(slashed) && workspace) {
+    if (workspace.distro)
+      return { distro: workspace.distro, directory: slashed };
+    const drive = windowsDrive(slashed);
+    if (drive)
+      return { ...workspace, directory: drive };
+    if (workspace.linuxPathsIn)
+      return { distro: workspace.linuxPathsIn, directory: slashed };
+  }
+  return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
 }
 function environmentFor(environment, env, path2) {
   const variables = {
@@ -34987,6 +34994,28 @@ function datetime2(params) {
 // src/code-trace/tool.ts
 init_run();
 
+// src/place/session.ts
+init_run();
+import { stat } from "node:fs/promises";
+async function defaultDistribution(run, signal) {
+  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
+  return asked.code === 0 && asked.stdout.trim() || undefined;
+}
+var asked;
+var askOnce = () => asked ??= defaultDistribution(createRun(process.env, false), new AbortController().signal).catch(() => {
+  return;
+});
+async function sessionPlace(workspace, named, { platform = process.platform, ask = askOnce } = {}) {
+  const home = locate(workspace, undefined, platform);
+  if (platform !== "win32" || home.distro)
+    return home;
+  const needsWsl = await Promise.all(named.map(async (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name) && !await stat(name).catch(() => {
+    return;
+  })));
+  const distro = needsWsl.includes(true) ? await ask() : undefined;
+  return distro ? { ...home, linuxPathsIn: distro } : home;
+}
+
 // src/code-trace/colgrep.ts
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
@@ -35181,7 +35210,7 @@ class ImageAnswer {
 
 // src/place/paths.ts
 init_run();
-import { lstat, stat } from "node:fs/promises";
+import { lstat, stat as stat2 } from "node:fs/promises";
 import path3 from "node:path";
 function rules(place) {
   return place.distro ? path3.posix : path3;
@@ -35195,11 +35224,12 @@ function within2(place, directory, folder) {
   return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 async function missingFolder(place) {
-  const found = await stat(hostPath(place)).catch((error) => error);
+  const where = place.distro ? ` in WSL (${place.distro})` : "";
+  const found = await stat2(hostPath(place)).catch((error) => error);
   if (!(found instanceof Error))
     return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
   if (found.code === "ENOENT" || found.code === "ENOTDIR")
-    return await isBehindLink(place) ? undefined : `${place.directory} does not exist.`;
+    return await isBehindLink(place) ? undefined : `${place.directory} does not exist${where}.`;
   return `${place.directory} cannot be read${found.code ? ` (${found.code})` : ""}.`;
 }
 async function isBehindLink(place) {
@@ -43714,7 +43744,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
     alwaysVisible: true,
     async invoke(raw, { workspace, signal }) {
       const { checkout, ...question } = input.parse(raw);
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [checkout]);
       const place = checkout === undefined ? home : locate(checkout, home);
       return tracer.answer(place, question, signal);
     }
@@ -43996,13 +44026,13 @@ var roomFor = (request, share) => estimateCharacters(Math.min(request.maxOutputT
 // src/files/parts.ts
 init_code();
 init_run();
-import { stat as stat3 } from "node:fs/promises";
+import { stat as stat4 } from "node:fs/promises";
 import path5 from "node:path";
 
 // src/files/source.ts
 import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
-import { lstat as lstat2, open as open2, stat as stat2 } from "node:fs/promises";
+import { lstat as lstat2, open as open2, stat as stat3 } from "node:fs/promises";
 var MEGABYTE = 1024 * 1024;
 function checkText(file, bytes) {
   const problem = !isUtf8(bytes) ? "is not UTF-8 text." : bytes.includes(0) ? "is not a text file." : undefined;
@@ -44049,7 +44079,7 @@ class DiskFile {
     this.name = file;
   }
   async isFolder() {
-    return (await stat2(this.key).catch(() => {
+    return (await stat3(this.key).catch(() => {
       return;
     }))?.isDirectory() ?? false;
   }
@@ -44059,7 +44089,7 @@ class DiskFile {
     }))?.isSymbolicLink() ?? false;
   }
   async size() {
-    const found = await stat2(this.key).catch((error) => {
+    const found = await stat3(this.key).catch((error) => {
       throw unreadable(this.file, error);
     });
     if (!found.isFile())
@@ -44087,7 +44117,7 @@ class DiskFile {
     return (await this.state())?.stamp;
   }
   async state() {
-    const found = await stat2(this.key, { bigint: true }).catch(() => {
+    const found = await stat3(this.key, { bigint: true }).catch(() => {
       return;
     });
     if (!found)
@@ -44262,7 +44292,7 @@ function placeOf2(file, home) {
 }
 var sourceOf = (file, { home, kept }) => kept.get(file) ?? new DiskFile(file, hostPath(placeOf2(file, home)));
 async function entriesOf(named, call) {
-  const exists = (file) => stat3(hostPath(placeOf2(file, call.home))).then(() => true, () => false);
+  const exists = (file) => stat4(hostPath(placeOf2(file, call.home))).then(() => true, () => false);
   if (await exists(named))
     return [{ file: named }];
   const isDrive = /^[a-z]:[\\/]/i.test(named);
@@ -46516,17 +46546,17 @@ function createFileInspectTool({
         throw new Refusal("file_inspect is busy with other files. Try again.");
       await queue.whenFree(signal);
       try {
-        const session = locate(workspace);
+        const names = typeof file === "string" ? [file] : file;
+        const session = await sessionPlace(workspace, [checkout, ...names]);
         const home = checkout === undefined ? session : placeOf2(checkout, session);
         const missing = checkout === undefined ? undefined : await missingFolder(home);
         if (missing)
           throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
         const git = new GitReader(run, home, signal);
         const call = { home, checkout, signal, git, kept: new Map };
-        const named = typeof file === "string" ? [file] : file;
         const problems = [];
-        const found = await Promise.all(named.map((each) => entriesOf(each, call).catch((error) => {
-          if (named.length === 1)
+        const found = await Promise.all(names.map((each) => entriesOf(each, call).catch((error) => {
+          if (names.length === 1)
             throw error;
           problems.push(`=== ${each}
 ${reasonOf(error)}`);
@@ -46572,9 +46602,9 @@ init_run();
 
 // src/dev-routines/scripts.ts
 init_run();
-import { readdir as readdir2, readFile, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir2, readFile, stat as stat5 } from "node:fs/promises";
 async function textOf(where) {
-  const small = await stat4(where).then(({ size }) => size <= 256 * 1024, () => false);
+  const small = await stat5(where).then(({ size }) => size <= 256 * 1024, () => false);
   return small ? readFile(where, "utf8").catch(() => "") : "";
 }
 async function agentSource(root, folder) {
@@ -46943,7 +46973,7 @@ function render(source, level) {
 init_run();
 
 // src/overview/docs.ts
-import { readdir as readdir4, readFile as readFile3, stat as stat5 } from "node:fs/promises";
+import { readdir as readdir4, readFile as readFile3, stat as stat6 } from "node:fs/promises";
 
 // node_modules/@lezer/markdown/dist/index.js
 init_dist();
@@ -48870,7 +48900,7 @@ async function filesBelow(entriesOf, folder, depth = 0) {
 }
 async function headingsOf2(root, file) {
   const where = hostPath(root, file);
-  if ((await stat5(where)).size > most.bytes)
+  if ((await stat6(where)).size > most.bytes)
     return [];
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
   return markdownHeadings(await readFile3(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
@@ -49011,7 +49041,7 @@ async function linuxName(root) {
 
 // src/overview/variables.ts
 init_run();
-import { access as access2, readdir as readdir6, readFile as readFile5, stat as stat6 } from "node:fs/promises";
+import { access as access2, readdir as readdir6, readFile as readFile5, stat as stat7 } from "node:fs/promises";
 import path11 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
@@ -49031,7 +49061,7 @@ async function readOne(root, file) {
   const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
-    const found = await stat6(where);
+    const found = await stat7(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
@@ -49325,7 +49355,7 @@ ${note}` : "";
 init_run();
 
 // src/repository/state.ts
-import { stat as stat8 } from "node:fs/promises";
+import { stat as stat9 } from "node:fs/promises";
 
 // src/git/checkout.ts
 init_run();
@@ -49342,7 +49372,7 @@ var UNEXPECTED = "An unexpected error. Its details are in the server's log.";
 
 // src/git/commit.ts
 init_run();
-import { mkdtemp, readFile as readFile6, rm as rm2, stat as stat7 } from "node:fs/promises";
+import { mkdtemp, readFile as readFile6, rm as rm2, stat as stat8 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path12 from "node:path";
 var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
@@ -49370,7 +49400,7 @@ async function removeLocks(checkout, pid) {
     return;
   const directory = await checkout.read(["rev-parse", "--absolute-git-dir"]);
   const [index, nextIndex] = ["index.lock", `next-index-${pid}.lock`].map((name) => hostPath({ directory }, name));
-  const written = async (file) => (await stat7(file).catch(() => {
+  const written = async (file) => (await stat8(file).catch(() => {
     return;
   }))?.mtimeMs;
   const proof = await written(nextIndex);
@@ -50053,7 +50083,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat8(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat9(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -50128,7 +50158,7 @@ function createOverviewTool(run, environment = process.env, onUnexpectedError = 
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
       const { checkout, parts: named, filter } = input3.parse(raw);
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [checkout]);
       const place = checkout === undefined ? home : locate(checkout, home);
       const missing = await missingFolder(place);
       if (missing)
@@ -52044,7 +52074,7 @@ import { readFileSync as readFileSync3 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.54.0",
+  version: "0.54.1",
   private: true,
   type: "module",
   license: "MIT",

@@ -5,6 +5,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { excerpt, locate, type Place, type Run } from '../place/run.js';
+import { defaultDistribution } from '../place/session.js';
 
 export type Address = { url: string } | { problem: string };
 
@@ -141,16 +142,7 @@ export async function engineHome(
   if (platform !== 'win32') return { directory: '/' };
   const home = locate(workspace, undefined, platform);
   if (home.distro) return { distro: home.distro, directory: '/' };
-  const asked = await run(
-    { directory: '.' },
-    'wsl.exe',
-    ['--exec', 'printenv', 'WSL_DISTRO_NAME'],
-    {
-      signal,
-      timeoutSeconds: 60,
-    },
-  );
-  const distro = asked.code === 0 ? asked.stdout.trim() : '';
+  const distro = await defaultDistribution(run, signal);
   if (distro) return { distro, directory: '/' };
   return {
     problem: `WSL has no default distribution to run ${title} in. Install podman in WSL, ${instead}`,

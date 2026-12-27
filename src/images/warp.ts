@@ -4,7 +4,7 @@
  */
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
-import { locate } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import type { Tool } from '../tools/tool.js';
 import {
   answerEdit,
@@ -182,7 +182,7 @@ export function createImageWarpTool({
     async invoke(raw, { workspace, signal }) {
       const args = input.parse(raw);
       const { file, moves, anchors, box, protect, method, interpolation, show } = args;
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [args.checkout, file, args.output]);
       const home = args.checkout === undefined ? session : placeOf(args.checkout, session);
       // > The output is checked first, so that a call that cannot write reads nothing.
       const target = await checkOutput(args.output, [file], home, args.overwrite, args.record);

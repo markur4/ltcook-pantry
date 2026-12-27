@@ -5,6 +5,7 @@ import type { createTurns } from '../git/turns.js';
 import { via } from '../git/remote.js';
 import { DeliverFailure, hasFailed, type DeliverResult } from '../tools/outcome.js';
 import { locate, type Run } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import type { Tool } from '../tools/tool.js';
 import { create } from './create.js';
 import { remove } from './remove.js';
@@ -59,7 +60,7 @@ export function createWorktreeTools({
       hasFailed,
       async invoke(raw, { workspace, signal }) {
         const { checkout, ...input } = creation.parse(raw);
-        const home = locate(workspace);
+        const home = await sessionPlace(workspace, [checkout]);
         return reported(
           inTurn(signal, async () => {
             const place = checkout === undefined ? home : locate(checkout, home);
@@ -77,7 +78,7 @@ export function createWorktreeTools({
       hasFailed,
       async invoke(raw, { workspace, signal }) {
         const input = removal.parse(raw);
-        const home = locate(workspace);
+        const home = await sessionPlace(workspace, [input.checkout]);
         return reported(
           inTurn(signal, () => remove(run, locate(input.checkout, home), home, input, signal)),
         );

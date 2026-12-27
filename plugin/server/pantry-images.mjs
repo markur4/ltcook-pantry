@@ -18624,9 +18624,174 @@ var init_code = __esm(() => {
 });
 
 // src/place/wsl-helper.ts
+import { spawn } from "node:child_process";
+function taskkill(pid) {
+  spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }).on("error", () => {});
+}
+function eachLine(stream, take) {
+  let rest = [];
+  stream.setEncoding("utf8").on("data", (text) => {
+    const [first, ...others] = text.split(`
+`);
+    rest.push(first);
+    for (const next of others) {
+      take(rest.join(""));
+      rest = [next];
+    }
+  });
+}
+async function serve(readLines) {
+  const { spawn } = await import("node:child_process");
+  const running = new Map;
+  const say = (message) => process.stdout.write(`${JSON.stringify(message)}
+`);
+  process.stdout.on("error", () => {});
+  readLines(process.stdin, (line) => {
+    const { id, command, input, maxOutput } = JSON.parse(line);
+    if (!command) {
+      running.get(id)?.kill();
+      return;
+    }
+    const child = spawn(command[0], command.slice(1), { cwd: "/" });
+    running.set(id, child);
+    const output = { stdout: "", stderr: "" };
+    let overflow = false;
+    for (const name of ["stdout", "stderr"])
+      child[name].setEncoding("utf8").on("data", (text) => {
+        if (output[name].length + text.length > maxOutput) {
+          overflow = true;
+          child.kill();
+        } else
+          output[name] += text;
+      });
+    const finish = (code) => {
+      if (!running.delete(id))
+        return;
+      say({ id, code: code ?? 1, ...output, overflow });
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+    child.on("error", () => finish(127));
+    child.on("close", finish);
+    child.on("exit", (code) => setTimeout(() => setImmediate(finish, code), 200));
+  });
+  say({ ready: true });
+}
+function createWslHelper({
+  distro,
+  path,
+  env,
+  idleSeconds = 60
+}) {
+  let opened;
+  return async (command, options) => {
+    for (;; ) {
+      const pending = opened ??= open();
+      const helper = await pending;
+      options.signal.throwIfAborted();
+      if (!helper)
+        return;
+      if (!helper.ended)
+        return helper.run(command, options);
+      if (opened === pending)
+        opened = undefined;
+    }
+  };
+  function open() {
+    const child = spawn("wsl.exe", [
+      ...["--distribution", distro, "--cd", "/", "--exec", "env"],
+      ...path === undefined ? [] : [`PATH=${path}`],
+      ...["node", "--eval", `(${serve})(${eachLine})`]
+    ], { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    const waiting = new Map;
+    let count = 0;
+    let idle;
+    const send = (message) => child.stdin.write(`${JSON.stringify(message)}
+`);
+    function hold(wanted) {
+      for (const part of [child, child.stdin, child.stdout])
+        part[wanted ? "ref" : "unref"]?.();
+      clearTimeout(idle);
+      if (!wanted)
+        idle = setTimeout(() => {
+          helper.ended = true;
+          child.stdin.end();
+        }, idleSeconds * 1000).unref();
+    }
+    function lose() {
+      helper.ended = true;
+      clearTimeout(idle);
+      for (const { reject } of waiting.values())
+        reject(new Error("The helper inside WSL ended before the command did."));
+      waiting.clear();
+      if (!child.pid || child.exitCode !== null)
+        return;
+      if (process.platform === "win32")
+        taskkill(child.pid);
+      else
+        child.kill();
+    }
+    const helper = {
+      ended: false,
+      async run(command, { signal, timeoutSeconds, input, maxOutput }) {
+        const id = ++count;
+        const answer = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+        hold(true);
+        let limit = setTimeout(lose, (timeoutSeconds + 15) * 1000);
+        const stop = () => {
+          send({ id });
+          clearTimeout(limit);
+          limit = setTimeout(lose, 1e4);
+        };
+        signal.addEventListener("abort", stop, { once: true });
+        send({ id, command, input, maxOutput });
+        try {
+          return await answer;
+        } finally {
+          clearTimeout(limit);
+          signal.removeEventListener("abort", stop);
+          if (waiting.size === 0 && !helper.ended)
+            hold(false);
+        }
+      }
+    };
+    return new Promise((resolve) => {
+      const giveUp = () => {
+        clearTimeout(patience);
+        lose();
+        resolve(undefined);
+      };
+      const patience = setTimeout(giveUp, 1e4);
+      child.on("error", giveUp);
+      child.on("close", giveUp);
+      child.stdin.on("error", () => {});
+      eachLine(child.stdout, (line) => {
+        let message;
+        try {
+          message = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (message.ready) {
+          clearTimeout(patience);
+          hold(false);
+          resolve(helper);
+        }
+        const answer = waiting.get(message.id);
+        if (!answer)
+          return;
+        waiting.delete(message.id);
+        answer.resolve(message);
+      });
+    });
+  }
+}
 var init_wsl_helper = () => {};
 
 // src/place/run.ts
+import { spawn as spawn2 } from "node:child_process";
 import { release } from "node:os";
 import path from "node:path";
 function locate(directory, workspace, platform = process.platform) {
@@ -18636,9 +18801,189 @@ function locate(directory, workspace, platform = process.platform) {
   const share = /^\/\/wsl(?:\.localhost|\$)\/([^/]+)(\/.*)?$/i.exec(slashed);
   if (share)
     return { distro: share[1], directory: share[2] ?? "/" };
-  if (/^\/(?!\/)/.test(slashed) && workspace?.distro)
-    return { distro: workspace.distro, directory: slashed };
-  return { directory };
+  if (/^\/(?!\/)/.test(slashed) && workspace) {
+    if (workspace.distro)
+      return { distro: workspace.distro, directory: slashed };
+    const drive = windowsDrive(slashed);
+    if (drive)
+      return { ...workspace, directory: drive };
+    if (workspace.linuxPathsIn)
+      return { distro: workspace.linuxPathsIn, directory: slashed };
+  }
+  return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
+}
+function environmentFor(environment, env, path2) {
+  const variables = {
+    LC_ALL: "C.UTF-8",
+    GIT_TERMINAL_PROMPT: "0",
+    GH_PROMPT_DISABLED: "1",
+    ...path2 !== undefined && { PATH: path2 },
+    ...env
+  };
+  const inherited = { ...environment };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+    delete inherited[name];
+  return { variables, inherited };
+}
+function wslCommandLine(place, command, args, variables, timeoutSeconds) {
+  return [
+    ...["timeout", "--kill-after=5s", `${timeoutSeconds}s`],
+    ...["env", `--chdir=${place.directory}`],
+    ...Object.entries(variables).map(([name, value]) => `${name}=${value}`),
+    command,
+    ...args
+  ];
+}
+function spawnProgram(place, command, args, inWsl, inherited, variables) {
+  return place.distro ? spawn2("wsl.exe", ["--distribution", place.distro, "--cd", "/", "--exec", ...inWsl], {
+    env: inherited,
+    windowsHide: true
+  }) : spawn2(command, args, {
+    cwd: place.directory,
+    env: { ...inherited, ...variables },
+    windowsHide: true,
+    detached: process.platform !== "win32"
+  });
+}
+function waitForEnd(child, place, command, { signal, timeoutSeconds, input, maxOutput }) {
+  return new Promise((resolve, reject) => {
+    let timedOut = false;
+    let overflow = false;
+    let insist;
+    const signalAll = (name) => {
+      try {
+        process.kill(-child.pid, name);
+      } catch {}
+    };
+    const stop = () => {
+      if (!child.pid)
+        return;
+      if (process.platform === "win32")
+        taskkill(child.pid);
+      else {
+        signalAll("SIGTERM");
+        insist ??= setTimeout(() => signalAll("SIGKILL"), 5000);
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, (timeoutSeconds + (place.distro ? 10 : 0)) * 1000);
+    signal.addEventListener("abort", stop, { once: true });
+    const settle = () => {
+      clearTimeout(timer);
+      clearTimeout(insist);
+      signal.removeEventListener("abort", stop);
+    };
+    const output = { stdout: "", stderr: "" };
+    for (const name of ["stdout", "stderr"]) {
+      child[name].setEncoding("utf8").on("data", (text) => {
+        if (output[name].length + text.length > maxOutput) {
+          overflow = true;
+          stop();
+        } else
+          output[name] += text;
+      });
+    }
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+    child.on("error", (error) => {
+      settle();
+      if (error.code === "ENOENT")
+        resolve({ code: 127, ...output, timedOut: false });
+      else
+        reject(error);
+    });
+    child.on("close", (code) => {
+      settle();
+      if (signal.aborted)
+        reject(signal.reason);
+      else if (overflow)
+        reject(new TooMuchOutput(command));
+      else
+        resolve({
+          code: code ?? 1,
+          ...output,
+          ...timing(timedOut || Boolean(place.distro && ranOutOfTime(code)), timeoutSeconds)
+        });
+    });
+  });
+}
+function createRun(environment = process.env, lookup = {}) {
+  if (process.platform === "win32")
+    process.env.NoDefaultCurrentDirectoryInExePath = "1";
+  const searchPaths = new Map;
+  const helpers = new Map;
+  function searchPath(place) {
+    const key = place.distro ?? "";
+    let found = searchPaths.get(key);
+    if (!found) {
+      const inherited = lookup === false || !place.distro && process.platform === "win32";
+      found = inherited ? Promise.resolve({}) : askShell(place, lookup);
+      searchPaths.set(key, found);
+    }
+    return found;
+  }
+  async function askShell(place, { shell, timeoutSeconds = 10 }) {
+    const named = shell ? `'${shell.replaceAll("'", `'\\''`)}'` : '$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)';
+    const script = `shell=${named}; shell="\${shell:-\${SHELL:-/bin/sh}}"; ` + 'printf "<<pantry-shell:%s:pantry-shell>>\\n" "$shell"; ' + `exec "$shell" -ic 'printf "\\n<<pantry-path:"; printenv PATH | tr -d "\\n"; printf ":pantry-path>>\\n"'`;
+    try {
+      const result = await start({ ...place, directory: "/" }, "sh", ["-c", script], {
+        signal: AbortSignal.timeout((timeoutSeconds + 30) * 1000),
+        timeoutSeconds
+      });
+      const path2 = [...result.stdout.matchAll(pathMarker)].at(-1)?.[1];
+      if (path2)
+        return { path: path2, shell: shellMarker.exec(result.stdout)?.[1] };
+      return {
+        problem: result.timedOut ? `the shell did not finish ${inItsTime({ seconds: timeoutSeconds })}` : `the shell printed no PATH (exit status ${result.code})`
+      };
+    } catch {
+      return { problem: "the shell could not be started" };
+    }
+  }
+  async function askHelper(distro, inWsl, command, limits, path2, inherited) {
+    let helper = helpers.get(distro);
+    if (!helper)
+      helpers.set(distro, helper = createWslHelper({ distro, path: path2, env: inherited }));
+    const answer = await helper(inWsl, limits);
+    limits.signal.throwIfAborted();
+    if (answer?.overflow)
+      throw new TooMuchOutput(command);
+    if (!answer)
+      return;
+    const { code, stdout, stderr } = answer;
+    return { code, stdout, stderr, ...timing(ranOutOfTime(code), limits.timeoutSeconds) };
+  }
+  async function start(place, command, args, { signal, timeoutSeconds, input = "", env, maxOutput = mostOutput }, path2, helped = false) {
+    signal.throwIfAborted();
+    const { variables, inherited } = environmentFor(environment, env, path2);
+    const inWsl = wslCommandLine(place, command, args, variables, timeoutSeconds);
+    const limits = { signal, timeoutSeconds, input, maxOutput };
+    if (place.distro && helped) {
+      const answer = await askHelper(place.distro, inWsl, command, limits, path2, inherited);
+      if (answer)
+        return answer;
+    }
+    const child = spawnProgram(place, command, args, inWsl, inherited, variables);
+    return waitForEnd(child, place, command, limits);
+  }
+  const run = async (place, command, args, options) => {
+    options.signal.throwIfAborted();
+    const found = await searchPath(place);
+    const result = await start(place, command, args, options, found.path, true);
+    return result.code === 127 ? { ...result, searched: searched(place, found) } : result;
+  };
+  return Object.assign(run, {
+    async commandLine(place, command) {
+      if (!place.distro)
+        return command;
+      const { shell } = await searchPath(place);
+      const directory = /^[\w@%+=:,./-]+$/.test(place.directory) ? place.directory : `"${place.directory}"`;
+      const inShell = shell ? `${shell.split("/").at(-1)} -ic` : "sh -lc";
+      return `wsl.exe -d ${place.distro} -- ${inShell} 'cd ${directory} && ${command}'`;
+    }
+  });
 }
 function wslShare(platform = process.platform, build = release()) {
   const isOld = platform === "win32" && Number(build.split(".")[2]) < 21354;
@@ -18654,14 +18999,29 @@ function windowsDrive(directory) {
   const [, drive, below = ""] = /^\/mnt\/([a-z])(?:\/(.*))?$/.exec(directory) ?? [];
   return drive && `${drive.toUpperCase()}:\\${below.replaceAll("/", "\\")}`;
 }
+function searched(place, { path: path2, problem }) {
+  const where = place.distro ? ` in WSL (${place.distro})` : "";
+  if (path2 !== undefined)
+    return `The pantry searched the PATH of your interactive shell${where}. ` + "Install the program or add its directory to that PATH, then restart the session.";
+  if (problem !== undefined)
+    return `The pantry could not read the PATH of your interactive shell${where}, because ${problem}. ` + "It searched the default PATH instead.";
+  return "The pantry searched the PATH it was started with.";
+}
 function excerpt({ stdout, stderr }) {
   return `${stdout}
 ${stderr}`.replace(/\/\/[^\s/]+@/g, "//***@").replace(/\b(?:gh[opusr]_|github_pat_)\w+/g, "***").replace(/\b(bearer|basic)\s+\S+/gi, "$1 ***").replace(/\b(token)\s+\S{20,}/gi, "$1 ***").replace(/\b([\w-]*(?:token|password|secret|api[_-]?key)["']?\s*[=:]\s*)\S+/gi, "$1***").trim().slice(-2000);
 }
-var mostOutput;
+var inItsTime = ({ seconds }) => seconds === undefined ? "in time" : `within ${seconds} seconds`, TooMuchOutput, mostOutput, pathMarker, shellMarker, ranOutOfTime = (code) => code === 124 || code === 137, timing = (isLate, timeoutSeconds) => isLate ? { timedOut: true, seconds: timeoutSeconds } : { timedOut: false };
 var init_run = __esm(() => {
   init_wsl_helper();
+  TooMuchOutput = class TooMuchOutput extends Error {
+    constructor(command) {
+      super(`${command} produced too much output.`);
+    }
+  };
   mostOutput = 8 * 1024 * 1024;
+  pathMarker = /<<pantry-path:(.*):pantry-path>>/g;
+  shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
 });
 // node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS(function(exports) {
@@ -32048,12 +32408,31 @@ function placeOf(file, home) {
   return { ...home, directory: join(home.directory, file) };
 }
 
-// src/images/composite.ts
+// src/place/session.ts
 init_run();
+import { stat as stat2 } from "node:fs/promises";
+async function defaultDistribution(run, signal) {
+  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
+  return asked.code === 0 && asked.stdout.trim() || undefined;
+}
+var asked;
+var askOnce = () => asked ??= defaultDistribution(createRun(process.env, false), new AbortController().signal).catch(() => {
+  return;
+});
+async function sessionPlace(workspace, named, { platform = process.platform, ask = askOnce } = {}) {
+  const home = locate(workspace, undefined, platform);
+  if (platform !== "win32" || home.distro)
+    return home;
+  const needsWsl = await Promise.all(named.map(async (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name) && !await stat2(name).catch(() => {
+    return;
+  })));
+  const distro = needsWsl.includes(true) ? await ask() : undefined;
+  return distro ? { ...home, linuxPathsIn: distro } : home;
+}
 
 // src/images/edits.ts
 import { createHash as createHash2, randomBytes } from "node:crypto";
-import { mkdir, open as open3, rename, rm, stat as stat2, writeFile } from "node:fs/promises";
+import { mkdir, open as open3, rename, rm, stat as stat3, writeFile } from "node:fs/promises";
 import path3 from "node:path";
 
 // src/images/files.ts
@@ -32123,7 +32502,7 @@ var sha256 = (bytes) => createHash2("sha256").update(bytes).digest("hex");
 var sameName = (one, other) => process.platform === "win32" ? path3.resolve(one).toLowerCase() === path3.resolve(other).toLowerCase() : path3.resolve(one) === path3.resolve(other);
 async function identity(file) {
   try {
-    const { dev, ino } = await stat2(file, { bigint: true });
+    const { dev, ino } = await stat3(file, { bigint: true });
     return `${dev}:${ino}`;
   } catch {
     return;
@@ -32290,7 +32669,7 @@ function createImageCompositeTool({
     async invoke(raw, { workspace, signal }) {
       const request = input2.parse(raw);
       const { base, patch, mask, output, overwrite, record, checkout } = request;
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, base, patch, mask, output]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const files = [base, patch, ...mask === undefined ? [] : [mask]];
       const target = await checkOutput(output, files, home, overwrite, record);
@@ -32333,7 +32712,6 @@ function createImageCompositeTool({
 }
 
 // src/images/detail.ts
-init_run();
 var MOST_RADIUS = 64;
 var MOST_STRENGTH = 4;
 var input3 = strictObject({
@@ -32414,7 +32792,7 @@ function createImageTransferDetailTool({
       const { base, source, mask, output, overwrite, record, checkout, ...settings } = args;
       if (settings.fineRadius >= settings.radius)
         throw new Refusal(`fineRadius ${settings.fineRadius} must be below radius ${settings.radius}. ` + "Lower fineRadius or raise radius.");
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, base, source, mask, output]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [base, source, ...mask !== undefined ? [mask] : []];
       const target = await checkOutput(output, names, home, overwrite, record);
@@ -32464,7 +32842,6 @@ function createImageTransferDetailTool({
 }
 
 // src/images/diff.ts
-init_run();
 var input4 = strictObject({
   before: path_2.describe("Path of the image before the edit."),
   after: path_2.describe("Path of the image after the edit. It has the size of `before`."),
@@ -32533,7 +32910,7 @@ function createImageDiffTool({
         throw new Refusal("Give either allowedBox or allowedMask, not both.");
       if (heatmapBox && !heatmap)
         throw new Refusal("Give heatmapBox only together with heatmap.");
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, before, after, allowedMask]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [
         { path: before, role: "image" },
@@ -32559,7 +32936,7 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 import { execFile } from "node:child_process";
 import { createHash as createHash3 } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir as mkdir2, readdir, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readdir, rm as rm2, stat as stat4, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path4 from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32611,7 +32988,7 @@ async function removeOld(root) {
     const finished = await Promise.all((await readdir(root)).map(async (name) => {
       const folder = path4.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat3(path4.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat4(path4.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
@@ -32673,11 +33050,10 @@ ${lastLines(outcome.stderr)}`);
 
 // src/images/montage.ts
 import path6 from "node:path";
-init_run();
 
 // src/images/page.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat5, writeFile as writeFile3 } from "node:fs/promises";
 import path5 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
@@ -32721,7 +33097,7 @@ async function removeOld2(folder) {
     await Promise.all(pages.map(async (name) => {
       const file = path5.join(folder, name);
       try {
-        if ((await stat4(file)).mtimeMs < limit)
+        if ((await stat5(file)).mtimeMs < limit)
           await rm3(file, { force: true });
       } catch {}
     }));
@@ -32787,7 +33163,7 @@ function createImageMontageTool({
       const { panels, layout, columns, box, scale, page, checkout } = input5.parse(raw);
       if (columns !== undefined && layout !== "grid")
         throw new Refusal("Give columns only together with the layout grid.");
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, ...panels.map(({ file }) => file)]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const files = [];
       const indexes = new Map;
@@ -32827,7 +33203,6 @@ ${note}`, [picture]);
 }
 
 // src/images/warp.ts
-init_run();
 var MOST_MOVES = 64;
 var MOST_ANCHORS = 256;
 var LARGE_ERROR = 0.5;
@@ -32890,7 +33265,7 @@ function createImageWarpTool({
     async invoke(raw, { workspace, signal }) {
       const args = input6.parse(raw);
       const { file, moves, anchors, box, protect, method, interpolation, show } = args;
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [args.checkout, file, args.output]);
       const home = args.checkout === undefined ? session : placeOf(args.checkout, session);
       const target = await checkOutput(args.output, [file], home, args.overwrite, args.record);
       const source = remember(await checkImages("image_warp", [file], home, limits, signal));
@@ -34070,7 +34445,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.54.0",
+  version: "0.54.1",
   private: true,
   type: "module",
   license: "MIT",
@@ -35657,7 +36032,7 @@ function createPantryServer({
 }
 
 // src/mcp/serve.ts
-async function serve({
+async function serve2({
   name,
   tools,
   instructions
@@ -35683,7 +36058,7 @@ async function serve({
 
 // src/mcp/images.ts
 var uv = findUv();
-await serve({
+await serve2({
   name: "pantry-images",
   tools: uv ? imageTools(uv) : [],
   instructions: imageInstructions
