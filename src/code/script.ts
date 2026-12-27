@@ -2,6 +2,7 @@
 import { parse, type ParserPlugin } from '@babel/parser';
 import {
   classIn,
+  LONGEST_SIGNATURE,
   lineCounter,
   noCode,
   oneLine,
@@ -30,6 +31,8 @@ interface Scope {
   lines?: Lines | undefined;
   /** The lines of the class around it. */
   inClass?: Lines | undefined;
+  /** Whether it stands in `declare class`, whose methods have no body. */
+  isDescribed?: boolean;
   /** Whether it stands in a type or an interface, whose properties are fields. */
   inType?: boolean;
 }
@@ -45,6 +48,8 @@ interface Declared {
   at?: Node | undefined;
   /** Where the body starts. The signature ends before it, or else at the end of the line. */
   until?: number | undefined;
+  /** Whether a function names no type of what it returns. */
+  inferred?: boolean;
 }
 
 const isNode = (value: unknown): value is Node =>
@@ -54,6 +59,9 @@ const lineOf = (node: Node) => node.loc.start.line;
 const rangeOf = (node: Node): Lines => [node.loc.start.line, node.loc.end.line];
 const isFunction = (value: unknown): value is Node & { body: Node } =>
   isNode(value) && /^(?:Arrow)?Function(?:Expression|Declaration)$/.test(value.type);
+/** Whether a function names no type of what it returns, although it could. */
+const isInferred = ({ returnType, kind }: Node) =>
+  !isNode(returnType) && kind !== 'constructor' && kind !== 'set';
 const skipped = /^(?:loc|extra|errors|tokens|.*Comments)$/;
 
 /** The text of a name or of a quoted key. */
@@ -107,6 +115,11 @@ export function readScript(file: string, text: string): Code {
   if (!/\.[cm]?ts(?:\.tmpl)?$/i.test(file)) plugins.push('jsx');
   const tree = parse(source, { sourceType: 'unambiguous', errorRecovery: true, plugins });
   const reader = new ScriptReader(source, /\.d\.[cm]?ts$/i.test(file));
+  // > A component can hold plain JavaScript, although it is parsed as TypeScript. Only `lang="ts"` makes it TypeScript.
+  const typed =
+    /\.[cm]?tsx?(?:\.tmpl)?$/i.test(file) ||
+    (component && /<script\b[^>]*\blang\s*=\s*["']tsx?["']/i.test(text));
+  if (typed) reader.code.typed = true;
   for (const { start, end } of tree.comments ?? [])
     if (typeof start === 'number' && typeof end === 'number')
       reader.code.comments.push([start, end]);
@@ -139,6 +152,10 @@ class ScriptReader {
   private readonly everyLine: Lines;
   /** What `export { name }` and `export default name` share. */
   private readonly shared = new Set<string>();
+  /** What `export { name }` and `export const name = await import('x')` share. It can be an import. */
+  private readonly passed = new Set<string>();
+  /** How many signatures without a body were read for a function that follows. */
+  private readonly overloads = new Map<string, number>();
 
   constructor(
     private readonly source: string,
@@ -151,11 +168,16 @@ class ScriptReader {
 
   /** Marks what no other file can use. One that exports nothing may be a program or a CommonJS module. */
   markInner(): void {
-    const { blocks } = this.code;
+    const { blocks, imports, renames } = this.code;
+    for (const each of imports) if (this.passed.has(each.local)) each.exported = true;
     const isTop = ({ name, path }: Block) => name === path;
     const isShared = ({ name, signature }: Block) =>
       /^export\b/.test(signature) || this.shared.has(name);
-    const shares = blocks.some((block) => isTop(block) && isShared(block));
+    const shares =
+      renames.length > 0 ||
+      imports.some(({ exported }) => exported) ||
+      blocks.some((block) => isTop(block) && isShared(block));
+    this.code.exports = shares;
     for (const block of blocks)
       block.inner = isTop(block) ? shares && !isShared(block) : hidden.test(block.signature);
   }
@@ -167,20 +189,53 @@ class ScriptReader {
   }
 
   /** Records a declaration. `outer` starts where it starts, also with `export` before it. */
-  private declare(scope: Scope, { name, kind, node, at, until }: Declared, outer = node): Scope {
+  private declare(
+    scope: Scope,
+    { name, kind, node, at, until, inferred }: Declared,
+    outer = node,
+  ): Scope {
     if (at) this.use(at, name, 'definition');
     const from = Math.max(outer.start, ...nodes(node.decorators).map(({ end }) => end));
     const path = [...scope.path, name];
+    const overloads = this.overloads.get(path.join('.'));
+    this.overloads.delete(path.join('.'));
     this.code.blocks.push({
       ...{ name, path: path.join('.'), kind, bases: [] },
       ...{ start: this.lineAt(Math.min(outer.start, node.start)), end: node.loc.end.line },
       signature: oneLine(
-        this.source
-          .slice(from, until ?? this.lineEnd(at?.end ?? from))
-          .replace(/\/\*.*?\*\//gs, ''),
+        this.withoutComments(from, until ?? this.lineEnd(at?.end ?? from), until !== undefined),
+        LONGEST_SIGNATURE,
       ),
+      ...(overloads === undefined ? {} : { overloads }),
+      ...(inferred && this.code.typed ? { inferred } : {}),
     });
     return { ...scope, path };
+  }
+
+  /** Counts a signature without a body, for the function that follows it. */
+  private countOverload(scope: Scope, name: string): void {
+    const path = [...scope.path, name].join('.');
+    this.overloads.set(path, (this.overloads.get(path) ?? 0) + 1);
+  }
+
+  /** @param isWhole Whether the text may go on after a comment to the end of a line. */
+  private withoutComments(from: number, to: number, isWhole: boolean): string {
+    const { comments } = this.code;
+    let [low, high] = [0, comments.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (comments[middle]![0] < from) low = middle + 1;
+      else high = middle;
+    }
+    let text = '';
+    let at = from;
+    for (; low < comments.length && comments[low]![0] < to; low++) {
+      const [start, end] = comments[low]!;
+      if (start < at || (!isWhole && this.source.startsWith('//', start))) continue;
+      text += this.source.slice(at, start);
+      at = end;
+    }
+    return text + this.source.slice(at, Math.max(at, to));
   }
 
   private lineEnd(from: number): number {
@@ -308,12 +363,22 @@ class ScriptReader {
     this.walk(body, { ...inside, inClass: rangeOf(node), inType: false }, node);
   }
 
-  /** A function, a method, or a member that holds a function. */
-  private enterFunction(node: Node, scope: Scope, at: Node, held: Node = node, outer = node) {
+  /** A function, a method, or a member that holds a function. `named` is the text of a computed key. */
+  private enterFunction(
+    node: Node,
+    scope: Scope,
+    at: Node | undefined,
+    held: Node = node,
+    outer = node,
+    named?: string,
+  ) {
     for (const each of nodes(node.decorators)) this.walk(each, scope, node);
     const until = isNode(held.body) ? held.body.start : node.end;
-    const name = nameOf(at)!;
-    this.enter(held, this.declare(scope, { name, kind: 'function', node, at, until }, outer));
+    const name = named ?? nameOf(at)!;
+    const inferred =
+      isInferred(held) && !isNode(((node.id as Node | undefined) ?? node).typeAnnotation);
+    const made: Declared = { name, kind: 'function', node, at, until, inferred };
+    this.enter(held, this.declare(scope, made, outer));
   }
 
   private variable(node: Node, scope: Scope, outer: Node): void {
@@ -337,15 +402,26 @@ class ScriptReader {
     this.walk(init, this.declare(scope, { name, kind: 'value', node, at: id }, outer), node);
   }
 
-  private member(node: Node, scope: Scope): void {
+  /** The name of a member of a class whose key is computed, such as `[Symbol.iterator]`, as its text. */
+  private computedName(node: Node, parent: Node): string | undefined {
+    if (!node.computed || parent.type !== 'ClassBody') return undefined;
+    const key = node.key as Node;
+    return `[${oneLine(this.source.slice(key.start, key.end), 80)}]`;
+  }
+
+  private member(node: Node, scope: Scope, parent: Node): void {
     const at = (node.key ?? node.id) as Node;
-    const name = node.computed ? undefined : nameOf(at);
+    // > A computed key names the member by its text. The key itself is read as a use, not as a definition.
+    const computed = this.computedName(node, parent);
+    const name = computed ?? (node.computed ? undefined : nameOf(at));
     if (!name) return this.parts(node, scope);
+    const named = computed === undefined ? at : undefined;
+    if (computed) this.walk(at, scope, node);
     const { value } = node;
-    if (scope.inClass && !scope.inType)
+    if (named && scope.inClass && !scope.inType)
       this.typed(`this.${name}`, this.annotated(node) ?? this.classOf(value), scope.inClass);
-    if (isFunction(value)) return this.enterFunction(node, scope, at, value);
-    const inside = this.declare(scope, { name, kind: 'field', node, at, until: node.end });
+    if (isFunction(value)) return this.enterFunction(node, scope, named, value, node, computed);
+    const inside = this.declare(scope, { name, kind: 'field', node, at: named, until: node.end });
     const parts = [node.decorators, node.typeAnnotation, node.parameters, node.params, value];
     for (const part of [...parts, node.returnType, node.initializer].flatMap(nodes))
       this.walk(part, inside, node);
@@ -409,8 +485,13 @@ class ScriptReader {
       const name = nameOf(local);
       const as = nameOf(exported);
       if (!name || !as) continue;
-      this.shared.add(name);
-      if (name !== as) this.code.renames.push({ name, as });
+      // > What a namespace exports does not leave the file.
+      if (scope.path.length === 0) {
+        this.shared.add(name);
+        if (name === as) this.passed.add(name);
+      }
+      const [start, end] = rangeOf(node);
+      if (name !== as) this.code.renames.push({ name, as, start, end });
       if (name !== as) this.use(exported as Node, as, 'use');
       this.use(local as Node, name, 'use');
     }
@@ -421,12 +502,22 @@ class ScriptReader {
     const declaration = node.declaration as Node;
     const name = nameOf(declaration.id) ?? nameOf(declaration);
     if (name) this.shared.add(name);
-    if (name) this.code.renames.push({ name, as: 'default' });
+    const [start, end] = rangeOf(node);
+    if (name) this.code.renames.push({ name, as: 'default', start, end });
     else if (declaration.type === 'ClassDeclaration')
       return this.enterClass(declaration, scope, { name: 'default', node: declaration }, node);
     else if (isFunction(declaration)) {
-      const made = { name: 'default', kind: 'function', node: declaration } as const;
+      const inferred = isInferred(declaration);
+      const made = { name: 'default', kind: 'function', node: declaration, inferred } as const;
       const until = declaration.body.start;
+      return this.enter(declaration, this.declare(scope, { ...made, until }, node));
+    } else if (declaration.type === 'TSDeclareFunction') {
+      if (!this.describes) {
+        this.countOverload(scope, 'default');
+        return this.enter(declaration, scope);
+      }
+      const made = { name: 'default', kind: 'function', node: declaration } as const;
+      const until = declaration.end;
       return this.enter(declaration, this.declare(scope, { ...made, until }, node));
     }
     const made = { name: 'default', kind: 'value', node: declaration } as const;
@@ -461,32 +552,49 @@ class ScriptReader {
       case 'TSDeclareMethod': {
         // > Other signatures of a function that follows are no declaration of their own.
         const at = (node.id ?? node.key) as Node;
-        if (node.abstract || node.declare || this.describes)
-          return this.enterFunction(node, scope, at, node, around);
-        this.use(at, nameOf(at) ?? '', 'definition');
+        const computed = this.computedName(node, parent);
+        if (node.abstract || node.declare || scope.isDescribed || this.describes)
+          return this.enterFunction(node, scope, computed ? undefined : at, node, around, computed);
+        const name = computed ?? nameOf(at) ?? '';
+        this.countOverload(scope, name);
+        if (!computed) this.use(at, name, 'definition');
         return this.enter(node, scope);
       }
       case 'ClassDeclaration': {
         const at = node.id;
         if (!isNode(at)) break;
         if (scope.lines) this.local(at, scope.lines);
-        return this.enterClass(node, scope, { name: at.name as string, node, at }, around);
+        const inside = node.declare ? { ...scope, isDescribed: true } : scope;
+        return this.enterClass(node, inside, { name: at.name as string, node, at }, around);
       }
       case 'ClassMethod':
       case 'ClassPrivateMethod':
-      case 'ObjectMethod':
+      case 'ObjectMethod': {
         if (!node.computed && nameOf(node.key))
           return this.enterFunction(node, scope, node.key as Node);
         this.walk(node.key, scope, node);
+        // > `[Symbol.iterator]()` is a member of its class too, under the text of its key.
+        const computed = this.computedName(node, parent);
+        if (computed) return this.enterFunction(node, scope, undefined, node, node, computed);
         return this.enter(node, scope);
+      }
       case 'ClassProperty':
       case 'ClassPrivateProperty':
       case 'ClassAccessorProperty':
       case 'TSEnumMember':
-        return this.member(node, scope);
+        return this.member(node, scope, parent);
+      case 'TSIndexSignature': {
+        // > `[key: string]: unknown` in a class declares what any name can hold, so it counts as a field.
+        const [param] = nodes(node.parameters);
+        if (parent.type === 'ClassBody' && param) {
+          const name = `[${oneLine(this.source.slice(param.start, param.end), 80)}]`;
+          this.declare(scope, { name, kind: 'field', node, until: node.end });
+        }
+        break;
+      }
       case 'TSPropertySignature':
       case 'TSMethodSignature':
-        if (scope.inType) return this.member(node, scope);
+        if (scope.inType) return this.member(node, scope, parent);
         this.key(node, scope);
         for (const part of [node.typeAnnotation, node.parameters, node.params].flatMap(nodes))
           this.walk(part, scope, node);
@@ -497,8 +605,15 @@ class ScriptReader {
       case 'TSModuleDeclaration':
         return this.type(node, scope, around);
       case 'VariableDeclaration':
-        for (const [index, each] of nodes(node.declarations).entries())
+        for (const [index, each] of nodes(node.declarations).entries()) {
           this.variable(each, scope, index === 0 ? around : each);
+          // > In `export let a, b`, only `a` stands behind the word, but both are exported.
+          if (outer && scope.path.length === 0)
+            for (const at of boundIn(each.id)) {
+              if (index > 0) this.shared.add(at.name as string);
+              this.passed.add(at.name as string);
+            }
+        }
         return;
       case 'ArrowFunctionExpression':
       case 'FunctionExpression':

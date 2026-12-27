@@ -51,6 +51,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Index with four workers, or on a graphics card](#index-with-four-workers-or-on-a-graphics-card)
      - [Return whole code for parts that an agent chose](#return-whole-code-for-parts-that-an-agent-chose)
      - [List every place of a name, sorted by what it is there](#list-every-place-of-a-name-sorted-by-what-it-is-there)
+     - [Leave files under another word to the agent](#leave-files-under-another-word-to-the-agent)
      - [Name the tests of callers with the way to them](#name-the-tests-of-callers-with-the-way-to-them)
      - [Keep what a trace found until a file changes](#keep-what-a-trace-found-until-a-file-changes)
    - [Opening files with `file_inspect`](#opening-files-with-file_inspect)
@@ -1087,6 +1088,30 @@ The decisions are grouped by what they are about, and not by their date.
   `JavaScript` counts as prose unless it has backticks. No agent has used the new answer, so it is open whether renames get better.
 - **Agreed by the owner** on 2026-12-16, who proposed the groups.
 
+#### Leave files under another word to the agent
+
+- **Context:** Some files that a rename has to change never contain the old name. In one past rename the documents said
+  `Terra` and the code said `medium`, and both became `mid`. Four files said only `medium`
+  ([issue 85](https://github.com/markur4/ltcook-pantry/issues/85)).
+- **Decision:** `code_trace` gets nothing more for this. An agent that reads the lines with the old name has to notice the
+  other word itself, and asks for it in a second call. With a `question`, the list of possible places stays as it is.
+- **Evidence:** For `Terra`, version 0.51.3 shows `medium` in 5 lines of its first answer, and asking for `medium` names
+  all four files. In the older tests with agents, every run of `terra` scored 1.00 with and without the pantry. In `bridge`,
+  Opus 5.5 left out files that the tool had shown, so finding them was not all that was missing
+  ([results](../evals/RESULTS.md#one-search-for-a-name-and-its-other-words-2026-12-15)).
+- **Alternatives:**
+  - _Words that often stand beside the name:_ That does not make them another name for the same thing. `High` stands as
+    close to `Terra` as `medium` does.
+  - _Earlier renames from the Git history:_ In eight past renames, a script looked for earlier commits that had replaced one
+    of the two words by the other. It found none in six, and only traces of 3 lines and 1 line in the other two. It found all nine
+    renames that were known to have happened. Two names in use side by side leave nothing to find.
+  - _A list of renames kept by hand:_ It would have no entry for such names either.
+- **Limits:** The other words were picked by eye, with the finished commit in view. The script misses a rename in a line that was
+  rewritten too. No agent has tried a rename with the complete list of places, so it stays open whether agents choose the tool for
+  one and do better with it.
+- **Revisit when** an agent breaks a real rename because it missed a file under another word.
+- **Agreed by the owner** on 2026-12-26.
+
 #### Name the tests of callers with the way to them
 
 - **Context:** An agent that changes a function wants to know which tests run it. An answer named only the tests that
@@ -1223,6 +1248,24 @@ The decisions are grouped by what they are about, and not by their date.
   them, although it searched less often and read 7 % less. The lists of 145 folders became 12 % longer, so the change was not
   merged. It is kept on the branch `feat/signatures-in-lists`
   ([results](../evals/RESULTS.md#parameters-in-the-list-of-a-folder-2026-12-20)).
+- **A plainer promise did not change it either:** A trial ended the note with "A search for `export`, or for top-level
+  functions, classes and their methods, finds nothing that is missing here." Haiku 5.5 searched again in 10 of 10 runs with
+  and without it, and Sonnet 5.6 in 3 of 3 without it. The sentence was not merged
+  ([results](../evals/RESULTS.md#a-sentence-that-names-the-search-which-a-list-replaces-2026-12-26)).
+- **Signatures and a check did in part:** Since version 0.52.0, the list shows whole signatures, says "exported" on each line that is, and
+  ends with how many lines with `export` in the text it covers. Code reads the text for this without the parser, so that a mistake of
+  the parser shows. Then 6 of 12 runs of Haiku 5.5 looked again, in place of 12 of 12, and read 45 % less text. Sonnet 5.6 still looked again in 5 of 5
+  runs, but read 48 % less text. The list says only what was checked, because the agents did not believe a promise
+  ([results](../evals/RESULTS.md#signatures-and-a-check-in-the-list-of-a-folder-2026-12-26)).
+- **Answering what agents looked for solved it:** Recordings showed that Sonnet searched for getters, `static` members, and properties
+  that hold a function, and Haiku for return types. Since version 0.53.0, the list names public fields, says which kinds of methods
+  there are or that there are none, and marks return types that the code does not name. Then 0 of 12 runs of Sonnet 5.6 and 4 of 12
+  of Haiku 5.5 looked again. So the list says what it covers and what is absent, and never only that it is complete
+  ([results](../evals/RESULTS.md#class-members-and-return-types-in-the-list-of-a-folder-2026-12-26)).
+- **The price of signatures:** The lists of 152 folders became 43 % longer. Signatures go first when a list gets too long, and the
+  answer then names the call that shows those of one file. The owner agreed on 2026-12-26.
+- **No next call at the end of every list:** 6 of 11 runs searched again with it, so it was no better than the check. Only
+  shortened lists and questions to a folder name a next call.
 - **Trade-off:** The lists of 199 folders together became 23 % longer. A long list gives up the new
   parts first, so none of them lost methods or names. The instructions have 136 more characters.
 - **Alternative:** Show the description from the start, as for `code_trace`. For folders the instructions were
@@ -1367,7 +1410,7 @@ The decisions are grouped by what they are about, and not by their date.
 #### Run the image functions in a short-lived Python worker
 
 - **Context:** The image functions are in Python, while the server, its tool list and its hooks
-  are in TypeScript. Geometric transforms with SciPy and scikit-image are planned next.
+  are in TypeScript. Since version 0.51.0 they also warp, with SciPy.
 - **Decision:** TypeScript stays the only MCP server. Each image call reads its files on the
   server's side and starts one Python worker, `python -E -s -B -m pantry_images`, as
   `file_inspect` starts its parsers. The worker gets one JSON line with the operation, its
@@ -1702,6 +1745,27 @@ The decisions are grouped by what they are about, and not by their date.
 - **Limits:** the new version is not compared with Claude Code's own tools, and the numbers of `web-researcher`
   come from the earlier one. grep.app answered 2 of 5 trial searches with a timeout, and one
   of these a moment later.
+
+#### Pin page parsers without known advisories
+
+- **Context:** `pi-web-access` 0.47.0, and still 0.49.0, asks for `linkedom` 0.16. With it came versions of
+  `domutils` and `css-what` with 9 published advisories, 2 of them high. These parsers read pages that
+  anyone may have written.
+- **Decision:** `overrides` in `package.json` pins `linkedom` 0.18.15 and `htmlparser2` 12.0.0.
+  `bun audit` then finds nothing. The bundle holds one copy of `linkedom` instead of two.
+- **Trade-off:** `linkedom` 0.18.15 itself asks for `htmlparser2` 10, so this pair is tested only here. Version 12 also
+  follows the rules of browsers more closely. A malformed page, such as one with an empty `<title/>`, can lose text that
+  the old version returned, and one with `--!>` at the end of a comment no longer does.
+- **Alternatives:** A patch of `pi-web-access` would change more lines. An override of `domutils` alone would
+  pair it with a `domhandler` of another major version.
+- **How urgent it was:** Pages with 5,000 nested or neighboring elements took at most 11 ms with either
+  version, and the parsers run in the web program, which has a time limit and no keys.
+- **Evidence:** 20 public pages gave the same text with both versions, and the tests of the web tools pass.
+- **`bun audit` is a step of publishing,** not of `just check`. It needs the network, and an advisory
+  published today would fail a change that has nothing to do with it.
+- **When it can go:** once `pi-web-access` and `linkedom` ask for versions without advisories themselves. Until
+  then, an update of either one needs a look at both pins.
+- **Agreed by the owner** on 2026-12-26.
 
 #### Read pages that need JavaScript with Lightpanda
 

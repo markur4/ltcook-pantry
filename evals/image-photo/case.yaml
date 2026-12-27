@@ -1,0 +1,25 @@
+schema_version: '1.1'
+name: image-photo
+description: 'A new sign goes through a soft mask into a large phone photo that is stored turned. Does the agent place it in the upright photo and keep everything else?'
+tags: [image-photo]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    assets/stall.jpg is a photo of our stall from my phone, and assets/sign-new.png (600 × 200 pixels) is its new sign. In the photo as you see it upright, the new sign belongs at x from 1800 to 2400 and y from 600 to 800, with the right and bottom edges excluded. assets/sign-mask.png has the size of the upright photo and says how much of the new sign shows at each pixel: white shows it fully, black not at all, and gray in between. Everything else must look exactly as in the photo. Write the upright result to assets/stall-new.png and leave the original files as they are. Then write answer.md with the width and height of the result.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: gives-the-upright-size
+    type: regex
+    target: { source: file, path: answer.md }
+    # > 3000 before 4000, such as "3,000 by 4,000" or width and height on two lines.
+    pattern: '(?<!\d)3,?000(?!\d)[^\d]{0,40}4,?000(?!\d)'
+  - name: wrote-the-result
+    type: file_exists
+    path: assets/stall-new.png
+  - name: used-image-composite
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_composite

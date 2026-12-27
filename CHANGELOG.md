@@ -17,19 +17,58 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
-## [0.52.0] - 2026-12-26
+## [0.54.0] - 2026-12-27
 
 ### ✨ Added
 
-- The skill [`html-report`](docs/How-To-User-Guides.md#read-an-html-report-on-your-phone) makes Codex show an HTML report in
-  the conversation, with its filters and sorting, and link the file. Before, Codex only linked it, and the ChatGPT app on an iPhone
-  opened it as source code. Without the Visualize plugin, or when a part of the report needs your desktop, the message
-  holds a summary. A preview on an iPhone has not been checked yet. Claude Code and Pi keep the skill away from their models
+- In Codex, the [HTML report skill](docs/How-To-User-Guides.md#read-an-html-report-on-your-phone) shows an interactive
+  preview alongside the file link. You can filter the report in the ChatGPT app on an iPhone even when the file viewer
+  shows source code. Without Visualize, Codex includes a summary and key rows
   ([#173](https://github.com/markur4/ltcook-pantry/issues/173)).
 
 ### 🛠️ Changed
 
 - `just check-codex` also checks that the model sees every skill. Codex can list a skill and still hide it from the model.
+
+## [0.53.0] - 2026-12-26
+
+### ✨ Added
+
+- The list that `file_inspect` gives of a folder names the public fields of each class, and says that its methods include
+  getters, setters, `static` ones and properties that hold a function, or that there are none of those
+  ([#86](https://github.com/markur4/ltcook-pantry/issues/86)).
+- In that list, `(inferred)` stands where TypeScript code names no return type.
+
+## [0.52.0] - 2026-12-26
+
+### ✨ Added
+
+- The list that `file_inspect` gives of a folder ends with a check: how many lines that begin with `export` it covers, and
+  which it does not. The count comes from the text, not from the parser that made the list. Files that no parser could read
+  are named and not counted
+  ([#86](https://github.com/markur4/ltcook-pantry/issues/86)).
+
+### 🛠️ Changed
+
+- That list shows the signatures of exported functions and of public methods, and says "exported" where something is. It is
+  about 43 % longer. A list that gets too long gives up signatures first and names the call that shows those of one file.
+- A question to a folder names the call that lists everything the folder declares.
+- Signatures of JavaScript, TypeScript and Python are cut at 400 characters in place of 200. They leave out comments, and
+  the list of a folder counts the overloads of a function.
+
+### 🐛 Fixed
+
+- The list of a folder lacked an import that a file exports again with `export { name }`, called the second name of
+  `export let a, b` not exported, lacked `export const a = await import('b')` and the methods of `declare class`, and called
+  protected methods private. It said that it marks what is not exported, also for CommonJS files, where it cannot know.
+- A folder with several signatures of `export default function (…)` without a name gave an error in place of a list.
+
+## [0.51.3] - 2026-12-26
+
+### 🔒 Security
+
+- The web tools read pages with `linkedom` 0.18.15 and `htmlparser2` 12.0.0. The versions before brought packages with
+  9 published advisories, 2 of them high ([#174](https://github.com/markur4/ltcook-pantry/issues/174)).
 
 ## [0.51.2] - 2026-12-25
 

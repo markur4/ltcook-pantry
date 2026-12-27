@@ -11,9 +11,7 @@ keeps deferred work at the end. Follow the
 ### Table of Contents
 
 1. [Planned Passes](#planned-passes)
-   1. [P2 / E2 - Find every place of a rename](#issue-85)
-   2. [P3 / E2 - Make agents choose file_inspect and trust its list](#issue-86)
-   3. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   1. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -22,33 +20,6 @@ keeps deferred work at the end. Follow the
 <br>
 
 # Planned Passes
-
-<a id="issue-85"></a>
-
-## P2 / E2 [Feature] - _Find every place of a rename, also under another word_
-
-- **Problem:** `code_trace` lists every place with the name since version 0.33.0, but it misses files
-  that call the renamed thing by another word. Agents rarely used the tool for a rename, and no agent has tried the new answer.
-- **Expected outcome:** The tool leads agents to those files, they choose it for most renames, and
-  their plans become more complete or cheaper.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/85
-
-<a id="issue-86"></a>
-
-## P3 / E2 [Feature] - _Make agents choose `file_inspect` and trust its list_
-
-- **Problem:** Agents choose the tool, but do not trust its list of a folder. With version 0.45.0, all 6 runs of Haiku 5.5 listed a
-  folder with `file_inspect` first and then searched it again, although the list said that it is complete. They read 56 % less text than
-  without the pantry. Their searches return whole signatures, and a trial that listed the parameters did not stop them.
-- **Older results:**
-  - _Recorded sessions of 2026-12-17, up to version 0.43.0:_ Agents chose the tool for 398 of 418 data and Markdown files and
-    for all 8 looks at changes. 314 of the 418 are probably from tests of the pantry ([results](evals/RESULTS.md#choice-of-tools-counted-again-2026-12-20)).
-  - _Version 0.40.0, what changed in Git:_ In a small trial, Haiku 5.5 needed fewer steps, and Opus 5.5 went on in the shell.
-  - _Version 0.38.0, several files in one call:_ Opus 5.5 used it in 5 of 5 runs and Haiku 5.5 in 9 of 14. Haiku followed the
-    hint after a shell command in 1 of 6 runs.
-- **Expected outcome:** Real sessions show that agents choose the tool for files that they can name, and do not search again after
-  its answer. `just tool-choice` counts both jobs, reading files and looking at changes, by version.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/86
 
 <a id="issue-19"></a>
 

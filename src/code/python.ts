@@ -2,6 +2,7 @@
 import { parser } from '@lezer/python';
 import {
   classIn,
+  LONGEST_SIGNATURE,
   lineCounter,
   noCode,
   oneLine,
@@ -37,6 +38,8 @@ class PythonReader {
   private readonly lineAt: (position: number) => number;
   /** The paths of values and fields. Only the first assignment declares one. */
   private readonly assigned = new Set<string>();
+  /** How many signatures with `@overload` were read for a function that follows. */
+  private readonly overloads = new Map<string, number>();
 
   constructor(private readonly text: string) {
     this.lineAt = lineCounter(text);
@@ -59,10 +62,35 @@ class PythonReader {
     const from = decorators.length > 0 ? decorators.at(-1)!.to : node.from;
     const signature = [
       ...decorators.map((each) => oneLine(this.textOf(each), 60)),
-      oneLine(this.text.slice(from, body?.from ?? this.lineEnd(at.to))),
+      oneLine(
+        body
+          ? this.withoutComments(node, from, body.from)
+          : this.text.slice(from, this.lineEnd(at.to)),
+        LONGEST_SIGNATURE,
+      ),
     ].join(' ');
     const name = path.at(-1)!;
-    this.code.blocks.push({ name, path: path.join('.'), kind, start, end, signature, bases: [] });
+    const own = path.join('.');
+    const overloads = this.overloads.get(own);
+    this.overloads.delete(own);
+    this.code.blocks.push({
+      ...{ name, path: own, kind, start, end, signature, bases: [] },
+      ...(overloads === undefined ? {} : { overloads }),
+    });
+  }
+
+  /** The text of a declaration up to its body. A comment would swallow the parameters after it. */
+  private withoutComments(node: Node, from: number, to: number): string {
+    let text = '';
+    let at = from;
+    const cursor = node.cursor();
+    do {
+      if (cursor.from >= to) break;
+      if (cursor.name !== 'Comment' || cursor.from < at) continue;
+      text += this.text.slice(at, cursor.from);
+      at = cursor.to;
+    } while (cursor.next());
+    return text + this.text.slice(at, to);
   }
 
   private lineEnd(from: number): number {
@@ -211,8 +239,11 @@ class PythonReader {
     // > Other signatures of a function that follows are no declaration of their own.
     const overload = outer.getChildren('Decorator').some((d) => /overload\b/.test(this.textOf(d)));
     const kind = /^test(?:_|$)/.test(name) ? 'test' : 'function';
-    if (overload) this.use(at, 'definition');
-    else this.declare(path, kind, at, outer, body);
+    const own = path.join('.');
+    if (overload) {
+      this.overloads.set(own, (this.overloads.get(own) ?? 0) + 1);
+      this.use(at, 'definition');
+    } else this.declare(path, kind, at, outer, body);
     if (scope.lines) {
       const [start, end] = scope.lines;
       this.code.locals.push({ name, start, end, line: this.lineAt(at.from) });

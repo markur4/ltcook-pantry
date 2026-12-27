@@ -1,0 +1,33 @@
+schema_version: '1.1'
+name: file-inspect-reuse
+description: 'Which functions of a folder can be used again? A question that needs its declarations, but asks for no complete list.'
+tags: [file-inspect]
+plugins: ['../../plugin']
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  prompt: |
+    I want to show a long memory text in another part of the runtime, shortened to a budget of tokens, and to estimate how many tokens a text has. Does runtime/src/session-memory already export functions for this? Write answer.md: which ones can I import, from which file, and how do I call them? Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-preview
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'memoryPreview'
+  - name: finds-the-estimate
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'estimateMemoryTokens'
+  - name: finds-the-file
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'text\.(ts|js)'
+  - name: knows-the-parameters
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'budget'
+  - name: used-file-inspect
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry__file_inspect

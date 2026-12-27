@@ -1,5 +1,4 @@
 /** What the code files of a folder declare, and which files of a folder are searched. */
-import path from 'node:path';
 import {
   CodeReader,
   holdsSecrets,
@@ -9,7 +8,7 @@ import {
   type Problem,
   type Source,
 } from '../code/sources.js';
-import { type CodeFile, fitted, spanOf, treeOf } from '../code/outline.js';
+import { type CodeFile, fitted, pathIn, spanOf, treeOf } from '../code/outline.js';
 import { readGit } from '../git/read.js';
 import { type Place, type Run, TooMuchOutput } from '../place/run.js';
 import { plural } from '../tools/words.js';
@@ -74,11 +73,8 @@ export class FolderReader {
     const texts = await this.textsIn(place, paths, signal);
     if ('problem' in texts) return texts;
     const { wanted, open, codeOf } = texts;
-    const named = folder.replaceAll('\\', '/');
-    // > `join` makes one slash of the two that start the name of a Windows share.
-    const share = /^\/\/[^/]/.test(named) ? '/' : '';
     const written = open.map((source) => ({
-      file: share + path.posix.join(named, source.file),
+      file: pathIn(folder, source.file),
       text: source.text,
       code: codeOf(source),
     }));
@@ -114,11 +110,13 @@ export class FolderReader {
       match,
       paths,
       most,
+      checkout,
     }: {
       folder: string;
       match?: string | undefined;
       paths?: readonly string[] | undefined;
       most: number;
+      checkout?: string | undefined;
     },
     signal: AbortSignal,
   ): Promise<string> {
@@ -138,7 +136,8 @@ export class FolderReader {
       const code = new Set(files.map(({ file }) => file));
       const others = listed?.filter((file) => !code.has(file) && allows(file));
       // > With paths, the answer speaks only of the files that were asked for.
-      return treeOf(folder, files, most, paths && others?.length === 0 ? undefined : others);
+      const known = paths && others?.length === 0 ? undefined : others;
+      return treeOf(folder, files, most, known, checkout);
     }
     const part = match.toLowerCase();
     const found = files.flatMap(({ file, code }) =>
