@@ -17,7 +17,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { createImageInventoryTool } from '../src/images/inventory.js';
-import type { InventoryEntry, InventoryLimits } from '../src/images/inventory-examine.js';
+import type { BatchLimits, Refused } from '../src/images/batches.js';
+import type { InventoryFacts } from '../src/images/inventory-examine.js';
 import { createImageWorker, type ImageWorker, type InputImage } from '../src/images/worker.js';
 import { Refusal } from '../src/tools/tool.js';
 
@@ -78,7 +79,7 @@ const SUFFIX_FORMATS: Record<string, string> = { '.jpg': 'JPEG', '.webp': 'WEBP'
  * What the stub says about an image, by its content. It takes the format from the suffix unless the
  * content begins with `as webp`, and sees the same pixels where only what follows a `+` differs.
  */
-function entryOf({ name, bytes }: InputImage): InventoryEntry {
+function entryOf({ name, bytes }: InputImage): InventoryFacts | Refused {
   const text = bytes.toString();
   if (text.startsWith('broken'))
     return { problem: 'The file is not a readable image.', broken: true };
@@ -125,7 +126,7 @@ function stub({
   return { worker, batches };
 }
 
-const LIMITS: InventoryLimits = {
+const LIMITS: BatchLimits = {
   file: 1_000,
   call: 10_000,
   images: 2_000,
@@ -134,7 +135,7 @@ const LIMITS: InventoryLimits = {
 
 interface Setting {
   worker?: Pick<ImageWorker, 'run'>;
-  limits?: Partial<InventoryLimits>;
+  limits?: Partial<BatchLimits>;
   entries?: number;
 }
 

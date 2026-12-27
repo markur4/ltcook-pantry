@@ -52,7 +52,7 @@ def inventory_operation(payloads: list[bytes], options: dict[str, Any]) -> Outco
     if not payloads:
         raise Problem("The inventory operation takes at least one image.")
     check_options(options, _OPTIONS, "inventory")
-    most_pixels = _most_pixels(options.get("mostPixels"))
+    most_pixels = most_pixels_option(options.get("mostPixels"))
     entries: list[dict[str, Any]] = []
     decoded_pixels = 0
     for data in payloads:
@@ -65,7 +65,7 @@ def inventory_operation(payloads: list[bytes], options: dict[str, Any]) -> Outco
     return Outcome({"images": entries})
 
 
-def _most_pixels(value: object) -> int:
+def most_pixels_option(value: object) -> int:
     """Return the pixel budget of the request, or its default when it is missing."""
     if value is None:
         return MOST_PIXELS

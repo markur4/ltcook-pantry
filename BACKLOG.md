@@ -12,7 +12,6 @@ keeps deferred work at the end. Follow the
 
 1. [Planned Passes](#planned-passes)
    1. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
-   2. [P3 / E2 - Rank images that look alike](#issue-183)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -32,16 +31,6 @@ keeps deferred work at the end. Follow the
 - **Expected outcome:** A test shows which of these the built-in audit reads. The Design then
   confirms the decision or plans checks for what is left out.
 - **Issue:** https://github.com/markur4/ltcook-pantry/issues/19
-
-<a id="issue-183"></a>
-
-## P3 / E2 [Feature] - _Rank images that look alike_
-
-- **Problem:** A resized, recompressed or mirrored copy has other bytes than its original, so a
-  checksum does not find it, and a pixel comparison needs equal sizes.
-- **Expected outcome:** A comparison with plain Claude Code shows whether `image_similarity` is
-  worth keeping. It would rank candidates for a person to look at, and decide nothing.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/183
 
 <br>
 

@@ -214,6 +214,7 @@ plugin/                      What a harness installs
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
 ├── images/                  The image tools, their Python environment and the worker start
+│   ├── batches.ts           Reads and hashes many images and sends them to the worker in batches
 │   ├── compare.ts           The `image_compare_set` tool and its pages
 │   ├── compare-report.ts    The text of `image_compare_set`
 │   ├── compare-rows.ts      Pairs the images of two folders by their names
@@ -224,15 +225,17 @@ src/
 │   ├── edits.ts             What the editing tools share: output, overwrite, protect, record and the answer
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
 │   ├── files.ts             File checks, limits and notes shared by the image tools
-│   ├── folder.ts            Finds the images and companion files of `image_inventory` by their names
+│   ├── folder.ts            Finds the images and companion files of a folder by their names
 │   ├── inventory.ts         The `image_inventory` tool
-│   ├── inventory-examine.ts  Hashes the images and sends them to the worker in batches
+│   ├── inventory-examine.ts  What the worker finds out about each image of `image_inventory`
 │   ├── inventory-overview.ts  What the images have in common: counts by folder, formats, sizes, modes
 │   ├── inventory-pairs.ts   Pairs images with their companion files by name
 │   ├── inventory-report.ts  The text and the CSV rows of `image_inventory`
 │   ├── montage.ts           The `image_montage` tool and its text
 │   ├── new-folder.ts        Writes a new folder of files completely or not at all
 │   ├── page.ts              The page of a montage, one HTML file that flips between its panels
+│   ├── selection.ts         The fields that choose many images, and what a call did not look at
+│   ├── similarity.ts        The `image_similarity` tool, its ranking and its text
 │   ├── warp.ts              The `image_warp` tool and its text
 │   └── worker.ts            Starts the Python worker for one call and reads its answer
 ├── pantry_images/           Internal Python code for decoded images, and the worker
@@ -248,6 +251,7 @@ src/
 │   ├── _pixels.py           Validates image modes and pixel boxes
 │   ├── _protocol.py         Parses the options that the operations share, and builds their answers
 │   ├── _regions.py          Builds the weights of boxes, polygons, masks and protected pixels, and blends
+│   ├── _similarity_request.py  Measures how far the images of `similarity` are from a reference
 │   ├── _warp_request.py     Reads the options of `warp` and answers with its picture
 │   ├── _worker.py           Reads one request and writes one answer, the protocol
 │   ├── composite.py         Places a patch into a box of a base image

@@ -4,6 +4,7 @@
  */
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import { oneLine } from './files.js';
 import { byName, companionSuffix, type Companion, type Folder, type Named } from './folder.js';
 
 /** How an image stands to one companion suffix. */
@@ -40,7 +41,7 @@ const shownOf = (files: Named[]) => files.map(({ shown }) => shown);
 /** The names of a line. A very long one is cut, as a list of lines is. */
 export function listOf(names: string[], most = 50): string {
   const rest = names.length - most;
-  return `${names.slice(0, most).join(', ')}${rest > 0 ? `, and ${rest} more` : ''}`;
+  return `${names.slice(0, most).map(oneLine).join(', ')}${rest > 0 ? `, and ${rest} more` : ''}`;
 }
 
 /** Those of the companions that hold nothing. One that is gone by now is not among them. */

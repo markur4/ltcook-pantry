@@ -47,6 +47,7 @@ from ._protocol import (
     is_int,
     parse_box,
 )
+from ._similarity_request import similarity_operation
 from ._warp_request import warp_operation
 from .diff import DiffSummary, diff
 from .montage import Panel, PixelBudgetRefusal, canvas_size, montage
@@ -452,4 +453,5 @@ _OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], Outcome]] = {
     "inventory": inventory_operation,
     "crops": crops_operation,
     "compare": compare_operation,
+    "similarity": similarity_operation,
 }
