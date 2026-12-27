@@ -33,9 +33,11 @@ from ._codec import encode_png, to_common_mode
 from ._composite_request import composite_operation
 from ._detail_request import transfer_detail_operation
 from ._fit import box_that_fits, largest_scale
+from ._inventory_request import inventory_operation
 from ._pixels import Box, ImageRefusal, region
 from ._protocol import (
     MAX_ANSWER_SIDE,
+    OUT_OF_MEMORY,
     Outcome,
     Problem,
     decode_input,
@@ -64,8 +66,6 @@ _PANEL_KEYS = {"image", "label", "box"}
 
 # > A change of 1 shows as 64 and one of 255 as 255; no change stays black.
 _HEATMAP_LEVELS = [0] + [64 + delta * 191 // 255 for delta in range(1, 256)]
-
-_OUT_OF_MEMORY = "The image needs more memory than the worker may use."
 
 
 class _PanelSpec(NamedTuple):
@@ -101,7 +101,7 @@ def main() -> int:
         if problem.image is not None:
             answer["image"] = problem.image
     except MemoryError:
-        answer = {"problem": _OUT_OF_MEMORY}
+        answer = {"problem": OUT_OF_MEMORY}
     except ImageRefusal as refusal:
         answer = {"problem": str(refusal)}
     except Exception as error:  # noqa: BLE001
@@ -447,4 +447,5 @@ _OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], Outcome]] = {
     "composite": composite_operation,
     "warp": warp_operation,
     "transfer_detail": transfer_detail_operation,
+    "inventory": inventory_operation,
 }
