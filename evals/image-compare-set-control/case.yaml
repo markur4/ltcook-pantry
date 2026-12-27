@@ -1,0 +1,17 @@
+schema_version: '1.1'
+name: image-compare-set-control
+description: 'The control of image-compare-set: a single pair of pictures, both named. Does the agent keep to the simple way, which is to look at the two?'
+tags: [image-compare-set]
+plugins: ['../../plugin']
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  prompt: |
+    assets/ginger-old.jpg and assets/ginger-new.jpg are two versions of one picture card. The illustrator painted the new one again, so its paper, position, angle and size differ slightly. That does not count. Write answer.md with what changed in the content of the card. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: names-both-symbols
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '^(?=[\s\S]*[Ss]tar)(?=[\s\S]*[Tt]riangle)'
