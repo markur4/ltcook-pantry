@@ -51,7 +51,7 @@ export function readHint(
 /** How a file of the command is named in another folder. */
 function seenFrom(workspace: string, cwd: string, file: string): string {
   const whole = path.resolve(cwd, file);
-  // > `file_inspect` knows a Linux path only from a folder of the same distribution.
+  // > From a folder elsewhere, `file_inspect` would take a Linux path for one of the default distribution.
   if (file.startsWith('/')) return locate(workspace).distro === locate(cwd).distro ? file : whole;
   const near = path.relative(workspace, whole);
   return near.startsWith('..') || path.isAbsolute(near) ? whole : near.split(path.sep).join('/');

@@ -4,7 +4,7 @@
  */
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
-import { locate } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import { Refusal, type Tool } from '../tools/tool.js';
 import {
   checkoutField,
@@ -137,7 +137,7 @@ export function createImageInventoryTool({
       if (after !== undefined && rows === 0)
         throw new Refusal('Give after only together with rows above 0.');
       const suffixes = distinct(request.companions ?? []);
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, folder, ...(files ?? [])]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
 
       const found =

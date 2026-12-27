@@ -7,7 +7,7 @@
 import path from 'node:path';
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
-import { locate } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import { ImageAnswer, Refusal, type Tool } from '../tools/tool.js';
 import {
   bounds,
@@ -167,7 +167,7 @@ export function createImageMontageTool({
       const { panels, layout, columns, box, scale, page, checkout } = input.parse(raw);
       if (columns !== undefined && layout !== 'grid')
         throw new Refusal('Give columns only together with the layout grid.');
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, ...panels.map(({ file }) => file)]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       // > A file is distinct by its resolved path, so that two spellings of one path read once.
       const files: string[] = [];

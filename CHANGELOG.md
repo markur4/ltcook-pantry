@@ -27,6 +27,16 @@ Notable changes to LTCook Pantry, with the newest version first. The
   match up. It changes no file
   ([#180](https://github.com/markur4/ltcook-pantry/issues/180)).
 
+## [0.54.1] - 2026-12-27
+
+### 🐛 Fixed
+
+- On Windows, a session in a folder such as `C:\kitchen` can name files and checkouts in WSL as Linux does, such as
+  `/home/cook/menu`. They belong to the default distribution, as nothing else says which one is meant. `/mnt/d/menu`
+  is read as `D:\menu`. Before, all tools answered that the folder does not exist, and only a path below
+  `\\wsl.localhost` worked.
+- The message about a missing folder in WSL names the distribution in which the pantry looked.
+
 ## [0.54.0] - 2026-12-27
 
 ### ✨ Added

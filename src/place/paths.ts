@@ -25,11 +25,13 @@ export function within(place: Place, directory: string, folder: string): boolean
  * Nothing also when only a program inside WSL can tell, because a link is on the way.
  */
 export async function missingFolder(place: Place): Promise<string | undefined> {
+  // > `/home/cook` alone does not say whose folder it is.
+  const where = place.distro ? ` in WSL (${place.distro})` : '';
   const found = await stat(hostPath(place)).catch((error: NodeJS.ErrnoException) => error);
   if (!(found instanceof Error))
     return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
   if (found.code === 'ENOENT' || found.code === 'ENOTDIR')
-    return (await isBehindLink(place)) ? undefined : `${place.directory} does not exist.`;
+    return (await isBehindLink(place)) ? undefined : `${place.directory} does not exist${where}.`;
   return `${place.directory} cannot be read${found.code ? ` (${found.code})` : ''}.`;
 }
 

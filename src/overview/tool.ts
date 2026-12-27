@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { listDevRoutines } from '../dev-routines/list.js';
 import { missingFolder } from '../place/paths.js';
 import { locate, type Run } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import { repositoryState } from '../repository/state.js';
 import { Refusal, type Tool } from '../tools/tool.js';
 import { documentLines } from './docs.js';
@@ -77,7 +78,7 @@ export function createOverviewTool(
 
     async invoke(raw, { workspace, signal }) {
       const { checkout, parts: named, filter } = input.parse(raw);
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [checkout]);
       const place = checkout === undefined ? home : locate(checkout, home);
       const missing = await missingFolder(place);
       if (missing) throw new Refusal(missing);

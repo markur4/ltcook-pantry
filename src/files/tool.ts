@@ -1,7 +1,8 @@
 /** The `file_inspect` tool: its description, and which reader answers a call. */
 import * as z from 'zod';
 import { missingFolder } from '../place/paths.js';
-import { createRun, locate, type Run } from '../place/run.js';
+import { createRun, type Run } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import { BinaryFiles } from './binary-files.js';
 import { FolderReader } from './folder.js';
 import { Explorer } from './explorer.js';
@@ -71,20 +72,20 @@ export function createFileInspectTool({
       if (queue.isFull) throw new Refusal('file_inspect is busy with other files. Try again.');
       await queue.whenFree(signal);
       try {
-        const session = locate(workspace);
+        const names = typeof file === 'string' ? [file] : file;
+        const session = await sessionPlace(workspace, [checkout, ...names]);
         const home = checkout === undefined ? session : placeOf(checkout, session);
         const missing = checkout === undefined ? undefined : await missingFolder(home);
         if (missing)
           throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
         const git = new GitReader(run, home, signal);
         const call: Call = { home, checkout, signal, git, kept: new Map() };
-        const named = typeof file === 'string' ? [file] : file;
         // > One wrong name among several must not cost the agent the others.
         const problems: string[] = [];
         const found = await Promise.all(
-          named.map((each) =>
+          names.map((each) =>
             entriesOf(each, call).catch((error: unknown) => {
-              if (named.length === 1) throw error;
+              if (names.length === 1) throw error;
               problems.push(`=== ${each}\n${reasonOf(error)}`);
               return [];
             }),

@@ -180,7 +180,8 @@ For the same reason it runs Git with the `PATH` it was started with, and asks yo
 
 Each server runs programs such as Git **where the repository lives**. For a path below
 `\\wsl.localhost`, it starts them inside that WSL distribution, also when the harness
-runs on Windows. It starts your shell once, as an interactive one, to learn its `PATH`. Every
+runs on Windows. In a session on a Windows drive, a Linux path such as `/home/cook/menu` belongs to the default distribution,
+and `/mnt/d/menu` is `D:\menu`. It starts your shell once, as an interactive one, to learn its `PATH`. Every
 command gets that `PATH`, so the tools find the same programs as your terminal. A repository on Windows
 itself keeps the `PATH` that Windows gives it. From Windows, each server process that runs
 commands keeps its own small helper program inside WSL, which starts the commands there,

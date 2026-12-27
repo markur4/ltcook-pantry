@@ -494,6 +494,15 @@ The decisions are grouped by what they are about, and not by their date.
   WSL, but the server reads the files as `C:\menu`, because Windows answers `EPERM` for its
   own drives below that share. This expects the drives below `/mnt`, where WSL mounts them
   by default. Another `automount` root in `/etc/wsl.conf` is not recognized.
+- **Linux paths in a session on a Windows drive:** Agents also name a checkout in WSL as `/home/cook/menu` there.
+  Nothing in the call says which distribution they mean, so the pantry takes the default one, as it does for the
+  SearXNG container. Before version 0.54.1 it answered that the folder does not exist. In the recorded sessions of
+  one computer, all 10 calls that named a checkout only in this way failed. The pantry asks `wsl.exe` only when a
+  call names such a path, because that starts a stopped WSL, and keeps the name until the server ends. A path such
+  as `/tmp/soup.png` that exists on Windows, below the root of the current drive, is still read there. When an image
+  tool writes a file and Windows has one of the named paths, all of them stay on Windows. For a folder in another
+  distribution, the agent has to write the path below `\\wsl.localhost`, so the message about a missing folder names
+  the distribution.
 - **The name of the share:** Windows calls it `\\wsl.localhost` since build 21354, and Windows 10 knows only `\\wsl$`. The pantry
   reads both names and builds the one that fits the build number
   ([issue 133](https://github.com/markur4/ltcook-pantry/issues/133)). Windows 10 itself was not at hand for a test.
@@ -710,8 +719,8 @@ The decisions are grouped by what they are about, and not by their date.
   only this part. Busy sessions are listed, up to six, because the folder misleads: each of
   13 open sessions named the same repository, and several of them worked in another. The
   WSL side is read only when the repository or the hook runs in WSL, so a Windows session
-  in a Windows repository does not list WSL sessions. Covering that case needs a way to
-  find the WSL distribution from Windows, which is not built.
+  in a Windows repository does not list WSL sessions. Covering that case would
+  ask WSL at every session start, which is not built.
 - **A part that fails says so** in one line, such as "The worktrees could not be read", with the reason when Git or GitHub gave
   one for agents. Left out without a word, the part made an agent believe that there was nothing to know
   ([issue 135](https://github.com/markur4/ltcook-pantry/issues/135)). A part with nothing to say stays silent, as in a new
