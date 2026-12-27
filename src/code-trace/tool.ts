@@ -1,6 +1,7 @@
 /** The `code_trace` tool. */
 import * as z from 'zod';
 import { locate, type Run } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import type { Tool } from '../tools/tool.js';
 import { createColgrep, type Colgrep } from './colgrep.js';
 import { Tracer } from './trace.js';
@@ -124,7 +125,7 @@ export function createCodeTraceTool(run: Run, colgrep: Colgrep = createColgrep(r
 
     async invoke(raw, { workspace, signal }) {
       const { checkout, ...question } = input.parse(raw);
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [checkout]);
       const place = checkout === undefined ? home : locate(checkout, home);
       return tracer.answer(place, question, signal);
     },

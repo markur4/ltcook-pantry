@@ -4,7 +4,7 @@
  */
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
-import { locate } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import { ImageAnswer, Refusal, type Tool } from '../tools/tool.js';
 import {
   bounds,
@@ -208,7 +208,7 @@ export function createImageDiffTool({
       if (allowedBox && allowedMask)
         throw new Refusal('Give either allowedBox or allowedMask, not both.');
       if (heatmapBox && !heatmap) throw new Refusal('Give heatmapBox only together with heatmap.');
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, before, after, allowedMask]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [
         { path: before, role: 'image' as const },

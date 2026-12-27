@@ -5,6 +5,7 @@ import { GitHub } from '../git/github.js';
 import { via } from '../git/remote.js';
 import { createTurns } from '../git/turns.js';
 import { locate, type Run } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import {
   defineDeliverAction,
   type DeliverEngine,
@@ -47,7 +48,7 @@ export function createDeliverEngine({
     { workspace, signal, beforeMutation }: DeliverOperation<unknown>,
   ): Promise<DeliverResult> {
     return inTurn(signal, async () => {
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [place]);
       const directory = place === undefined ? home : locate(place, home);
       return work(await Checkout.open(run, directory, signal), beforeMutation);
     });
@@ -83,11 +84,11 @@ export function createDeliverEngine({
             'Show the comments from this time on, such as `2026-12-01T12:00:00Z`. Defaults to the last push.',
           ),
       }),
-      run({ checkout: named, pullRequest, commentsSince, target }, operation) {
+      async run({ checkout: named, pullRequest, commentsSince, target }, operation) {
         const { signal } = operation;
         const [, repository, number] = pullRequestName.exec(String(pullRequest)) ?? [];
         if (repository) {
-          const home = locate(operation.workspace);
+          const home = await sessionPlace(operation.workspace, [named]);
           const place = named === undefined ? home : locate(named, home);
           const github = new GitHub({ run, place, signal }, repository);
           return inTurn(signal, () =>

@@ -225,6 +225,7 @@ var init_wsl_helper = () => {};
 
 // src/place/run.ts
 import { spawn as spawn2 } from "node:child_process";
+import { existsSync } from "node:fs";
 import { release } from "node:os";
 import path from "node:path";
 function locate(directory, workspace, platform = process.platform) {
@@ -234,9 +235,16 @@ function locate(directory, workspace, platform = process.platform) {
   const share = /^\/\/wsl(?:\.localhost|\$)\/([^/]+)(\/.*)?$/i.exec(slashed);
   if (share)
     return { distro: share[1], directory: share[2] ?? "/" };
-  if (/^\/(?!\/)/.test(slashed) && workspace?.distro)
-    return { distro: workspace.distro, directory: slashed };
-  return { directory };
+  if (/^\/(?!\/)/.test(slashed) && workspace) {
+    if (workspace.distro)
+      return { distro: workspace.distro, directory: slashed };
+    const drive = windowsDrive(slashed);
+    if (drive)
+      return { ...workspace, directory: drive };
+    if (workspace.linuxPathsIn && !existsSync(slashed))
+      return { distro: workspace.linuxPathsIn, directory: slashed };
+  }
+  return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
 }
 function environmentFor(environment, env, path2) {
   const variables = {
@@ -34987,6 +34995,36 @@ function datetime2(params) {
 // src/code-trace/tool.ts
 init_run();
 
+// src/place/session.ts
+init_run();
+import { existsSync as existsSync2 } from "node:fs";
+async function defaultDistribution(run, signal) {
+  const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
+  return asked.code === 0 && asked.stdout.trim() || undefined;
+}
+function askUntilFound(ask) {
+  let answer;
+  return () => answer ??= ask().catch(() => {
+    return;
+  }).then((distro) => {
+    if (!distro)
+      answer = undefined;
+    return distro;
+  });
+}
+var askWsl = askUntilFound(() => defaultDistribution(createRun(process.env, false), new AbortController().signal));
+var isLinuxPath = (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name);
+var isOnWindows = (name) => existsSync2(name) || [...name.matchAll(/[:#?]/g)].some(({ index }) => existsSync2(name.slice(0, index)));
+async function sessionPlace(workspace, named, { platform = process.platform, ask = askWsl, writes = false } = {}) {
+  const home = locate(workspace, undefined, platform);
+  if (platform !== "win32" || home.distro)
+    return home;
+  const onWindows = named.filter(isLinuxPath).map(isOnWindows);
+  const needsWsl = onWindows.includes(false) && !(writes && onWindows.includes(true));
+  const distro = needsWsl ? await ask() : undefined;
+  return distro ? { ...home, linuxPathsIn: distro } : home;
+}
+
 // src/code-trace/colgrep.ts
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
@@ -35195,11 +35233,12 @@ function within2(place, directory, folder) {
   return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 async function missingFolder(place) {
+  const where = place.distro ? ` in WSL (${place.distro})` : "";
   const found = await stat(hostPath(place)).catch((error) => error);
   if (!(found instanceof Error))
     return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
   if (found.code === "ENOENT" || found.code === "ENOTDIR")
-    return await isBehindLink(place) ? undefined : `${place.directory} does not exist.`;
+    return await isBehindLink(place) ? undefined : `${place.directory} does not exist${where}.`;
   return `${place.directory} cannot be read${found.code ? ` (${found.code})` : ""}.`;
 }
 async function isBehindLink(place) {
@@ -43714,7 +43753,7 @@ function createCodeTraceTool(run, colgrep = createColgrep(run)) {
     alwaysVisible: true,
     async invoke(raw, { workspace, signal }) {
       const { checkout, ...question } = input.parse(raw);
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [checkout]);
       const place = checkout === undefined ? home : locate(checkout, home);
       return tracer.answer(place, question, signal);
     }
@@ -44295,7 +44334,7 @@ async function withShared({ file, ...own }, shared, call) {
 
 // src/files/program.ts
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync as existsSync3 } from "node:fs";
 import path6 from "node:path";
 import { fileURLToPath } from "node:url";
 import { totalmem } from "node:os";
@@ -44306,7 +44345,7 @@ var LARGE = {
 };
 var overLimits = (file, { seconds, megabytes }) => `Reading ${file} gave no answer. It may have taken more than ${seconds} seconds or ${megabytes.toLocaleString("en-US")} MB of memory, made too large an answer, or the parser failed.`;
 function packagedProgram(name) {
-  return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
+  return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync3(file));
 }
 function bareEnvironment() {
   return process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {};
@@ -46516,17 +46555,17 @@ function createFileInspectTool({
         throw new Refusal("file_inspect is busy with other files. Try again.");
       await queue.whenFree(signal);
       try {
-        const session = locate(workspace);
+        const names = typeof file === "string" ? [file] : file;
+        const session = await sessionPlace(workspace, [checkout, ...names]);
         const home = checkout === undefined ? session : placeOf2(checkout, session);
         const missing = checkout === undefined ? undefined : await missingFolder(home);
         if (missing)
           throw new Refusal(`${missing} Name a folder in \`checkout\`, or leave it out.`);
         const git = new GitReader(run, home, signal);
         const call = { home, checkout, signal, git, kept: new Map };
-        const named = typeof file === "string" ? [file] : file;
         const problems = [];
-        const found = await Promise.all(named.map((each) => entriesOf(each, call).catch((error) => {
-          if (named.length === 1)
+        const found = await Promise.all(names.map((each) => entriesOf(each, call).catch((error) => {
+          if (names.length === 1)
             throw error;
           problems.push(`=== ${each}
 ${reasonOf(error)}`);
@@ -48971,11 +49010,11 @@ async function onWindows(environment) {
 
 // src/overview/system.ts
 init_run();
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync as existsSync4 } from "node:fs";
 import { readFile as readFile4 } from "node:fs/promises";
 import { release as release2, version as version2 } from "node:os";
 function insideWsl() {
-  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync2);
+  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync4);
 }
 var wslInstruction = "You are inside WSL, which is Linux on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.";
 async function systemLines(run, root, within) {
@@ -50128,7 +50167,7 @@ function createOverviewTool(run, environment = process.env, onUnexpectedError = 
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
       const { checkout, parts: named, filter } = input3.parse(raw);
-      const home = locate(workspace);
+      const home = await sessionPlace(workspace, [checkout]);
       const place = checkout === undefined ? home : locate(checkout, home);
       const missing = await missingFolder(place);
       if (missing)
@@ -50411,6 +50450,9 @@ async function remove(run, place, session, { target, discard }, signal) {
     if (within2(place, here.place.directory, directory))
       stop2("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
   }
+  const drive = place.distro ? windowsDrive(directory) : undefined;
+  if (session && !session.distro && drive && within2(session, session.directory, drive))
+    stop2("blocked", "SESSION_RUNS_THERE", `This session runs in ${drive}.`);
   await checkout.requireIdle();
   const merged = await requireMerged(checkout, target);
   const { changed, overlooked, ignored } = await unsaved(checkout);
@@ -50647,13 +50689,13 @@ function failed(message) {
 }
 
 // src/code-trace/hint.ts
-import { existsSync as existsSync4 } from "node:fs";
+import { existsSync as existsSync6 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import path18 from "node:path";
 init_run();
 
 // src/tools/once.ts
-import { existsSync as existsSync3, readFileSync, writeFileSync } from "node:fs";
+import { existsSync as existsSync5, readFileSync, writeFileSync } from "node:fs";
 import path16 from "node:path";
 function readEvent(input) {
   const fieldsOf = (value, name) => {
@@ -50688,7 +50730,7 @@ var SEARCH = /^(?:git\s+grep|grep|rg)\s/;
 var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync(transcript, "utf8"));
 function markOf(marks, name, { session_id }) {
   const mark = path16.join(marks, `${name}-${session_id}`);
-  return existsSync3(mark) ? undefined : mark;
+  return existsSync5(mark) ? undefined : mark;
 }
 function isFirst(mark, { transcript_path }, tool) {
   const isKnown = Boolean(transcript_path && hasCalled(transcript_path, tool));
@@ -50914,7 +50956,7 @@ async function searchHint(run, sent, {
   if (!mark)
     return;
   const place = locate(searched.folder);
-  if (!existsSync4(hostPath(place)))
+  if (!existsSync6(hostPath(place)))
     return;
   const home = locate(workspace ?? cwd);
   const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);
@@ -52044,7 +52086,7 @@ import { readFileSync as readFileSync3 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.54.0",
+  version: "0.54.1",
   private: true,
   type: "module",
   license: "MIT",

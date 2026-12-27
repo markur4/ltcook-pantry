@@ -5,7 +5,7 @@
  */
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
-import { locate } from '../place/run.js';
+import { sessionPlace } from '../place/session.js';
 import { Refusal, type Tool } from '../tools/tool.js';
 import {
   answerEdit,
@@ -255,7 +255,9 @@ export function createImageTransferDetailTool({
           `fineRadius ${settings.fineRadius} must be below radius ${settings.radius}. ` +
             'Lower fineRadius or raise radius.',
         );
-      const session = locate(workspace);
+      const session = await sessionPlace(workspace, [checkout, base, source, mask, output], {
+        writes: true,
+      });
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [base, source, ...(mask !== undefined ? [mask] : [])];
       const target = await checkOutput(output, names, home, overwrite, record);
