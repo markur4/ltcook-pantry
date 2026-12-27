@@ -39,6 +39,8 @@ export type InventoryEntry =
       oriented: boolean;
       /** The upright size. */
       size: [width: number, height: number];
+      /** A digest of the pixels, absent for an animation, of which only one frame is decoded. */
+      pixels?: string | null;
     }
   | { problem: string; broken: boolean };
 
@@ -48,11 +50,20 @@ export interface InventoryResult {
 }
 
 /**
- * What became of one image. `damaged` is a cut file or no image, `undecoded` a kind that the worker
+ * What became of one image. `damaged` is a file with a fault, or no image, `undecoded` a kind that the worker
  * does not read, `unreadable` a file that could not be read, and `skipped` one not examined.
  */
 export type Examined = (
-  | { state: 'readable'; format: string; mode: string; frames: number; size: [number, number] }
+  | {
+      state: 'readable';
+      format: string;
+      mode: string;
+      frames: number;
+      size: [number, number];
+      /** The file stores the image turned, and says so. */
+      turned: boolean;
+      pixels?: string;
+    }
   | { state: 'damaged' | 'undecoded' | 'unreadable' | 'skipped'; problem: string }
 ) & { bytes?: number; sha256?: string };
 
@@ -116,8 +127,8 @@ async function contentOf({ key, size }: Pending): Promise<Buffer | Examined> {
 function examinedOf(entry: InventoryEntry): Examined {
   if ('problem' in entry)
     return { state: entry.broken ? 'damaged' : 'undecoded', problem: entry.problem };
-  const { format, mode, frames, size } = entry;
-  return { state: 'readable', format, mode, frames, size };
+  const { format, mode, frames, size, oriented: turned, pixels } = entry;
+  return { state: 'readable', format, mode, frames, size, turned, ...(pixels ? { pixels } : {}) };
 }
 
 /**

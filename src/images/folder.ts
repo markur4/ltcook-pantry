@@ -21,10 +21,15 @@ export interface Named {
   shown: string;
 }
 
+/** A companion file, with the path under which this process asks for its size. */
+export interface Companion extends Named {
+  key: string;
+}
+
 /** The images and companions of one folder. A pair never spans two folders. */
 export interface Folder {
   images: Named[];
-  companions: Named[];
+  companions: Companion[];
 }
 
 /** What the names told, before any image is read. */
@@ -138,7 +143,8 @@ export async function walkFolder(
         if (excluded.has(entry.name.toLowerCase())) found.leftOut.push(named.shown);
         else if (!recursive) found.unopened.push(named.shown);
         else below.push(`${named.shown}/`);
-      } else if (companionSuffix(entry.name, suffixes) !== undefined) folder.companions.push(named);
+      } else if (companionSuffix(entry.name, suffixes) !== undefined)
+        folder.companions.push({ ...named, key: path.join(root, named.shown) });
       else if (isImage(entry.name)) {
         folder.images.push(named);
         found.images.push({ shown: named.shown, key: path.join(root, named.shown) });
@@ -216,7 +222,8 @@ export async function namedFiles(
       else if (entry.isSymbolicLink()) {
         // > Only a link that could have been a companion matters here.
         if (isCompanion) found.links.push(named.shown);
-      } else if (isCompanion) folder.companions.push(named);
+      } else if (isCompanion)
+        folder.companions.push({ ...named, key: path.join(parent, entry.name) });
       else if (isImage(entry.name)) folder.images.push(named);
     }
     found.folders.push(folder);

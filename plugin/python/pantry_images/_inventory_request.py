@@ -5,9 +5,14 @@ and does not fail the call. The operation stops before the next image once the i
 decoded so far hold ``mostPixels`` pixels, and the caller sends the rest again.
 """
 
+import hashlib
+import re
+from io import BytesIO
 from typing import Any
 
-from ._codec import BrokenImage, decode
+from PIL import Image
+
+from ._codec import BrokenImage, Decoded, decode
 from ._pixels import ImageRefusal
 from ._protocol import (
     MAX_PIXELS,
@@ -23,6 +28,15 @@ _OPTIONS = {"mostPixels"}
 
 # > A request of 200 MiB can hold far more pixels than one worker decodes in its time.
 MOST_PIXELS = 1_000_000_000
+
+# > A marker of a JPEG. Within picture data, 00 and D0 to D7 may follow an FF byte.
+_JPEG_MARKER = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
+_JPEG_END = 0xD9
+_JPEG_WITHOUT_LENGTH = (0x01, 0xD8)
+# > Compressed picture data never ends with so many zero bytes. Pillow accepts them.
+_EMPTY_WEBP_TAIL = 1024
+# > Rows converted to RGBA at a time, so that a large image is never copied in full.
+_PIXEL_STRIP_ROWS = 256
 
 
 def inventory_operation(payloads: list[bytes], options: dict[str, Any]) -> Outcome:
@@ -69,4 +83,83 @@ def _examine(data: bytes) -> tuple[dict[str, Any], int]:
     except MemoryError:
         return {"problem": OUT_OF_MEMORY, "broken": False}, 0
     width, height = item.image.size
-    return {**input_facts(item), "size": [width, height]}, width * height
+    problem = _damage_that_opens(data, item.format)
+    if problem is not None:
+        return {"problem": problem, "broken": True}, width * height
+    pixels = _pixel_digest(item) if item.frames == 1 else None
+    entry = {**input_facts(item), "size": [width, height], "pixels": pixels}
+    return entry, width * height
+
+
+def _damage_that_opens(data: bytes, format_name: str) -> str | None:
+    """Name the damage of a file that Pillow opens without an error, or return None.
+
+    Only the bytes show this damage, because Pillow reads such a file in full.
+    """
+    if format_name == "PNG":
+        try:
+            Image.open(BytesIO(data), formats=["PNG"]).verify()
+        except MemoryError:
+            raise
+        except Exception:  # noqa: BLE001
+            # < verify raises for a wrong checksum and for a missing end chunk.
+            return (
+                "A checksum in the file is wrong or its end is missing, "
+                "although it opens."
+            )
+        return None
+    if format_name in ("JPEG", "MPO"):
+        if _jpeg_ends(data):
+            return None
+        return "The end of the file is missing, although it opens."
+    if format_name == "WEBP":
+        empty = _empty_webp_tail(data)
+        if empty >= _EMPTY_WEBP_TAIL:
+            return f"The picture ends with {empty:,} empty bytes, although it opens."
+    return None
+
+
+def _jpeg_ends(data: bytes) -> bool:
+    """Tell whether the end marker of the first picture in a JPEG file is there.
+
+    It goes from marker to marker, because the two bytes of an end marker also occur
+    in a thumbnail, and any two bytes occur in a video that a phone appends.
+    """
+    position = 2
+    while found := _JPEG_MARKER.search(data, position):
+        position = found.end()
+        marker = data[position - 1]
+        if marker == _JPEG_END:
+            return True
+        if marker not in _JPEG_WITHOUT_LENGTH:
+            position += int.from_bytes(data[position : position + 2], "big")
+    return False
+
+
+def _empty_webp_tail(data: bytes) -> int:
+    """Count the zero bytes that end the picture data of a still WebP.
+
+    Only picture data counts, because metadata behind it may be padded with zeros.
+    """
+    position = 12
+    while position + 8 <= len(data):
+        kind = data[position : position + 4]
+        start = position + 8
+        size = int.from_bytes(data[position + 4 : start], "little")
+        if kind in (b"VP8 ", b"VP8L"):
+            picture = data[start : start + size]
+            return len(picture) - len(picture.rstrip(b"\x00"))
+        # > A chunk of odd size is followed by one byte that fills it up.
+        position = start + size + size % 2
+    return 0
+
+
+def _pixel_digest(item: Decoded) -> str:
+    """Return the SHA-256 of the upright pixels, as RGBA, with the size in front."""
+    width, height = item.image.size
+    digest = hashlib.sha256(f"{width}x{height}:".encode("ascii"))
+    for top in range(0, height, _PIXEL_STRIP_ROWS):
+        bottom = min(top + _PIXEL_STRIP_ROWS, height)
+        strip = item.image.crop((0, top, width, bottom)).convert("RGBA")
+        digest.update(strip.tobytes())
+    return digest.hexdigest()

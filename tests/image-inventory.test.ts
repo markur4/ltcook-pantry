@@ -66,15 +66,29 @@ const hashOf = (content: string | Buffer) => createHash('sha256').update(content
 const signal = new AbortController().signal;
 const NO_ANSWER = 'The image worker gave no answer. It may have taken too much time or memory.';
 const HINT = '`rows: 50` lists each image with format, size, mode, frames, bytes and SHA-256.';
+const ALIKE = 'Formats: all PNG. Sizes as a viewer shows them: all 12 × 8. Modes: all RGB.';
+const CHECKED =
+  'Checked: every image decoded completely, the checksums of PNG files, the end of JPEG and WebP ' +
+  'files, and the upright pixels for copies.';
 const HEADER = 'file,format,width,height,mode,frames,bytes,sha256,companion,problem';
 
-/** What the stub says about an image, by how its content begins. */
-function entryOf({ bytes }: InputImage): InventoryEntry {
+const SUFFIX_FORMATS: Record<string, string> = { '.jpg': 'JPEG', '.webp': 'WEBP', '.gif': 'GIF' };
+
+/**
+ * What the stub says about an image, by its content. It takes the format from the suffix unless the
+ * content begins with `as webp`, and sees the same pixels where only what follows a `+` differs.
+ */
+function entryOf({ name, bytes }: InputImage): InventoryEntry {
   const text = bytes.toString();
   if (text.startsWith('broken'))
     return { problem: 'The file is not a readable image.', broken: true };
   if (text.startsWith('deep')) return { problem: 'Not "8-bit", sorry.', broken: false };
-  return { format: 'PNG', mode: 'RGB', frames: 1, oriented: false, size: [12, 8] };
+  const format = text.startsWith('as webp')
+    ? 'WEBP'
+    : (SUFFIX_FORMATS[path.extname(name).toLowerCase()] ?? 'PNG');
+  const size: [number, number] = text.startsWith('wide') ? [24, 8] : [12, 8];
+  const pixels = format === 'GIF' ? null : hashOf(text.split('+')[0]!);
+  return { format, mode: 'RGB', frames: 1, oriented: text.startsWith('turned'), size, pixels };
 }
 
 /**
@@ -186,6 +200,9 @@ describe('a folder', () => {
     expect(await inventory(cards(), request)).toBe(
       [
         'cards: 6 images in 4 folders, all examined. 5 readable, 1 not.',
+        CHECKED,
+        'By folder: coast 1 (0 readable), east 1, north 3, south 1.',
+        'Formats: PNG (4), JPEG (1: north/larch.jpg). Sizes as a viewer shows them: all 12 × 8. Modes: all RGB.',
         'Left out: 2 folders (Drafts, east/drafts). Other files: 3 (2 .heic, 1 .psd).',
         'Without .txt (2):',
         '- east/pine.png',
@@ -194,7 +211,7 @@ describe('a folder', () => {
         '- coast/yew.txt',
         'Several images for one .txt (1):',
         '- north/larch.txt: north/larch.jpg, north/larch.png',
-        'Unreadable (1):',
+        'Damaged or unreadable (1):',
         '- coast/reed.jpg: The file is not a readable image.',
         'Byte-identical (1 group, 2 images):',
         '- north/elm.png, south/elm.png',
@@ -225,8 +242,8 @@ describe('a folder', () => {
     const place = folder({ 'a.png': 'a', 'below/b.png': 'b', 'drafts/c.png': 'c' });
     const request = { folder: '.', recursive: false, exclude: ['drafts'] };
     expect(await inventory(place, request)).toStartWith(
-      '.: 1 image in 1 folder, all examined. 1 readable, 0 not.\n' +
-        'Left out: 1 folder (drafts). Not searched: 1 subfolder (below).\n',
+      `.: 1 image in 1 folder, all examined. 1 readable, 0 not.\n${CHECKED}\n${ALIKE}\n` +
+        'Left out: 1 folder (drafts). Not searched: 1 subfolder (below). Other files: 0.\n',
     );
   });
 
@@ -248,22 +265,79 @@ describe('a folder', () => {
   });
 
   test('is clean in one sentence', async () => {
-    const place = folder({ 'a.png': 'a', 'a.txt': '', 'a.json': '', 'b.JPG': 'b', 'b.TXT': '' });
+    const place = folder({ 'a.png': 'a', 'a.txt': 'x', 'a.json': 'x', 'b.JPG': 'b', 'b.TXT': 'x' });
     expect(await inventory(place, { folder: '.', companions: ['.txt'] })).toContain(
-      '\nOther files: 1 (1 .json).\nNo unreadable or identical images, and every image has its .txt.\n',
+      '\nOther files: 1 (1 .json).\nNo damaged, identical or wrongly named image, and every image has its .txt.\n',
     );
-    writeFileSync(path.join(place, 'b.json'), '');
+    writeFileSync(path.join(place, 'b.json'), 'x');
     expect(await inventory(place, { folder: '.', companions: ['.txt', '.json'] })).toContain(
-      'No unreadable or identical images, and every image has its .txt and .json.',
+      'No damaged, identical or wrongly named image, and every image has its .txt and .json.',
     );
     const plain = folder({ 'a.png': 'a' });
     expect(await inventory(plain, { folder: '.' })).toBe(
       [
         '.: 1 image in 1 folder, all examined. 1 readable, 0 not.',
-        'No unreadable or identical images.',
+        CHECKED,
+        ALIKE,
+        'Other files: 0.',
+        'No damaged, identical or wrongly named image.',
         HINT,
       ].join('\n'),
     );
+  });
+
+  test('names a copy that was saved again, and files that are no copy beside identical ones', async () => {
+    const place = folder({
+      'a/elm.png': 'elm',
+      'b/elm.png': 'elm+other metadata',
+      'b/elm2.png': 'elm',
+      'c/oak.png': 'oak',
+      'c/oak2.png': 'oak',
+      // > Of an animation only one frame was decoded, so its pixels say nothing.
+      'd/one.gif': 'one',
+      'd/two.gif': 'one+more frames',
+    });
+    const answer = await inventory(place, { folder: '.' });
+    expect(answer).toContain(
+      'Byte-identical (2 groups, 4 images):\n- a/elm.png, b/elm2.png\n- c/oak.png, c/oak2.png\n' +
+        'Same pixels in files that differ (1 group, 3 images):\n- a/elm.png, b/elm.png, b/elm2.png\n',
+    );
+  });
+
+  test('names a file whose suffix names another format, and the sizes that few images have', async () => {
+    const usual = Array.from({ length: 5 }, (_, index) => [`${index}.png`, `plain ${index}`]);
+    const place = folder({
+      ...Object.fromEntries(usual),
+      'odd.jpg': 'as webp',
+      'wide.JPG': 'wide',
+    });
+    const answer = await inventory(place, { folder: '.' });
+    expect(answer).toContain('The suffix names another format (1):\n- odd.jpg: WEBP\n');
+    expect(answer).toContain(
+      '\nFormats: PNG (5), JPEG (1: wide.JPG), WEBP (1: odd.jpg). ' +
+        'Sizes as a viewer shows them: 12 × 8 (6), 24 × 8 (1: wide.JPG).',
+    );
+  });
+
+  test('says which images are stored turned, by name while they are few', async () => {
+    const names = ['a.jpg', 'b.jpg', 'c.jpg'];
+    const place = folder(Object.fromEntries(names.map((name) => [name, `turned ${name}`])));
+    expect(await inventory(place, { folder: '.' })).toContain(
+      ' Stored turned: 3 (a.jpg, b.jpg, c.jpg). ',
+    );
+    writeFileSync(path.join(place, 'd.jpg'), 'turned d');
+    expect(await inventory(place, { folder: '.' })).toContain(' Stored turned: 4. ');
+  });
+
+  test('tells an empty companion from a missing one, but only one that an image has', async () => {
+    const place = folder({
+      ...{ 'elm.png': 'a', 'elm.txt': '', 'oak.png': 'b', 'oak.txt': 'x', 'yew.txt': '' },
+    });
+    const answer = await inventory(place, { folder: '.', companions: ['.txt'], rows: 5 });
+    expect(answer).toContain(
+      '.txt without an image (1):\n- yew.txt\nEmpty .txt, 0 bytes (1):\n- elm.txt\n',
+    );
+    expect(rowsOf(answer).map((row) => row.split(',')[8])).toEqual(['empty', 'ok']);
   });
 
   test('without an image says so, with the number of other files', async () => {
@@ -271,7 +345,7 @@ describe('a folder', () => {
       '.: there is no image.\nOther files: 0.',
     );
     const { worker, batches } = stub();
-    const place = folder({ 'cards/a.heic': '', 'cards/yew.txt': '' });
+    const place = folder({ 'cards/a.heic': 'a', 'cards/yew.txt': 'x' });
     expect(await inventory(place, { folder: 'cards/', companions: ['.txt'] }, { worker })).toBe(
       [
         'cards: there is no image.',
@@ -309,7 +383,7 @@ describe('a folder', () => {
       'Partial result: the walk reached its limit of entries, so folders are missing; give a ' +
         'subfolder as `folder`. .: 2 images in 2 folders, all examined. 2 readable, 0 not.',
     );
-    expect(answer).toContain('No unreadable or identical images among those examined.');
+    expect(answer).toContain('No damaged, identical or wrongly named image among those examined.');
   });
 
   test.skipIf(readsAll)('names a folder that cannot be read and goes on', async () => {
@@ -334,7 +408,7 @@ describe('a folder', () => {
     const { worker, batches } = stub();
     const answer = await inventory(place, { folder: 'cards', companions: ['.txt'] }, { worker });
     expect(answer).toContain(
-      'Not followed: 4 links (away, b.txt, north/back, north/copy.png).\nWithout .txt (2):',
+      'Not followed: 4 links (away, b.txt, north/back, north/copy.png). Other files: 0.\nWithout .txt (2):',
     );
     expect(batches).toEqual([['b.png', 'north/a.png']]);
     // > A named file may be a link too. Beside it, only a linked companion is named.
@@ -351,9 +425,9 @@ describe('pairing', () => {
   test('takes the whole stem, and the longest suffix that fits, in any case of letters', async () => {
     const place = folder({
       'elm.v2.png': 'a',
-      'elm.v2.Caption.TXT': '',
+      'elm.v2.Caption.TXT': 'x',
       'yew.png': 'b',
-      'yew.txt': '',
+      'yew.txt': 'x',
       'yew.json': '',
     });
     const answer = await inventory(place, {
@@ -366,7 +440,7 @@ describe('pairing', () => {
     expect(answer).not.toContain('without an image');
     expect(rowsOf(answer).map((row) => row.split(',')[8])).toEqual([
       '.txt=missing .caption.txt=ok .json=missing',
-      '.txt=ok .caption.txt=missing .json=ok',
+      '.txt=ok .caption.txt=missing .json=empty',
     ]);
   });
 
@@ -397,11 +471,11 @@ describe('files', () => {
     folder({
       'north/larch.jpg': 'larch photo',
       'north/larch.png': 'larch',
-      'north/larch.txt': '',
+      'north/larch.txt': 'x',
       'north/yew.txt': '',
       'south/elm.png': 'elm',
       'south/oak.png': 'oak',
-      'south/oak.txt': '',
+      'south/oak.txt': 'x',
     });
 
   test('are paired beside them, named as given, and without orphans', async () => {
@@ -410,6 +484,8 @@ describe('files', () => {
     expect(answer).toBe(
       [
         '3 images in 2 folders, all examined. 3 readable, 0 not.',
+        CHECKED,
+        'Formats: PNG (2), JPEG (1: north/larch.jpg). Sizes as a viewer shows them: all 12 × 8. Modes: all RGB.',
         'With `files`, no .txt without an image is looked for.',
         'Without .txt (1):',
         '- south/elm.png',
@@ -427,7 +503,7 @@ describe('files', () => {
     });
     expect(answer).toContain('4 images in 3 folders, all examined. 1 readable, 3 not.');
     expect(answer).toContain(
-      'Unreadable (3):\n- gone/a.png: It cannot be read (ENOENT).\n' +
+      'Damaged or unreadable (3):\n- gone/a.png: It cannot be read (ENOENT).\n' +
         '- south: It is not a regular file.\n- south/b.png: It cannot be read (ENOENT).',
     );
     expect(answer).not.toContain('Folders not read');
@@ -453,7 +529,7 @@ describe('the rows', () => {
       'b, or so.png': 'broken b',
       'c.png': 'deep c',
       'd/e.png': 'e',
-      'd/e.txt': '',
+      'd/e.txt': 'x',
     });
   const first = {
     'a.png': `a.png,PNG,12,8,RGB,1,1,${hashOf('a')},missing,`,
@@ -734,7 +810,7 @@ withWorker('the real worker', () => {
       'cards: 5 images in 1 folder, all examined. 2 readable, 2 not, 1 not decoded.',
     );
     expect(answer).toContain(
-      'Unreadable (2):\n- cut.png: The file is not a readable image.\n' +
+      'Damaged or unreadable (2):\n- cut.png: The file is not a readable image.\n' +
         '- page.png: The file is not a readable image.',
     );
     expect(answer).toContain('Not decoded (1):\n- deep.png: 16-bit');

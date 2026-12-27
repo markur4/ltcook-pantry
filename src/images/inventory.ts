@@ -1,7 +1,6 @@
 /**
  * The `image_inventory` tool. It examines a folder of images, or a list of image files, in one
- * call and reports unreadable images, byte-identical images, and images and companion files that do
- * not match up. The names are paired here, and the Python worker decodes the images.
+ * call and reports damaged images, copies, and images and companion files that do not match up. The names are paired here, and the Python worker decodes the images.
  */
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
@@ -104,15 +103,17 @@ export function createImageInventoryTool({
   return {
     name: 'image_inventory',
     description:
-      'Checks a folder of images, or a list of image files, for damaged, missing, orphaned and ' +
-      'duplicate files in one call. It answers with the number of readable images and names ' +
-      'the unreadable ones, the byte-identical ones, and with `companions` such as `[".txt"]` ' +
-      'the images without their file, the files without an image, the files that several ' +
-      'images share, and names that differ only in case. Image and companion pair by name ' +
-      'within one folder. `rows` also lists images as CSV with format, size, mode, frames, ' +
-      'bytes and SHA-256, and `after` gives the next page. Use it in place of a script with ' +
-      'find, sha256sum and Pillow. It decodes every image completely, of an animation the ' +
-      'first frame, so it finds cut files whose header still looks fine. For a single image use `file_inspect`, for two images ' +
+      'Checks a folder of images, or a list of image files, in one call, in place of a script ' +
+      'with find, sha256sum and Pillow. It decodes every image completely, of an animation the ' +
+      'first frame, and names the damaged ones, also those that a viewer still opens. It names ' +
+      'copies, by bytes and by pixels, such as a file that was saved again with other metadata, ' +
+      'and files whose suffix names another format. With `companions` such as `[".txt"]` it ' +
+      'names the images without their file, the empty files, the files without an image or with ' +
+      'several, and names that differ only in case. Image and companion pair by name within one ' +
+      'folder. It counts the images of each folder and gives their formats, upright sizes and modes, ' +
+      'with the names of the few that differ from the rest. `rows` also lists images as CSV ' +
+      'with format, size, mode, frames, bytes and SHA-256, and `after` gives the next page. ' +
+      'For a single image use `file_inspect`, for two images ' +
       'whose pixels differ `image_diff`, and to look at images `image_montage`. Give `folder` ' +
       `or 1 to ${MOST_FILES} \`files\`. \`exclude\` names folders to leave out, ` +
       '`recursive: false` stays in the folder itself, and links below it are not followed. ' +
@@ -151,7 +152,13 @@ export function createImageInventoryTool({
               signal,
             );
       const names = found.images.map(({ shown }) => shown);
-      const pairs = pair(found.folders, suffixes, new Set(names), folder !== undefined);
+      const pairs = await pair(
+        found.folders,
+        suffixes,
+        new Set(names),
+        folder !== undefined,
+        signal,
+      );
 
       // > A later page reads only its own images, and repeats no finding.
       const behind = after === undefined ? 0 : names.findIndex((name) => byName(name, after) > 0);

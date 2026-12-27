@@ -32746,7 +32746,7 @@ async function walkFolder(root, shown, {
         else
           below.push(`${named.shown}/`);
       } else if (companionSuffix(entry.name, suffixes) !== undefined)
-        folder.companions.push(named);
+        folder.companions.push({ ...named, key: path5.join(root, named.shown) });
       else if (isImage(entry.name)) {
         folder.images.push(named);
         found.images.push({ shown: named.shown, key: path5.join(root, named.shown) });
@@ -32818,7 +32818,7 @@ async function namedFiles(files, suffixes, signal) {
         if (isCompanion)
           found.links.push(named.shown);
       } else if (isCompanion)
-        folder.companions.push(named);
+        folder.companions.push({ ...named, key: path5.join(parent, entry.name) });
       else if (isImage(entry.name))
         folder.images.push(named);
     }
@@ -32878,8 +32878,8 @@ async function contentOf({ key, size }) {
 function examinedOf(entry) {
   if ("problem" in entry)
     return { state: entry.broken ? "damaged" : "undecoded", problem: entry.problem };
-  const { format, mode, frames, size } = entry;
-  return { state: "readable", format, mode, frames, size };
+  const { format, mode, frames, size, oriented: turned, pixels } = entry;
+  return { state: "readable", format, mode, frames, size, turned, ...pixels ? { pixels } : {} };
 }
 async function examine(worker, images, limits, signal) {
   const results = [];
@@ -32978,7 +32978,9 @@ async function examine(worker, images, limits, signal) {
 }
 
 // src/images/inventory-pairs.ts
+import { stat as stat6 } from "node:fs/promises";
 import path6 from "node:path";
+var AT_ONCE2 = 64;
 function grouped(items, key) {
   const groups = new Map;
   for (const item of items) {
@@ -32995,6 +32997,20 @@ function listOf(names, most = 50) {
   const rest = names.length - most;
   return `${names.slice(0, most).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}`;
 }
+async function emptyOf(companions, signal) {
+  const empty = new Set;
+  for (let start = 0;start < companions.length; start += AT_ONCE2) {
+    signal.throwIfAborted();
+    const some = companions.slice(start, start + AT_ONCE2);
+    const sizes = await Promise.all(some.map(({ key }) => stat6(key).then(({ size }) => size, () => {
+      return;
+    })));
+    for (const [at, size] of sizes.entries())
+      if (size === 0)
+        empty.add(some[at].shown);
+  }
+  return empty;
+}
 function pairFolder(folder, suffix, suffixes) {
   const images = folder.images.map((file) => ({
     ...file,
@@ -33002,6 +33018,8 @@ function pairFolder(folder, suffix, suffixes) {
     isImage: true
   }));
   const companions = folder.companions.filter(({ name }) => companionSuffix(name, suffixes) === suffix).map((file) => ({ ...file, stem: file.name.slice(0, -suffix.length), isImage: false }));
+  const keys = new Map(folder.companions.map((file) => [file.shown, file]));
+  const real = (files) => files.map(({ shown }) => keys.get(shown));
   const pairs = [];
   for (const alike of grouped([...images, ...companions], ({ stem }) => stem.toLowerCase()).values()) {
     const rest = [];
@@ -33012,21 +33030,21 @@ function pairFolder(folder, suffix, suffixes) {
         rest.push(...same);
       else {
         const state = own.length > 1 || others.length > 1 ? "shared" : "ok";
-        pairs.push({ images: own, companions: others, state });
+        pairs.push({ images: own, companions: real(others), state });
       }
     }
     const own = rest.filter((file) => file.isImage);
     const others = rest.filter((file) => !file.isImage);
     if (own.length > 0 && others.length > 0)
-      pairs.push({ images: own, companions: others, state: "case" });
+      pairs.push({ images: own, companions: real(others), state: "case" });
     else if (own.length > 0)
       pairs.push({ images: own, companions: [], state: "missing" });
     else
-      pairs.push({ images: [], companions: others, state: "ok" });
+      pairs.push({ images: [], companions: real(others), state: "ok" });
   }
   return pairs;
 }
-function pair2(folders, suffixes, asked, orphans) {
+async function pair2(folders, suffixes, asked, orphans, signal) {
   const states = new Map;
   const groups = [];
   const add = (title, lines, inRows = true) => {
@@ -33039,37 +33057,41 @@ function pair2(folders, suffixes, asked, orphans) {
     const shared = [];
     const doubled = [];
     const cased = [];
-    for (const pairs of folders.map((folder) => pairFolder(folder, suffix, suffixes)))
-      for (const { images, companions, state } of pairs) {
-        if (images.length === 0) {
-          if (orphans)
-            alone.push(...shownOf(companions));
-          continue;
-        }
-        const own = shownOf(images).filter((shown) => asked.has(shown));
-        if (own.length === 0)
-          continue;
-        for (const shown of own) {
-          const list = states.get(shown) ?? [];
-          list[index] = state;
-          states.set(shown, list);
-        }
-        const names = listOf(shownOf(images));
-        const others = listOf(shownOf(companions));
-        if (state === "missing")
-          missing.push(...own);
-        else if (state === "case")
-          cased.push(listOf(shownOf([...images, ...companions])));
-        else if (state === "shared" && images.length > 1)
-          shared.push(`${others}: ${names}`);
-        else if (state === "shared")
-          doubled.push(`${names}: ${others}`);
+    const all = folders.flatMap((folder) => pairFolder(folder, suffix, suffixes));
+    const used = all.filter(({ images }) => images.some(({ shown }) => asked.has(shown)));
+    const empty = await emptyOf(used.flatMap(({ companions }) => companions), signal);
+    for (const { images, companions, state } of all) {
+      if (images.length === 0) {
+        if (orphans)
+          alone.push(...shownOf(companions));
+        continue;
       }
+      const own = shownOf(images).filter((shown) => asked.has(shown));
+      if (own.length === 0)
+        continue;
+      const isEmpty = state === "ok" && empty.has(companions[0].shown);
+      for (const shown of own) {
+        const list = states.get(shown) ?? [];
+        list[index] = isEmpty ? "empty" : state;
+        states.set(shown, list);
+      }
+      const names = listOf(shownOf(images));
+      const others = listOf(shownOf(companions));
+      if (state === "missing")
+        missing.push(...own);
+      else if (state === "case")
+        cased.push(listOf(shownOf([...images, ...companions])));
+      else if (state === "shared" && images.length > 1)
+        shared.push(`${others}: ${names}`);
+      else if (state === "shared")
+        doubled.push(`${names}: ${others}`);
+    }
     add(`Without ${suffix}`, missing);
     add(`${suffix} without an image`, alone, false);
     add(`Several images for one ${suffix}`, shared);
     add(`Several ${suffix} for one image`, doubled);
     add(`Only the case differs between image and ${suffix}`, cased);
+    add(`Empty ${suffix}, 0 bytes`, [...empty]);
   }
   const collisions = folders.flatMap((folder) => [...grouped(folder.images, ({ name }) => name.toLowerCase()).values()].filter((same) => same.length > 1 && same.some(({ shown }) => asked.has(shown))).map((same) => listOf(shownOf(same).sort(byName))));
   add("Image names that differ only in case", collisions);
@@ -33078,10 +33100,80 @@ function pair2(folders, suffixes, asked, orphans) {
 
 // src/images/inventory-report.ts
 import path7 from "node:path";
+
+// src/images/inventory-overview.ts
+var MOST_FOLDERS = 30;
+var MOST_VALUES = 6;
+var FEW = 3;
+var folderOf = (shown) => shown.slice(0, Math.max(shown.lastIndexOf("/"), 0)) || ".";
+function foldersOf(images) {
+  const folders = new Map;
+  for (const { shown, result } of images) {
+    const folder = folders.get(folderOf(shown)) ?? { all: 0, readable: 0 };
+    folder.all++;
+    if (result.state === "readable")
+      folder.readable++;
+    folders.set(folderOf(shown), folder);
+  }
+  if (folders.size < 2 || folders.size > MOST_FOLDERS)
+    return "";
+  const each = [...folders].sort(([a], [b]) => byName(a, b)).map(([name, { all, readable }]) => {
+    const some = readable === all ? "" : ` (${count(readable)} readable)`;
+    return `${name} ${count(all)}${some}`;
+  });
+  return `By folder: ${each.join(", ")}.`;
+}
+function spread(title, images, valueOf) {
+  const values = new Map;
+  for (const image of images) {
+    const value = valueOf(image);
+    const same = values.get(value);
+    if (same)
+      same.push(image.shown);
+    else
+      values.set(value, [image.shown]);
+  }
+  const ranked = [...values].sort(([a, m], [b, n]) => n.length - m.length || byName(a, b));
+  const [[most, holders]] = ranked;
+  if (ranked.length === 1)
+    return `${title}: all ${most}.`;
+  if (ranked.length > MOST_VALUES)
+    return `${title}: ${count(ranked.length)} different, most often ${most} (${count(holders.length)}).`;
+  const shown = ranked.map(([value, names], index) => {
+    const few = index > 0 && names.length <= FEW ? `: ${names.join(", ")}` : "";
+    return `${value} (${count(names.length)}${few})`;
+  });
+  return `${title}: ${shown.join(", ")}.`;
+}
+function kindsOf(images) {
+  if (images.length === 0)
+    return "";
+  const turned = images.filter(({ result }) => result.turned).map(({ shown }) => shown);
+  const which = turned.length <= FEW ? ` (${turned.join(", ")})` : "";
+  return [
+    spread("Formats", images, ({ result }) => result.format),
+    spread("Sizes as a viewer shows them", images, ({ result }) => result.size.join(" × ")),
+    ...turned.length > 0 ? [`Stored turned: ${count(turned.length)}${which}.`] : [],
+    spread("Modes", images, ({ result }) => result.mode)
+  ].join(" ");
+}
+
+// src/images/inventory-report.ts
 var MOST_LINES = 50;
 var MOST_SUFFIXES = 5;
 var ROW_HEADER = "file,format,width,height,mode,frames,bytes,sha256,companion,problem";
 var several = (value, one, many = `${one}s`) => `${count(value)} ${value === 1 ? one : many}`;
+var FORMATS = {
+  ".png": ["PNG"],
+  ".jpg": ["JPEG", "MPO"],
+  ".jpeg": ["JPEG", "MPO"],
+  ".webp": ["WEBP"],
+  ".gif": ["GIF"],
+  ".bmp": ["BMP"],
+  ".tif": ["TIFF"],
+  ".tiff": ["TIFF"]
+};
+var CHECKED = "Checked: every image decoded completely, the checksums of PNG files, the end of JPEG and WebP " + "files, and the upright pixels for copies.";
 function othersOf(names) {
   const counts = new Map;
   for (const name of names) {
@@ -33106,11 +33198,30 @@ function section(heading, lines, hint) {
   ];
 }
 var linesOf2 = (title, lines, hint) => section(`${title} (${count(lines.length)})`, lines, hint);
+function alike(items, keyOf) {
+  const groups = new Map;
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!key)
+      continue;
+    const same = groups.get(key);
+    if (same)
+      same.push(item);
+    else
+      groups.set(key, [item]);
+  }
+  return [...groups.values()].filter((same) => same.length > 1);
+}
+function copiesOf(title, groups, hint) {
+  const members = groups.reduce((sum, same) => sum + same.length, 0);
+  return section(`${title} (${several(groups.length, "group")}, ${several(members, "image")})`, groups.map((same) => listOf(same.map(({ shown }) => shown))), hint);
+}
 function summaryOf({ title, found, pairs, suffixes, results }) {
   const { images, others, links, leftOut, unopened, unread, stopped } = found;
   const names = images.map(({ shown }) => shown);
-  const inState = (state) => results.flatMap((result, index) => result.state === state ? [{ shown: names[index], result }] : []);
-  const readable = inState("readable").length;
+  const taken = results.map((result, index) => ({ shown: names[index], result }));
+  const inState = (state) => taken.filter(({ result }) => result.state === state);
+  const whole = taken.filter((image) => image.result.state === "readable");
   const broken = [...inState("damaged"), ...inState("unreadable")].sort((a, b) => byName(a.shown, b.shown));
   const undecoded = inState("undecoded");
   const skipped = inState("skipped");
@@ -33132,48 +33243,43 @@ function summaryOf({ title, found, pairs, suffixes, results }) {
     const folders = new Set(names.map((name) => name.slice(0, name.search(/[^\\/]*$/)))).size;
     const examined = results.length - skipped.length;
     const rest = [
-      `${count(readable)} readable`,
+      `${count(whole.length)} readable`,
       `${count(broken.length)} not`,
       ...undecoded.length > 0 ? [`${count(undecoded.length)} not decoded`] : [],
       ...skipped.length > 0 ? [`${count(skipped.length)} not examined`] : []
     ];
-    lines.push(`${first}${subject}${several(images.length, "image")} in ${several(folders, "folder")}, ` + `${examined === images.length ? "all" : count(examined)} examined. ${rest.join(", ")}.`);
+    lines.push(`${first}${subject}${several(images.length, "image")} in ${several(folders, "folder")}, ` + `${examined === images.length ? "all" : count(examined)} examined. ${rest.join(", ")}.`, ...[CHECKED, title === undefined ? "" : foldersOf(taken), kindsOf(whole)].filter(Boolean));
   }
   const aside = [
     ...leftOut.length > 0 ? [`Left out: ${several(leftOut.length, "folder")} (${listOf(leftOut)}).`] : [],
     ...unopened.length > 0 ? [`Not searched: ${several(unopened.length, "subfolder")} (${listOf(unopened)}).`] : [],
     ...links.length > 0 ? [`Not followed: ${several(links.length, "link")} (${listOf(links)}).`] : [],
-    ...others.length > 0 || images.length === 0 ? [`Other files: ${othersOf(others)}.`] : [],
+    ...title !== undefined ? [`Other files: ${othersOf(others)}.`] : [],
     ...title === undefined && suffixes.length > 0 ? [`With \`files\`, no ${suffixes.join(" or ")} without an image is looked for.`] : []
   ];
   if (aside.length > 0)
     lines.push(aside.join(" "));
-  const copies = new Map;
-  for (const [index, { sha256 }] of results.entries()) {
-    if (!sha256)
-      continue;
-    const same = copies.get(sha256);
-    if (same)
-      same.push(names[index]);
-    else
-      copies.set(sha256, [names[index]]);
-  }
-  const identical = [...copies.values()].filter((same) => same.length > 1);
+  const misnamed = whole.filter(({ shown, result }) => {
+    const formats = FORMATS[path7.posix.extname(shown).toLowerCase()];
+    return formats !== undefined && !formats.includes(result.format);
+  });
+  const identical = alike(taken, ({ result }) => result.sha256);
+  const resaved = alike(whole, ({ result }) => result.pixels).filter((same) => new Set(same.map(({ result }) => result.sha256)).size > 1);
   const problemsOf = (items) => items.map(({ shown, result }) => `${shown}: ${"problem" in result ? result.problem : ""}`);
   const findings = [
     ...linesOf2("Folders not read", unread.map(({ shown, code }) => `${shown}: ${code}`), outside),
     ...pairs.groups.flatMap(({ title: name, lines: entries, inRows }) => linesOf2(name, entries, inRows ? hint : outside)),
-    ...linesOf2("Unreadable", problemsOf(broken), hint),
+    ...linesOf2("Damaged or unreadable", problemsOf(broken), hint),
     ...linesOf2("Not decoded", problemsOf(undecoded), hint),
-    ...linesOf2("Not examined", problemsOf(skipped), hint)
+    ...linesOf2("Not examined", problemsOf(skipped), hint),
+    ...linesOf2("The suffix names another format", misnamed.map(({ shown, result }) => `${shown}: ${result.format}`), hint),
+    ...copiesOf("Byte-identical", identical, hint),
+    ...copiesOf("Same pixels in files that differ", resaved, hint)
   ];
-  const members = identical.reduce((sum, same) => sum + same.length, 0);
-  const sizes = `${several(identical.length, "group")}, ${several(members, "image")}`;
-  findings.push(...section(`Byte-identical (${sizes})`, identical.map((same) => listOf(same)), hint));
   if (findings.length === 0 && images.length > 0) {
     const among = left > 0 || stopped ? " among those examined" : "";
     const paired = suffixes.length > 0 ? `, and every image has its ${suffixes.join(" and ")}` : "";
-    findings.push(`No unreadable or identical images${among}${paired}.`);
+    findings.push(`No damaged, identical or wrongly named image${among}${paired}.`);
   }
   return [...lines, ...findings];
 }
@@ -33233,7 +33339,7 @@ function createImageInventoryTool({
 }) {
   return {
     name: "image_inventory",
-    description: "Checks a folder of images, or a list of image files, for damaged, missing, orphaned and " + "duplicate files in one call. It answers with the number of readable images and names " + 'the unreadable ones, the byte-identical ones, and with `companions` such as `[".txt"]` ' + "the images without their file, the files without an image, the files that several " + "images share, and names that differ only in case. Image and companion pair by name " + "within one folder. `rows` also lists images as CSV with format, size, mode, frames, " + "bytes and SHA-256, and `after` gives the next page. Use it in place of a script with " + "find, sha256sum and Pillow. It decodes every image completely, of an animation the " + "first frame, so it finds cut files whose header still looks fine. For a single image use `file_inspect`, for two images " + "whose pixels differ `image_diff`, and to look at images `image_montage`. Give `folder` " + `or 1 to ${MOST_FILES2} \`files\`. \`exclude\` names folders to leave out, ` + "`recursive: false` stays in the folder itself, and links below it are not followed. " + "It reads PNG, JPEG, WebP, GIF, BMP and TIFF, never opens a companion, and changes no " + `file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` + `and ${mebibytes(limits.total)} per call; a partial result says so in its first line. ` + "Relative paths start in the workspace, or in `checkout`.",
+    description: "Checks a folder of images, or a list of image files, in one call, in place of a script " + "with find, sha256sum and Pillow. It decodes every image completely, of an animation the " + "first frame, and names the damaged ones, also those that a viewer still opens. It names " + "copies, by bytes and by pixels, such as a file that was saved again with other metadata, " + 'and files whose suffix names another format. With `companions` such as `[".txt"]` it ' + "names the images without their file, the empty files, the files without an image or with " + "several, and names that differ only in case. Image and companion pair by name within one " + "folder. It counts the images of each folder and gives their formats, upright sizes and modes, " + "with the names of the few that differ from the rest. `rows` also lists images as CSV " + "with format, size, mode, frames, bytes and SHA-256, and `after` gives the next page. " + "For a single image use `file_inspect`, for two images " + "whose pixels differ `image_diff`, and to look at images `image_montage`. Give `folder` " + `or 1 to ${MOST_FILES2} \`files\`. \`exclude\` names folders to leave out, ` + "`recursive: false` stays in the folder itself, and links below it are not followed. " + "It reads PNG, JPEG, WebP, GIF, BMP and TIFF, never opens a companion, and changes no " + `file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` + `and ${mebibytes(limits.total)} per call; a partial result says so in its first line. ` + "Relative paths start in the workspace, or in `checkout`.",
     inputSchema: { ...toJSONSchema(input5, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
@@ -33256,7 +33362,7 @@ function createImageInventoryTool({
         ...{ suffixes, most: entries, signal }
       }) : await namedFiles(files.map((shown) => ({ shown, key: resolved(shown, home) })), suffixes, signal);
       const names = found.images.map(({ shown }) => shown);
-      const pairs = pair2(found.folders, suffixes, new Set(names), folder !== undefined);
+      const pairs = await pair2(found.folders, suffixes, new Set(names), folder !== undefined, signal);
       const behind = after === undefined ? 0 : names.findIndex((name) => byName(name, after) > 0);
       const start = behind < 0 ? names.length : behind;
       const taken = after === undefined ? found.images : found.images.slice(start, start + rows);
@@ -33287,7 +33393,7 @@ init_run();
 
 // src/images/page.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { mkdir as mkdir3, readdir as readdir3, rm as rm3, stat as stat6, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir3, rm as rm3, stat as stat7, writeFile as writeFile3 } from "node:fs/promises";
 import path8 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
@@ -33331,7 +33437,7 @@ async function removeOld2(folder) {
     await Promise.all(pages.map(async (name) => {
       const file = path8.join(folder, name);
       try {
-        if ((await stat6(file)).mtimeMs < limit)
+        if ((await stat7(file)).mtimeMs < limit)
           await rm3(file, { force: true });
       } catch {}
     }));
@@ -33728,7 +33834,7 @@ var gitInstructions = [
 ].join(`
 `);
 var imageInstructions = [
-  '- To check a folder of images for damaged, identical or missing files, call image_inventory with its path as `folder` before you write a script with find, sha256sum or PIL. One call decodes every image completely, groups files with the same bytes, and with `companions` such as `[".txt"]` names the images without that file and the files without an image. It is for many images: the size or the checksum of a single one needs no call of it.',
+  '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, images without their companion file, companions that are empty or have no image, and odd sizes and formats. Its first line says whether everything was examined. It is for many images: the size or the checksum of a single one needs no call of it.',
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, the largest change, how many changes lie inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
   "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
   "- To place one image into another, such as an edited crop, a generated patch, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff."

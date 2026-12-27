@@ -1,10 +1,12 @@
 """Behavior of the worker's inventory operation, through the worker process."""
 
+import hashlib
+import random
 import unittest
 from io import BytesIO
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageOps, PngImagePlugin
 from test_worker import ask, build_request, png
 
 
@@ -35,11 +37,43 @@ def oriented_jpeg(orientation: int) -> bytes:
     return encoded(Image.new("RGB", (4, 2), (9, 99, 199)), "JPEG", exif=exif.tobytes())
 
 
+def busy_picture() -> Image.Image:
+    """Return a smooth 200 × 200 picture, which is enough for a PNG or a GIF test."""
+    gray = Image.radial_gradient("L").resize((200, 200))
+    half = gray.point([value // 2 for value in range(256)])
+    return Image.merge("RGB", (gray, ImageOps.invert(gray), half))
+
+
+def noisy_picture() -> Image.Image:
+    """Return a seeded 200 × 200 noise picture, whose file is long enough to damage."""
+    samples = random.Random(7).randbytes(200 * 200 * 3)
+    return Image.frombytes("RGB", (200, 200), samples)
+
+
+def zeroed_tail(data: bytes, share: float = 0.4) -> bytes:
+    """Return the bytes with their last share replaced by zeros, at the same length."""
+    kept = int(len(data) * (1 - share))
+    return data[:kept] + bytes(len(data) - kept)
+
+
+def load_with_pillow(data: bytes) -> None:
+    """Load the bytes as Pillow does, so that a test shows the damage opens."""
+    Image.open(BytesIO(data)).load()
+
+
+def digest_of(image: Image.Image) -> str:
+    """Return the digest that the pixels of an image in memory should have."""
+    width, height = image.size
+    text = f"{width}x{height}:".encode("ascii")
+    return hashlib.sha256(text + image.convert("RGBA").tobytes()).hexdigest()
+
+
 class InventoryTests(unittest.TestCase):
     def test_two_readable_images_report_their_facts(self) -> None:
         rgba = Image.new("RGBA", (5, 3), (1, 2, 3, 255))
         rgb = Image.new("RGB", (6, 4), (4, 5, 6))
-        entries = images_of(inventory([png(rgba), encoded(rgb, "JPEG")]))
+        rgba_file, jpeg_file = png(rgba), encoded(rgb, "JPEG")
+        entries = images_of(inventory([rgba_file, jpeg_file]))
         self.assertEqual(
             entries,
             [
@@ -49,6 +83,7 @@ class InventoryTests(unittest.TestCase):
                     "frames": 1,
                     "oriented": False,
                     "size": [5, 3],
+                    "pixels": digest_of(Image.open(BytesIO(rgba_file))),
                 },
                 {
                     "format": "JPEG",
@@ -56,6 +91,7 @@ class InventoryTests(unittest.TestCase):
                     "frames": 1,
                     "oriented": False,
                     "size": [6, 4],
+                    "pixels": digest_of(Image.open(BytesIO(jpeg_file))),
                 },
             ],
         )
@@ -76,6 +112,139 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(entries[0]["format"], "GIF")
         self.assertEqual(entries[0]["frames"], 3)
         self.assertEqual(entries[0]["size"], [4, 4])
+        self.assertIsNone(entries[0]["pixels"])
+
+    def test_png_with_a_wrong_checksum_is_broken_although_it_opens(self) -> None:
+        data = bytearray(png(busy_picture()))
+        last = data.rfind(b"IDAT")
+        length = int.from_bytes(data[last - 4 : last], "big")
+        data[last + 4 + length] ^= 0xFF
+        damaged = bytes(data)
+        load_with_pillow(damaged)
+        entry = images_of(inventory([damaged]))[0]
+        self.assertIs(entry["broken"], True)
+        self.assertEqual(
+            entry["problem"],
+            "A checksum in the file is wrong or its end is missing, although it opens.",
+        )
+
+    def test_png_without_its_end_chunk_is_broken_although_it_opens(self) -> None:
+        damaged = png(busy_picture())[:-12]
+        load_with_pillow(damaged)
+        entry = images_of(inventory([damaged]))[0]
+        self.assertIs(entry["broken"], True)
+        self.assertIn("its end is missing", entry["problem"])
+
+    def test_jpeg_with_a_zeroed_tail_is_broken_although_it_opens(self) -> None:
+        damaged = zeroed_tail(encoded(noisy_picture(), "JPEG"))
+        load_with_pillow(damaged)
+        entry = images_of(inventory([damaged]))[0]
+        self.assertIs(entry["broken"], True)
+        self.assertEqual(
+            entry["problem"], "The end of the file is missing, although it opens."
+        )
+
+    def test_jpeg_with_bytes_after_its_end_marker_stays_readable(self) -> None:
+        data = encoded(busy_picture(), "JPEG") + b"Extra words after the end.\n"
+        entry = images_of(inventory([data]))[0]
+        self.assertEqual(entry["format"], "JPEG")
+        self.assertNotIn("problem", entry)
+        self.assertIsInstance(entry["pixels"], str)
+
+    def test_webp_with_a_zeroed_tail_is_broken_although_it_opens(self) -> None:
+        damaged = zeroed_tail(encoded(noisy_picture(), "WEBP"))
+        load_with_pillow(damaged)
+        entry = images_of(inventory([damaged]))[0]
+        self.assertIs(entry["broken"], True)
+        self.assertRegex(
+            entry["problem"],
+            r"^The picture ends with [\d,]+ empty bytes, although it opens\.$",
+        )
+
+    def test_a_thumbnail_does_not_hide_the_missing_end_of_a_jpeg(self) -> None:
+        thumbnail = encoded(Image.new("RGB", (8, 8)), "JPEG")
+        for options in ({}, {"progressive": True}):
+            whole = encoded(
+                noisy_picture(), "JPEG", exif=b"Exif\0\0" + thumbnail, **options
+            )
+            entries = images_of(inventory([whole, zeroed_tail(whole, 0.2)]))
+            self.assertGreater(whole.count(b"\xff\xd9"), 1)
+            self.assertNotIn("problem", entries[0])
+            self.assertIs(entries[1]["broken"], True)
+
+    def test_sound_files_with_unusual_ends_stay_readable(self) -> None:
+        noise = noisy_picture()
+        exif = Image.Exif()
+        # < Windows pads the metadata of a photo with zeros under this tag.
+        exif[0xEA1C] = bytes(4000)
+        padded = encoded(noise, "WEBP", exif=exif.tobytes())
+        self.assertTrue(padded.endswith(bytes(1024)))
+        files = {
+            # > The video of a motion photo holds the start marker of picture data.
+            "motion photo": encoded(noise, "JPEG") + b"video \xff\xda more video",
+            "two pictures": encoded(noise, "MPO", save_all=True, append_images=[noise]),
+            "padded metadata": padded,
+            "lossless": encoded(noise, "WEBP", lossless=True),
+            "animated PNG": encoded(
+                noise, "PNG", save_all=True, append_images=[busy_picture()]
+            ),
+        }
+        for name, entry in zip(
+            files, images_of(inventory(list(files.values()))), strict=True
+        ):
+            with self.subTest(name):
+                self.assertNotIn("problem", entry)
+
+    def test_black_bmp_stays_readable(self) -> None:
+        data = encoded(Image.new("RGB", (64, 64), (0, 0, 0)), "BMP")
+        entry = images_of(inventory([data]))[0]
+        self.assertEqual(entry["format"], "BMP")
+        self.assertNotIn("problem", entry)
+        self.assertIsInstance(entry["pixels"], str)
+
+    def test_one_picture_has_one_digest_in_gray_rgb_rgba_and_any_metadata(self) -> None:
+        gray = Image.radial_gradient("L").resize((6, 4))
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Comment", "Metadata that does not change the pixels.")
+        files = [
+            png(gray),
+            encoded(gray.convert("RGB"), "PNG", pnginfo=info, compress_level=0),
+            png(gray.convert("RGBA")),
+        ]
+        entries = images_of(inventory(files))
+        self.assertEqual([entry["pixels"] for entry in entries], [digest_of(gray)] * 3)
+
+    def test_the_digest_is_the_sha256_of_the_rgba_rows_with_the_size_in_front(
+        self,
+    ) -> None:
+        tall = Image.radial_gradient("L").resize((3, 600))
+        entry = images_of(inventory([png(tall)]))[0]
+        expected = hashlib.sha256(b"3x600:" + tall.convert("RGBA").tobytes())
+        self.assertEqual(entry["pixels"], expected.hexdigest())
+
+    def test_one_changed_pixel_changes_the_digest(self) -> None:
+        gray = Image.radial_gradient("L").resize((6, 4))
+        changed = gray.copy()
+        changed.paste(ImageOps.invert(gray.crop((0, 0, 1, 1))), (0, 0))
+        entries = images_of(inventory([png(gray), png(changed)]))
+        self.assertNotEqual(entries[0]["pixels"], entries[1]["pixels"])
+
+    def test_the_same_pixel_bytes_in_another_size_have_another_digest(self) -> None:
+        wide = Image.new("RGB", (2, 8), (9, 9, 9))
+        square = Image.new("RGB", (4, 4), (9, 9, 9))
+        entries = images_of(inventory([png(wide), png(square)]))
+        self.assertNotEqual(entries[0]["pixels"], entries[1]["pixels"])
+
+    def test_a_turned_image_has_the_digest_of_its_upright_version(self) -> None:
+        stored = Image.radial_gradient("L").resize((2, 4)).convert("RGB")
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        turned_file = encoded(stored, "PNG", exif=exif.tobytes())
+        upright = ImageOps.exif_transpose(Image.open(BytesIO(turned_file)))
+        entry = images_of(inventory([turned_file]))[0]
+        self.assertIs(entry["oriented"], True)
+        self.assertEqual(entry["size"], list(upright.size))
+        self.assertEqual(entry["pixels"], digest_of(upright))
 
     def test_cut_png_is_broken(self) -> None:
         data = png(Image.new("RGB", (40, 40), (7, 7, 7)))

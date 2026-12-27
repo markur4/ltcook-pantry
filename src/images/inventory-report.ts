@@ -6,6 +6,7 @@ import path from 'node:path';
 import { count } from './files.js';
 import { byName, type Found } from './folder.js';
 import type { Examined } from './inventory-examine.js';
+import { foldersOf, kindsOf, type Named, type Readable } from './inventory-overview.js';
 import { listOf, type Group, type Pairs, type State } from './inventory-pairs.js';
 
 /** Each group shows at most this many lines. */
@@ -16,6 +17,23 @@ export const ROW_HEADER = 'file,format,width,height,mode,frames,bytes,sha256,com
 
 const several = (value: number, one: string, many = `${one}s`) =>
   `${count(value)} ${value === 1 ? one : many}`;
+
+/** What Pillow calls the format behind each suffix. A phone may write a JPEG of the kind MPO. */
+const FORMATS: Record<string, string[]> = {
+  '.png': ['PNG'],
+  '.jpg': ['JPEG', 'MPO'],
+  '.jpeg': ['JPEG', 'MPO'],
+  '.webp': ['WEBP'],
+  '.gif': ['GIF'],
+  '.bmp': ['BMP'],
+  '.tif': ['TIFF'],
+  '.tiff': ['TIFF'],
+};
+
+/** What stands behind the findings. Without it, agents checked them again with a script. */
+const CHECKED =
+  'Checked: every image decoded completely, the checksums of PNG files, the end of JPEG and WebP ' +
+  'files, and the upright pixels for copies.';
 
 /** The other files by their most frequent suffixes, so that an unknown kind of image shows. */
 function othersOf(names: string[]): string {
@@ -46,6 +64,29 @@ function section(heading: string, lines: string[], hint: string): string[] {
 const linesOf = (title: string, lines: string[], hint: string) =>
   section(`${title} (${count(lines.length)})`, lines, hint);
 
+/** The images that share a key, in their order. An image without a key is in no group. */
+function alike<Item>(items: Item[], keyOf: (item: Item) => string | undefined): Item[][] {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!key) continue;
+    const same = groups.get(key);
+    if (same) same.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.values()].filter((same) => same.length > 1);
+}
+
+/** The groups of images that are copies in one way, a line for each. */
+function copiesOf(title: string, groups: Named[][], hint: string): string[] {
+  const members = groups.reduce((sum, same) => sum + same.length, 0);
+  return section(
+    `${title} (${several(groups.length, 'group')}, ${several(members, 'image')})`,
+    groups.map((same) => listOf(same.map(({ shown }) => shown))),
+    hint,
+  );
+}
+
 /** What a report is about. `title` is the folder as the agent named it, and absent with `files`. */
 export interface Inventory {
   title: string | undefined;
@@ -63,11 +104,10 @@ export interface Inventory {
 export function summaryOf({ title, found, pairs, suffixes, results }: Inventory): string[] {
   const { images, others, links, leftOut, unopened, unread, stopped } = found;
   const names = images.map(({ shown }) => shown);
+  const taken: Named[] = results.map((result, index) => ({ shown: names[index]!, result }));
   const inState = (state: Examined['state']) =>
-    results.flatMap((result, index) =>
-      result.state === state ? [{ shown: names[index]!, result }] : [],
-    );
-  const readable = inState('readable').length;
+    taken.filter(({ result }) => result.state === state);
+  const whole = taken.filter((image): image is Readable => image.result.state === 'readable');
   const broken = [...inState('damaged'), ...inState('unreadable')].sort((a, b) =>
     byName(a.shown, b.shown),
   );
@@ -97,7 +137,7 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
     const folders = new Set(names.map((name) => name.slice(0, name.search(/[^\\/]*$/)))).size;
     const examined = results.length - skipped.length;
     const rest = [
-      `${count(readable)} readable`,
+      `${count(whole.length)} readable`,
       `${count(broken.length)} not`,
       ...(undecoded.length > 0 ? [`${count(undecoded.length)} not decoded`] : []),
       ...(skipped.length > 0 ? [`${count(skipped.length)} not examined`] : []),
@@ -105,6 +145,7 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
     lines.push(
       `${first}${subject}${several(images.length, 'image')} in ${several(folders, 'folder')}, ` +
         `${examined === images.length ? 'all' : count(examined)} examined. ${rest.join(', ')}.`,
+      ...[CHECKED, title === undefined ? '' : foldersOf(taken), kindsOf(whole)].filter(Boolean),
     );
   }
 
@@ -118,21 +159,22 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
     ...(links.length > 0
       ? [`Not followed: ${several(links.length, 'link')} (${listOf(links)}).`]
       : []),
-    ...(others.length > 0 || images.length === 0 ? [`Other files: ${othersOf(others)}.`] : []),
+    ...(title !== undefined ? [`Other files: ${othersOf(others)}.`] : []),
     ...(title === undefined && suffixes.length > 0
       ? [`With \`files\`, no ${suffixes.join(' or ')} without an image is looked for.`]
       : []),
   ];
   if (aside.length > 0) lines.push(aside.join(' '));
 
-  const copies = new Map<string, string[]>();
-  for (const [index, { sha256 }] of results.entries()) {
-    if (!sha256) continue;
-    const same = copies.get(sha256);
-    if (same) same.push(names[index]!);
-    else copies.set(sha256, [names[index]!]);
-  }
-  const identical = [...copies.values()].filter((same) => same.length > 1);
+  const misnamed = whole.filter(({ shown, result }) => {
+    const formats = FORMATS[path.posix.extname(shown).toLowerCase()];
+    return formats !== undefined && !formats.includes(result.format);
+  });
+  const identical = alike(taken, ({ result }) => result.sha256);
+  // > Files that are equal byte for byte are no news here.
+  const resaved = alike(whole, ({ result }) => result.pixels).filter(
+    (same) => new Set(same.map(({ result }) => result.sha256)).size > 1,
+  );
   const problemsOf = (items: typeof broken) =>
     items.map(({ shown, result }) => `${shown}: ${'problem' in result ? result.problem : ''}`);
 
@@ -145,23 +187,21 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
     ...pairs.groups.flatMap(({ title: name, lines: entries, inRows }: Group) =>
       linesOf(name, entries, inRows ? hint : outside),
     ),
-    ...linesOf('Unreadable', problemsOf(broken), hint),
+    ...linesOf('Damaged or unreadable', problemsOf(broken), hint),
     ...linesOf('Not decoded', problemsOf(undecoded), hint),
     ...linesOf('Not examined', problemsOf(skipped), hint),
-  ];
-  const members = identical.reduce((sum, same) => sum + same.length, 0);
-  const sizes = `${several(identical.length, 'group')}, ${several(members, 'image')}`;
-  findings.push(
-    ...section(
-      `Byte-identical (${sizes})`,
-      identical.map((same) => listOf(same)),
+    ...linesOf(
+      'The suffix names another format',
+      misnamed.map(({ shown, result }) => `${shown}: ${result.format}`),
       hint,
     ),
-  );
+    ...copiesOf('Byte-identical', identical, hint),
+    ...copiesOf('Same pixels in files that differ', resaved, hint),
+  ];
   if (findings.length === 0 && images.length > 0) {
     const among = left > 0 || stopped ? ' among those examined' : '';
     const paired = suffixes.length > 0 ? `, and every image has its ${suffixes.join(' and ')}` : '';
-    findings.push(`No unreadable or identical images${among}${paired}.`);
+    findings.push(`No damaged, identical or wrongly named image${among}${paired}.`);
   }
   return [...lines, ...findings];
 }
