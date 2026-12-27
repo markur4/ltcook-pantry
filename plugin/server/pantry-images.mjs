@@ -25970,7 +25970,7 @@ import path15 from "node:path";
 
 // src/images/compare.ts
 import { createHash as createHash3 } from "node:crypto";
-import { stat as stat4 } from "node:fs/promises";
+import { realpath as realpath2, stat as stat4 } from "node:fs/promises";
 import path5 from "node:path";
 
 // node_modules/zod/v4/core/util.js
@@ -32783,7 +32783,10 @@ function scaleOf(cells, { rows, inputs }) {
     const { image } = row[side];
     const shown = rows[index]?.[side].shown;
     const size = typeof image === "number" ? inputs[image]?.size : undefined;
-    return shown && size ? [Math.round(100 * (shown[2] - shown[0]) / size[0])] : [];
+    if (!shown || !size)
+      return [];
+    const longer = Math.max(shown[2] - shown[0], shown[3] - shown[1]);
+    return [Math.round(100 * longer / Math.max(...size))];
   }));
   if (scales.length === 0)
     return [];
@@ -32992,7 +32995,7 @@ var input2 = strictObject({
     error: "A pair names at least one image."
   })).min(1).max(MOST_PAIRS).optional().describe("Images that belong together under different names, as paths below the two folders. " + "Without the folders, only these pairs are shown."),
   pageSize: int().min(1).max(MOST_ROWS_SHOWN).default(ROWS_SHOWN).describe(`Pairs on one page, 1 to ${MOST_ROWS_SHOWN}. Defaults to ${ROWS_SHOWN}. Fewer are larger.`),
-  cursor: string2().regex(/^[1-9][0-9]{0,5}-[0-9a-f]{12}$/, "A cursor comes from an earlier answer.").optional().describe("The mark of a later page, from the answer of the first one."),
+  cursor: string2().regex(/^[1-9][0-9]{0,5}-[1-9][0-9]?-[0-9a-f]{12}$/, "A cursor comes from an earlier answer.").optional().describe("The mark of a later page, from the answer of the first one. It holds the size of the pages, " + "so `pageSize` has no effect beside it."),
   checkout: checkoutField
 });
 var isBelow = (key, root) => {
@@ -33001,7 +33004,8 @@ var isBelow = (key, root) => {
 };
 async function listFolders(named, pairs, home, entries, signal) {
   const roots = { left: resolved(named.left, home), right: resolved(named.right, home) };
-  if (path5.relative(roots.left, roots.right) === "")
+  const real = await Promise.all([realpath2(roots.left), realpath2(roots.right)]).then(([left, right]) => ({ left, right }), () => roots);
+  if (path5.relative(real.left, real.right) === "")
     throw new Refusal("left and right are the same folder. Give two folders.");
   const walk = (side) => walkFolder(roots[side], named[side], {
     ...{ recursive: true, exclude: [], suffixes: [], most: entries, signal }
@@ -33016,10 +33020,10 @@ async function listFolders(named, pairs, home, entries, signal) {
     if (links.length > 0)
       notes.push(`Links in ${named[side]}, not followed: ${listed2(links)}.`);
     unread.push(...closed.map(({ shown, code }) => `${named[side]}/${shown} (${code})`));
-    if (!isBelow(roots[other], roots[side]))
+    if (!isBelow(real[other], real[side]))
       return images;
     notes.push(`${named[other]} lies in ${named[side]} and is left out there.`);
-    return images.filter(({ key }) => !isBelow(key, roots[other]));
+    return images.filter(({ shown }) => !isBelow(path5.join(real[side], shown), real[other]));
   };
   const rows = rowsOfFolders({ left: images("left", "right"), right: images("right", "left") }, pairs);
   return { rows, notes, unread };
@@ -33029,7 +33033,7 @@ async function markOf(rows, signal) {
   const pictures = rows.flatMap(({ left, right }) => [...left, ...right]);
   for (let start = 0;start < pictures.length; start += AT_ONCE2) {
     signal.throwIfAborted();
-    const facts = await Promise.all(pictures.slice(start, start + AT_ONCE2).map(({ shown, key }) => stat4(key).then(({ size, mtimeMs }) => [size, mtimeMs], (error) => {
+    const facts = await Promise.all(pictures.slice(start, start + AT_ONCE2).map(({ shown, key }) => stat4(key).then(({ size, mtimeMs, ctimeMs }) => [size, mtimeMs, ctimeMs], (error) => {
       if (codeOf(error) === "ENOENT")
         throw new Refusal(`There is no file at ${shown}.`);
       return codeOf(error);
@@ -33038,7 +33042,13 @@ async function markOf(rows, signal) {
   }
   return hash.digest("hex").slice(0, 12);
 }
-async function readPage(page, limits) {
+function shortened(label) {
+  if (label.length <= MOST_LABEL)
+    return label;
+  const half = Math.floor((MOST_LABEL - 3) / 2);
+  return `${label.slice(0, half)}...${label.slice(-half)}`;
+}
+async function readPage(page, limits, smaller) {
   const images = [];
   const same = [];
   const cells = [];
@@ -33051,7 +33061,7 @@ async function readPage(page, limits) {
     for (const size of pair)
       total += typeof size === "number" ? size : 0;
     if (total > limits.call)
-      throw new Refusal(`The images of this page have more than ${mebibytes(limits.call)}. ` + `Call again with \`pageSize: ${Math.max(1, index)}\`.`);
+      throw new Refusal(`The images of this page have more than ${mebibytes(limits.call)}. ` + `Call again with \`${smaller(Math.max(1, index))}\`.`);
   }
   for (const [index, row] of page.entries()) {
     const contents = [];
@@ -33087,11 +33097,11 @@ function createImageCompareSetTool({
 }) {
   return {
     name: "image_compare_set",
-    description: "Shows the images of two folders side by side, such as two versions of a set of " + "illustrations, in place of a script that makes contact sheets and a Read of each image. " + "It pairs them by their path below `left` and `right`, then by the path without suffix and " + "case. One call returns one PNG with a page of pairs, left beside right, each under its " + "name, and an empty place where an image is missing, so no pair ever shifts. The text " + "counts the matched images, names those that only one folder has, and lists the pairs of " + "the page with their original sizes. The first answer gives a `cursor` for every further " + "page, and those calls can run at once. Each picture is fitted into its place, never " + "cropped or stretched. It does not judge or measure: to compare the pixels of one pair use " + "`image_diff`, and to see one pair or a detail larger `image_montage`. `pairs` joins " + "images with different names. Links below the folders are not followed, and no file is " + `changed. Limits: ${MOST_ROWS_SHOWN} pairs per page, ${count(most)} rows, ` + `${mebibytes(limits.file)} per file and ${mebibytes(limits.call)} per page. It reads PNG, ` + "JPEG, WebP, GIF, BMP and TIFF with 8 bits per channel. Relative paths start in the " + "workspace, or in `checkout`.",
+    description: "Shows the images of two folders side by side, such as two versions of a set of " + "illustrations, in place of a script that makes contact sheets and a Read of each image. " + "It pairs them by their path below `left` and `right`, then by the path without suffix and " + "case. One call returns one PNG with a page of pairs, left beside right, each under its " + "name, and an empty place where an image is missing, so no pair ever shifts. The text " + "counts the matched images, names those that only one folder has, and lists the pairs of " + "the page with their original sizes. The first answer gives a `cursor` for every further " + "page, and those calls can run at once. Each picture is fitted into its place, never " + "cropped or stretched, and transparent pixels are white. It does not judge or measure: to compare the pixels of one pair use " + "`image_diff`, and to see one pair or a detail larger `image_montage`. `pairs` joins " + "images with different names. Links below the folders are not followed, and no file is " + `changed. Limits: ${MOST_ROWS_SHOWN} pairs per page, ${count(most)} rows, ` + `${mebibytes(limits.file)} per file and ${mebibytes(limits.call)} per page. It reads PNG, ` + "JPEG, WebP, GIF, BMP and TIFF with 8 bits per channel. Relative paths start in the " + "workspace, or in `checkout`.",
     inputSchema: { ...toJSONSchema(input2, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { left, right, pairs = [], pageSize, cursor, checkout } = input2.parse(raw);
+      const { left, right, pairs = [], cursor, checkout, ...asked } = input2.parse(raw);
       if (left === undefined !== (right === undefined))
         throw new Refusal("Give both folders, left and right.");
       if (left === undefined && pairs.length === 0)
@@ -33101,35 +33111,44 @@ function createImageCompareSetTool({
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const { rows, notes, unread } = left !== undefined && right !== undefined ? await listFolders({ left, right }, pairs, home, entries, signal) : { rows: rowsOfList(pairs, (name) => resolved(name, home)), notes: [], unread: [] };
       const sides = { left: left ?? "left", right: right ?? "right" };
+      const partial = unread.length > 0 ? [`Partial result, because these folders could not be read: ${listed2(unread)}.`] : [];
       if (rows.length === 0)
-        return `There are no images in ${sides.left} and ${sides.right}.`;
+        return [
+          ...partial,
+          `There are no images in ${sides.left} and ${sides.right}.`,
+          ...notes
+        ].join(`
+`);
       if (rows.length > most)
         throw new Refusal(`There are ${count(rows.length)} rows, above the limit of ${count(most)}. ` + "Compare two subfolders.");
       const mark = await markOf(rows, signal);
-      const [first, seen] = cursor?.split("-") ?? ["1", mark];
-      const start = Number(first) - 1;
-      if (seen !== mark || start >= rows.length)
+      const [first, size, seen] = cursor?.split("-") ?? ["1", asked.pageSize, mark];
+      const [start, pageSize] = [Number(first) - 1, Number(size)];
+      if (seen !== mark || start >= rows.length || pageSize > MOST_ROWS_SHOWN)
         throw new Refusal("The images or the inputs have changed since the answer with this cursor. " + "Call again without `cursor`, and use the new ones.");
       const page = rows.slice(start, start + pageSize);
+      const pageMark = await markOf(page, signal);
       const labels = page.map(({ label }, index) => `${start + index + 1}. ${label}`);
       let sent;
       const options = { rows: [] };
       const { result, images } = await worker.run("compare", options, async () => {
-        sent = await readPage(page, limits);
+        sent = await readPage(page, limits, (rows) => cursor === undefined ? `pageSize: ${rows}` : `cursor: ${first}-${rows}-${mark}`);
+        if (await markOf(page, signal) !== pageMark)
+          throw new Refusal("An image of this page changed before it was read. Call again without `cursor`.");
         options.rows = sent.cells.map((cells, index) => ({
-          label: labels[index].slice(0, MOST_LABEL),
+          label: shortened(labels[index]),
           ...{ left: cells.left.image, right: cells.right.image }
         }));
         return sent.images;
       }, signal);
-      const lines = unread.length > 0 ? [`Partial result, because these folders could not be read: ${listed2(unread)}.`] : [];
+      const lines = [...partial];
       if (cursor === undefined)
         lines.push(overviewOf(rows, sides), ...notes);
       const end = start + page.length;
       lines.push(...pageLines(sent, result, { labels, sides, start, end, total: rows.length }));
       const ahead = [];
       for (let next = end;next < rows.length; next += pageSize)
-        ahead.push(`${next + 1}-${mark}`);
+        ahead.push(`${next + 1}-${pageSize}-${mark}`);
       lines.push(aheadOf(ahead, cursor === undefined));
       return new ImageAnswer(lines.join(`
 `), [pictureOf(images)]);
@@ -35816,7 +35835,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.56.0",
+  version: "0.57.0",
   private: true,
   type: "module",
   license: "MIT",

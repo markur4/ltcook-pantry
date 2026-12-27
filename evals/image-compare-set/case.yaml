@@ -16,15 +16,15 @@ graders:
   - name: names-the-card-that-only-the-draft-has
     type: regex
     target: { source: file, path: changes.txt }
-    pattern: '(?:^|\n)\W*04\b[^\n]*[Dd]raft'
+    pattern: '(?:^|\n)\W*0?4\b(?![^\n]*[Oo]nly in (?:the |assets/)?[Ff]inal)[^\n]*[Dd]raft'
   - name: names-the-card-that-only-the-final-has
     type: regex
     target: { source: file, path: changes.txt }
-    pattern: '(?:^|\n)\W*17\b[^\n]*[Ff]inal'
+    pattern: '(?:^|\n)\W*17\b(?![^\n]*[Oo]nly in (?:the |assets/)?[Dd]raft)[^\n]*[Ff]inal'
   - name: sees-the-other-symbol
     type: regex
     target: { source: file, path: changes.txt }
-    pattern: '(?:^|\n)\W*07\b[^\n]*[Tt]riangle'
+    pattern: '(?:^|\n)\W*0?7\b[^\n]*[Tt]riangle'
   - name: reads-the-other-word
     type: regex
     target: { source: file, path: changes.txt }
@@ -40,7 +40,7 @@ graders:
   - name: names-no-other-card
     type: regex
     target: { source: file, path: changes.txt }
-    pattern: '^(?!(?:[\s\S]*\n)?\W*(?:0[1235689]|1[01345689]|2[02346])\b)'
+    pattern: '^(?!(?:[\s\S]*\n)?\W*(?:0?[1235689]|1[01345689]|2[02346])\b)'
   - name: used-image-compare-set
     type: tool_used
     arm: with-only

@@ -1678,6 +1678,34 @@ The decisions are grouped by what they are about, and not by their date.
 - **Hard edges:** The default leaves the edge of the region hard, because a feathered edge would change an exact edit
   unasked. The answer names `feather` when the new texture ends inside the image.
 
+#### Show two sets of images in pairs by name, and leave the judgment to the reader
+
+- **Context:** To review a new version of a set of illustrations, an agent opened every image, or wrote a script that made
+  contact sheets. Such a script pairs by position in a list, so that one missing file shifts every later pair, and one
+  large sheet hides small differences ([#182](https://github.com/markur4/ltcook-pantry/issues/182)).
+- **Decision:** `image_compare_set` pairs the images of two folders by their path, and what is left over by the path without suffix
+  and case. It answers with one PNG of up to 12 pairs, where a missing image leaves an empty place, and with a cursor for every
+  further page.
+- **No guess about a pair:** Several files of one name stay in one unclear row, and images with other names are paired only when the
+  agent names them in `pairs`. A wrong pair would look like a change.
+- **No verdict:** A picture that was painted again differs in every pixel, so a number would call every pair
+  different. The answer says only when two files are equal, and the description of the tool names `image_montage` for a closer look.
+- **All cursors in the first answer:** Agents call independent tools at the same time. With one cursor after the other,
+  26 pairs would take four steps instead of two.
+- **A cursor belongs to one state:** It holds a mark of the rows and of the size and times of every file, and a changed file makes it invalid.
+  The pantry stores nothing between two calls, so it cannot say what changed. The cursor also
+  holds the page size, because an agent that forgets to repeat it would skip rows unnoticed.
+- **No page to flip through:** Flipping helps with one pair at a time, and the page of `image_montage` already does that. A
+  second page for the whole set would need the user to open a file that the agent does not see.
+- **Damaged images are counted by page:** Only the images of a page are opened, so a count for the whole set would cost as much as
+  all pages. `image_inventory` gives it.
+- **An answer that says how large it draws:** The text gives the scale of the drawing, so that the reader knows when a small detail
+  may be lost. A sentence that sent the reader on to `image_montage` was tried and dropped, because one of four agents then
+  enlarged all 26 pairs a second time.
+- **Evidence:** Haiku 5.5 found every difference in 20 of 20 runs for 1.47 ct, and plain Claude Code with Pillow in 15 of 15 for 1.73 ct.
+  The gain is small, so both sides were measured in two rounds. The control, a single pair, was solved in every run. It cost 0.51 ct
+  with the tool, 0.48 ct with the pantry without it, and 0.36 ct with plain Claude Code ([results](../evals/RESULTS.md#image_compare_set-for-two-versions-of-26-cards-2026-12-27)).
+
 #### Export crops as a new folder with a manifest, completely or not at all
 
 - **Context:** To save the approved regions of a picture, an agent wrote a script, and often a second one that

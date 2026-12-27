@@ -93,7 +93,10 @@ function scaleOf(cells: Record<Side, Cell>[], { rows, inputs }: CompareResult): 
       const { image } = row[side];
       const shown = rows[index]?.[side].shown;
       const size = typeof image === 'number' ? inputs[image]?.size : undefined;
-      return shown && size ? [Math.round((100 * (shown[2] - shown[0])) / size[0])] : [];
+      if (!shown || !size) return [];
+      // > The longer side, because rounding to whole pixels distorts the scale of a thin one.
+      const longer = Math.max(shown[2] - shown[0], shown[3] - shown[1]);
+      return [Math.round((100 * longer) / Math.max(...size))];
     }),
   );
   if (scales.length === 0) return [];

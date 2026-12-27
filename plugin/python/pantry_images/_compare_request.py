@@ -398,20 +398,23 @@ def _draw_caption(
     top: int,
     width: int,
 ) -> None:
-    """Draw the label at the left of a caption band and the sizes at its right."""
+    """Draw the label at the left of a caption band and the sizes at its right.
+
+    The sizes are left out where they would take more than half of a band from a label
+    that needs it. The input facts repeat them, and only the label names the row.
+    """
     sizes: list[Size] = [
         size for size in (row.left.size, row.right.size) if size is not None
     ]
     if len(sizes) == 2 and sizes[0] == sizes[1]:
         sizes = sizes[:1]
     # > The built-in font has no multiplication sign and would draw a box for it.
-    sizes_text = _cut(
-        " | ".join(f"{w} x {h}" for w, h in sizes),
-        font,
-        width - 2 * _TEXT_PAD,
-    )
+    sizes_text = " | ".join(f"{w} x {h}" for w, h in sizes)
+    room = width - 2 * _TEXT_PAD
     used = font.getlength(sizes_text) + _TEXT_GAP if sizes_text else 0
-    label = _cut(row.label, font, width - 2 * _TEXT_PAD - used)
+    if used > room / 2 and font.getlength(row.label) > room - used:
+        sizes_text, used = "", 0
+    label = _cut(row.label, font, room - used)
     middle = top + _CAPTION // 2
     if label:
         draw.text(

@@ -114,7 +114,7 @@ async function refusal(answer: Promise<string>): Promise<string> {
   return error.message;
 }
 
-const cursorsOf = (text: string) => text.match(/\b\d+-[0-9a-f]{12}\b/g) ?? [];
+const cursorsOf = (text: string) => text.match(/\b\d+-\d+-[0-9a-f]{12}\b/g) ?? [];
 const number = (value: number) => String(value).padStart(2, '0');
 /** 26 numbered cards on both sides, without the left 17 and the right 04. */
 const cards = (content: (name: string) => string | Buffer): Contents =>
@@ -158,12 +158,15 @@ describe('the pages', () => {
     );
   });
 
-  test('may change their size on the way, because a cursor names a row', async () => {
+  test('keep the size of the first one, so that no row is skipped', async () => {
     const { call, pages } = setup(cards((name) => name));
     const [cursor] = cursorsOf(await call({ pageSize: 3 }));
-    const next = await call({ pageSize: 12, cursor });
-    expect(next).toContain('rows 4 to 15 of 26');
-    expect(next).toMatch(/Next cursor: 16-[0-9a-f]{12}$/);
+    for (const pageSize of [undefined, 12]) {
+      const next = await call({ pageSize, cursor });
+      expect(next).toContain('rows 4 to 6 of 26');
+      expect(next).toMatch(/Next cursor: 7-3-[0-9a-f]{12}$/);
+    }
+    expect(await refusal(call({ cursor: cursor!.replace('-3-', '-13-') }))).toContain('changed');
     expect(pages[1]!.map(({ left }) => left).slice(0, 2)).toEqual(['old/04.png', 'old/05.png']);
   });
 
@@ -180,6 +183,28 @@ describe('the pages', () => {
     [cursor] = cursorsOf(await call());
     expect(await stale({ pairs: [{ left: '01.png', right: '02.png' }] })).toContain('changed');
     expect(await stale({ cursor: cursor!.replace(/^\d+/, '900') })).toContain('changed');
+  });
+
+  test('are refused when an image changes while the call waits for its turn', async () => {
+    const { at, call } = setup(named('old/a.png', 'new/a.png'));
+    const { worker } = recorder();
+    const slow = {
+      run: (...args: Parameters<ImageWorker['run']>) => {
+        writeFileSync(at('new/a.png'), 'another picture');
+        return worker.run(...args);
+      },
+    } as unknown as ImageWorker;
+    expect(await refusal(call({}, createImageCompareSetTool({ worker: slow })))).toContain(
+      'changed before it was read',
+    );
+  });
+
+  test('keep the end of a very long name in the picture', async () => {
+    const { call, pages } = setup(named('a.png'));
+    await call({ list: [{ left: `${'./'.repeat(200)}a.png` }] });
+    const { label } = pages[0]![0]!;
+    expect(label.length).toBeLessThanOrEqual(300);
+    expect(label).toEndWith('/a.png');
   });
 
   test('say on one page that no other follows', async () => {
@@ -329,6 +354,28 @@ describe('the folders', () => {
     ]);
   });
 
+  test('are recognized behind a link, so that no image is its own partner', async () => {
+    const { at, call, pages } = setup(named('set/a.png', 'set/v2/a.png', 'set/v2/b.png'));
+    if (onWindows) return; // < Links need rights there.
+    symlinkSync(at('set'), at('same'));
+    symlinkSync(at('set/v2'), at('second'));
+    expect(await refusal(call({ left: 'set', right: 'same' }))).toContain('are the same folder');
+    expect(await call({ left: 'set', right: 'second' })).toContain('second lies in set');
+    expect(pages.flat().map(({ left, right }) => [left, right])).toEqual([
+      ['set/a.png', 'set/v2/a.png'],
+      ['(missing)', 'set/v2/b.png'],
+    ]);
+  });
+
+  test('without an image still say what was not followed', async () => {
+    const { at, call } = setup(named('old/a.txt', 'new/a.txt', 'private/b.png'));
+    if (onWindows) return; // < Links need rights there.
+    symlinkSync(at('private'), at('old/linked'));
+    expect(await call()).toBe(
+      'There are no images in old and new.\nLinks in old, not followed: linked.',
+    );
+  });
+
   test('must be two, must exist and must hold images', async () => {
     const { call } = setup({ ...named('old/a.png', 'new/a.txt'), 'empty/a.txt': '' });
     expect(await refusal(call({ right: './old/' }))).toContain('are the same folder');
@@ -376,6 +423,20 @@ describe('an image that cannot be shown', () => {
     const small = setup(files, { limits: { file: 40, call: 32 } });
     expect(await refusal(small.call())).toContain('Call again with `pageSize: 1`.');
     expect(await small.call({ pageSize: 1 })).toContain('rows 1 to 1 of 2');
+  });
+
+  test('on a later page that is too large names a cursor for fewer rows', async () => {
+    const large = 'x'.repeat(20);
+    const { call } = setup(
+      { 'old/a.png': 'a', 'old/b.png': 'b', 'old/c.png': large, 'new/d.png': large },
+      { limits: { file: 40, call: 32 } },
+    );
+    const [cursor] = cursorsOf(await call({ pageSize: 2 }));
+    const message = await refusal(call({ cursor }));
+    const [fewer] = cursorsOf(message);
+    expect(message).toContain(`Call again with \`cursor: ${fewer}\`.`);
+    expect(fewer).toStartWith('3-1-');
+    expect(await call({ cursor: fewer })).toContain('rows 3 to 3 of 4');
   });
 
   test('is named when both files of a pair are the same', async () => {

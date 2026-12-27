@@ -306,6 +306,24 @@ class CompareTests(unittest.TestCase):
                     continue
                 self.assertEqual(pixels[x, y], _BACKGROUND, (x, y))
 
+    def test_long_sizes_do_not_push_the_label_out(self) -> None:
+        images = [
+            png(solid((9, 9, 9), (100, 20000))),
+            png(solid((9, 9, 9), (101, 20001))),
+        ]
+        bands: list[bytes] = []
+        for label in ("harbor a", "harbor b"):
+            answer, sheets = ask_images(
+                compare_request(images, [{"label": label, "left": 0, "right": 1}])
+            )
+            row = answer["result"]["rows"][0]
+            left, top, _, _ = row["left"]["box"]
+            right = row["right"]["box"][2]
+            self.assertLess(right - left, 200)
+            band = sheet_of(sheets).crop((left, top - _BAND, right, top))
+            bands.append(band.tobytes())
+        self.assertNotEqual(bands[0], bands[1])
+
     def test_one_picture_with_a_placeholder(self) -> None:
         answer, sheets = ask_images(
             compare_request(

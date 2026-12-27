@@ -11,9 +11,8 @@ keeps deferred work at the end. Follow the
 ### Table of Contents
 
 1. [Planned Passes](#planned-passes)
-   1. [P2 / E2 - Compare two folders of image revisions page by page](#issue-182)
-   2. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
-   3. [P3 / E2 - Rank images that look alike](#issue-183)
+   1. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   2. [P3 / E2 - Rank images that look alike](#issue-183)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -22,16 +21,6 @@ keeps deferred work at the end. Follow the
 <br>
 
 # Planned Passes
-
-<a id="issue-182"></a>
-
-## P2 / E2 [Feature] - _Compare two folders of image revisions page by page_
-
-- **Problem:** To review two versions of an image collection, an agent matches the names itself. A
-  missing file shifts all later pairs, and a large sheet hides small differences.
-- **Expected outcome:** A comparison with plain Claude Code shows whether `image_compare_set` is
-  worth keeping. It would pair images by path, keep a place for a missing one, and page the rest.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/182
 
 <a id="issue-19"></a>
 

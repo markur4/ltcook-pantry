@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.57.0] - 2026-12-27
+
+### ✨ Added
+
+- [`image_compare_set`](docs/References.md#image_compare_set-in-detail) shows two versions of a set of images side by side,
+  one page of pairs per call. It pairs the images of two folders by their names, keeps an empty place where one is missing, and
+  names the images that only one folder has
+  ([#182](https://github.com/markur4/ltcook-pantry/issues/182)).
+
 ## [0.56.0] - 2026-12-27
 
 ### ✨ Added
