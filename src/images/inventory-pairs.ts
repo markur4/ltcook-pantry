@@ -66,7 +66,8 @@ async function emptyOf(companions: Companion[], signal: AbortSignal): Promise<Se
 function pairFolder(folder: Folder, suffix: string, suffixes: string[]) {
   const images = folder.images.map((file) => ({
     ...file,
-    stem: file.name.slice(0, -path.posix.extname(file.name).length),
+    // > A file that `files` names may have no suffix, and then the whole name is its stem.
+    stem: file.name.slice(0, file.name.length - path.posix.extname(file.name).length),
     isImage: true,
   }));
   const companions = folder.companions

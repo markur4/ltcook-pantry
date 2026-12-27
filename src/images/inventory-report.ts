@@ -30,10 +30,20 @@ const FORMATS: Record<string, string[]> = {
   '.tiff': ['TIFF'],
 };
 
-/** What stands behind the findings. Without it, agents checked them again with a script. */
-const CHECKED =
-  'Checked: every image decoded completely, the checksums of PNG files, the end of JPEG and WebP ' +
-  'files, and the upright pixels for copies.';
+/**
+ * What stands behind the findings. Without it, agents checked them again with a script, so it says
+ * no more than was done.
+ * @param all Whether every image of the folder was found and given to the decoder.
+ */
+function checkedOf(all: boolean, readable: Readable[]): string {
+  const multiple = readable.some(({ result }) => result.frames > 1);
+  return (
+    `Checked: ${all ? 'every image' : 'each readable image'} decoded completely` +
+    `${multiple ? ', of several pictures in one file only the first' : ''}, ` +
+    'the checksums of PNG files, the end of JPEG and WebP files, and the upright pixels for copies' +
+    `${multiple ? ', but not of files with several pictures' : ''}.`
+  );
+}
 
 /** The other files by their most frequent suffixes, so that an unknown kind of image shows. */
 function othersOf(names: string[]): string {
@@ -124,6 +134,9 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
       'the walk reached its limit of entries, so folders are missing; give a subfolder as ' +
         '`folder`',
     );
+  // > With `files`, only the companions beside an image are unknown then, and no image is missing.
+  if (title !== undefined && unread.length > 0)
+    partial.push(`${several(unread.length, 'folder')} could not be read`);
   if (left > 0)
     partial.push(
       `${several(left, 'image is', 'images are')} not examined, from ${names[results.length]} on`,
@@ -134,8 +147,10 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
   const subject = title === undefined ? '' : `${title}: `;
   if (images.length === 0) lines.push(`${first}${subject}there is no image.`);
   else {
-    const folders = new Set(names.map((name) => name.slice(0, name.search(/[^\\/]*$/)))).size;
+    const folders = new Set(images.map(({ key }) => path.dirname(key))).size;
     const examined = results.length - skipped.length;
+    const decoded = whole.length + inState('damaged').length;
+    const all = partial.length === 0 && decoded === images.length;
     const rest = [
       `${count(whole.length)} readable`,
       `${count(broken.length)} not`,
@@ -145,7 +160,11 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
     lines.push(
       `${first}${subject}${several(images.length, 'image')} in ${several(folders, 'folder')}, ` +
         `${examined === images.length ? 'all' : count(examined)} examined. ${rest.join(', ')}.`,
-      ...[CHECKED, title === undefined ? '' : foldersOf(taken), kindsOf(whole)].filter(Boolean),
+      ...[
+        checkedOf(all, whole),
+        title === undefined ? '' : foldersOf(taken, left > 0),
+        kindsOf(whole),
+      ].filter(Boolean),
     );
   }
 

@@ -1,6 +1,7 @@
 /**
  * The `image_inventory` tool. It examines a folder of images, or a list of image files, in one
- * call and reports damaged images, copies, and images and companion files that do not match up. The names are paired here, and the Python worker decodes the images.
+ * call and reports damaged images, copies, and images and companion files that do not match up. The
+ * names are paired here, and the Python worker decodes the images.
  */
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';

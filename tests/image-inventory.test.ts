@@ -86,6 +86,8 @@ function entryOf({ name, bytes }: InputImage): InventoryEntry {
   const format = text.startsWith('as webp')
     ? 'WEBP'
     : (SUFFIX_FORMATS[path.extname(name).toLowerCase()] ?? 'PNG');
+  if (text.startsWith('moving'))
+    return { format, mode: 'RGB', frames: 3, oriented: false, size: [12, 8], pixels: null };
   const size: [number, number] = text.startsWith('wide') ? [24, 8] : [12, 8];
   const pixels = format === 'GIF' ? null : hashOf(text.split('+')[0]!);
   return { format, mode: 'RGB', frames: 1, oriented: text.startsWith('turned'), size, pixels };
@@ -286,6 +288,23 @@ describe('a folder', () => {
     );
   });
 
+  test('claims no check that it did not make', async () => {
+    const deep = folder({ 'a.png': 'a', 'b.png': 'deep b' });
+    expect(await inventory(deep, { folder: '.' })).toContain(
+      '\nChecked: each readable image decoded completely, the checksums',
+    );
+    const moving = folder({ 'a.gif': 'moving a', 'b.gif': 'moving b' });
+    expect(await inventory(moving, { folder: '.' })).toContain(
+      '\nChecked: every image decoded completely, of several pictures in one file only the first, ' +
+        'the checksums of PNG files, the end of JPEG and WebP files, and the upright pixels for ' +
+        'copies, but not of files with several pictures.\n',
+    );
+    const parts = folder({ 'a/a.png': 'a', 'b/b.png': 'b', 'b/c.png': 'c' });
+    const answer = await inventory(parts, { folder: '.' }, { limits: { images: 2 } });
+    expect(answer).toContain('\nChecked: each readable image decoded completely, ');
+    expect(answer).toContain('\nBy folder, only as far as examined: a 1, b 1.\n');
+  });
+
   test('names a copy that was saved again, and files that are no copy beside identical ones', async () => {
     const place = folder({
       'a/elm.png': 'elm',
@@ -390,7 +409,10 @@ describe('a folder', () => {
     const place = folder({ 'a.png': 'a', 'shut/b.png': 'b' });
     lock(path.join(place, 'shut'));
     const answer = await inventory(place, { folder: '.' });
-    expect(answer).toContain('1 readable');
+    expect(answer).toStartWith(
+      'Partial result: 1 folder could not be read. .: 1 image in 1 folder, all examined. 1 readable, 0 not.\n' +
+        'Checked: each readable image decoded completely, ',
+    );
     expect(answer).toContain('Folders not read (1):\n- shut: EACCES');
     await expect(inventory(place, { folder: 'shut' })).rejects.toThrow(
       'shut cannot be read (EACCES).',
@@ -496,6 +518,13 @@ describe('files', () => {
     );
   });
 
+  test('without a suffix pair by their whole name', async () => {
+    const at = folder({ elm: 'a', oak: 'b', 'elm.txt': 'x' });
+    const answer = await inventory(at, { files: ['elm', 'oak'], companions: ['.txt'], rows: 2 });
+    expect(answer).toContain('Without .txt (1):\n- oak\n');
+    expect(rowsOf(answer).map((row) => row.split(',')[8])).toEqual(['ok', 'missing']);
+  });
+
   test('that are missing are unreadable, and do not stop the call', async () => {
     const answer = await inventory(place(), {
       files: ['south/oak.png', 'gone/a.png', 'south/b.png', 'south'],
@@ -508,6 +537,17 @@ describe('files', () => {
     );
     expect(answer).not.toContain('Folders not read');
     expect(answer).not.toContain('Without');
+  });
+
+  test('are one file in two spellings of a path, also in case where the system ignores it', async () => {
+    const at = folder({ 'Elm.png': 'a', 'oak.png': 'b' });
+    const answer = await inventory(at, { files: ['./Elm.png', 'oak.png', 'Elm.png', 'elm.png'] });
+    expect(answer).toStartWith(
+      ignoresCase
+        ? '2 images in 1 folder, all examined. 2 readable, 0 not.'
+        : '3 images in 1 folder, all examined. 2 readable, 1 not.',
+    );
+    expect(answer).not.toContain('Byte-identical');
   });
 
   test('take no companion, and no option of a folder', async () => {

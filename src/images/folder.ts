@@ -3,7 +3,7 @@
  * the named files. It knows images and companion files only by their suffixes, and opens none.
  */
 import type { Dirent } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Refusal } from '../tools/tool.js';
 
@@ -81,7 +81,7 @@ const sorted = (found: Found): Found => {
 
 /**
  * Walks a folder. The named folder may be a link. Below it no link is followed, so that no cycle
- * can occur. A Windows junction counts as a link.
+ * can occur. Node lists a Windows junction as a link too.
  * @param root The path under which this process reads the folder. @param shown How the agent names it.
  * @throws A `Refusal` when the named folder is missing, is no folder or cannot be read.
  */
@@ -157,6 +157,18 @@ export async function walkFolder(
 }
 
 /**
+ * Whether one of the paths leads to the same file. They differ only in case, which some file systems
+ * ignore, and one file named twice must not look like two identical ones.
+ */
+async function isSameFile(key: string, others: string[]): Promise<boolean> {
+  if (others.includes(key)) return true;
+  const [own, ...rest] = await Promise.all(
+    [key, ...others].map((each) => realpath(each).catch(() => undefined)),
+  );
+  return own !== undefined && rest.includes(own);
+}
+
+/**
  * The files that the agent named, each one once, and with `suffixes` what lies beside them. The
  * folders also hold the other images there, because those may share a companion.
  * @throws A `Refusal` for a file that has a companion suffix, because a companion is never opened.
@@ -168,17 +180,19 @@ export async function namedFiles(
 ): Promise<Found> {
   const found = nothing();
   const parents = new Map<string, Map<string, { shown: string; key: string }>>();
+  const spellings = new Map<string, string[]>();
   for (const file of files) {
     const base = path.basename(file.key);
     if (companionSuffix(base, suffixes) !== undefined)
       throw new Refusal(
         `${file.shown} has a companion suffix. Give only image files in \`files\`.`,
       );
+    const alike = spellings.get(file.key.toLowerCase()) ?? [];
+    if (alike.length > 0 && (await isSameFile(file.key, alike))) continue;
+    spellings.set(file.key.toLowerCase(), [...alike, file.key]);
     const parent = path.dirname(file.key);
     const beside = parents.get(parent) ?? new Map<string, { shown: string; key: string }>();
     parents.set(parent, beside);
-    // > Two spellings of one path are one file, not two identical ones.
-    if (beside.has(base)) continue;
     beside.set(base, file);
     found.images.push(file);
   }

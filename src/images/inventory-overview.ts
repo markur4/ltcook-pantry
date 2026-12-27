@@ -22,8 +22,11 @@ const FEW = 3;
 
 const folderOf = (shown: string) => shown.slice(0, Math.max(shown.lastIndexOf('/'), 0)) || '.';
 
-/** The images of each folder, so that nobody has to count again without one of them. */
-export function foldersOf(images: Named[]): string {
+/**
+ * The images of each folder, so that nobody has to count again without one of them.
+ * @param partial Whether the call did not reach every image, so that the counts are too low.
+ */
+export function foldersOf(images: Named[], partial: boolean): string {
   const folders = new Map<string, { all: number; readable: number }>();
   for (const { shown, result } of images) {
     const folder = folders.get(folderOf(shown)) ?? { all: 0, readable: 0 };
@@ -38,7 +41,7 @@ export function foldersOf(images: Named[]): string {
       const some = readable === all ? '' : ` (${count(readable)} readable)`;
       return `${name} ${count(all)}${some}`;
     });
-  return `By folder: ${each.join(', ')}.`;
+  return `By folder${partial ? ', only as far as examined' : ''}: ${each.join(', ')}.`;
 }
 
 /** The values of one property by their frequency, and the names behind a rare one. */

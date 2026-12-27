@@ -4,24 +4,26 @@
 
 ## `image_inventory` on folders of picture cards, 2026-12-27
 
-**With `image_inventory`, Haiku 5.5 found every planted fault among 160 pictures in 4 of 4 runs and cost 35 % less than plain Claude
-Code, which missed a damaged photo in 2 of 4 runs. For 40 pictures both were right, and the tool cost 19 % less. Both arms had Pillow. The tool stays
-([issue 180](https://github.com/markur4/ltcook-pantry/issues/180)).**
+**With `image_inventory`, Haiku 5.5 found every planted fault among 160 pictures in 8 of 8 runs and cost 40 % less than plain Claude
+Code, which missed a damaged photo in 2 of 4 runs. For 40 pictures both were right, and the tool cost 19 % less. Both arms had
+Pillow. The tool stays ([issue 180](https://github.com/markur4/ltcook-pantry/issues/180)).**
 
 | Case | Arm | Runs | Score | Turns | Time | Cost per run |
 | --- | --- | --- | --- | --- | --- | --- |
 | `image-inventory-collection`, 160 pictures | Plain Claude Code | 4 | 0.89 | 8.0 | 55 s | 1.41 ct |
 | | Pantry 0.54.0, without the tool | 4 | 0.94 | 6.8 | 53 s | 1.41 ct |
 | | With the tool, second version | 4 | 1.00 | 6.8 | 53 s | 1.28 ct |
-| | **With the tool, final version** | 4 | **1.00** | 4.5 | 42 s | **0.92 ct** |
+| | With the tool, third version | 4 | 1.00 | 4.5 | 42 s | 0.92 ct |
+| | **With the tool, third version after its review** | 4 | **1.00** | 4.5 | 37 s | **0.78 ct** |
 | `image-inventory`, 40 pictures | Plain Claude Code | 4 | 1.00 | 4.8 | 28 s | 0.79 ct |
 | | Pantry 0.54.0, without the tool | 4 | 1.00 | 4.8 | 23 s | 0.79 ct |
 | | With the tool, first version | 4 | 1.00 | 5.3 | 23 s | 0.71 ct |
 | | With the tool, second version | 4 | 1.00 | 4.2 | 28 s | 0.65 ct |
-| | **With the tool, final version** | 4 | **1.00** | 4.5 | 25 s | **0.64 ct** |
+| | With the tool, third version | 4 | 1.00 | 4.5 | 25 s | 0.64 ct |
+| | **With the tool, third version after its review** | 4 | **1.00** | 4.2 | 26 s | **0.63 ct** |
 | `image-inventory-control`, one photo | Plain Claude Code | 3 | 1.00 | 3.3 | 7 s | 0.36 ct |
-| | Pantry 0.54.0, without the tool | 3 | 1.00 | 4.7 | 8 s | 0.48 ct |
-| | **With the tool, final version** | 4 | **1.00** | 3.5 | 8 s | **0.47 ct** |
+| | Pantry 0.53.0, without the tool | 3 | 1.00 | 4.7 | 8 s | 0.48 ct |
+| | **With the tool, third version** | 4 | **1.00** | 3.5 | 8 s | **0.47 ct** |
 
 - **What agents without the tool missed:** the photo whose end is empty, in 2 of 4 runs of plain Claude Code and in 1 of 4 with the
   pantry. Pillow opens it without an error, so their scripts counted it as whole. The count of whole pictures and the number of
@@ -31,13 +33,16 @@ Code, which missed a damaged photo in 2 of 4 runs. For 40 pictures both were rig
 - **Second version:** It also names damage that opens, equal pixels, wrong suffixes and empty texts, and gives an overview of
   folders, formats and sizes. All four agents on the collection still checked again with a script. Three of them wanted to know
   whether the sizes account for a photo that is stored turned. They do, but the answer did not say so.
-- **Final version:** One line says what was checked, the sizes are called those that a viewer shows, and turned photos are counted.
-  One of four agents still wrote a script. Two others looked for texts that hold only spaces, which the tool cannot know, because
-  it never opens a companion. The heading of empty texts got the words "0 bytes" after these runs.
+- **Third version:** One line says what was checked, the sizes are called those that a viewer shows, and turned photos are counted.
+  In 2 of 8 runs the agent still wrote a script with Pillow. Several looked for texts that hold only spaces, which the tool cannot
+  know, because it never opens a companion.
+- **After its review:** Sound WebP files with a flat area are no longer called damaged, and the line about what was checked says less
+  when less was done. For these two folders only the heading of empty texts differs, by the words "0 bytes". So the summary takes
+  both rounds together: 0.85 ct for 160 pictures and 0.64 ct for 40.
 - **The control:** No agent called the tool for a single photo. The pantry as a whole costs 0.11 ct more there, with or without it.
 - **An unfair start:** In the first runs the sandbox had no Pillow. Plain Claude Code then spent up to four calls on installing it and
   cost 1.34 ct for the 40 pictures, against 0.74 ct with the tool. Those runs do not count.
-- **Limits:** One model and four runs per arm, with costs from 0.79 to 1.04 ct with the tool and 0.96 to 1.63 ct without it. The list
+- **Limits:** One model and few runs, with costs from 0.70 to 1.04 ct with the tool and 0.96 to 1.63 ct without it for 160 pictures. The list
   of faults resembles what the tool reports, and its answer was improved on these two cases, so other tasks may gain less.
 
 ## `html-report` in Codex, 2026-12-25

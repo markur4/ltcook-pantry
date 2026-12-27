@@ -25,6 +25,8 @@ from ._protocol import (
 )
 
 _OPTIONS = {"mostPixels"}
+# > The same formats as in `_codec`, which decoded the file before.
+_FORMATS = ["PNG", "JPEG", "WEBP", "GIF", "BMP", "TIFF"]
 
 # > A request of 200 MiB can hold far more pixels than one worker decodes in its time.
 MOST_PIXELS = 1_000_000_000
@@ -33,8 +35,11 @@ MOST_PIXELS = 1_000_000_000
 _JPEG_MARKER = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 _JPEG_END = 0xD9
 _JPEG_WITHOUT_LENGTH = (0x01, 0xD8)
-# > Compressed picture data never ends with so many zero bytes. Pillow accepts them.
+# > An empty end of this length is suspicious, but a flat area also compresses to zeros.
 _EMPTY_WEBP_TAIL = 1024
+# > A whole picture needs its last bytes, and one with an empty end opens without these.
+_SPARE_WEBP_BYTES = 512
+_BAD_METADATA = "The picture opens, but its metadata cannot be read."
 # > Rows converted to RGBA at a time, so that a large image is never copied in full.
 _PIXEL_STRIP_ROWS = 256
 
@@ -77,6 +82,8 @@ def _examine(data: bytes) -> tuple[dict[str, Any], int]:
     try:
         item = decode(data, max_pixels=MAX_PIXELS)
     except BrokenImage as refusal:
+        if _only_metadata_fails(data):
+            return {"problem": _BAD_METADATA, "broken": False}, 0
         return {"problem": str(refusal), "broken": True}, 0
     except ImageRefusal as refusal:
         return {"problem": str(refusal), "broken": False}, 0
@@ -89,6 +96,19 @@ def _examine(data: bytes) -> tuple[dict[str, Any], int]:
     pixels = _pixel_digest(item) if item.frames == 1 else None
     entry = {**input_facts(item), "size": [width, height], "pixels": pixels}
     return entry, width * height
+
+
+def _only_metadata_fails(data: bytes) -> bool:
+    """Tell whether a refused file holds a whole picture, so that only its EXIF is odd."""
+    try:
+        image = Image.open(BytesIO(data), formats=_FORMATS)
+        # > Counting moves through the frames, and an error there is no fault of the EXIF.
+        getattr(image, "n_frames", 1)
+        image.load()
+        return _damage_that_opens(data, image.format or "") is None
+    except Exception:  # noqa: BLE001
+        # < Pillow raises many types for broken data, and MemoryError proves nothing.
+        return False
 
 
 def _damage_that_opens(data: bytes, format_name: str) -> str | None:
@@ -114,7 +134,7 @@ def _damage_that_opens(data: bytes, format_name: str) -> str | None:
         return "The end of the file is missing, although it opens."
     if format_name == "WEBP":
         empty = _empty_webp_tail(data)
-        if empty >= _EMPTY_WEBP_TAIL:
+        if empty > 0:
             return f"The picture ends with {empty:,} empty bytes, although it opens."
     return None
 
@@ -137,9 +157,11 @@ def _jpeg_ends(data: bytes) -> bool:
 
 
 def _empty_webp_tail(data: bytes) -> int:
-    """Count the zero bytes that end the picture data of a still WebP.
+    """Count the zero bytes behind the lost end of a still WebP, or return 0.
 
-    Only picture data counts, because metadata behind it may be padded with zeros.
+    Only picture data counts, because metadata behind it may be padded with zeros. A
+    large flat area at the bottom of a whole picture also ends in thousands of zeros.
+    A decoder needs those, while it leaves most of the zeros of a lost end unread.
     """
     position = 12
     while position + 8 <= len(data):
@@ -148,10 +170,28 @@ def _empty_webp_tail(data: bytes) -> int:
         size = int.from_bytes(data[position + 4 : start], "little")
         if kind in (b"VP8 ", b"VP8L"):
             picture = data[start : start + size]
-            return len(picture) - len(picture.rstrip(b"\x00"))
+            empty = len(picture) - len(picture.rstrip(b"\x00"))
+            if empty < _EMPTY_WEBP_TAIL:
+                return 0
+            return empty if _webp_opens(kind, picture[:-_SPARE_WEBP_BYTES]) else 0
         # > A chunk of odd size is followed by one byte that fills it up.
         position = start + size + size % 2
     return 0
+
+
+def _webp_opens(kind: bytes, picture: bytes) -> bool:
+    """Tell whether picture data decodes as a WebP file of its own."""
+    chunk = kind + len(picture).to_bytes(4, "little") + picture
+    body = b"WEBP" + chunk + bytes(len(picture) % 2)
+    try:
+        file = BytesIO(b"RIFF" + len(body).to_bytes(4, "little") + body)
+        Image.open(file, formats=["WEBP"]).load()
+    except MemoryError:
+        raise
+    except Exception:  # noqa: BLE001
+        # < Pillow raises OSError and others for picture data that ends too early.
+        return False
+    return True
 
 
 def _pixel_digest(item: Decoded) -> str:

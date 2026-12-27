@@ -3,6 +3,7 @@
 import hashlib
 import random
 import unittest
+import zlib
 from io import BytesIO
 from typing import Any
 
@@ -194,6 +195,37 @@ class InventoryTests(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assertNotIn("problem", entry)
+
+    def test_a_whole_webp_whose_flat_area_ends_with_zeros_stays_readable(self) -> None:
+        flat = Image.new("RGB", (4000, 3000), (120, 130, 140))
+        half = Image.new("RGB", (900, 600), (120, 130, 140))
+        grain = noisy_picture().convert("L").resize((900, 300)).convert("RGB")
+        half.paste(grain, (0, 0))
+        files = [
+            encoded(flat, "WEBP", quality=80),
+            encoded(half, "WEBP", lossless=True, method=0),
+        ]
+        for data in files:
+            self.assertGreater(len(data) - len(data.rstrip(b"\0")), 1024)
+        for entry in images_of(inventory(files)):
+            self.assertNotIn("problem", entry)
+
+    def test_a_lossless_webp_with_a_zeroed_tail_is_broken(self) -> None:
+        # > In pure noise, a decoder reads all zeros as picture, unlike in a photo.
+        photo = Image.blend(busy_picture(), noisy_picture(), 0.3)
+        damaged = zeroed_tail(encoded(photo, "WEBP", lossless=True))
+        load_with_pillow(damaged)
+        self.assertIs(images_of(inventory([damaged]))[0]["broken"], True)
+
+    def test_a_whole_picture_with_odd_metadata_is_not_called_broken(self) -> None:
+        data = png(busy_picture())
+        junk = b"eXIf" + b"junkjunkjunk"
+        chunk = (12).to_bytes(4, "big") + junk + zlib.crc32(junk).to_bytes(4, "big")
+        odd = data[:33] + chunk + data[33:]
+        load_with_pillow(odd)
+        entries = images_of(inventory([odd, odd[:-12], odd[: len(odd) // 2]]))
+        self.assertEqual([entry["broken"] for entry in entries], [False, True, True])
+        self.assertIn("metadata", entries[0]["problem"])
 
     def test_black_bmp_stays_readable(self) -> None:
         data = encoded(Image.new("RGB", (64, 64), (0, 0, 0)), "BMP")

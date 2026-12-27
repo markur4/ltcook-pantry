@@ -1696,25 +1696,27 @@ The decisions are grouped by what they are about, and not by their date.
   four agents checked again with a script, and three of them named turned photos as a reason.
 - **Damage that opens:** Pillow opens a JPEG or a WebP whose end is empty, and a PNG with a wrong
   checksum. The worker therefore checks the checksums of a PNG, looks for the end marker of a JPEG by
-  going from marker to marker, and for empty bytes at the end of the picture data of a WebP. It goes
-  through the structure of the file, because a phone appends a video to a photo and Windows pads
-  metadata with zeros, and neither is damage. A few changed bytes inside a JPEG or a WebP leave no
-  trace that a program could find.
+  going from marker to marker, and for empty bytes at the end of the picture data of a WebP. The
+  flat bottom of a whole WebP also compresses to thousands of empty bytes. So the worker decodes the
+  picture again without the last 512, which only a damaged one survives. It goes through the
+  structure of the file, because a phone appends a video to a photo and Windows pads metadata with
+  zeros, and neither is damage. A few changed bytes inside a JPEG or a WebP leave no trace that a
+  program could find.
 - **Several workers per call:** The limit of 200 MiB holds for each batch and not for the call. A
   call examines up to 2,000 images and 2 GiB, one worker after the other. A single photo folder
   exceeds 200 MiB, and an agent that had to split it would lose the copies that lie in different
-  parts. A worker also stops after a billion decoded pixels, so that a batch stays far below its 60
-  seconds, and TypeScript sends the rest again. A batch that a worker refuses is halved, until the
-  one image that it cannot take is named.
-- **Partial results:** At a limit, the first line begins with "Partial result" and names the first
-  image that was not examined. A folder is always listed whole, so that no image seems to lack its
-  companion.
+  parts. A worker also stops after a billion decoded pixels, so that a batch of
+  usual photos stays below its 60 seconds, and TypeScript sends the rest again. A batch that a worker
+  refuses is halved, until the one image that it cannot take is named.
+- **Partial results:** At a limit, or when a folder cannot be read, the first line begins with
+  "Partial result". It names the first image that was not examined, or says that folders are
+  missing. A folder is always listed whole, so that no image seems to lack its companion.
 - **Damaged or not decoded:** The worker marks a cut file and one that is no image. A 16-bit image
   or a format that it does not read is listed apart, because it need not be damaged.
 - **Alternatives:** Resized or recompressed copies have other pixels. To find them is a question of
   similarity, which [#183](https://github.com/markur4/ltcook-pantry/issues/183) examines. Rows by
   default would cost about 150 characters per image without a finding in them.
-- **Evidence:** Haiku 5.5 found every fault among 160 images in 4 of 4 runs, for 0.92 instead of 1.41 ct,
+- **Evidence:** Haiku 5.5 found every fault among 160 images in 8 of 8 runs, for 0.85 instead of 1.41 ct,
   where plain Claude Code with Pillow missed a damaged photo in 2 of 4. For 40 images both were right, for 0.64 instead of
   0.79 ct ([results](../evals/RESULTS.md#image_inventory-on-folders-of-picture-cards-2026-12-27)). The first version of the tool cost as much
   as a script, so the overview, the deeper check and the line about what was checked made the difference.

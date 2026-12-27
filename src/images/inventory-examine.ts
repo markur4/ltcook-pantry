@@ -50,8 +50,9 @@ export interface InventoryResult {
 }
 
 /**
- * What became of one image. `damaged` is a file with a fault, or no image, `undecoded` a kind that the worker
- * does not read, `unreadable` a file that could not be read, and `skipped` one not examined.
+ * What became of one image. `damaged` is a file with a fault, or no image, `undecoded` one that the
+ * worker does not read and that need not be damaged, `unreadable` a file that could not be read, and
+ * `skipped` one not examined.
  */
 export type Examined = (
   | {

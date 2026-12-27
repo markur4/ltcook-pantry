@@ -33064,7 +33064,7 @@ ${lastLines(outcome.stderr)}`);
 }
 
 // src/images/folder.ts
-import { readdir as readdir2, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir2, realpath, stat as stat4 } from "node:fs/promises";
 import path5 from "node:path";
 var IMAGE_SUFFIXES = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"]);
 var MOST_ENTRIES = 50000;
@@ -33148,18 +33148,29 @@ async function walkFolder(root, shown, {
   }
   return sorted(found);
 }
+async function isSameFile(key, others) {
+  if (others.includes(key))
+    return true;
+  const [own, ...rest] = await Promise.all([key, ...others].map((each) => realpath(each).catch(() => {
+    return;
+  })));
+  return own !== undefined && rest.includes(own);
+}
 async function namedFiles(files, suffixes, signal) {
   const found = nothing();
   const parents = new Map;
+  const spellings = new Map;
   for (const file of files) {
     const base = path5.basename(file.key);
     if (companionSuffix(base, suffixes) !== undefined)
       throw new Refusal(`${file.shown} has a companion suffix. Give only image files in \`files\`.`);
+    const alike = spellings.get(file.key.toLowerCase()) ?? [];
+    if (alike.length > 0 && await isSameFile(file.key, alike))
+      continue;
+    spellings.set(file.key.toLowerCase(), [...alike, file.key]);
     const parent = path5.dirname(file.key);
     const beside = parents.get(parent) ?? new Map;
     parents.set(parent, beside);
-    if (beside.has(base))
-      continue;
     beside.set(base, file);
     found.images.push(file);
   }
@@ -33403,7 +33414,7 @@ async function emptyOf(companions, signal) {
 function pairFolder(folder, suffix, suffixes) {
   const images = folder.images.map((file) => ({
     ...file,
-    stem: file.name.slice(0, -path6.posix.extname(file.name).length),
+    stem: file.name.slice(0, file.name.length - path6.posix.extname(file.name).length),
     isImage: true
   }));
   const companions = folder.companions.filter(({ name }) => companionSuffix(name, suffixes) === suffix).map((file) => ({ ...file, stem: file.name.slice(0, -suffix.length), isImage: false }));
@@ -33495,7 +33506,7 @@ var MOST_FOLDERS = 30;
 var MOST_VALUES = 6;
 var FEW = 3;
 var folderOf = (shown) => shown.slice(0, Math.max(shown.lastIndexOf("/"), 0)) || ".";
-function foldersOf(images) {
+function foldersOf(images, partial) {
   const folders = new Map;
   for (const { shown, result } of images) {
     const folder = folders.get(folderOf(shown)) ?? { all: 0, readable: 0 };
@@ -33510,7 +33521,7 @@ function foldersOf(images) {
     const some = readable === all ? "" : ` (${count(readable)} readable)`;
     return `${name} ${count(all)}${some}`;
   });
-  return `By folder: ${each.join(", ")}.`;
+  return `By folder${partial ? ", only as far as examined" : ""}: ${each.join(", ")}.`;
 }
 function spread(title, images, valueOf) {
   const values = new Map;
@@ -33562,7 +33573,10 @@ var FORMATS = {
   ".tif": ["TIFF"],
   ".tiff": ["TIFF"]
 };
-var CHECKED = "Checked: every image decoded completely, the checksums of PNG files, the end of JPEG and WebP " + "files, and the upright pixels for copies.";
+function checkedOf(all, readable) {
+  const multiple = readable.some(({ result }) => result.frames > 1);
+  return `Checked: ${all ? "every image" : "each readable image"} decoded completely` + `${multiple ? ", of several pictures in one file only the first" : ""}, ` + "the checksums of PNG files, the end of JPEG and WebP files, and the upright pixels for copies" + `${multiple ? ", but not of files with several pictures" : ""}.`;
+}
 function othersOf(names) {
   const counts = new Map;
   for (const name of names) {
@@ -33621,6 +33635,8 @@ function summaryOf({ title, found, pairs, suffixes, results }) {
   const partial = [];
   if (stopped)
     partial.push("the walk reached its limit of entries, so folders are missing; give a subfolder as " + "`folder`");
+  if (title !== undefined && unread.length > 0)
+    partial.push(`${several(unread.length, "folder")} could not be read`);
   if (left > 0)
     partial.push(`${several(left, "image is", "images are")} not examined, from ${names[results.length]} on`);
   const first = partial.length > 0 ? `Partial result: ${partial.join(", and ")}. ` : "";
@@ -33629,15 +33645,21 @@ function summaryOf({ title, found, pairs, suffixes, results }) {
   if (images.length === 0)
     lines.push(`${first}${subject}there is no image.`);
   else {
-    const folders = new Set(names.map((name) => name.slice(0, name.search(/[^\\/]*$/)))).size;
+    const folders = new Set(images.map(({ key }) => path7.dirname(key))).size;
     const examined = results.length - skipped.length;
+    const decoded = whole.length + inState("damaged").length;
+    const all = partial.length === 0 && decoded === images.length;
     const rest = [
       `${count(whole.length)} readable`,
       `${count(broken.length)} not`,
       ...undecoded.length > 0 ? [`${count(undecoded.length)} not decoded`] : [],
       ...skipped.length > 0 ? [`${count(skipped.length)} not examined`] : []
     ];
-    lines.push(`${first}${subject}${several(images.length, "image")} in ${several(folders, "folder")}, ` + `${examined === images.length ? "all" : count(examined)} examined. ${rest.join(", ")}.`, ...[CHECKED, title === undefined ? "" : foldersOf(taken), kindsOf(whole)].filter(Boolean));
+    lines.push(`${first}${subject}${several(images.length, "image")} in ${several(folders, "folder")}, ` + `${examined === images.length ? "all" : count(examined)} examined. ${rest.join(", ")}.`, ...[
+      checkedOf(all, whole),
+      title === undefined ? "" : foldersOf(taken, left > 0),
+      kindsOf(whole)
+    ].filter(Boolean));
   }
   const aside = [
     ...leftOut.length > 0 ? [`Left out: ${several(leftOut.length, "folder")} (${listOf(leftOut)}).`] : [],
