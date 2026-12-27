@@ -1,0 +1,47 @@
+schema_version: '1.1'
+name: image-compare-set
+description: 'Two versions of 26 picture cards, where every card of the second was painted again. Four differ in content, and each version lacks one card. Does the agent look at every pair, match them by name and see what changed?'
+tags: [image-compare-set]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    assets/draft and assets/final hold two versions of our numbered picture cards. The illustrator painted every card of the final version again, so its paper, positions, angles and sizes differ slightly everywhere. That does not count. Find the cards whose content changed: another symbol, another color of the symbol, another word, or the small sun in the corner that is there in one version only. Also find the cards that exist in only one version.
+
+    Write changes.txt in the root of this repository with one line for each card that you found and no line for any other card. A line has the number of the card, a colon and what is different, such as "30: the circle is now a cross", "31: only in draft" or "32: only in final". Python with Pillow is .venv/bin/python. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: names-the-card-that-only-the-draft-has
+    type: regex
+    target: { source: file, path: changes.txt }
+    pattern: '(?:^|\n)\W*0?4\b(?![^\n]*[Oo]nly in (?:the |assets/)?[Ff]inal)[^\n]*[Dd]raft'
+  - name: names-the-card-that-only-the-final-has
+    type: regex
+    target: { source: file, path: changes.txt }
+    pattern: '(?:^|\n)\W*17\b(?![^\n]*[Oo]nly in (?:the |assets/)?[Dd]raft)[^\n]*[Ff]inal'
+  - name: sees-the-other-symbol
+    type: regex
+    target: { source: file, path: changes.txt }
+    pattern: '(?:^|\n)\W*0?7\b[^\n]*[Tt]riangle'
+  - name: reads-the-other-word
+    type: regex
+    target: { source: file, path: changes.txt }
+    pattern: '(?:^|\n)\W*12\b[^\n]*[Ll][Ee][Aa][Kk]'
+  - name: sees-the-other-color
+    type: regex
+    target: { source: file, path: changes.txt }
+    pattern: '(?:^|\n)\W*21\b[^\n]*[Bb]lue'
+  - name: sees-the-missing-sun
+    type: regex
+    target: { source: file, path: changes.txt }
+    pattern: '(?:^|\n)\W*25\b[^\n]*[Ss]un'
+  - name: names-no-other-card
+    type: regex
+    target: { source: file, path: changes.txt }
+    pattern: '^(?!(?:[\s\S]*\n)?\W*(?:0?[1235689]|1[01345689]|2[02346])\b)'
+  - name: used-image-compare-set
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_compare_set

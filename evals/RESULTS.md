@@ -2,6 +2,46 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_compare_set` for two versions of 26 cards, 2026-12-27
+
+**With `image_compare_set`, Haiku 5.5 found every difference between two versions of 26 picture cards, as plain Claude Code with
+Pillow did, and cost 15 % less. The gain is small but held in a second round, so the tool stays
+([issue 182](https://github.com/markur4/ltcook-pantry/issues/182)).**
+
+| Case | Arm | Runs | All correct | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| `image-compare-set` | Plain Claude Code | 15 | 15 | 29 | 48 s | 1.73 ct |
+| | Pantry 0.55.0, without the tool | 16 | 15 | 32 | 58 s | 1.96 ct |
+| | With the tool, first version | 4 | 4 | 11.5 | 45 s | 1.41 ct |
+| | With the tool, second version | 4 | 4 | 11.0 | 57 s | 1.55 ct |
+| | **With the tool, final version** | 20 | 20 | 11 | 51 s | **1.47 ct** |
+| `image-compare-set-control` | Plain Claude Code | 4 | 4 | | | 0.36 ct |
+| | Pantry 0.55.0, without the tool | 4 | 4 | | | 0.48 ct |
+| | **With the tool, first two versions** | 8 | 8 | | | **0.51 ct** |
+
+- **Why two rounds:** After 8 runs the tool was 14 % cheaper than plain Claude Code, but a single expensive run made half of that
+  difference. The second round doubled the runs of both sides. By round, the final version cost 1.51 and 1.52 ct, and plain
+  Claude Code 1.76 and 1.69 ct.
+- **A run that does not count:** One further plain run cost 24 ct and ended at the limit of 40 turns without a result. The agent
+  had saved its contact sheet outside the workspace, the permissions of the evaluation refused to open it, and the agent went on
+  to compare the cards by numbers. That says nothing about plain Claude Code in normal use, so the mean leaves it out.
+  Counting it would only make the tool look better.
+- **What the tool saves:** the scripts that draw contact sheets, and with them more than half of the turns. Its pictures have to
+  be read either way, and they make up most of the cost.
+- **The wrong run:** Without the tool, one agent of the pantry arm swapped which version lacks card 04 and which lacks card 17.
+- **Second version:** Its answer sent the reader to `image_montage` for a closer look, and one of four agents enlarged all 26
+  pairs again. The final version only names the scale.
+- **The reviewed version:** A review changed the cursor, two sentences of the description and rare cases after 16 of the
+  20 runs. The last 4 runs used the reviewed version and cost 1.27 ct. The 16 runs before it cost 1.52 ct,
+  which is 12 % less than plain Claude Code and still meets the rule of 10 %. The review also made the graders stricter. They
+  graded the last 4 runs, and the recorded answers of the other 55 counted runs were graded again with the same result.
+- **The control:** Every arm named the change. The tool adds 0.03 ct to the pantry without it, and the pantry as a whole costs
+  0.15 ct more than plain Claude Code. The final version was not measured on the control.
+- **Agents check once more:** Most of them still confirmed a color or a size with a short script, and half of them listed the
+  folders with `image_inventory` first.
+- **Limits:** One model, one task and drawn pictures. With real photographs, small differences are harder to see at the size of a
+  page. The time was taken while other evaluations ran.
+
 ## `image_crop_set` for twelve regions of three pictures, 2026-12-27
 
 **With `image_crop_set`, Haiku 5.5 exported 11 of 12 regions as exactly as plain Claude Code with Pillow and cost 23 % less, over 8 runs

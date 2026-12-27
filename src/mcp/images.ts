@@ -1,5 +1,6 @@
 /** The entry point of the `pantry-images` server: the image tools. */
 import path from 'node:path';
+import { createImageCompareSetTool } from '../images/compare.js';
 import { createImageCompositeTool } from '../images/composite.js';
 import { createImageCropSetTool } from '../images/crops.js';
 import { createImageTransferDetailTool } from '../images/detail.js';
@@ -34,5 +35,6 @@ function imageTools(uv: string) {
     createImageTransferDetailTool({ worker }),
     createImageInventoryTool({ worker }),
     createImageCropSetTool({ worker }),
+    createImageCompareSetTool({ worker }),
   ];
 }

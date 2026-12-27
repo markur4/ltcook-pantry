@@ -89,7 +89,7 @@ const unreadable = (problem: string): Examined => ({ state: 'unreadable', proble
 const cannotRead = (error: unknown) => unreadable(`It cannot be read (${codeOf(error)}).`);
 
 /** The size of a file that may be examined, or what is wrong with it. */
-async function sizeOf({ key }: Image, largest: number): Promise<number | Examined> {
+export async function sizeOf({ key }: Image, largest: number): Promise<number | Examined> {
   try {
     const found = await stat(key);
     // > Only a regular file is opened: reading a pipe or a device could wait forever.
@@ -103,7 +103,10 @@ async function sizeOf({ key }: Image, largest: number): Promise<number | Examine
 }
 
 /** The bytes of a file that had `size` bytes a moment ago, or what is wrong with it. */
-async function contentOf({ key, size }: Pending): Promise<Buffer | Examined> {
+export async function contentOf({
+  key,
+  size,
+}: Pick<Pending, 'key' | 'size'>): Promise<Buffer | Examined> {
   try {
     // > Without O_NONBLOCK, a pipe swapped in after the check would block for ever.
     const handle = await open(key, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));

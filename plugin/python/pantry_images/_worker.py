@@ -30,6 +30,7 @@ from typing import IO, Any, NamedTuple
 from PIL import Image
 
 from ._codec import encode_png, to_common_mode
+from ._compare_request import compare_operation
 from ._composite_request import composite_operation
 from ._crops_request import crops_operation
 from ._detail_request import transfer_detail_operation
@@ -450,4 +451,5 @@ _OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], Outcome]] = {
     "transfer_detail": transfer_detail_operation,
     "inventory": inventory_operation,
     "crops": crops_operation,
+    "compare": compare_operation,
 }

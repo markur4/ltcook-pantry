@@ -214,6 +214,9 @@ plugin/                      What a harness installs
     └── glossary/            The work terms, built from docs/Explanations.md
 src/
 ├── images/                  The image tools, their Python environment and the worker start
+│   ├── compare.ts           The `image_compare_set` tool and its pages
+│   ├── compare-report.ts    The text of `image_compare_set`
+│   ├── compare-rows.ts      Pairs the images of two folders by their names
 │   ├── composite.ts         The `image_composite` tool and its text
 │   ├── crops.ts             The `image_crop_set` tool, its manifest and its text
 │   ├── detail.ts            The `image_transfer_detail` tool and its text
@@ -236,6 +239,7 @@ src/
 │   ├── __init__.py          Package marker
 │   ├── __main__.py          Starts the worker as `python -m pantry_images`
 │   ├── _codec.py            Decodes image bytes into the modes that the functions accept
+│   ├── _compare_request.py  Draws the pairs of `compare` as one sheet
 │   ├── _composite_request.py  Reads the options of `composite` and answers with its picture
 │   ├── _crops_request.py    Cuts the boxes of `crops` out of their images as PNG files
 │   ├── _detail_request.py   Reads the options of `transfer_detail` and answers with its picture
