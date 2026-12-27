@@ -49,6 +49,7 @@ refuses to start when an API key is set, because the key would be billed instead
 | `image-transfer-detail` | Paper grain comes from an aligned photo with a strong shadow into an evenly lit one, without the shadow. | Does `image_transfer_detail` move texture without shading, where plain Claude Code needs a script? |
 | `image-montage` | Three revisions of a 3200-pixel map. A label 7 pixels high reads `ASH 3` in one revision and `ASH 8` in the others, and another revision changed a color. Read each label and name the one that differs. | Does `image_montage` show small details of several images at the same scale, where plain Claude Code sees them shrunk or needs a script? |
 | `image-inventory` | Check 40 picture cards in four folders, without the drafts. Two lack their text, two texts lack a picture, two pictures share one text, three are damaged, and five are copies. | Does `image_inventory` find what is wrong in a folder of images, where plain Claude Code needs a script? |
+| `image-inventory-collection` | Check 160 picture cards in eight folders before they go to print: texts, damage, wrong types, copies that were saved again, and sizes. Two damaged pictures still open. | Does `image_inventory` find as much as a script with Pillow, also what a decoder accepts, and for less? |
 | `image-inventory-control` | Give the size and the SHA-256 of a single photo. | Does `image_inventory` stay out of a task that needs only `file_inspect` or a short command, and what does it cost there? |
 
 The graders of the image cases read only text, so they cannot see whether an edit is right. [image-check.py](image-check.py) checks the outputs pixel by pixel. Run the cases with `EVAL_KEEP=1`, unseal each kept folder as the note of `run.sh` says, and pass the folders that hold `assets/`: `uv run --frozen python evals/image-check.py image-warp <folder>...`.
@@ -171,6 +172,9 @@ blocks, and before and after a change to a tool's description.
 4. Read a few transcripts before you trust the scores. `EVAL_KEEP=1 just eval-case …`
    keeps them, and `tracePath` in `aggregate-result.json` names each file.
 5. Keep a grader that the pantry fails.
+6. Give both arms what a user's computer has. The sandbox shows no Python package and no network, so a
+   case about images sources `evals/pillow.sh`, which puts a `.venv` with Pillow into the workspace,
+   and names `.venv/bin/python` in its prompt. Otherwise the runs measure a missing package.
 
 Put `flags: i` beside a pattern to ignore case. The inline form `(?i)` is an error.
 
@@ -191,5 +195,8 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
   downloads its model once. All their runs share one index in `~/.cache/pantry-evals/search-cache`.
 - **The cost ceiling is not exact.** It only keeps new runs from starting. Two runs go on at the
   same time, and both still finish and cost money.
+- **The older `image-*` cases have no Pillow.** Plain Claude Code decodes and writes PNG files by itself
+  there, so on a computer with Pillow the image tools may save less than their results say. Only the
+  `image-inventory` cases put it into the workspace.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

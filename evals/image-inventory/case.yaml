@@ -7,7 +7,7 @@ execution:
   max_turns: 40
   timeout_seconds: 600
   prompt: |
-    assets/cards holds the pictures of our plant cards, as .png and .jpg files. Each picture should have its description beside it, in the same folder: a .txt file with the same name. Folders called drafts are not ready, in whatever case they are written, so leave them out. Check the rest before we print. Write problems.txt in the root of this repository, with one line per finding in these forms and nothing else:
+    assets/cards holds the pictures of our plant cards, as .png and .jpg files. Each picture should have its description beside it, in the same folder: a .txt file with the same name. Folders called drafts are not ready, in whatever case they are written, so leave them out. Check the rest before we print. Python with Pillow is .venv/bin/python. Write problems.txt in the root of this repository, with one line per finding in these forms and nothing else:
 
     no text: <picture without a description>
     no picture: <description without a picture>
