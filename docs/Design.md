@@ -1678,6 +1678,34 @@ The decisions are grouped by what they are about, and not by their date.
 - **Hard edges:** The default leaves the edge of the region hard, because a feathered edge would change an exact edit
   unasked. The answer names `feather` when the new texture ends inside the image.
 
+#### Rank images by two simple measures, and show where the largest difference lies
+
+- **Context:** To find the exported versions of an illustration, an agent has to invent a fingerprint, its preprocessing and a
+  threshold each time. A checksum finds only identical files, and a comparison of pixels needs images of one size
+  ([#183](https://github.com/markur4/ltcook-pantry/issues/183)).
+- **Decision:** `image_similarity` compares one reference with up to 2,000 images. It ranks them by the correlation of their
+  brightness at 32 × 32 plus the difference of their colors at 8 × 8, and names identical files apart.
+- **Why this measure:** Nine measures were compared on the drawn pictures of the evaluation. A difference hash of 64 bits, brightness
+  at 64 × 64 alone and colors at 8 × 8 alone each put a lookalike before a real version. The other six put all versions
+  first. Of these, the chosen one keeps the nearest unrelated picture farthest away, at 0.38. Its
+  last version lies at 0.008 and its first lookalike at 0.020. It needs only Pillow and NumPy, and no model.
+- **No jump for faint pictures:** The first version treated a picture below a fixed contrast as flat. Resizing moved a page with one
+  short line across that limit, and two of its three smaller copies ranked behind an empty page. A small constant added to both variances of the
+  correlation took the place of the limit. It changes nothing for pictures with ordinary contrast.
+- **A second number for small changes:** A sign with another word is almost the same picture, and the distance of 0.020 lies close to the 0.017
+  of a tiny one of 96 × 64. The largest difference within one of 16 × 16 fields separates them, because a changed word is
+  concentrated in one place, and its box tells the reader where to look.
+- **No threshold:** The numbers depend on the picture. The answer ranks and never says that two images are the same.
+- **What it misses:** Everything is compared as a whole, so crops, frames and turned copies rank among unrelated images. The
+  [reference](References.md#image_similarity-in-detail) has a table. Local features would find them, but need a new dependency.
+- **The method has a number:** The answer names method 1, so that numbers of a later method are not compared with these.
+- **The answer shows the closest images:** In the first version, which had only text, the agents opened up to 12 candidates one by one to check
+  them, and a run cost 1.48 ct. With one picture of the reference and the 11 closest images it cost 1.02 ct. The picture uses the
+  drawing of `image_compare_set`, because it fits images of any size into equal places.
+- **Evidence:** Haiku 5.5 found exactly the right pictures in 8 of 8 runs for 1.17 ct, and plain Claude Code with Pillow in 7 of 8 for
+  1.96 ct. So the tool saves cost and adds hardly any accuracy here. The control, a check of an edit with `image_diff`, cost 0.57 ct with
+  the tool and 0.55 ct without it ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)).
+
 #### Show two sets of images in pairs by name, and leave the judgment to the reader
 
 - **Context:** To review a new version of a set of illustrations, an agent opened every image, or wrote a script that made

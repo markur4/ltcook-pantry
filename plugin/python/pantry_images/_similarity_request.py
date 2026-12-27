@@ -34,8 +34,9 @@ _OPTIONS = {"mirror", "mostPixels"}
 _SIDE = 64
 # > The shape part compares luminance in 2 x 2 blocks, which leaves this side.
 _SHAPE_SIDE = 32
-# > A grid whose deviation is below this, on the scale 0 to 255, counts as flat.
-_FLAT_DEVIATION = 1.0
+# > A variance of the luminance, on the scale 0 to 255, that is mostly noise. Structure
+# > counts the less, the closer it comes to this.
+_FAINT_VARIANCE = 0.05
 # > The color part averages the colors in blocks of this side before it compares.
 _COLOR_BLOCK_SIDE = 8
 # > The local part divides the picture into fields, and each field into cells.
@@ -200,25 +201,20 @@ def _luminance(picture: _Picture) -> _Picture:
 
 
 def _shape_part(candidate: _Picture, reference: _Picture) -> float:
-    """Return 1 minus the Pearson correlation, from 0 to 2, of two luminance grids.
+    """Return 1 minus the correlation, from 0 to 2, of two luminance grids.
 
-    Two flat grids count as equal, and a flat grid against a structured one as far.
+    The constant in each term makes two flat grids equal and a flat grid far from a
+    structured one. It changes nothing for a picture with ordinary contrast. A faint
+    picture, such as a page with one short line, has no threshold to fall below.
     """
-    candidate_values = candidate.ravel()
-    reference_values = reference.ravel()
-    candidate_is_flat = float(np.std(candidate_values)) < _FLAT_DEVIATION
-    reference_is_flat = float(np.std(reference_values)) < _FLAT_DEVIATION
-    if candidate_is_flat and reference_is_flat:
-        return 0.0
-    if candidate_is_flat or reference_is_flat:
-        return 1.0
-    centered_candidate = candidate_values - candidate_values.mean()
-    centered_reference = reference_values - reference_values.mean()
+    centered_candidate = candidate.ravel() - candidate.mean()
+    centered_reference = reference.ravel() - reference.mean()
+    constant = _FAINT_VARIANCE * centered_reference.size
     correlation = float(
-        np.dot(centered_candidate, centered_reference)
+        (np.dot(centered_candidate, centered_reference) + constant)
         / math.sqrt(
-            np.dot(centered_candidate, centered_candidate)
-            * np.dot(centered_reference, centered_reference)
+            (np.dot(centered_candidate, centered_candidate) + constant)
+            * (np.dot(centered_reference, centered_reference) + constant)
         )
     )
     return 1.0 - min(1.0, max(-1.0, correlation))

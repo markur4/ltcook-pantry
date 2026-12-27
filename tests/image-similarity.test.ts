@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -102,10 +103,10 @@ function stub({
       batches.push(images.map(({ name }) => name));
       const refusal = refuses(images);
       if (refusal !== undefined) throw new Refusal(refusal);
-      const [, ...candidates] = images;
+      const [reference, ...candidates] = images;
       expect(candidates.length).toBeGreaterThan(0);
       const result = {
-        reference: { size: [1_200, 800] },
+        reference: { ...entryOf(reference!), size: [1_200, 800] },
         images: candidates.slice(0, most).map(entryOf),
       };
       // > A worker's answer of the right shape; the generic `Result` cannot be named here.
@@ -171,7 +172,7 @@ describe('the ranking', () => {
         'Compared sign.png, 1,200 × 800, with 3 of 3 images in assets.',
         'The same bytes, by SHA-256: 0.',
         'The closest 3 of the other 3. distance (method 1, shapes at 32 × 32 and colors at 8 × 8) ' +
-          'is 0 for the same picture. local is the largest ' +
+          'grows from 0 as shapes and colors differ, and a small one proves nothing. local is the largest ' +
           'difference within one small field, with that field in pixels of sign.png:',
         '1. assets/near.png: distance 0.0100, local 0.5 % at [30, 20, 60, 40], 600 × 400',
         '2. assets/sub/middle.webp: distance 0.2000, local 10.0 % at [30, 20, 60, 40], ' +
@@ -224,6 +225,13 @@ describe('the ranking', () => {
     ]);
   });
 
+  test('says what else there is about the reference', async () => {
+    const place = folder({ 'sign.png': 'moving turned', 'assets/a.png': '0.1' });
+    expect(await similar(place, request)).toStartWith(
+      'Compared sign.png, 1,200 × 800, turned upright, first of 3 frames, with 1 of 1 image in ',
+    );
+  });
+
   test('names files with the same bytes apart from the ranking', async () => {
     const place = folder({
       ...{
@@ -251,9 +259,10 @@ describe('the ranking', () => {
 
   test('names files so that no name can forge a row', async () => {
     if (onWindows) return; // < Windows has no such names.
-    const place = folder({ 'sign.png': 'reference', 'assets/a\n1. b.png': '0.3' });
-    const answer = await similar(place, request);
+    const files = { 'sign\n1. c.png': 'reference', 'assets/a\n1. b.png': '0.3' };
+    const answer = await similar(folder(files), { ...request, file: 'sign\n1. c.png' });
     expect(rowsOf(answer)).toHaveLength(1);
+    expect(answer).toStartWith('Compared sign\\u000a1. c.png, ');
     expect(answer).toContain('1. assets/a\\u000a1. b.png: distance');
   });
 });
@@ -284,6 +293,39 @@ describe('the images', () => {
     const answer = await similar(place, { file: 'linked/sign.png', folder: 'assets' });
     expect(answer).toContain('with 1 of 1 image in assets.');
     expect(answer).toContain('The same bytes, by SHA-256: 0.');
+  });
+
+  test('leave the reference out behind a link of another name', async () => {
+    if (onWindows) return; // < Links need rights there.
+    const place = folder({ 'assets/sign.png': 'reference', 'assets/other.png': '0.3' });
+    symlinkSync(path.join(place, 'assets/sign.png'), path.join(place, 'latest.png'));
+    for (const asked of [
+      { file: 'latest.png', folder: 'assets' },
+      { file: 'assets/sign.png', files: ['latest.png', 'assets/other.png'] },
+    ]) {
+      const answer = await similar(place, asked);
+      expect(answer).toContain('with 1 of 1 image in ');
+      expect(answer).toContain('The same bytes, by SHA-256: 0.');
+    }
+  });
+
+  test('of a kind that the tool does not read are counted', async () => {
+    const place = folder({ 'sign.png': 'reference', 'assets/a.png': '0.1', 'assets/b.heic': '0' });
+    expect(await similar(place, request)).toContain('\nOther files: 1 (1 .heic).\n');
+    rmSync(path.join(place, 'assets/b.heic'));
+    expect(await similar(place, request)).not.toContain('Other files');
+  });
+
+  test('may be missing from a folder that cannot be read, which the answer names', async () => {
+    if (onWindows || process.getuid?.() === 0) return; // < Nothing is closed to them.
+    const place = folder({
+      ...{ 'sign.png': 'reference', 'assets/a.png': '0.1', 'assets/shut/b.png': '0.2' },
+    });
+    const shut = path.join(place, 'assets/shut');
+    chmodSync(shut, 0o000);
+    const answer = await similar(place, request).finally(() => chmodSync(shut, 0o700));
+    expect(answer).toStartWith('Partial result: 1 folder could not be read. Compared sign.png, ');
+    expect(answer).toContain('\nNot read: 1 folder (shut: EACCES).\n');
   });
 
   test('have paths that go into the next call as they stand', async () => {
@@ -449,7 +491,8 @@ describe('the picture', () => {
     ]);
     expect(answer.images).toEqual([{ data: Buffer.from('sheet'), mimeType: 'image/png' }]);
     expect(answer.text).toEndWith(
-      '\nThe picture shows sign.png first and then 1 to 2, each fitted into a place of the same size.',
+      '\nThe picture shows sign.png first and then 1 to 2, each fitted into a place of the same size. ' +
+        'The mirrored ones are shown as they are stored.',
     );
   });
 
@@ -480,6 +523,20 @@ describe('the picture', () => {
     const { worker } = stub({ draws: () => NO_ANSWER });
     const answer = await answered(place, request, { worker });
     expect(answer).toEndWith(`\nThere is no picture: ${NO_ANSWER}`);
+    expect(rowsOf(answer as string)).toHaveLength(2);
+  });
+
+  test('is left out when the worker could not draw one of its images', async () => {
+    const { worker } = stub();
+    const short = {
+      run: async (...call: Parameters<ImageWorker['run']>) => {
+        const answer = await worker.run(...call);
+        const problems = [{ image: 2, problem: 'It needs too much memory.' }];
+        return call[0] === 'compare' ? { ...answer, result: { problems } } : answer;
+      },
+    } as unknown as ImageWorker;
+    const answer = await answered(folder(many(2)), request, { worker: short });
+    expect(answer).toEndWith('\nThere is no picture: assets/11.png: It needs too much memory.');
     expect(rowsOf(answer as string)).toHaveLength(2);
   });
 

@@ -2,6 +2,43 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_similarity` for the versions of one sign, 2026-12-27
+
+**With `image_similarity`, Haiku 5.5 found exactly the six versions of a sign among 84 pictures in 8 of 8 runs, at 40 % less cost than
+plain Claude Code with Pillow, which did so in 7 of 8. The tool stays for its cost
+([issue 183](https://github.com/markur4/ltcook-pantry/issues/183)).**
+
+| Case | Arm | Runs | All correct | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-similarity` | Plain Claude Code | 8 | 7 | 0.98 | 16.5 | 68 s | 1.96 ct |
+| | Pantry 0.55.0, without the tool | 8 | 6 | 0.96 | 14.1 | 66 s | 1.71 ct |
+| | **With `image_similarity`** | 8 | **8** | **1.00** | 8.5 | 46 s | **1.17 ct** |
+| `image-diff`, the control | Plain Claude Code | 4 | 4 | 1.00 | 6.0 | 17 s | 0.60 ct |
+| | Pantry 0.55.0, without the tool | 4 | 4 | 1.00 | 4.5 | 20 s | 0.55 ct |
+| | **With `image_similarity`** | 8 | 8 | 1.00 | 4.9 | 21 s | **0.57 ct** |
+
+- **Where the cost goes:** Plain Claude Code writes scripts that compare the pictures, and then opens the candidates to look at
+  them. The tool compares, ranks and shows the 11 closest in one picture.
+- **Half of the runs checked the tool with a script:** 4 of the 8 runs with it still wrote one that compared the pictures again,
+  and most looked closer at the damaged file. This is part of their cost.
+- **What went wrong without the tool:** One plain run and two with the pantry named a picture that only resembles the sign.
+- **An earlier round had an unfair task:** It did not say that a picture may be stored turned. None of the 8 plain runs found that
+  one then, at a score of 0.84 and 1.30 ct. The 8 runs with the tool found it, at 1.00 and 1.09 ct. The review noticed this,
+  the task now says it, and only the runs with the new task are in the table.
+- **The first version cost more:** Its answer had only the ranking. Agents then opened up to 12 pictures one by one, and two of
+  four wrote a script as well, for 1.48 ct. With the picture of the closest images it was 1.02 ct. Both were measured with
+  four runs and the earlier task.
+- **How clear the ranking is:** All six versions came before all lookalikes. Their distances were at most 0.008, those of the
+  lookalikes 0.020 to 0.075, and those of the other pictures 0.38 and more.
+- **What the case does not show:** The tool misses crops, frames and turned copies whose file does not say so. The case has
+  none, and the [reference](../docs/References.md#image_similarity-in-detail) lists how far away they come out.
+- **Time and memory:** 84 pictures took 0.5 seconds and 600 photos of 12 million pixels 27 seconds. The worker needed up to 339 MiB
+  for seven JPEG photos of 64 million pixels, and 567 MiB for PNG files of that size with transparency.
+- **Limits:** One model, one task and drawn pictures. The runs with the tool also had `image_crop_set` and `image_compare_set`, which
+  Pantry 0.55.0 lacks, and one of them used `image_compare_set`. The measure was chosen on the same pictures, so real photographs may
+  separate less clearly. The control was measured before the corrections of the review, which changed a sentence of the
+  description.
+
 ## `image_compare_set` for two versions of 26 cards, 2026-12-27
 
 **With `image_compare_set`, Haiku 5.5 found every difference between two versions of 26 picture cards, as plain Claude Code with

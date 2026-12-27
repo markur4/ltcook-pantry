@@ -9,7 +9,32 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-WORDS = ["ANCHOR", "BARLEY", "CANDLE", "DAMSON", "EMBER", "FERRY", "GARNET", "HARBOR", "INDIGO", "JASPER", "KETTLE", "LANTERN", "MARBLE", "NUTMEG", "ORCHID", "PEPPER", "QUARRY", "RIVET", "SADDLE", "THISTLE", "UMBER", "VIOLET", "WILLOW", "YARROW"]
+WORDS = [
+    "ANCHOR",
+    "BARLEY",
+    "CANDLE",
+    "DAMSON",
+    "EMBER",
+    "FERRY",
+    "GARNET",
+    "HARBOR",
+    "INDIGO",
+    "JASPER",
+    "KETTLE",
+    "LANTERN",
+    "MARBLE",
+    "NUTMEG",
+    "ORCHID",
+    "PEPPER",
+    "QUARRY",
+    "RIVET",
+    "SADDLE",
+    "THISTLE",
+    "UMBER",
+    "VIOLET",
+    "WILLOW",
+    "YARROW",
+]
 FOLDERS = ["north", "south", "east", "west"]
 SIZE = (960, 640)
 Color = tuple[int, int, int]

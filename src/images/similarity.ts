@@ -3,6 +3,7 @@
  * reference image. The Python worker measures the distance of each one, and the ranking, the copies
  * and the text are made here.
  */
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
@@ -37,6 +38,7 @@ import { listOf } from './inventory-pairs.js';
 import {
   checkSelection,
   findSelected,
+  othersOf,
   partialOf,
   passedOf,
   selectionFields,
@@ -114,12 +116,18 @@ const closest = (a: Compared, b: Compared) =>
   a.result.entry.local - b.result.entry.local ||
   byName(a.shown, b.shown);
 
+/** What the numbers do not show about an image, of which one frame was compared, upright. */
+const remarksOf = ({ oriented, frames = 1 }: Partial<InputFacts>) => [
+  ...(oriented ? ['turned upright'] : []),
+  ...(frames > 1 ? [`first of ${count(frames)} frames`] : []),
+];
+
 function lineOf(
   { shown, result }: Compared,
   index: number,
   [wide, high]: [width: number, height: number],
 ): string {
-  const { distance, local, place, size, mirrored, oriented, frames } = result.entry;
+  const { distance, local, place, size, mirrored } = result.entry;
   const [width, height] = size;
   const isOther = Math.abs(Math.log((width * high) / (height * wide))) > ASPECT;
   return [
@@ -128,14 +136,14 @@ function lineOf(
     `${count(width)} × ${count(height)}`,
     ...(mirrored ? ['mirrored'] : []),
     ...(isOther ? ['other proportions'] : []),
-    ...(oriented ? ['turned upright'] : []),
-    ...(frames > 1 ? [`first of ${count(frames)} frames`] : []),
+    ...remarksOf(result.entry),
   ].join(', ');
 }
 
 /**
  * Draws the reference and the closest images in places of one size, so that the agent need not open
  * them one by one. Two stand side by side in each row, because the worker draws pairs.
+ * @throws A `Refusal` when an image changed or cannot be drawn, so that no place stays empty unsaid.
  */
 async function drawn(
   worker: Pick<ImageWorker, 'run'>,
@@ -147,7 +155,9 @@ async function drawn(
   const images = [reference];
   let bytes = reference.bytes.length;
   const options: { rows: object[] } = { rows: [] };
-  const { images: made } = await worker.run<object>(
+  const { result, images: made } = await worker.run<{
+    problems?: { image: number; problem: string }[];
+  }>(
     'compare',
     options,
     async () => {
@@ -174,6 +184,8 @@ async function drawn(
     },
     signal,
   );
+  const [missing] = result.problems ?? [];
+  if (missing) throw new Refusal(`${images[missing.image]!.name}: ${missing.problem}`);
   return { picture: pictureOf(made), count: images.length - 1 };
 }
 
@@ -199,7 +211,7 @@ export function createImageSimilarityTool({
       'in place of a script that computes hashes or thumbnails. It finds versions that were ' +
       'resized, saved again in another format or quality, or stored turned, and with ' +
       '`mirror: true` also mirrored ones. Files with the same bytes are named apart. The others ' +
-      'are ranked: `distance` is 0 for the same picture and grows with other shapes and colors, ' +
+      'are ranked: `distance` grows from 0 as shapes and colors differ, ' +
       'and `local` is the largest difference within one small field, with its place, so that a ' +
       'changed word or corner shows although the rest is the same. Every image is compared as a ' +
       'whole, so a crop, a turned copy or one in another frame ranks low. The numbers suggest ' +
@@ -227,9 +239,13 @@ export function createImageSimilarityTool({
       const options = { suffixes: [], most: entries };
       const found = await findSelected(request, home, options, signal);
       const own = resolved(file, home);
+      // > The reference may be a link with another name than its file. Only an image with one of the
+      // > two names is looked up on the disk, and each one of a list, which may hold links too.
+      const target = await realpath(own).catch(() => own);
+      const ownNames = [own, target].map((each) => path.basename(each).toLowerCase());
       const isOwn = await Promise.all(
         found.images.map(async ({ key }) => {
-          const alike = path.basename(key).toLowerCase() === path.basename(own).toLowerCase();
+          const alike = files !== undefined || ownNames.includes(path.basename(key).toLowerCase());
           return alike && (path.relative(key, own) === '' || (await isSameFile(key, [own])));
         }),
       );
@@ -241,15 +257,26 @@ export function createImageSimilarityTool({
           shown: oneLine(below(title, shown)),
           key,
         }));
-      const where = title ?? 'the list';
+      const where = oneLine(title ?? 'the list');
+      const named = oneLine(file);
+      const passed = [
+        ...(folder !== undefined && found.unread.length > 0
+          ? [
+              `Not read: ${several(found.unread.length, 'folder')} ` +
+                `(${listOf(found.unread.map(({ shown, code }) => `${shown}: ${code}`))}).`,
+            ]
+          : []),
+        ...passedOf(found),
+        ...(found.others.length > 0 ? [`Other files: ${othersOf(found.others)}.`] : []),
+      ];
       if (images.length === 0)
         return [
           `${partialOf({ ...found, images }, title, 0)}There is no other image in ${where}.`,
-          ...passedOf(found),
+          ...passed,
         ].join('\n');
 
       let reference: InputImage | undefined;
-      let size: [width: number, height: number] = [1, 1];
+      let facts: Partial<InputFacts> & Pick<Likeness, 'size'> = { size: [1, 1] };
       const results = await inBatches<Likeness>(
         worker,
         {
@@ -260,7 +287,7 @@ export function createImageSimilarityTool({
             return reference!;
           },
           seen: (result) => {
-            ({ size } = (result as { reference: { size: typeof size } }).reference);
+            facts = (result as { reference: typeof facts }).reference;
           },
         },
         images,
@@ -287,8 +314,8 @@ export function createImageSimilarityTool({
         .map((image) => `${image.shown}: ${'problem' in image.result ? image.result.problem : ''}`);
 
       const lines = [
-        `${partialOf({ ...found, images }, title, results.length)}Compared ${file}, ` +
-          `${size.map(count).join(' × ')}, with ${count(compared.length)} of ` +
+        `${partialOf({ ...found, images }, title, results.length)}Compared ${named}, ` +
+          `${[facts.size.map(count).join(' × '), ...remarksOf(facts)].join(', ')}, with ${count(compared.length)} of ` +
           `${several(images.length, 'image')} in ${where}${mirror ? ', each also mirrored' : ''}.`,
         ...(failed.length > 0
           ? [
@@ -296,16 +323,16 @@ export function createImageSimilarityTool({
                 `${failed.length > MOST_FAILED ? ' and more' : ''})`,
             ]
           : []),
-        ...passedOf(found),
+        ...passed,
         `The same bytes, by SHA-256: ${count(copies.length)}` +
           `${copies.length > 0 ? ` (${listOf(copies.map((copy) => copy.shown))})` : ''}.`,
         ...(shown.length > 0
           ? [
               `The closest ${count(shown.length)} of the other ${count(others.length)}. distance ` +
-                `(${METHOD}) is 0 for the same picture. ` +
+                `(${METHOD}) grows from 0 as shapes and colors differ, and a small one proves nothing. ` +
                 'local is the largest difference within one small ' +
-                `field, with that field in pixels of ${file}:`,
-              ...shown.map((image, index) => lineOf(image, index, size)),
+                `field, with that field in pixels of ${named}:`,
+              ...shown.map((image, index) => lineOf(image, index, facts.size)),
             ]
           : []),
         ...(mirror ? [] : ['Mirrored versions were not looked for. `mirror: true` finds them.']),
@@ -320,8 +347,9 @@ export function createImageSimilarityTool({
           signal,
         );
         lines.push(
-          `The picture shows ${file} first and then ${sheet.count === 1 ? 'number 1' : `1 to ${sheet.count}`}, ` +
-            'each fitted into a place of the same size.',
+          `The picture shows ${named} first and then ${sheet.count === 1 ? 'number 1' : `1 to ${sheet.count}`}, ` +
+            'each fitted into a place of the same size' +
+            `${shown.slice(0, sheet.count).some(({ result }) => result.entry.mirrored) ? '. The mirrored ones are shown as they are stored' : ''}.`,
         );
         return new ImageAnswer(lines.join('\n'), [sheet.picture]);
       } catch (error) {

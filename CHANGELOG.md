@@ -17,6 +17,19 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.58.0] - 2026-12-27
+
+### ✨ Added
+
+- [`image_similarity`](docs/References.md#image_similarity-in-detail) finds the other versions of one picture among up to 2,000
+  images: resized, saved again, stored turned and, on request, mirrored ones. It ranks them, says where the largest difference
+  lies, shows the closest ones in one picture, and names identical files apart ([#183](https://github.com/markur4/ltcook-pantry/issues/183)).
+
+### 🐛 Fixed
+
+- `image_inventory` writes a line break in the name of a file or folder as `\u000a` where it lists names, so that such a name
+  cannot look like a line of the answer.
+
 ## [0.57.0] - 2026-12-27
 
 ### ✨ Added

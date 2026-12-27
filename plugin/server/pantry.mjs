@@ -52090,7 +52090,7 @@ import { readFileSync as readFileSync3 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.57.0",
+  version: "0.58.0",
   private: true,
   type: "module",
   license: "MIT",

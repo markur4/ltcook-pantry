@@ -161,6 +161,15 @@ class SimilarityTests(unittest.TestCase):
         left, top, right, bottom = found["place"]
         self.assertTrue(0 <= left < right <= 128 and 0 <= top < bottom <= 128)
 
+    def test_the_place_of_a_mirrored_match_is_in_the_reference(self) -> None:
+        # > The square covers whole fields, far from where its mirror image would be.
+        changed = self.reference.copy()
+        ImageDraw.Draw(changed).rectangle((104, 104, 119, 119), fill=(0, 200, 0))
+        mirrored = png(ImageOps.mirror(changed))
+        entry = entries_of(similarity([self.good, mirrored], {"mirror": True}))[0]
+        self.assertIs(entry["mirrored"], True)
+        self.assertEqual(entry["place"], [104, 104, 112, 112])
+
     def test_a_symmetric_picture_is_not_called_mirrored(self) -> None:
         data = png(symmetric_picture())
         entry = entries_of(similarity([data, data], {"mirror": True}))[0]
@@ -208,6 +217,22 @@ class SimilarityTests(unittest.TestCase):
         blank = png(Image.new("RGB", (40, 30), (200, 30, 30)))
         entry = entries_of(similarity([self.good, blank]))[0]
         self.assertGreaterEqual(entry["distance"], 1)
+
+    def test_a_faint_page_is_closer_to_its_versions_than_to_other_pages(self) -> None:
+        # > The bars are so faint that saving again moves the contrast up or down a bit.
+        for bar in ((60, 60, 62, 61), (50, 60, 70, 61), (40, 60, 90, 62)):
+            for ink in (0, 120, 220):
+                page = Image.new("RGB", (128, 128), (255, 255, 255))
+                other = page.copy()
+                blank = png(page)
+                ImageDraw.Draw(page).rectangle(bar, fill=(ink, ink, ink))
+                ImageDraw.Draw(other).rectangle((8, 8, 60, 9), fill=(ink, ink, ink))
+                small = page.resize((96, 96), Image.Resampling.LANCZOS)
+                versions = [encoded(page, "JPEG", quality=70), png(small)]
+                images = [png(page), *versions, blank, png(other)]
+                found = [entry["distance"] for entry in entries_of(similarity(images))]
+                with self.subTest(bar=bar, ink=ink):
+                    self.assertLess(max(found[:2]) * 2, min(found[2:]))
 
     def test_a_broken_file_keeps_its_place_in_the_list(self) -> None:
         entries = entries_of(

@@ -25966,7 +25966,7 @@ var require_dist = __commonJS(function(exports, module) {
 });
 
 // src/mcp/images.ts
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/images/compare.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -34149,7 +34149,7 @@ async function pair2(folders, suffixes, asked, orphans, signal) {
 }
 
 // src/images/inventory-report.ts
-import path11 from "node:path";
+import path12 from "node:path";
 
 // src/images/inventory-overview.ts
 var MOST_FOLDERS = 30;
@@ -34209,8 +34209,10 @@ function kindsOf(images) {
 }
 
 // src/images/selection.ts
+import path11 from "node:path";
 var MOST_FILES2 = 500;
 var MOST_EXCLUDED = 50;
+var MOST_SUFFIXES = 5;
 var selectionFields = {
   folder: path_2.optional().describe("Path of the folder to examine. Give either `folder` or `files`."),
   files: array(path_2).min(1).max(MOST_FILES2).optional().describe(`Paths of image files, in place of \`folder\`. 1 to ${MOST_FILES2}.`),
@@ -34253,10 +34255,22 @@ var passedOf = ({ leftOut, unopened, links }) => [
   ...unopened.length > 0 ? [`Not searched: ${several(unopened.length, "subfolder")} (${listOf(unopened)}).`] : [],
   ...links.length > 0 ? [`Not followed: ${several(links.length, "link")} (${listOf(links)}).`] : []
 ];
+function othersOf(names) {
+  const counts = new Map;
+  for (const name of names) {
+    const suffix = path11.posix.extname(name).toLowerCase() || "without suffix";
+    counts.set(suffix, (counts.get(suffix) ?? 0) + 1);
+  }
+  const ranked = [...counts].sort(([a, m], [b, n]) => n - m || byName(a, b));
+  const shown = ranked.slice(0, MOST_SUFFIXES).map(([suffix, n]) => `${count(n)} ${suffix}`);
+  const rest = ranked.slice(MOST_SUFFIXES).reduce((sum, [, n]) => sum + n, 0);
+  if (rest > 0)
+    shown.push(`${count(rest)} more`);
+  return `${count(names.length)}${names.length > 0 ? ` (${shown.join(", ")})` : ""}`;
+}
 
 // src/images/inventory-report.ts
 var MOST_LINES = 50;
-var MOST_SUFFIXES = 5;
 var ROW_HEADER = "file,format,width,height,mode,frames,bytes,sha256,companion,problem";
 var FORMATS = {
   ".png": ["PNG"],
@@ -34271,19 +34285,6 @@ var FORMATS = {
 function checkedOf(all, readable) {
   const multiple = readable.some(({ result }) => result.frames > 1);
   return `Checked: ${all ? "every image" : "each readable image"} decoded completely` + `${multiple ? ", of several pictures in one file only the first" : ""}, ` + "the checksums of PNG files, the end of JPEG and WebP files, and the upright pixels for copies" + `${multiple ? ", but not of files with several pictures" : ""}.`;
-}
-function othersOf(names) {
-  const counts = new Map;
-  for (const name of names) {
-    const suffix = path11.posix.extname(name).toLowerCase() || "without suffix";
-    counts.set(suffix, (counts.get(suffix) ?? 0) + 1);
-  }
-  const ranked = [...counts].sort(([a, m], [b, n]) => n - m || byName(a, b));
-  const shown = ranked.slice(0, MOST_SUFFIXES).map(([suffix, n]) => `${count(n)} ${suffix}`);
-  const rest = ranked.slice(MOST_SUFFIXES).reduce((sum, [, n]) => sum + n, 0);
-  if (rest > 0)
-    shown.push(`${count(rest)} more`);
-  return `${count(names.length)}${names.length > 0 ? ` (${shown.join(", ")})` : ""}`;
 }
 function section(heading, lines, hint) {
   if (lines.length === 0)
@@ -34333,7 +34334,7 @@ function summaryOf({ title, found, pairs, suffixes, results }) {
   if (images.length === 0)
     lines.push(`${first}${subject}there is no image.`);
   else {
-    const folders = new Set(images.map(({ key }) => path11.dirname(key))).size;
+    const folders = new Set(images.map(({ key }) => path12.dirname(key))).size;
     const examined = results.length - skipped.length;
     const decoded = whole.length + inState("damaged").length;
     const all = first === "" && decoded === images.length;
@@ -34357,7 +34358,7 @@ function summaryOf({ title, found, pairs, suffixes, results }) {
   if (aside.length > 0)
     lines.push(aside.join(" "));
   const misnamed = whole.filter(({ shown, result }) => {
-    const formats = FORMATS[path11.posix.extname(shown).toLowerCase()];
+    const formats = FORMATS[path12.posix.extname(shown).toLowerCase()];
     return formats !== undefined && !formats.includes(result.format);
   });
   const identical = alike(taken, ({ result }) => result.sha256);
@@ -34471,12 +34472,12 @@ function createImageInventoryTool({
 }
 
 // src/images/montage.ts
-import path13 from "node:path";
+import path14 from "node:path";
 
 // src/images/page.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
 import { mkdir as mkdir4, readdir as readdir3, rm as rm4, stat as stat9, writeFile as writeFile4 } from "node:fs/promises";
-import path12 from "node:path";
+import path13 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
 var share = (offset, inside, whole) => whole === inside ? 0 : offset / (whole - inside) * 100;
@@ -34517,7 +34518,7 @@ async function removeOld2(folder) {
     const limit = Date.now() - KEPT_MILLISECONDS;
     const pages = (await readdir3(folder)).filter((name) => /^montage-.*\.html$/.test(name));
     await Promise.all(pages.map(async (name) => {
-      const file = path12.join(folder, name);
+      const file = path13.join(folder, name);
       try {
         if ((await stat9(file)).mtimeMs < limit)
           await rm4(file, { force: true });
@@ -34528,7 +34529,7 @@ async function removeOld2(folder) {
 async function writePage(folder, html) {
   await mkdir4(folder, { recursive: true });
   const time = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-  const file = path12.resolve(folder, `montage-${time}-${randomBytes3(4).toString("hex")}.html`);
+  const file = path13.resolve(folder, `montage-${time}-${randomBytes3(4).toString("hex")}.html`);
   await writeFile4(file, html, { flag: "wx", mode: 384 });
   await removeOld2(folder);
   return file;
@@ -34614,7 +34615,7 @@ function createImageMontageTool({
       if (!page || pages === undefined || result.panels.length < 2)
         return new ImageAnswer(text, [picture]);
       const html = pageOf(images[0].bytes, result.size, result.panels.map(({ label, output_box }, index) => ({
-        name: label || path13.basename(panels[index].file),
+        name: label || path14.basename(panels[index].file),
         box: output_box
       })));
       const note = await writePage(pages, html).then((file) => `Page: ${file}`, (error) => `No page: it could not be written (${error.code ?? "unknown error"}).`);
@@ -34625,7 +34626,8 @@ ${note}`, [picture]);
 }
 
 // src/images/similarity.ts
-import path14 from "node:path";
+import { realpath as realpath3 } from "node:fs/promises";
+import path15 from "node:path";
 var MOST_SHOWN = 50;
 var SHOWN = 10;
 var MOST_DRAWN = 11;
@@ -34642,8 +34644,12 @@ var input9 = strictObject({
 });
 var below = (title, shown) => title === undefined || title === "." ? shown : `${title}${/[\\/]$/.test(title) ? "" : "/"}${shown}`;
 var closest = (a, b) => a.result.entry.distance - b.result.entry.distance || a.result.entry.local - b.result.entry.local || byName(a.shown, b.shown);
+var remarksOf = ({ oriented, frames = 1 }) => [
+  ...oriented ? ["turned upright"] : [],
+  ...frames > 1 ? [`first of ${count(frames)} frames`] : []
+];
 function lineOf({ shown, result }, index, [wide, high]) {
-  const { distance, local, place, size, mirrored, oriented, frames } = result.entry;
+  const { distance, local, place, size, mirrored } = result.entry;
   const [width, height] = size;
   const isOther = Math.abs(Math.log(width * high / (height * wide))) > ASPECT;
   return [
@@ -34652,15 +34658,14 @@ function lineOf({ shown, result }, index, [wide, high]) {
     `${count(width)} × ${count(height)}`,
     ...mirrored ? ["mirrored"] : [],
     ...isOther ? ["other proportions"] : [],
-    ...oriented ? ["turned upright"] : [],
-    ...frames > 1 ? [`first of ${count(frames)} frames`] : []
+    ...remarksOf(result.entry)
   ].join(", ");
 }
 async function drawn(worker, reference, closest, most, signal) {
   const images = [reference];
   let bytes = reference.bytes.length;
   const options = { rows: [] };
-  const { images: made } = await worker.run("compare", options, async () => {
+  const { result, images: made } = await worker.run("compare", options, async () => {
     for (const { shown, key, result } of closest) {
       bytes += result.bytes;
       if (bytes > most)
@@ -34684,6 +34689,9 @@ async function drawn(worker, reference, closest, most, signal) {
     }
     return images;
   }, signal);
+  const [missing] = result.problems ?? [];
+  if (missing)
+    throw new Refusal(`${images[missing.image].name}: ${missing.problem}`);
   return { picture: pictureOf(made), count: images.length - 1 };
 }
 function createImageSimilarityTool({
@@ -34698,7 +34706,7 @@ function createImageSimilarityTool({
 }) {
   return {
     name: "image_similarity",
-    description: "Finds the images that look most like one reference image, in a folder or a list of files, " + "in place of a script that computes hashes or thumbnails. It finds versions that were " + "resized, saved again in another format or quality, or stored turned, and with " + "`mirror: true` also mirrored ones. Files with the same bytes are named apart. The others " + "are ranked: `distance` is 0 for the same picture and grows with other shapes and colors, " + "and `local` is the largest difference within one small field, with its place, so that a " + "changed word or corner shows although the rest is the same. Every image is compared as a " + "whole, so a crop, a turned copy or one in another frame ranks low. The numbers suggest " + "candidates and prove nothing, so the answer also has one picture with the reference and up " + `to ${MOST_DRAWN} of the closest images. Judge by it, and you need not open the files one by one; ` + "`picture: false` leaves it out. To see a detail larger use `image_montage`. To " + "compare two images of one size pixel for pixel use `image_diff`, and to find copies " + "within a folder `image_inventory`. Give `file` and either `folder` or 1 to 500 `files`. " + "`exclude` names folders to leave out, `recursive: false` stays in the folder itself, and " + "links below it are not followed. It reads PNG, JPEG, WebP, GIF, BMP and TIFF, and changes " + `no file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` + `and ${mebibytes(limits.total)} per call; a partial result says so in its first line. ` + "Relative paths start in the workspace, or in `checkout`.",
+    description: "Finds the images that look most like one reference image, in a folder or a list of files, " + "in place of a script that computes hashes or thumbnails. It finds versions that were " + "resized, saved again in another format or quality, or stored turned, and with " + "`mirror: true` also mirrored ones. Files with the same bytes are named apart. The others " + "are ranked: `distance` grows from 0 as shapes and colors differ, " + "and `local` is the largest difference within one small field, with its place, so that a " + "changed word or corner shows although the rest is the same. Every image is compared as a " + "whole, so a crop, a turned copy or one in another frame ranks low. The numbers suggest " + "candidates and prove nothing, so the answer also has one picture with the reference and up " + `to ${MOST_DRAWN} of the closest images. Judge by it, and you need not open the files one by one; ` + "`picture: false` leaves it out. To see a detail larger use `image_montage`. To " + "compare two images of one size pixel for pixel use `image_diff`, and to find copies " + "within a folder `image_inventory`. Give `file` and either `folder` or 1 to 500 `files`. " + "`exclude` names folders to leave out, `recursive: false` stays in the folder itself, and " + "links below it are not followed. It reads PNG, JPEG, WebP, GIF, BMP and TIFF, and changes " + `no file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` + `and ${mebibytes(limits.total)} per call; a partial result says so in its first line. ` + "Relative paths start in the workspace, or in `checkout`.",
     inputSchema: { ...toJSONSchema(input9, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
@@ -34711,24 +34719,34 @@ function createImageSimilarityTool({
       const options = { suffixes: [], most: entries };
       const found = await findSelected(request, home, options, signal);
       const own = resolved(file, home);
+      const target = await realpath3(own).catch(() => own);
+      const ownNames = [own, target].map((each) => path15.basename(each).toLowerCase());
       const isOwn = await Promise.all(found.images.map(async ({ key }) => {
-        const alike = path14.basename(key).toLowerCase() === path14.basename(own).toLowerCase();
-        return alike && (path14.relative(key, own) === "" || await isSameFile(key, [own]));
+        const alike = files !== undefined || ownNames.includes(path15.basename(key).toLowerCase());
+        return alike && (path15.relative(key, own) === "" || await isSameFile(key, [own]));
       }));
       const title = titleOf(request);
       const images = found.images.filter((_, index) => !isOwn[index]).map(({ shown, key }) => ({
         shown: oneLine2(below(title, shown)),
         key
       }));
-      const where = title ?? "the list";
+      const where = oneLine2(title ?? "the list");
+      const named = oneLine2(file);
+      const passed = [
+        ...folder !== undefined && found.unread.length > 0 ? [
+          `Not read: ${several(found.unread.length, "folder")} ` + `(${listOf(found.unread.map(({ shown, code }) => `${shown}: ${code}`))}).`
+        ] : [],
+        ...passedOf(found),
+        ...found.others.length > 0 ? [`Other files: ${othersOf(found.others)}.`] : []
+      ];
       if (images.length === 0)
         return [
           `${partialOf({ ...found, images }, title, 0)}There is no other image in ${where}.`,
-          ...passedOf(found)
+          ...passed
         ].join(`
 `);
       let reference;
-      let size = [1, 1];
+      let facts = { size: [1, 1] };
       const results = await inBatches(worker, {
         operation: "similarity",
         options: { mirror },
@@ -34737,7 +34755,7 @@ function createImageSimilarityTool({
           return reference;
         },
         seen: (result) => {
-          ({ size } = result.reference);
+          facts = result.reference;
         }
       }, images, limits, signal);
       const taken = results.map((result, index) => ({ ...images[index], result }));
@@ -34753,15 +34771,15 @@ function createImageSimilarityTool({
       const shown = others.slice(0, top);
       const reasons = failed.slice(0, MOST_FAILED).map((image) => `${image.shown}: ${"problem" in image.result ? image.result.problem : ""}`);
       const lines = [
-        `${partialOf({ ...found, images }, title, results.length)}Compared ${file}, ` + `${size.map(count).join(" × ")}, with ${count(compared.length)} of ` + `${several(images.length, "image")} in ${where}${mirror ? ", each also mirrored" : ""}.`,
+        `${partialOf({ ...found, images }, title, results.length)}Compared ${named}, ` + `${[facts.size.map(count).join(" × "), ...remarksOf(facts)].join(", ")}, with ${count(compared.length)} of ` + `${several(images.length, "image")} in ${where}${mirror ? ", each also mirrored" : ""}.`,
         ...failed.length > 0 ? [
           `Not compared: ${count(failed.length)} (${reasons.join(" ")}` + `${failed.length > MOST_FAILED ? " and more" : ""})`
         ] : [],
-        ...passedOf(found),
+        ...passed,
         `The same bytes, by SHA-256: ${count(copies.length)}` + `${copies.length > 0 ? ` (${listOf(copies.map((copy) => copy.shown))})` : ""}.`,
         ...shown.length > 0 ? [
-          `The closest ${count(shown.length)} of the other ${count(others.length)}. distance ` + `(${METHOD}) is 0 for the same picture. ` + "local is the largest difference within one small " + `field, with that field in pixels of ${file}:`,
-          ...shown.map((image, index) => lineOf(image, index, size))
+          `The closest ${count(shown.length)} of the other ${count(others.length)}. distance ` + `(${METHOD}) grows from 0 as shapes and colors differ, and a small one proves nothing. ` + "local is the largest difference within one small " + `field, with that field in pixels of ${named}:`,
+          ...shown.map((image, index) => lineOf(image, index, facts.size))
         ] : [],
         ...mirror ? [] : ["Mirrored versions were not looked for. `mirror: true` finds them."]
       ];
@@ -34770,7 +34788,7 @@ function createImageSimilarityTool({
 `);
       try {
         const sheet = await drawn(worker, reference, shown.slice(0, MOST_DRAWN), limits.call, signal);
-        lines.push(`The picture shows ${file} first and then ${sheet.count === 1 ? "number 1" : `1 to ${sheet.count}`}, ` + "each fitted into a place of the same size.");
+        lines.push(`The picture shows ${named} first and then ${sheet.count === 1 ? "number 1" : `1 to ${sheet.count}`}, ` + "each fitted into a place of the same size" + `${shown.slice(0, sheet.count).some(({ result }) => result.entry.mirrored) ? ". The mirrored ones are shown as they are stored" : ""}.`);
         return new ImageAnswer(lines.join(`
 `), [sheet.picture]);
       } catch (error) {
@@ -34877,7 +34895,7 @@ function createImageWarpTool({
 
 // src/images/worker.ts
 import { existsSync as existsSync4 } from "node:fs";
-import path15 from "node:path";
+import path16 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/files/program.ts
@@ -34976,7 +34994,7 @@ var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
 var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
 function modulesFolder() {
   const candidates = ["../python", ".."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
-  const holds = (folder) => existsSync4(path15.join(folder, "pantry_images", "__main__.py"));
+  const holds = (folder) => existsSync4(path16.join(folder, "pantry_images", "__main__.py"));
   return candidates.find(holds) ?? candidates[0];
 }
 var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
@@ -36032,7 +36050,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.57.0",
+  version: "0.58.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -37656,7 +37674,7 @@ function imageTools(uv) {
   const worker = createImageWorker({ environment });
   return [
     createImageDiffTool({ worker }),
-    createImageMontageTool({ worker, pages: path16.join(data, "pages") }),
+    createImageMontageTool({ worker, pages: path17.join(data, "pages") }),
     createImageCompositeTool({ worker }),
     createImageWarpTool({ worker }),
     createImageTransferDetailTool({ worker }),

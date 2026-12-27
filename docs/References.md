@@ -56,6 +56,7 @@ work. Update this page in the same change that closes an issue.
 | `image_inventory` | Pantry. Images are decoded in the same Python worker as in `image_diff`, with Pillow | Ready | Checks a folder of images in one call for damaged files, copies, wrong suffixes, unusual sizes, and images and companion files that do not match up. Lists formats, sizes and SHA-256 on request. [All it does](#image_inventory-in-detail). | Found every fault among 160 images in 8 of 8 runs on Haiku 5.5, at 40 % less cost than plain Claude Code with Pillow, which missed a damaged photo in 2 of 4 ([results](../evals/RESULTS.md#image_inventory-on-folders-of-picture-cards-2026-12-27)). It needs uv. |
 | `image_crop_set` | Pantry. Images are decoded and cut in the same Python worker as in `image_diff`, with Pillow | Ready | Exports regions of images as PNG files with their exact pixels and without metadata into a new folder, with a manifest of the boxes and SHA-256 values. [All it does](#image_crop_set-in-detail). | Haiku 5.5 exported 11 regions of three pictures as exactly as plain Claude Code with Pillow, at 23 % less cost over 8 runs each ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). It needs uv. |
 | `image_compare_set` | Pantry. Images are decoded and drawn in the same Python worker as in `image_diff`, with Pillow | Ready | Shows the images of two folders side by side, paired by their names, page by page, with an empty place where one is missing. [All it does](#image_compare_set-in-detail). | Haiku 5.5 found every difference between two versions of 26 picture cards, as plain Claude Code with Pillow did, at 15 % less cost over 20 and 15 runs ([results](../evals/RESULTS.md#image_compare_set-for-two-versions-of-26-cards-2026-12-27)). It needs uv. |
+| `image_similarity` | Pantry. Images are decoded and measured in the same Python worker as in `image_diff`, with Pillow and NumPy | Ready | Finds the images that look most like one reference among up to 2,000: resized, saved again, stored turned or mirrored versions, ranked, with the place of the largest difference and one picture of the closest. [All it does](#image_similarity-in-detail). | Haiku 5.5 found exactly the six versions of a sign among 84 pictures in 8 of 8 runs, and plain Claude Code with Pillow in 7 of 8, at 40 % less cost ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)). It needs uv. |
 | `image_composite` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Places a patch image into a box of a base image and writes the result to a new PNG, with a report of the change. [All it does](#image_composite-in-detail). | [Haiku 5.5 placed a turned, resized sticker as exactly as without it, at 32 to 48 % less cost and in 53 to 64 % less time, against two batches without it](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). A crop of the same size cost the same, in 37 % less time. It needs uv. |
 | `image_warp` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves points of an image to new places, bends the pixels around them and writes the result to a new PNG. [All it does](#image_warp-in-detail). | [Haiku 5.5 moved a chart marker as exactly as without it, at 55 % less cost and in 71 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
 | `image_transfer_detail` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves fine texture from one image into a region of another and keeps the broad shading of the base. Writes a new PNG. [All it does](#image_transfer_detail-in-detail). | [Haiku 5.5 brought paper grain over without the shadow as often as without it, 2 of 3 runs each, at 51 % less cost and in 65 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
@@ -263,7 +264,7 @@ Limits:
 - **Pixels:** 64 million pixels per image, and 32 million pixels for the sheet.
 - **Answer image:** At most 1,568 pixels on the long side of the sheet. A larger one is refused, as above.
 - **Time:** 60 seconds per call.
-- **Calls:** At most two image calls at once across the eight image tools. A call waits for its turn as for `image_diff`.
+- **Calls:** At most two image calls at once across the nine image tools. A call waits for its turn as for `image_diff`.
 
 ### `image_inventory` in detail
 
@@ -361,7 +362,7 @@ Limits:
 - **Folders:** The walk opens no further folder after 50,000 entries.
 - **Partial result:** When a call stops at one of these limits, its first line begins with "Partial result" and says from which image on nothing was examined, or that folders are missing. It begins so too when a folder could not be read.
 - **Time:** 60 seconds per batch. 100 photos of 12 megapixels took 7 seconds on one computer.
-- **Calls:** As for `image_montage`, at most two workers at once across the eight image tools. Another image call can run between two batches.
+- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools. Another image call can run between two batches.
 
 ### `image_crop_set` in detail
 
@@ -432,7 +433,7 @@ Limits:
 - **Pixels:** 64 million pixels per image.
 - **Formats and modes:** As for [`image_montage`](#image_montage-in-detail).
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two workers at once across the eight image tools.
+- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools.
 
 ### `image_compare_set` in detail
 
@@ -497,7 +498,94 @@ Limits:
 - **Answer image:** At most 1,568 pixels on the long side. Small images are enlarged to four times their size at most.
 - **Formats and modes:** As for [`image_montage`](#image_montage-in-detail). Transparent pixels are shown on white.
 - **Time:** 60 seconds per page.
-- **Calls:** As for `image_montage`, at most two workers at once across the eight image tools. Up to 32 calls wait for their turn.
+- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools. Up to 32 calls wait for their turn.
+
+### `image_similarity` in detail
+
+What it does:
+
+- **One image against many:** It compares a reference image with every image of a folder, or of a list of files, and lists the closest ones first.
+- **Finds versions of a picture:** It finds copies that were resized, stretched, saved again in another format or quality, or stored turned. With `mirror: true` it also finds mirrored ones.
+- **Names copies apart:** Files with the same bytes as the reference stand in a line of their own and not in the ranking.
+- **Shows small changes:** For each image it gives the largest difference within one small field, and where that field lies. So a sign with another word shows, although the rest is the same.
+- **One picture to judge by:** The answer also shows the reference and up to 11 of the closest images in one picture, so nobody has to open them one by one.
+- **No verdict:** It suggests candidates and does not say which ones are the same picture. It changes no file.
+
+When it beats the built-in way: when versions of a picture have to be found among many. Plain Claude Code with Pillow wrote its own comparison and found exactly the right pictures in 7 of 8 runs. With the tool it was 8 of 8, at 40 % less cost ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)). To see a detail larger, give the paths to [`image_montage`](#image_montage-in-detail). To compare two images of one size pixel by pixel, use [`image_diff`](#image_diff-in-detail). To find copies among all images of a folder, use [`image_inventory`](#image_inventory-in-detail).
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
+
+Inputs, of which `file` and either `folder` or `files` are required:
+
+- **`file`:** Path of the reference. When it lies in the folder itself, it is left out there, also behind a link.
+- **`folder`:** Path of the folder to search. Links below it are not followed, and the answer names them. Files of a kind that the tool does not read are counted by their suffix.
+- **`files`:** 1 to 500 paths of images, in place of `folder`.
+- **`recursive`:** Whether subfolders are searched too. It defaults to `true`.
+- **`exclude`:** Names of folders to leave out, at any depth and in any case, such as `["drafts"]`. They are names and not paths.
+- **`mirror`:** Whether each image is also compared as its mirror image. It defaults to `false`. The closer of the two counts, and the answer says "mirrored" when it was the mirrored one.
+- **`top`:** How many images to list, 1 to 50. It defaults to 10.
+- **`picture`:** Whether the answer also has the picture. It defaults to `true`.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+Answer, for 84 images with `mirror: true` and `top: 7`:
+
+```text
+Compared inbox/sign.png, 960 × 640, with 83 of 84 images in assets, each also mirrored.
+Not compared: 1 (assets/north/050.jpg: The file is not a readable image.)
+The same bytes, by SHA-256: 1 (assets/north/014.png).
+The closest 7 of the other 82. distance (method 1, shapes at 32 × 32 and colors at 8 × 8) grows from 0 as shapes and colors differ, and a small one proves nothing. local is the largest difference within one small field, with that field in pixels of inbox/sign.png:
+1. assets/east/063.jpg: distance 0.0018, local 0.5 % at [60, 520, 120, 560], 768 × 512, turned upright
+2. assets/east/047.webp: distance 0.0022, local 0.5 % at [300, 360, 360, 400], 960 × 640
+3. assets/west/058.jpg: distance 0.0036, local 1.9 % at [300, 320, 360, 360], 720 × 480, mirrored
+4. assets/south/032.jpg: distance 0.0046, local 3.0 % at [600, 320, 660, 360], 480 × 320
+5. assets/south/071.png: distance 0.0079, local 4.8 % at [240, 280, 300, 320], 180 × 120
+6. assets/west/009.jpg: distance 0.0201, local 25.3 % at [600, 320, 660, 360], 720 × 480
+7. assets/north/066.jpg: distance 0.0241, local 23.7 % at [300, 320, 360, 360], 576 × 384, mirrored
+The picture shows inbox/sign.png first and then 1 to 7, each fitted into a place of the same size. The mirrored ones are shown as they are stored.
+```
+
+The first five are versions of the sign. The last two show the same sign with another word, which `local` and the picture reveal.
+
+The answer then holds one PNG. Two images stand side by side in each row, under their numbers and sizes, and an image that was closer as its mirror image is marked "(mirrored)" and shown as it is stored. When the picture cannot be drawn, or an image has changed since it was compared, the last line says so and the ranking is still there.
+
+How it measures, which the answer calls method 1:
+
+1. Each image is decoded upright, put on white where it is transparent, and shrunk to 64 × 64 without regard to its proportions. An image whose proportions differ by more than 2 % is marked "other proportions".
+2. `distance` adds two parts. The first compares the pattern of light and dark at 32 × 32: it is 1 minus the correlation of the brightness, from 0 for the same pattern to 2 for the opposite one. A small constant in it lets very faint structure count less, such as slight noise on an empty page. The second is the mean difference of the colors at 8 × 8, from 0 to 1.
+3. `local` is the largest mean difference of the colors in one of 16 × 16 fields. Of equal fields, the first in reading order counts.
+4. Equal distances are ordered by `local` and then by name, so that the same images always give the same answer.
+
+What it finds and misses, measured on the drawn sign of [the evaluation](../evals/image-similarity/case.yaml):
+
+| Change of the picture | `distance` | `local` |
+| --- | --- | --- |
+| Stretched to a square | 0.000 | 0.1 % |
+| JPEG of quality 20 | 0.008 | 1.4 % |
+| Shrunk from 960 × 640 to 96 × 64 | 0.017 | 12.3 % |
+| 15 % brighter | 0.068 | 10.1 % |
+| 1 % cut off at each side | 0.071 | 13.0 % |
+| In gray | 0.142 | 26.0 % |
+| 2 % cut off at each side | 0.260 | 26.2 % |
+| Turned by 90 degrees | 0.622 | 47.1 % |
+| In a white frame of 2 % of its width | 0.673 | 51.8 % |
+| 10 % cut off at each side | 0.793 | 39.6 % |
+| *For comparison: the nearest unrelated picture* | 0.384 | 40.1 % |
+
+So a turned copy whose file does not say that it is turned (its EXIF orientation), a picture in another frame and a large crop rank among unrelated images. A crop of only 2 % already ranks behind the lookalikes. The numbers depend on the picture: one with little contrast between its parts gives smaller distances throughout. On a white page with one short line of text, resized and compressed versions came out at 0.025 or less, and an empty page or the same line in another place at 0.05 or more. Other words in the same place came out between 0.0001 and 0.066, so on such a page the numbers cannot tell them from a version.
+
+Partial results: the first line begins with "Partial result:" when the call reached a limit or could not open a folder. It names the first image that was not examined, or says that folders are missing. Folders that could not be opened are named below it. An image that cannot be compared is counted with its reason, for up to ten images.
+
+Refusals: When the reference is not a readable image, or when no image could be compared, the call fails and gives the reason.
+
+Limits:
+
+- **Images:** 2,000 in one call and 500 in `files`. A folder may have up to 50,000 entries.
+- **Bytes:** 64 MiB per file and 2 GiB in one call.
+- **Pixels:** 64 million pixels per image.
+- **Picture:** The reference and 11 images, or fewer when they have more than 200 MiB together. It has at most 1,568 pixels on the long side.
+- **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Of an animation, only the first frame is compared, and the answer says so.
+- **Time:** 60 seconds for each batch that the worker decodes, and for the picture.
+- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools. Up to 32 calls wait for their turn.
 
 ### Shared rules of the editing tools
 
@@ -562,7 +650,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the eight image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the nine image tools.
 
 ### `image_warp` in detail
 
@@ -614,7 +702,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Without a `box`, or with one as large as the image, the worker's memory of 6 GB reaches about 16 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the eight image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the nine image tools.
 
 ### `image_transfer_detail` in detail
 
@@ -670,7 +758,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Over a region as large as the image, the worker's memory of 6 GB reaches about 8 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the eight image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the nine image tools.
 
 ## Planned
 
@@ -721,7 +809,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
-| [uv](https://docs.astral.sh/uv/) | The eight image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
+| [uv](https://docs.astral.sh/uv/) | The nine image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the `pantry-web` server offers no web tools. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
@@ -788,6 +876,7 @@ defaults to `main`.
 | `image_inventory` | `folder` or `files`, `recursive`, `exclude`, `companions`, `rows`, `after`, `checkout`. [Details](#image_inventory-in-detail) | No |
 | `image_crop_set` | `output`\*, `crops`\* with `file`\*, `box`\*, `name`\* and `sha256` for each, `preview`, `checkout`. [Details](#image_crop_set-in-detail) | Writes the new folder `output` with the PNG files and `manifest.json` |
 | `image_compare_set` | `left` and `right`, `pairs` with `left`, `right` and `key` for each, or all of them, `pageSize`, `cursor`, `checkout`. [Details](#image_compare_set-in-detail) | Read-only |
+| `image_similarity` | `file`\*, `folder` or `files`, `recursive`, `exclude`, `mirror`, `top`, `picture`, `checkout`. [Details](#image_similarity-in-detail) | Read-only |
 | `image_composite` | `base`\*, `patch`\*, `box`\*, `output`\*, `patchBox`, `rotate`, `polygon`, `mask`, `opacity`, `stretch`, `blend`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_composite-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_warp` | `file`\*, `moves`\* with `from` and `to` for each, `anchors`, `box`, `protect`, `method`, `interpolation`, `output`\*, `overwrite`, `record`, `show`, `checkout`. [Details](#image_warp-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_transfer_detail` | `base`\*, `source`\*, `output`\*, `offset`, `box`, `polygon`, `mask`, `radius`, `fineRadius`, `strength`, `mode`, `channels`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_transfer_detail-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
@@ -812,7 +901,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_<server>__<tool>`, w
 
 - `pantry`: the repository tools, `file_inspect`, `code_trace` and `repo_env_overview`.
 - `pantry-git`: the Deliver tools and the worktree tools.
-- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_composite`, `image_warp` and `image_transfer_detail`.
+- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_composite`, `image_warp` and `image_transfer_detail`.
 - `pantry-web`: the six web tools.
 
 For example, `mcp__plugin_pantry_pantry__file_inspect` and
@@ -893,7 +982,7 @@ lists the servers by their plain names.
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| The eight image tools | 64 MiB per file, 200 MiB per call (`image_inventory` reads up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all eight tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail) and [sets](#image_compare_set-in-detail) |
+| The nine image tools | 64 MiB per file, 200 MiB per call (`image_inventory` and `image_similarity` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all nine tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
 
 <br>
 

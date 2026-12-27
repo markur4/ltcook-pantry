@@ -2,15 +2,17 @@
  * How the image tools take many images: a folder, with what to leave out of it, or a list of files.
  * It also words what such a call did not look at, so that no partial result reads as a complete one.
  */
+import path from 'node:path';
 import * as z from 'zod';
 import type { Place } from '../place/run.js';
 import { Refusal } from '../tools/tool.js';
 import { count, path_, resolved } from './files.js';
-import { namedFiles, walkFolder, type Found } from './folder.js';
+import { byName, namedFiles, walkFolder, type Found } from './folder.js';
 import { listOf } from './inventory-pairs.js';
 
 const MOST_FILES = 500;
 const MOST_EXCLUDED = 50;
+const MOST_SUFFIXES = 5;
 
 export const selectionFields = {
   folder: path_
@@ -114,3 +116,17 @@ export const passedOf = ({ leftOut, unopened, links }: Found): string[] => [
     ? [`Not followed: ${several(links.length, 'link')} (${listOf(links)}).`]
     : []),
 ];
+
+/** The other files by their most frequent suffixes, so that an unknown kind of image shows. */
+export function othersOf(names: string[]): string {
+  const counts = new Map<string, number>();
+  for (const name of names) {
+    const suffix = path.posix.extname(name).toLowerCase() || 'without suffix';
+    counts.set(suffix, (counts.get(suffix) ?? 0) + 1);
+  }
+  const ranked = [...counts].sort(([a, m], [b, n]) => n - m || byName(a, b));
+  const shown = ranked.slice(0, MOST_SUFFIXES).map(([suffix, n]) => `${count(n)} ${suffix}`);
+  const rest = ranked.slice(MOST_SUFFIXES).reduce((sum, [, n]) => sum + n, 0);
+  if (rest > 0) shown.push(`${count(rest)} more`);
+  return `${count(names.length)}${names.length > 0 ? ` (${shown.join(', ')})` : ''}`;
+}
