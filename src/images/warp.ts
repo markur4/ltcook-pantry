@@ -182,7 +182,9 @@ export function createImageWarpTool({
     async invoke(raw, { workspace, signal }) {
       const args = input.parse(raw);
       const { file, moves, anchors, box, protect, method, interpolation, show } = args;
-      const session = await sessionPlace(workspace, [args.checkout, file, args.output]);
+      const session = await sessionPlace(workspace, [args.checkout, file, args.output], {
+        writes: true,
+      });
       const home = args.checkout === undefined ? session : placeOf(args.checkout, session);
       // > The output is checked first, so that a call that cannot write reads nothing.
       const target = await checkOutput(args.output, [file], home, args.overwrite, args.record);

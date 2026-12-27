@@ -255,7 +255,9 @@ export function createImageTransferDetailTool({
           `fineRadius ${settings.fineRadius} must be below radius ${settings.radius}. ` +
             'Lower fineRadius or raise radius.',
         );
-      const session = await sessionPlace(workspace, [checkout, base, source, mask, output]);
+      const session = await sessionPlace(workspace, [checkout, base, source, mask, output], {
+        writes: true,
+      });
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [base, source, ...(mask !== undefined ? [mask] : [])];
       const target = await checkOutput(output, names, home, overwrite, record);

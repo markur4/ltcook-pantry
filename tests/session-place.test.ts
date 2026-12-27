@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
+import { tmpdir } from 'node:os';
 import { missingFolder } from '../src/place/paths.js';
 import { hostPath, locate, type Run } from '../src/place/run.js';
-import { defaultDistribution, sessionPlace } from '../src/place/session.js';
+import { askUntilFound, defaultDistribution, sessionPlace } from '../src/place/session.js';
 
 /** A session on Windows, and how often it asked WSL for the default distribution. */
 function windows(workspace: string, distro: string | undefined = 'Fedora') {
@@ -62,6 +63,34 @@ test('WSL is asked only for a path that needs it', async () => {
   });
 });
 
+// > On Linux and macOS a real folder stands in for one below the root of the current Windows drive.
+test.skipIf(process.platform === 'win32')(
+  'a path that Windows has stays there, also beside one in WSL',
+  async () => {
+    const { home, asked } = windows('C:\\kitchen');
+    const here = tmpdir();
+    expect(await home(`${here}:Setup`)).toEqual({ directory: 'C:\\kitchen' });
+    expect(asked()).toBe(0);
+
+    const session = await home(here, '/gone/menu');
+    expect(locate(here, session, 'win32').distro).toBeUndefined();
+    expect(locate('/gone/menu', session, 'win32').distro).toBe('Fedora');
+  },
+);
+
+test('a call that writes does not send its output to WSL when Windows has an input', async () => {
+  let asked = 0;
+  const ask = async () => {
+    asked += 1;
+    return 'Fedora';
+  };
+  const place = (...named: string[]) =>
+    sessionPlace('C:\\kitchen', named, { platform: 'win32', ask, writes: true });
+  expect(await place('/', '/gone/new.png')).toEqual({ directory: 'C:\\kitchen' });
+  expect(asked).toBe(0);
+  expect((await place('/gone/soup.png', '/gone/new.png')).linuxPathsIn).toBe('Fedora');
+});
+
 test('without WSL a Linux path stays as it is named', async () => {
   // > A default value would replace `undefined`, so this session has an empty name.
   const session = await windows('C:\\kitchen', '').home('/gone/menu');
@@ -80,4 +109,17 @@ test('the default distribution is what wsl.exe answers, or nothing', async () =>
   expect(await wsl(0, 'Fedora\n')).toBe('Fedora');
   expect(await wsl(1, 'WSL is not installed.')).toBeUndefined();
   expect(await wsl(127, '')).toBeUndefined();
+});
+
+test('keeps the distribution that WSL named, and asks again after no answer', async () => {
+  const answers = [undefined, new Error('WSL is too slow.'), 'Fedora', 'debian'];
+  const ask = askUntilFound(async () => {
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  expect(await ask()).toBeUndefined();
+  expect(await ask()).toBeUndefined();
+  expect(await Promise.all([ask(), ask()])).toEqual(['Fedora', 'Fedora']);
+  expect(await ask()).toBe('Fedora');
 });

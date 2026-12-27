@@ -170,7 +170,9 @@ export function createImageCompositeTool({
     async invoke(raw, { workspace, signal }) {
       const request = input.parse(raw);
       const { base, patch, mask, output, overwrite, record, checkout } = request;
-      const session = await sessionPlace(workspace, [checkout, base, patch, mask, output]);
+      const session = await sessionPlace(workspace, [checkout, base, patch, mask, output], {
+        writes: true,
+      });
       const home = checkout === undefined ? session : placeOf(checkout, session);
       // > The order of the worker's images: base, patch and the mask.
       const files = [base, patch, ...(mask === undefined ? [] : [mask])];

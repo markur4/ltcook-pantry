@@ -222,8 +222,11 @@ export async function answerEdit(edit: EditAnswer): Promise<ImageAnswer | string
     throw writeRefusal(edit.target.name, error);
   }
   const [width, height] = edit.result.size;
+  const { name, file } = edit.target;
+  // > For `/tmp/new.png` in WSL, a session on Windows would look on its own drive.
+  const where = name.startsWith('/') && file.startsWith('\\\\') ? ` (on Windows ${file})` : '';
   const text = [
-    `Wrote ${edit.target.name}: ${count(width)} × ${count(height)}, ${edit.result.mode}.`,
+    `Wrote ${name}${where}: ${count(width)} × ${count(height)}, ${edit.result.mode}.`,
     ...edit.lines,
     changeLine(edit.result.change),
   ];

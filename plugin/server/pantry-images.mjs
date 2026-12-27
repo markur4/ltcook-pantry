@@ -18792,6 +18792,7 @@ var init_wsl_helper = () => {};
 
 // src/place/run.ts
 import { spawn as spawn2 } from "node:child_process";
+import { existsSync } from "node:fs";
 import { release } from "node:os";
 import path from "node:path";
 function locate(directory, workspace, platform = process.platform) {
@@ -18807,7 +18808,7 @@ function locate(directory, workspace, platform = process.platform) {
     const drive = windowsDrive(slashed);
     if (drive)
       return { ...workspace, directory: drive };
-    if (workspace.linuxPathsIn)
+    if (workspace.linuxPathsIn && !existsSync(slashed))
       return { distro: workspace.linuxPathsIn, directory: slashed };
   }
   return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
@@ -32410,29 +32411,37 @@ function placeOf(file, home) {
 
 // src/place/session.ts
 init_run();
-import { stat as stat2 } from "node:fs/promises";
+import { existsSync as existsSync2 } from "node:fs";
 async function defaultDistribution(run, signal) {
   const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
   return asked.code === 0 && asked.stdout.trim() || undefined;
 }
-var asked;
-var askOnce = () => asked ??= defaultDistribution(createRun(process.env, false), new AbortController().signal).catch(() => {
-  return;
-});
-async function sessionPlace(workspace, named, { platform = process.platform, ask = askOnce } = {}) {
+function askUntilFound(ask) {
+  let answer;
+  return () => answer ??= ask().catch(() => {
+    return;
+  }).then((distro) => {
+    if (!distro)
+      answer = undefined;
+    return distro;
+  });
+}
+var askWsl = askUntilFound(() => defaultDistribution(createRun(process.env, false), new AbortController().signal));
+var isLinuxPath = (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name);
+var isOnWindows = (name) => existsSync2(name) || [...name.matchAll(/[:#?]/g)].some(({ index }) => existsSync2(name.slice(0, index)));
+async function sessionPlace(workspace, named, { platform = process.platform, ask = askWsl, writes = false } = {}) {
   const home = locate(workspace, undefined, platform);
   if (platform !== "win32" || home.distro)
     return home;
-  const needsWsl = await Promise.all(named.map(async (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name) && !await stat2(name).catch(() => {
-    return;
-  })));
-  const distro = needsWsl.includes(true) ? await ask() : undefined;
+  const onWindows = named.filter(isLinuxPath).map(isOnWindows);
+  const needsWsl = onWindows.includes(false) && !(writes && onWindows.includes(true));
+  const distro = needsWsl ? await ask() : undefined;
   return distro ? { ...home, linuxPathsIn: distro } : home;
 }
 
 // src/images/edits.ts
 import { createHash as createHash2, randomBytes } from "node:crypto";
-import { mkdir, open as open3, rename, rm, stat as stat3, writeFile } from "node:fs/promises";
+import { mkdir, open as open3, rename, rm, stat as stat2, writeFile } from "node:fs/promises";
 import path3 from "node:path";
 
 // src/images/files.ts
@@ -32502,7 +32511,7 @@ var sha256 = (bytes) => createHash2("sha256").update(bytes).digest("hex");
 var sameName = (one, other) => process.platform === "win32" ? path3.resolve(one).toLowerCase() === path3.resolve(other).toLowerCase() : path3.resolve(one) === path3.resolve(other);
 async function identity(file) {
   try {
-    const { dev, ino } = await stat3(file, { bigint: true });
+    const { dev, ino } = await stat2(file, { bigint: true });
     return `${dev}:${ino}`;
   } catch {
     return;
@@ -32574,8 +32583,10 @@ async function answerEdit(edit) {
     throw writeRefusal(edit.target.name, error);
   }
   const [width, height] = edit.result.size;
+  const { name, file } = edit.target;
+  const where = name.startsWith("/") && file.startsWith("\\\\") ? ` (on Windows ${file})` : "";
   const text = [
-    `Wrote ${edit.target.name}: ${count(width)} × ${count(height)}, ${edit.result.mode}.`,
+    `Wrote ${name}${where}: ${count(width)} × ${count(height)}, ${edit.result.mode}.`,
     ...edit.lines,
     changeLine(edit.result.change)
   ];
@@ -32669,7 +32680,9 @@ function createImageCompositeTool({
     async invoke(raw, { workspace, signal }) {
       const request = input2.parse(raw);
       const { base, patch, mask, output, overwrite, record, checkout } = request;
-      const session = await sessionPlace(workspace, [checkout, base, patch, mask, output]);
+      const session = await sessionPlace(workspace, [checkout, base, patch, mask, output], {
+        writes: true
+      });
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const files = [base, patch, ...mask === undefined ? [] : [mask]];
       const target = await checkOutput(output, files, home, overwrite, record);
@@ -32792,7 +32805,9 @@ function createImageTransferDetailTool({
       const { base, source, mask, output, overwrite, record, checkout, ...settings } = args;
       if (settings.fineRadius >= settings.radius)
         throw new Refusal(`fineRadius ${settings.fineRadius} must be below radius ${settings.radius}. ` + "Lower fineRadius or raise radius.");
-      const session = await sessionPlace(workspace, [checkout, base, source, mask, output]);
+      const session = await sessionPlace(workspace, [checkout, base, source, mask, output], {
+        writes: true
+      });
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const names = [base, source, ...mask !== undefined ? [mask] : []];
       const target = await checkOutput(output, names, home, overwrite, record);
@@ -32935,8 +32950,8 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 // src/images/environment.ts
 import { execFile } from "node:child_process";
 import { createHash as createHash3 } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir as mkdir2, readdir, rm as rm2, stat as stat4, writeFile as writeFile2 } from "node:fs/promises";
+import { existsSync as existsSync3, readFileSync } from "node:fs";
+import { mkdir as mkdir2, readdir, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path4 from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32961,7 +32976,7 @@ function usualFolders(platform, home) {
 function findUv(environment = process.env, platform = process.platform, home = homedir()) {
   const name = platform === "win32" ? "uv.exe" : "uv";
   const onPath = (environment.PATH ?? "").split(path4.delimiter);
-  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path4.join(folder, name)).find((file) => existsSync(file));
+  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path4.join(folder, name)).find((file) => existsSync3(file));
 }
 var SYNC_ARGUMENTS = [
   ...["sync", "--frozen", "--no-build", "--no-dev", "--no-install-project"],
@@ -32981,14 +32996,14 @@ function dataFolder(environment = process.env) {
 }
 function projectFolder() {
   const candidates = ["../python", "../.."].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
-  return candidates.find((folder) => existsSync(path4.join(folder, "uv.lock"))) ?? candidates[0];
+  return candidates.find((folder) => existsSync3(path4.join(folder, "uv.lock"))) ?? candidates[0];
 }
 async function removeOld(root) {
   try {
     const finished = await Promise.all((await readdir(root)).map(async (name) => {
       const folder = path4.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat4(path4.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat3(path4.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
@@ -33040,7 +33055,7 @@ ${lastLines(outcome.stderr)}`);
   return {
     async interpreter(signal) {
       signal.throwIfAborted();
-      if (existsSync(path4.join(where(), "ready")))
+      if (existsSync3(path4.join(where(), "ready")))
         return python();
       installing ??= install().finally(() => installing = undefined);
       return untilAborted(installing, signal);
@@ -33053,7 +33068,7 @@ import path6 from "node:path";
 
 // src/images/page.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat5, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
 import path5 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
@@ -33097,7 +33112,7 @@ async function removeOld2(folder) {
     await Promise.all(pages.map(async (name) => {
       const file = path5.join(folder, name);
       try {
-        if ((await stat5(file)).mtimeMs < limit)
+        if ((await stat4(file)).mtimeMs < limit)
           await rm3(file, { force: true });
       } catch {}
     }));
@@ -33265,7 +33280,9 @@ function createImageWarpTool({
     async invoke(raw, { workspace, signal }) {
       const args = input6.parse(raw);
       const { file, moves, anchors, box, protect, method, interpolation, show } = args;
-      const session = await sessionPlace(workspace, [args.checkout, file, args.output]);
+      const session = await sessionPlace(workspace, [args.checkout, file, args.output], {
+        writes: true
+      });
       const home = args.checkout === undefined ? session : placeOf(args.checkout, session);
       const target = await checkOutput(args.output, [file], home, args.overwrite, args.record);
       const source = remember(await checkImages("image_warp", [file], home, limits, signal));
@@ -33293,7 +33310,7 @@ function createImageWarpTool({
 }
 
 // src/images/worker.ts
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync as existsSync4 } from "node:fs";
 import path7 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
@@ -33393,7 +33410,7 @@ var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
 var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
 function modulesFolder() {
   const candidates = ["../python", ".."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
-  const holds = (folder) => existsSync2(path7.join(folder, "pantry_images", "__main__.py"));
+  const holds = (folder) => existsSync4(path7.join(folder, "pantry_images", "__main__.py"));
   return candidates.find(holds) ?? candidates[0];
 }
 var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;

@@ -212,6 +212,7 @@ var init_wsl_helper = () => {};
 
 // src/place/run.ts
 import { spawn as spawn2 } from "node:child_process";
+import { existsSync } from "node:fs";
 import { release } from "node:os";
 import path from "node:path";
 function locate(directory, workspace, platform = process.platform) {
@@ -227,7 +228,7 @@ function locate(directory, workspace, platform = process.platform) {
     const drive = windowsDrive(slashed);
     if (drive)
       return { ...workspace, directory: drive };
-    if (workspace.linuxPathsIn)
+    if (workspace.linuxPathsIn && !existsSync(slashed))
       return { distro: workspace.linuxPathsIn, directory: slashed };
   }
   return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
@@ -14236,23 +14237,31 @@ init_run();
 
 // src/place/session.ts
 init_run();
-import { stat as stat3 } from "node:fs/promises";
+import { existsSync as existsSync2 } from "node:fs";
 async function defaultDistribution(run, signal) {
   const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
   return asked.code === 0 && asked.stdout.trim() || undefined;
 }
-var asked;
-var askOnce = () => asked ??= defaultDistribution(createRun(process.env, false), new AbortController().signal).catch(() => {
-  return;
-});
-async function sessionPlace(workspace, named, { platform = process.platform, ask = askOnce } = {}) {
+function askUntilFound(ask) {
+  let answer;
+  return () => answer ??= ask().catch(() => {
+    return;
+  }).then((distro) => {
+    if (!distro)
+      answer = undefined;
+    return distro;
+  });
+}
+var askWsl = askUntilFound(() => defaultDistribution(createRun(process.env, false), new AbortController().signal));
+var isLinuxPath = (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name);
+var isOnWindows = (name) => existsSync2(name) || [...name.matchAll(/[:#?]/g)].some(({ index }) => existsSync2(name.slice(0, index)));
+async function sessionPlace(workspace, named, { platform = process.platform, ask = askWsl, writes = false } = {}) {
   const home = locate(workspace, undefined, platform);
   if (platform !== "win32" || home.distro)
     return home;
-  const needsWsl = await Promise.all(named.map(async (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name) && !await stat3(name).catch(() => {
-    return;
-  })));
-  const distro = needsWsl.includes(true) ? await ask() : undefined;
+  const onWindows = named.filter(isLinuxPath).map(isOnWindows);
+  const needsWsl = onWindows.includes(false) && !(writes && onWindows.includes(true));
+  const distro = needsWsl ? await ask() : undefined;
   return distro ? { ...home, linuxPathsIn: distro } : home;
 }
 
@@ -15299,6 +15308,9 @@ async function remove(run, place, session, { target, discard }, signal) {
     if (within(place, here.place.directory, directory))
       stop("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
   }
+  const drive = place.distro ? windowsDrive(directory) : undefined;
+  if (session && !session.distro && drive && within(session, session.directory, drive))
+    stop("blocked", "SESSION_RUNS_THERE", `This session runs in ${drive}.`);
   await checkout.requireIdle();
   const merged = await requireMerged(checkout, target);
   const { changed, overlooked, ignored } = await unsaved(checkout);

@@ -225,6 +225,7 @@ var init_wsl_helper = () => {};
 
 // src/place/run.ts
 import { spawn as spawn2 } from "node:child_process";
+import { existsSync } from "node:fs";
 import { release } from "node:os";
 import path from "node:path";
 function locate(directory, workspace, platform = process.platform) {
@@ -240,7 +241,7 @@ function locate(directory, workspace, platform = process.platform) {
     const drive = windowsDrive(slashed);
     if (drive)
       return { ...workspace, directory: drive };
-    if (workspace.linuxPathsIn)
+    if (workspace.linuxPathsIn && !existsSync(slashed))
       return { distro: workspace.linuxPathsIn, directory: slashed };
   }
   return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
@@ -34996,23 +34997,31 @@ init_run();
 
 // src/place/session.ts
 init_run();
-import { stat } from "node:fs/promises";
+import { existsSync as existsSync2 } from "node:fs";
 async function defaultDistribution(run, signal) {
   const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
   return asked.code === 0 && asked.stdout.trim() || undefined;
 }
-var asked;
-var askOnce = () => asked ??= defaultDistribution(createRun(process.env, false), new AbortController().signal).catch(() => {
-  return;
-});
-async function sessionPlace(workspace, named, { platform = process.platform, ask = askOnce } = {}) {
+function askUntilFound(ask) {
+  let answer;
+  return () => answer ??= ask().catch(() => {
+    return;
+  }).then((distro) => {
+    if (!distro)
+      answer = undefined;
+    return distro;
+  });
+}
+var askWsl = askUntilFound(() => defaultDistribution(createRun(process.env, false), new AbortController().signal));
+var isLinuxPath = (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name);
+var isOnWindows = (name) => existsSync2(name) || [...name.matchAll(/[:#?]/g)].some(({ index }) => existsSync2(name.slice(0, index)));
+async function sessionPlace(workspace, named, { platform = process.platform, ask = askWsl, writes = false } = {}) {
   const home = locate(workspace, undefined, platform);
   if (platform !== "win32" || home.distro)
     return home;
-  const needsWsl = await Promise.all(named.map(async (name) => name !== undefined && /^\/(?!\/)/.test(name) && !windowsDrive(name) && !await stat(name).catch(() => {
-    return;
-  })));
-  const distro = needsWsl.includes(true) ? await ask() : undefined;
+  const onWindows = named.filter(isLinuxPath).map(isOnWindows);
+  const needsWsl = onWindows.includes(false) && !(writes && onWindows.includes(true));
+  const distro = needsWsl ? await ask() : undefined;
   return distro ? { ...home, linuxPathsIn: distro } : home;
 }
 
@@ -35210,7 +35219,7 @@ class ImageAnswer {
 
 // src/place/paths.ts
 init_run();
-import { lstat, stat as stat2 } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path3 from "node:path";
 function rules(place) {
   return place.distro ? path3.posix : path3;
@@ -35225,7 +35234,7 @@ function within2(place, directory, folder) {
 }
 async function missingFolder(place) {
   const where = place.distro ? ` in WSL (${place.distro})` : "";
-  const found = await stat2(hostPath(place)).catch((error) => error);
+  const found = await stat(hostPath(place)).catch((error) => error);
   if (!(found instanceof Error))
     return found.isDirectory() ? undefined : `${place.directory} is a file and no folder.`;
   if (found.code === "ENOENT" || found.code === "ENOTDIR")
@@ -44026,13 +44035,13 @@ var roomFor = (request, share) => estimateCharacters(Math.min(request.maxOutputT
 // src/files/parts.ts
 init_code();
 init_run();
-import { stat as stat4 } from "node:fs/promises";
+import { stat as stat3 } from "node:fs/promises";
 import path5 from "node:path";
 
 // src/files/source.ts
 import { isUtf8 } from "node:buffer";
 import { constants } from "node:fs";
-import { lstat as lstat2, open as open2, stat as stat3 } from "node:fs/promises";
+import { lstat as lstat2, open as open2, stat as stat2 } from "node:fs/promises";
 var MEGABYTE = 1024 * 1024;
 function checkText(file, bytes) {
   const problem = !isUtf8(bytes) ? "is not UTF-8 text." : bytes.includes(0) ? "is not a text file." : undefined;
@@ -44079,7 +44088,7 @@ class DiskFile {
     this.name = file;
   }
   async isFolder() {
-    return (await stat3(this.key).catch(() => {
+    return (await stat2(this.key).catch(() => {
       return;
     }))?.isDirectory() ?? false;
   }
@@ -44089,7 +44098,7 @@ class DiskFile {
     }))?.isSymbolicLink() ?? false;
   }
   async size() {
-    const found = await stat3(this.key).catch((error) => {
+    const found = await stat2(this.key).catch((error) => {
       throw unreadable(this.file, error);
     });
     if (!found.isFile())
@@ -44117,7 +44126,7 @@ class DiskFile {
     return (await this.state())?.stamp;
   }
   async state() {
-    const found = await stat3(this.key, { bigint: true }).catch(() => {
+    const found = await stat2(this.key, { bigint: true }).catch(() => {
       return;
     });
     if (!found)
@@ -44292,7 +44301,7 @@ function placeOf2(file, home) {
 }
 var sourceOf = (file, { home, kept }) => kept.get(file) ?? new DiskFile(file, hostPath(placeOf2(file, home)));
 async function entriesOf(named, call) {
-  const exists = (file) => stat4(hostPath(placeOf2(file, call.home))).then(() => true, () => false);
+  const exists = (file) => stat3(hostPath(placeOf2(file, call.home))).then(() => true, () => false);
   if (await exists(named))
     return [{ file: named }];
   const isDrive = /^[a-z]:[\\/]/i.test(named);
@@ -44325,7 +44334,7 @@ async function withShared({ file, ...own }, shared, call) {
 
 // src/files/program.ts
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync as existsSync3 } from "node:fs";
 import path6 from "node:path";
 import { fileURLToPath } from "node:url";
 import { totalmem } from "node:os";
@@ -44336,7 +44345,7 @@ var LARGE = {
 };
 var overLimits = (file, { seconds, megabytes }) => `Reading ${file} gave no answer. It may have taken more than ${seconds} seconds or ${megabytes.toLocaleString("en-US")} MB of memory, made too large an answer, or the parser failed.`;
 function packagedProgram(name) {
-  return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync(file));
+  return [`./${name}`, `../../plugin/server/${name}`].map((relative) => fileURLToPath(new URL(relative, import.meta.url))).find((file) => existsSync3(file));
 }
 function bareEnvironment() {
   return process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {};
@@ -46602,9 +46611,9 @@ init_run();
 
 // src/dev-routines/scripts.ts
 init_run();
-import { readdir as readdir2, readFile, stat as stat5 } from "node:fs/promises";
+import { readdir as readdir2, readFile, stat as stat4 } from "node:fs/promises";
 async function textOf(where) {
-  const small = await stat5(where).then(({ size }) => size <= 256 * 1024, () => false);
+  const small = await stat4(where).then(({ size }) => size <= 256 * 1024, () => false);
   return small ? readFile(where, "utf8").catch(() => "") : "";
 }
 async function agentSource(root, folder) {
@@ -46973,7 +46982,7 @@ function render(source, level) {
 init_run();
 
 // src/overview/docs.ts
-import { readdir as readdir4, readFile as readFile3, stat as stat6 } from "node:fs/promises";
+import { readdir as readdir4, readFile as readFile3, stat as stat5 } from "node:fs/promises";
 
 // node_modules/@lezer/markdown/dist/index.js
 init_dist();
@@ -48900,7 +48909,7 @@ async function filesBelow(entriesOf, folder, depth = 0) {
 }
 async function headingsOf2(root, file) {
   const where = hostPath(root, file);
-  if ((await stat6(where)).size > most.bytes)
+  if ((await stat5(where)).size > most.bytes)
     return [];
   const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
   return markdownHeadings(await readFile3(where, "utf8")).filter(({ level }) => level <= 2).map(({ heading, level }) => ({ text: plain(heading), level })).filter(({ text }) => text && !/^(?:table of )?contents$/i.test(text)).filter(({ text }, index) => index > 0 || letters(text) !== letters(name));
@@ -49001,11 +49010,11 @@ async function onWindows(environment) {
 
 // src/overview/system.ts
 init_run();
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync as existsSync4 } from "node:fs";
 import { readFile as readFile4 } from "node:fs/promises";
 import { release as release2, version as version2 } from "node:os";
 function insideWsl() {
-  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync2);
+  return process.platform === "linux" && /microsoft/i.test(release2()) && !["/.dockerenv", "/run/.containerenv"].some(existsSync4);
 }
 var wslInstruction = "You are inside WSL, which is Linux on a Windows computer. Use Linux commands and paths. Windows drives are below /mnt, such as /mnt/c.";
 async function systemLines(run, root, within) {
@@ -49041,7 +49050,7 @@ async function linuxName(root) {
 
 // src/overview/variables.ts
 init_run();
-import { access as access2, readdir as readdir6, readFile as readFile5, stat as stat7 } from "node:fs/promises";
+import { access as access2, readdir as readdir6, readFile as readFile5, stat as stat6 } from "node:fs/promises";
 import path11 from "node:path";
 var variableLevels = [40, 12, 4];
 var largestFile = 256 * 1024;
@@ -49061,7 +49070,7 @@ async function readOne(root, file) {
   const empty = { file, kind, names: [], steps: [], unclear: 0 };
   const where = hostPath(root, file);
   try {
-    const found = await stat7(where);
+    const found = await stat6(where);
     if (found.isDirectory())
       return;
     if (!found.isFile())
@@ -49355,7 +49364,7 @@ ${note}` : "";
 init_run();
 
 // src/repository/state.ts
-import { stat as stat9 } from "node:fs/promises";
+import { stat as stat8 } from "node:fs/promises";
 
 // src/git/checkout.ts
 init_run();
@@ -49372,7 +49381,7 @@ var UNEXPECTED = "An unexpected error. Its details are in the server's log.";
 
 // src/git/commit.ts
 init_run();
-import { mkdtemp, readFile as readFile6, rm as rm2, stat as stat8 } from "node:fs/promises";
+import { mkdtemp, readFile as readFile6, rm as rm2, stat as stat7 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path12 from "node:path";
 var brokenSigner = /no secret key|signing agent.*(?:not running|unavailable)|could(?: not|n't) (?:open a connection|connect)|connection refused|cannot (?:run|exec)|no such file or directory|no pinentry/i;
@@ -49400,7 +49409,7 @@ async function removeLocks(checkout, pid) {
     return;
   const directory = await checkout.read(["rev-parse", "--absolute-git-dir"]);
   const [index, nextIndex] = ["index.lock", `next-index-${pid}.lock`].map((name) => hostPath({ directory }, name));
-  const written = async (file) => (await stat8(file).catch(() => {
+  const written = async (file) => (await stat7(file).catch(() => {
     return;
   }))?.mtimeMs;
   const proof = await written(nextIndex);
@@ -50083,7 +50092,7 @@ async function uncommitted(checkout, directory) {
   const { place } = checkout;
   const files = await (await checkout.at(directory)).changes();
   const times = await Promise.all(files.slice(0, 200).map(async ({ path }) => {
-    const found = await stat9(hostPath({ ...place, directory }, path)).catch(() => {
+    const found = await stat8(hostPath({ ...place, directory }, path)).catch(() => {
       return;
     });
     return found?.mtimeMs ?? 0;
@@ -50441,6 +50450,9 @@ async function remove(run, place, session, { target, discard }, signal) {
     if (within2(place, here.place.directory, directory))
       stop2("blocked", "SESSION_RUNS_THERE", `This session runs in ${directory}.`);
   }
+  const drive = place.distro ? windowsDrive(directory) : undefined;
+  if (session && !session.distro && drive && within2(session, session.directory, drive))
+    stop2("blocked", "SESSION_RUNS_THERE", `This session runs in ${drive}.`);
   await checkout.requireIdle();
   const merged = await requireMerged(checkout, target);
   const { changed, overlooked, ignored } = await unsaved(checkout);
@@ -50677,13 +50689,13 @@ function failed(message) {
 }
 
 // src/code-trace/hint.ts
-import { existsSync as existsSync4 } from "node:fs";
+import { existsSync as existsSync6 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import path18 from "node:path";
 init_run();
 
 // src/tools/once.ts
-import { existsSync as existsSync3, readFileSync, writeFileSync } from "node:fs";
+import { existsSync as existsSync5, readFileSync, writeFileSync } from "node:fs";
 import path16 from "node:path";
 function readEvent(input) {
   const fieldsOf = (value, name) => {
@@ -50718,7 +50730,7 @@ var SEARCH = /^(?:git\s+grep|grep|rg)\s/;
 var hasCalled = (transcript, tool) => new RegExp(`"type":"tool_use","id":"[^"]*","name":"[^"]*${tool}"`).test(readFileSync(transcript, "utf8"));
 function markOf(marks, name, { session_id }) {
   const mark = path16.join(marks, `${name}-${session_id}`);
-  return existsSync3(mark) ? undefined : mark;
+  return existsSync5(mark) ? undefined : mark;
 }
 function isFirst(mark, { transcript_path }, tool) {
   const isKnown = Boolean(transcript_path && hasCalled(transcript_path, tool));
@@ -50944,7 +50956,7 @@ async function searchHint(run, sent, {
   if (!mark)
     return;
   const place = locate(searched.folder);
-  if (!existsSync4(hostPath(place)))
+  if (!existsSync6(hostPath(place)))
     return;
   const home = locate(workspace ?? cwd);
   const [root, own] = await Promise.all([checkoutRoot(place), checkoutRoot(home)]);

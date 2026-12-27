@@ -214,6 +214,7 @@ var init_wsl_helper = () => {};
 
 // src/place/run.ts
 import { spawn as spawn2 } from "node:child_process";
+import { existsSync } from "node:fs";
 function locate(directory, workspace, platform = process.platform) {
   if (platform !== "win32")
     return { directory };
@@ -227,7 +228,7 @@ function locate(directory, workspace, platform = process.platform) {
     const drive = windowsDrive(slashed);
     if (drive)
       return { ...workspace, directory: drive };
-    if (workspace.linuxPathsIn)
+    if (workspace.linuxPathsIn && !existsSync(slashed))
       return { distro: workspace.linuxPathsIn, directory: slashed };
   }
   return workspace?.linuxPathsIn ? { directory, linuxPathsIn: workspace.linuxPathsIn } : { directory };
@@ -7975,6 +7976,17 @@ async function defaultDistribution(run, signal) {
   const asked = await run({ directory: "." }, "wsl.exe", ["--exec", "printenv", "WSL_DISTRO_NAME"], { signal, timeoutSeconds: 60 });
   return asked.code === 0 && asked.stdout.trim() || undefined;
 }
+function askUntilFound(ask) {
+  let answer;
+  return () => answer ??= ask().catch(() => {
+    return;
+  }).then((distro) => {
+    if (!distro)
+      answer = undefined;
+    return distro;
+  });
+}
+var askWsl = askUntilFound(() => defaultDistribution(createRun(process.env, false), new AbortController().signal));
 
 // src/web/container.ts
 var engines = ["podman", "docker"];
@@ -24561,7 +24573,7 @@ function plainly(error) {
 
 // src/web/searxng.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync as existsSync2 } from "node:fs";
 import path2 from "node:path";
 var IMAGE = "docker.io/searxng/searxng@sha256:0b104e2e1117b0ca83a36f3ac6ecda7d9ee948ccea6ead74750a03e1b856229a";
 var CONTAINER = "pantry-searxng";
@@ -24573,9 +24585,9 @@ function webAvailable(environment = process.env, platform = process.platform, us
   if (environment[ADDRESS_VARIABLE]?.trim())
     return true;
   if (platform === "win32")
-    return existsSync(path2.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
+    return existsSync2(path2.join(environment.SystemRoot ?? "C:\\Windows", "System32", "wsl.exe"));
   const folders = [...(environment.PATH ?? "").split(path2.delimiter), ...usual];
-  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync(path2.join(folder, name))));
+  return folders.some((folder) => folder && ["podman", "docker"].some((name) => existsSync2(path2.join(folder, name))));
 }
 function createSearxng({
   run,

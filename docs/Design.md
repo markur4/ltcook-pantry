@@ -497,9 +497,11 @@ The decisions are grouped by what they are about, and not by their date.
   Nothing in the call says which distribution they mean, so the pantry takes the default one, as it does for the
   SearXNG container. Before version 0.54.1 it answered that the folder does not exist. In the recorded sessions of
   one computer, all 10 calls that named a checkout only in this way failed. The pantry asks `wsl.exe` only when a
-  call names such a path, because that starts a stopped WSL, and keeps the answer until the server ends. For a
-  folder in another distribution, the agent has to write the path below `\\wsl.localhost`, so the message about a
-  missing folder names the distribution.
+  call names such a path, because that starts a stopped WSL, and keeps the name until the server ends. A path such
+  as `/tmp/soup.png` that exists on Windows, below the root of the current drive, is still read there. When an image
+  tool writes a file and Windows has one of the named paths, all of them stay on Windows. For a folder in another
+  distribution, the agent has to write the path below `\\wsl.localhost`, so the message about a missing folder names
+  the distribution.
 - **The name of the share:** Windows calls it `\\wsl.localhost` since build 21354, and Windows 10 knows only `\\wsl$`. The pantry
   reads both names and builds the one that fits the build number
   ([issue 133](https://github.com/markur4/ltcook-pantry/issues/133)). Windows 10 itself was not at hand for a test.

@@ -8,7 +8,7 @@ import { GitHub } from '../git/github.js';
 import { readGit } from '../git/read.js';
 import type { DeliverResult } from '../tools/outcome.js';
 import { rules, samePlace, within } from '../place/paths.js';
-import { excerpt, hostPath, inItsTime, type Place, type Run } from '../place/run.js';
+import { excerpt, hostPath, inItsTime, type Place, type Run, windowsDrive } from '../place/run.js';
 import { isListed, withoutLinks, worktreesRoot } from './folders.js';
 
 /** Names that belong to one tool, which makes everything below them again. */
@@ -71,6 +71,11 @@ export async function remove(
     if (within(place, here.place.directory, directory))
       stop('blocked', 'SESSION_RUNS_THERE', `This session runs in ${directory}.`);
   }
+
+  // > Through a link in WSL, or the share, the worktree can lie on the drive where the session runs.
+  const drive = place.distro ? windowsDrive(directory) : undefined;
+  if (session && !session.distro && drive && within(session, session.directory, drive))
+    stop('blocked', 'SESSION_RUNS_THERE', `This session runs in ${drive}.`);
 
   await checkout.requireIdle();
   const merged = await requireMerged(checkout, target); // < May ask GitHub and take a while.

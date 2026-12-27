@@ -1,5 +1,6 @@
 /** Runs programs where a repository lives, including WSL from Windows. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { release } from 'node:os';
 import path from 'node:path';
 import { createWslHelper, taskkill, type WslCommand, type WslHelper } from './wsl-helper.js';
@@ -72,7 +73,8 @@ const shellMarker = /<<pantry-shell:(.*):pantry-shell>>/;
 
 /**
  * Find where a path lives. A Linux path given on Windows belongs to the workspace's distribution, or
- * to the one that `sessionPlace` found for a workspace on a Windows drive.
+ * to the one that `sessionPlace` found for a workspace on a Windows drive. There, a path that exists
+ * on Windows stays there, also when another path of the same call needs WSL.
  */
 export function locate(directory: string, workspace?: Place, platform = process.platform): Place {
   if (platform !== 'win32') return { directory };
@@ -84,7 +86,8 @@ export function locate(directory: string, workspace?: Place, platform = process.
     // > Programs start on Windows here, so they get its own name for the drive.
     const drive = windowsDrive(slashed);
     if (drive) return { ...workspace, directory: drive };
-    if (workspace.linuxPathsIn) return { distro: workspace.linuxPathsIn, directory: slashed };
+    if (workspace.linuxPathsIn && !existsSync(slashed))
+      return { distro: workspace.linuxPathsIn, directory: slashed };
   }
   return workspace?.linuxPathsIn
     ? { directory, linuxPathsIn: workspace.linuxPathsIn }
