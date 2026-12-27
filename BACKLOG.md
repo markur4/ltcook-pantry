@@ -11,10 +11,9 @@ keeps deferred work at the end. Follow the
 ### Table of Contents
 
 1. [Planned Passes](#planned-passes)
-   1. [P2 / E2 - Export crops with their source coordinates and hashes](#issue-181)
-   2. [P2 / E2 - Compare two folders of image revisions page by page](#issue-182)
-   3. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
-   4. [P3 / E2 - Rank images that look alike](#issue-183)
+   1. [P2 / E2 - Compare two folders of image revisions page by page](#issue-182)
+   2. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
+   3. [P3 / E2 - Rank images that look alike](#issue-183)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -23,16 +22,6 @@ keeps deferred work at the end. Follow the
 <br>
 
 # Planned Passes
-
-<a id="issue-181"></a>
-
-## P2 / E2 [Feature] - _Export crops with their source coordinates and hashes_
-
-- **Problem:** To turn regions of an image into separate files, an agent writes a cropping script.
-  Nothing records which revision of the source supplied each crop.
-- **Expected outcome:** A comparison with plain Claude Code shows whether `image_crop_set` is worth
-  keeping. It would write exact crops and a manifest with their boxes and hashes, or nothing at all.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/181
 
 <a id="issue-182"></a>
 

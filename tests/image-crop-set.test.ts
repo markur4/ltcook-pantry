@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { createImageCropSetTool } from '../src/images/crops.js';
+import { writeNewFolder } from '../src/images/new-folder.js';
 import { createImageWorker, type ImageWorker } from '../src/images/worker.js';
 import { Refusal, type Tool } from '../src/tools/tool.js';
 
@@ -269,6 +270,9 @@ withWorker('a refused set', () => {
       expect(await refusal(call({ output, crops: [corner, long] }))).toContain(
         `${output} could not be written (`,
       );
+    // > Here `new` can be made, and the folder below it cannot.
+    const output = `new/${'x'.repeat(300)}/set`;
+    expect(await refusal(call({ output, crops: [corner] }))).toContain('could not be written (');
     expect(list()).toEqual(['kept', 'map.png']);
   });
 
@@ -330,9 +334,26 @@ describe('the new folder', () => {
     expect(existsSync(at('nowhere'))).toBe(false);
   });
 
+  test('can be made in the same missing folder by several calls at once', async () => {
+    const { at } = setup({});
+    const names = Array.from({ length: 12 }, (_, index) => `set${index}`);
+    const files = [{ name: 'a.png', bytes: new Uint8Array([1]) }];
+    await Promise.all(
+      names.map((name) => writeNewFolder({ name, folder: at('new/deep', name) }, files, signal)),
+    );
+    expect(readdirSync(at('new/deep')).sort()).toEqual(names.sort());
+  });
+
+  test('may have a name that only begins like a device of Windows', async () => {
+    const { call } = setup();
+    const crops = ['console.png', 'com10.png', 'a.con.png'].map((name) => ({ ...corner, name }));
+    await expect(call({ output: 'set', crops }, strict)).rejects.toThrow('The worker was asked.');
+  });
+
   test.each([
     ...['../out.png', '/out.png', 'C:/out.png', 'a/../b.png', './a.png', 'a//b.png', 'a\\b.png'],
     ...['coast', 'coast.jpg', '.png', 'map/.png', 'a?.png', 'a./b.png', 'a /b.png', 'a\nb.png'],
+    ...['con.png', 'NUL.tar.png', 'aux/a.png', 'a/com1.png', 'lpt².png', 'prn .png'],
   ])('takes no crop with the name %j', async (name) => {
     const { call, list } = setup();
     const crops = [{ ...corner, name }];

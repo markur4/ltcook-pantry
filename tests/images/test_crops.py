@@ -280,6 +280,7 @@ class CropTests(unittest.TestCase):
             (png(pattern()), False),
             (png(pattern(), icc_profile=srgb), False),
             (png(pattern(), icc_profile=b"invented profile bytes"), True),
+            (png(pattern(), icc_profile=b"invented sRGB, linear"), True),
         ]
         for source, expected in cases:
             with self.subTest(expected=expected):

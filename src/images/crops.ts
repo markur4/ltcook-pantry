@@ -47,7 +47,7 @@ const input = z.strictObject({
         name: path_.describe('The new PNG in `output`, such as `coast.png` or `map/coast.png`.'),
         sha256: z
           .string()
-          .regex(/^[0-9a-f]{64}$/i, 'A SHA-256 has 64 hexadecimal digits.')
+          .regex(/^[0-9a-fA-F]{64}$/, 'A SHA-256 has 64 hexadecimal digits.')
           .optional()
           .describe('The SHA-256 that `file` must have, such as the one in an older manifest.'),
       }),
@@ -87,12 +87,20 @@ const images_ = (number: number) => `${count(number)} ${number === 1 ? 'image' :
 const sizeOf = ([left, top, right, bottom]: readonly number[]) =>
   [right! - left!, bottom! - top!] as const;
 
+/** The names that Windows keeps for devices, with any suffix. */
+const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
+
 /** Whether a name is a path inside a folder that Linux, macOS and Windows can all write. */
 const isInside = (name: string) =>
   /\.png$/i.test(name) &&
   name
     .split('/')
-    .every((part) => /^[^<>:"\\|?*\u0000-\u001f]+$/.test(part) && !/^\.png$|[. ]$/i.test(part));
+    .every(
+      (part) =>
+        /^[^<>:"\\|?*\u0000-\u001f]+$/.test(part) &&
+        !/^\.png$|[. ]$/i.test(part) &&
+        !DEVICE.test(part),
+    );
 
 /**
  * @throws A `Refusal` for a name that leaves the folder, and for two names of one file. Names that
@@ -103,7 +111,8 @@ function checkNames(names: string[]): void {
   if (odd !== undefined)
     throw new Refusal(
       `${JSON.stringify(odd)} cannot be the name of a crop. Give a path inside \`output\` that ` +
-        'ends in .png, such as coast.png or map/coast.png, without .. and < > : " \\ | ? *.',
+        'ends in .png, such as coast.png or map/coast.png, without .. and < > : " \\ | ? *, and ' +
+        'without a name that Windows reserves, such as con.png.',
     );
   const keys = new Map([[MANIFEST, MANIFEST]]);
   for (const name of names) {
@@ -190,7 +199,7 @@ function nameInManifest(file: string, folder: string, workspace: string): string
     return !path.isAbsolute(way) && way.split(path.sep)[0] !== '..';
   };
   return isBelow(file) && isBelow(folder)
-    ? path.relative(folder, file).replaceAll('\\', '/')
+    ? path.relative(folder, file).split(path.sep).join('/')
     : path.basename(file);
 }
 

@@ -32731,7 +32731,7 @@ init_run();
 
 // src/images/new-folder.ts
 import { randomBytes as randomBytes2 } from "node:crypto";
-import { lstat as lstat2, mkdir as mkdir2, rename as rename2, rm as rm2, rmdir, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat2, mkdir as mkdir2, rename as rename2, rm as rm2, rmdir, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
 import path4 from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 var PAUSES = [50, 200, 800];
@@ -32747,42 +32747,48 @@ async function checkNew({ name, folder }) {
   throw new Refusal(`${name} exists. Give the path of a new folder. Nothing was written.`);
 }
 var notWritten = (name, error) => new Refusal(`${name} could not be written (${codeOf(error) ?? "unknown error"}).`);
-async function makeFolders(folder) {
+async function makeFolder(folder, made) {
   try {
     await mkdir2(folder);
-    return [folder];
+    made.unshift(folder);
   } catch (error) {
-    if (codeOf(error) === "EEXIST")
-      return [];
+    const isFolder = await stat3(folder).then((found) => found.isDirectory(), () => false);
+    if (!isFolder)
+      throw error;
+  }
+}
+async function makeFolders(folder, made) {
+  try {
+    await makeFolder(folder, made);
+  } catch (error) {
     const above = path4.dirname(folder);
     if (codeOf(error) !== "ENOENT" || above === folder)
       throw error;
-    const made = await makeFolders(above);
-    await mkdir2(folder);
-    return [folder, ...made];
+    await makeFolders(above, made);
+    await makeFolder(folder, made);
   }
 }
-async function renamePatiently(from, to) {
-  for (const pause of PAUSES) {
+async function renameDraft(draft, target) {
+  for (const pause of [...PAUSES, undefined]) {
+    await checkNew(target);
     try {
-      return await rename2(from, to);
+      return await rename2(draft, target.folder);
     } catch (error) {
       const isBlocked = ["EPERM", "EACCES", "EBUSY"].includes(codeOf(error) ?? "");
-      if (process.platform !== "win32" || !isBlocked)
+      if (process.platform !== "win32" || !isBlocked || pause === undefined)
         throw error;
       await wait(pause);
     }
   }
-  return rename2(from, to);
 }
 async function writeNewFolder(target, files, signal) {
   const { name, folder } = target;
   const parent = path4.dirname(folder);
   const draft = path4.join(parent, `.${path4.basename(folder)}.${randomBytes2(4).toString("hex")}.tmp`);
-  let made = [];
+  const made = [];
   let hasDraft = false;
   try {
-    made = await makeFolders(parent);
+    await makeFolders(parent, made);
     await mkdir2(draft);
     hasDraft = true;
     for (const file of files) {
@@ -32791,19 +32797,19 @@ async function writeNewFolder(target, files, signal) {
       await mkdir2(path4.dirname(place), { recursive: true });
       await writeFile2(place, file.bytes, { flag: "wx" });
     }
-    await checkNew(target);
-    await renamePatiently(draft, folder);
+    await renameDraft(draft, target);
   } catch (error) {
-    if (hasDraft)
-      await rm2(draft, { recursive: true, force: true }).catch(() => {
-        return;
-      });
+    const removal = { recursive: true, force: true, maxRetries: 4, retryDelay: 100 };
+    const isLeft = hasDraft && await rm2(draft, removal).then(() => false, () => true);
     for (const empty of made)
       await rmdir(empty).catch(() => {
         return;
       });
     signal.throwIfAborted();
-    throw error instanceof Refusal ? error : notWritten(name, error);
+    const refusal = error instanceof Refusal ? error : notWritten(name, error);
+    if (!isLeft)
+      throw refusal;
+    throw new Refusal(`${refusal.message} The unfinished folder ${path4.basename(draft)} remains beside it.`);
   }
 }
 
@@ -32818,7 +32824,7 @@ var input3 = strictObject({
     file: path_2.describe("Path of the image. Several crops may name the same one."),
     box: boxSchema.describe("The region: `[left, top, right, bottom]` in pixels of the upright image, right and " + "bottom exclusive."),
     name: path_2.describe("The new PNG in `output`, such as `coast.png` or `map/coast.png`."),
-    sha256: string2().regex(/^[0-9a-f]{64}$/i, "A SHA-256 has 64 hexadecimal digits.").optional().describe("The SHA-256 that `file` must have, such as the one in an older manifest.")
+    sha256: string2().regex(/^[0-9a-fA-F]{64}$/, "A SHA-256 has 64 hexadecimal digits.").optional().describe("The SHA-256 that `file` must have, such as the one in an older manifest.")
   })).min(1).max(MOST_CROPS).describe(`The regions to export. 1 to ${MOST_CROPS}.`),
   preview: boolean2().default(false).describe("Only checks. A refused call writes nothing either, so it needs no preview."),
   checkout: checkoutField
@@ -32828,11 +32834,12 @@ var sha2562 = (bytes) => createHash3("sha256").update(bytes).digest("hex");
 var crops_ = (number) => `${count(number)} ${number === 1 ? "crop" : "crops"}`;
 var images_ = (number) => `${count(number)} ${number === 1 ? "image" : "images"}`;
 var sizeOf = ([left, top, right, bottom]) => [right - left, bottom - top];
-var isInside = (name) => /\.png$/i.test(name) && name.split("/").every((part) => /^[^<>:"\\|?*\u0000-\u001f]+$/.test(part) && !/^\.png$|[. ]$/i.test(part));
+var DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
+var isInside = (name) => /\.png$/i.test(name) && name.split("/").every((part) => /^[^<>:"\\|?*\u0000-\u001f]+$/.test(part) && !/^\.png$|[. ]$/i.test(part) && !DEVICE.test(part));
 function checkNames(names) {
   const odd = names.find((name) => !isInside(name));
   if (odd !== undefined)
-    throw new Refusal(`${JSON.stringify(odd)} cannot be the name of a crop. Give a path inside \`output\` that ` + 'ends in .png, such as coast.png or map/coast.png, without .. and < > : " \\ | ? *.');
+    throw new Refusal(`${JSON.stringify(odd)} cannot be the name of a crop. Give a path inside \`output\` that ` + 'ends in .png, such as coast.png or map/coast.png, without .. and < > : " \\ | ? *, and ' + "without a name that Windows reserves, such as con.png.");
   const keys = new Map([[MANIFEST, MANIFEST]]);
   for (const name of names) {
     const key = name.normalize("NFC").toLowerCase();
@@ -32890,7 +32897,7 @@ function nameInManifest(file, folder, workspace) {
     const way = path5.relative(workspace, one);
     return !path5.isAbsolute(way) && way.split(path5.sep)[0] !== "..";
   };
-  return isBelow(file) && isBelow(folder) ? path5.relative(folder, file).replaceAll("\\", "/") : path5.basename(file);
+  return isBelow(file) && isBelow(folder) ? path5.relative(folder, file).split(path5.sep).join("/") : path5.basename(file);
 }
 function manifestOf(sources, crops) {
   const listed = (entries) => entries.map((entry) => `    ${JSON.stringify(entry)}`).join(`,
@@ -33228,7 +33235,7 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 import { execFile } from "node:child_process";
 import { createHash as createHash4 } from "node:crypto";
 import { existsSync as existsSync3, readFileSync } from "node:fs";
-import { mkdir as mkdir3, readdir, rm as rm3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir, rm as rm3, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path6 from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33280,7 +33287,7 @@ async function removeOld(root) {
     const finished = await Promise.all((await readdir(root)).map(async (name) => {
       const folder = path6.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat3(path6.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat4(path6.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
@@ -33341,7 +33348,7 @@ ${lastLines(outcome.stderr)}`);
 }
 
 // src/images/folder.ts
-import { readdir as readdir2, realpath, stat as stat4 } from "node:fs/promises";
+import { readdir as readdir2, realpath, stat as stat5 } from "node:fs/promises";
 import path7 from "node:path";
 var IMAGE_SUFFIXES = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"]);
 var MOST_ENTRIES = 50000;
@@ -33371,7 +33378,7 @@ async function walkFolder(root, shown, {
   most,
   signal
 }) {
-  const top = await stat4(root).catch((error) => {
+  const top = await stat5(root).catch((error) => {
     const code = codeOf2(error);
     throw new Refusal(code === "ENOENT" || code === "ENOTDIR" ? `There is no folder at ${shown}.` : `${shown} cannot be read (${code}).`);
   });
@@ -33475,7 +33482,7 @@ async function namedFiles(files, suffixes, signal) {
     for (const [name, file] of asked) {
       const alike = list.filter((entry) => entry.name.toLowerCase() === name.toLowerCase());
       const exact = alike.find((entry) => entry.name === name);
-      const isThere = exact ?? await stat4(file.key).catch(() => {
+      const isThere = exact ?? await stat5(file.key).catch(() => {
         return;
       });
       const entry = exact ?? (isThere && alike.length === 1 ? alike[0] : undefined);
@@ -33507,7 +33514,7 @@ async function namedFiles(files, suffixes, signal) {
 // src/images/inventory-examine.ts
 import { createHash as createHash5 } from "node:crypto";
 import { constants as constants2 } from "node:fs";
-import { open as open4, stat as stat5 } from "node:fs/promises";
+import { open as open4, stat as stat6 } from "node:fs/promises";
 var MOST_BATCH = 500;
 var MOST_IMAGES = 2000;
 var MOST_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
@@ -33521,7 +33528,7 @@ var unreadable2 = (problem) => ({ state: "unreadable", problem });
 var cannotRead = (error) => unreadable2(`It cannot be read (${codeOf2(error)}).`);
 async function sizeOf2({ key }, largest) {
   try {
-    const found = await stat5(key);
+    const found = await stat6(key);
     if (!found.isFile())
       return unreadable2("It is not a regular file.");
     if (found.size <= largest)
@@ -33655,7 +33662,7 @@ async function examine(worker, images, limits, signal) {
 }
 
 // src/images/inventory-pairs.ts
-import { stat as stat6 } from "node:fs/promises";
+import { stat as stat7 } from "node:fs/promises";
 import path8 from "node:path";
 var AT_ONCE2 = 64;
 function grouped(items, key) {
@@ -33679,7 +33686,7 @@ async function emptyOf(companions, signal) {
   for (let start = 0;start < companions.length; start += AT_ONCE2) {
     signal.throwIfAborted();
     const some = companions.slice(start, start + AT_ONCE2);
-    const sizes = await Promise.all(some.map(({ key }) => stat6(key).then(({ size }) => size, () => {
+    const sizes = await Promise.all(some.map(({ key }) => stat7(key).then(({ size }) => size, () => {
       return;
     })));
     for (const [at, size] of sizes.entries())
@@ -34080,7 +34087,7 @@ import path11 from "node:path";
 
 // src/images/page.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { mkdir as mkdir4, readdir as readdir3, rm as rm4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir4, readdir as readdir3, rm as rm4, stat as stat8, writeFile as writeFile4 } from "node:fs/promises";
 import path10 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
@@ -34124,7 +34131,7 @@ async function removeOld2(folder) {
     await Promise.all(pages.map(async (name) => {
       const file = path10.join(folder, name);
       try {
-        if ((await stat7(file)).mtimeMs < limit)
+        if ((await stat8(file)).mtimeMs < limit)
           await rm4(file, { force: true });
       } catch {}
     }));

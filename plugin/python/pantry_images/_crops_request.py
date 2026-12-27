@@ -35,6 +35,8 @@ MOST_BYTES = 60 * 1024 * 1024
 _MIB = 1024 * 1024
 # > sRGB is the profile that a crop may leave out, so only other profiles count.
 _SRGB_NAMES = (b"sRGB", "sRGB".encode("utf-16-be"))
+# > A linear variant has sRGB in its name too, and looks much darker without its profile.
+_LINEAR_NAMES = (b"inear", "inear".encode("utf-16-be"))
 
 
 class _CropSpec(NamedTuple):
@@ -177,7 +179,8 @@ def _has_profile(image: Image.Image) -> bool:
     profile = image.info.get("icc_profile")
     if not isinstance(profile, bytes) or not profile:
         return False
-    return not any(name in profile for name in _SRGB_NAMES)
+    is_linear = any(name in profile for name in _LINEAR_NAMES)
+    return is_linear or not any(name in profile for name in _SRGB_NAMES)
 
 
 def _box_problem(box: Box, width: int, height: int) -> str | None:

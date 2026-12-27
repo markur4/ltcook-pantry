@@ -370,7 +370,7 @@ What it does:
 - **Upright boxes:** A box counts in pixels of the image as a viewer shows it, after the EXIF orientation.
 - **No metadata:** The PNG files hold nothing but pixels, so a place, a comment or a color profile of the image does not travel along.
 - **A manifest:** `manifest.json` in the same folder says for each crop which image and box it came from, with the SHA-256 of both files. So a later change of the image shows, and the same set can be made again.
-- **All or nothing:** The set goes into a new folder, which appears only when every file is written. With any problem nothing is written, and the answer names every image and every box with a problem.
+- **All or nothing:** The set goes into a new folder, which appears only when every file is written. With any problem nothing is written, and one answer names every image that cannot be decoded and every box with a problem. A missing file, a wrong name and a limit are found before that, and the answer names only the first one. When the server itself is ended while it writes, a folder beside `output` with a name such as `.crops.1a2b3c4d.tmp` can remain.
 
 When it beats the built-in way: for several regions, above all when a photo is stored turned or its metadata must not travel along. With Pillow at hand, plain Claude Code cut 11 regions out of three pictures just as exactly, with one script and mostly a second one that checked it. The tool cost 23 % less ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). To look at a region without saving it, use [`image_montage`](#image_montage-in-detail).
 
@@ -384,7 +384,7 @@ Inputs:
   - **`box`\*:** `[left, top, right, bottom]` in pixels of the upright image, where right and bottom are exclusive. It must lie inside the image.
   - **`name`\*:** The PNG inside `output`, such as `coast.png` or `map/coast.png`.
   - **`sha256`:** The SHA-256 that the image must have, such as `source_sha256` of an older manifest. With another one nothing is written.
-- **`preview`:** `true` makes every check and writes nothing. The answer then also gives the SHA-256 of each image. It defaults to `false`. Because a refused call writes nothing either, a set needs no preview first.
+- **`preview`:** `true` checks the names, the images, their SHA-256 and the boxes, and writes nothing. It does not check whether the PNG files stay within 60 MiB or whether the folder can be written. The answer then also gives the SHA-256 of each image. It defaults to `false`. Because a refused call writes nothing either, a set needs no preview first.
 - **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
 
 Answer, for four crops of two images:
@@ -421,7 +421,7 @@ Refusals:
 - **A box that leaves its image, an empty box, or an image that cannot be read:** "Nothing was written. Call again without these crops, or with corrected ones:", followed by one line for each, such as "- tag.png: the box [1500, 2210, 1810, 2330] leaves assets/shelf.jpg, which is 1800 × 2400 upright."
 - **A folder that exists:** "{output} exists. Give the path of a new folder. Nothing was written."
 - **An image that has changed:** "Nothing was written, because an image is not the expected one:", followed by its SHA-256.
-- **A name that leaves the folder:** A name must end in `.png` and must work on Linux, macOS and Windows, so `..`, a leading `/` and the characters `< > : " \ | ? *` are refused.
+- **A name that leaves the folder:** A name must end in `.png` and must work on Linux, macOS and Windows, so `..`, a leading `/`, the characters `< > : " \ | ? *` and names that Windows reserves, such as `con.png`, are refused.
 - **Two names for one file:** "{name} and {name} would be the same file. Give each crop its own name." Names that differ only in case count as the same.
 
 Limits:

@@ -1687,7 +1687,8 @@ The decisions are grouped by what they are about, and not by their date.
 - **Decision:** `image_crop_set` writes one PNG for each box, with the pixels of the upright image and nothing else,
   and a `manifest.json` with the box and the SHA-256 of the source and the crop. It takes only a new folder. The
   files are written to a folder beside it under another name, which is renamed at the end. A failure removes only
-  what the call made. All problems are named in one answer, so that one corrected call is enough.
+  what the call made. One answer names every image that cannot be decoded and every box with a problem, so that
+  one corrected call is mostly enough. A missing file, a wrong name and a limit are found earlier, one at a time.
 - **Strict names:** A name must work on Linux, macOS and Windows, and two names that differ only in case are refused,
   because a set that is made on one system is used on another.
 - **Paths in the manifest:** They start at the manifest, so that a set can move together with its pictures. Outside
@@ -1697,8 +1698,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **Color profiles:** The crops leave out the profile as every PNG of the image tools does, and the answer and the manifest say so for a
   profile other than sRGB.
 - **An answer that saves a second look:** Agents listed the folder after the first version, and one called `preview` before the set. So the answer
-  names the files, says that the pixels were compared, and the description says that no preview is needed. That
-  brought the cost from 0.76 to 0.69 ct.
+  names the files, says that the pixels were compared, and the description says that no preview is needed. A run
+  then cost 0.69 instead of 0.76 ct. Two rounds of plain Claude Code differed by more, 0.84 and 0.96 ct, so the
+  gain of this change alone is not proven.
 - **Evidence:** Haiku 5.5 exported 11 regions as exactly as plain Claude Code with Pillow, for 0.69 instead of 0.90 ct
   over 8 runs each. Looking at a region with `image_montage` cost the same with and without the new tool ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)).
 

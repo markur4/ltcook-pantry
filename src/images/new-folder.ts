@@ -3,7 +3,7 @@
  * another name, which then takes its name. When something fails, only what the call made is removed.
  */
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Refusal } from '../tools/tool.js';
@@ -39,38 +39,58 @@ export async function checkNew({ name, folder }: NewFolder): Promise<void> {
 const notWritten = (name: string, error: unknown) =>
   new Refusal(`${name} could not be written (${codeOf(error) ?? 'unknown error'}).`);
 
-/** Makes a folder and those above it that are missing. Returns what it made, the deepest first. */
-async function makeFolders(folder: string): Promise<string[]> {
+/** Makes one folder unless it is there already. Adds what it made to `made`, the deepest first. */
+async function makeFolder(folder: string, made: string[]): Promise<void> {
   try {
     await mkdir(folder);
-    return [folder];
+    made.unshift(folder);
   } catch (error) {
-    if (codeOf(error) === 'EEXIST') return [];
-    const above = path.dirname(folder);
-    if (codeOf(error) !== 'ENOENT' || above === folder) throw error;
-    const made = await makeFolders(above);
-    await mkdir(folder);
-    return [folder, ...made];
+    // > The error does not tell: for the root of a drive that exists, Windows answers EPERM.
+    const isFolder = await stat(folder).then(
+      (found) => found.isDirectory(),
+      () => false,
+    );
+    if (!isFolder) throw error;
   }
 }
 
-/** On Windows, a virus scanner that still reads a new file blocks its folder for a moment. */
-async function renamePatiently(from: string, to: string): Promise<void> {
-  for (const pause of PAUSES) {
+/**
+ * Makes a folder and those above it that are missing. `made` also names those that were made before
+ * an error, so that the caller can remove them.
+ */
+async function makeFolders(folder: string, made: string[]): Promise<void> {
+  try {
+    await makeFolder(folder, made);
+  } catch (error) {
+    const above = path.dirname(folder);
+    if (codeOf(error) !== 'ENOENT' || above === folder) throw error;
+    await makeFolders(above, made);
+    await makeFolder(folder, made);
+  }
+}
+
+/**
+ * Gives the draft its name. On Windows, a virus scanner that still reads a new file blocks its
+ * folder for a moment, so a blocked rename is tried again.
+ */
+async function renameDraft(draft: string, target: NewFolder): Promise<void> {
+  for (const pause of [...PAUSES, undefined]) {
+    // > Linux would rename the draft over an empty folder that appeared meanwhile.
+    await checkNew(target);
     try {
-      return await rename(from, to);
+      return await rename(draft, target.folder);
     } catch (error) {
       const isBlocked = ['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error) ?? '');
-      if (process.platform !== 'win32' || !isBlocked) throw error;
+      if (process.platform !== 'win32' || !isBlocked || pause === undefined) throw error;
       await wait(pause);
     }
   }
-  return rename(from, to);
 }
 
 /**
  * @param files Their names must be distinct and lie inside the folder, which the caller checks.
- * @throws A `Refusal` when the folder exists or a file cannot be written. Nothing remains then.
+ * @throws A `Refusal` when the folder exists or a file cannot be written. Nothing remains then, or
+ * the message names the draft that could not be removed.
  */
 export async function writeNewFolder(
   target: NewFolder,
@@ -83,10 +103,10 @@ export async function writeNewFolder(
     parent,
     `.${path.basename(folder)}.${randomBytes(4).toString('hex')}.tmp`,
   );
-  let made: string[] = [];
+  const made: string[] = [];
   let hasDraft = false;
   try {
-    made = await makeFolders(parent);
+    await makeFolders(parent, made);
     await mkdir(draft);
     hasDraft = true; // < Only from here on does the draft belong to this call.
     for (const file of files) {
@@ -95,14 +115,23 @@ export async function writeNewFolder(
       await mkdir(path.dirname(place), { recursive: true });
       await writeFile(place, file.bytes, { flag: 'wx' });
     }
-    // > Linux would rename the draft over an empty folder that appeared meanwhile.
-    await checkNew(target);
-    await renamePatiently(draft, folder);
+    await renameDraft(draft, target);
   } catch (error) {
-    if (hasDraft) await rm(draft, { recursive: true, force: true }).catch(() => undefined);
+    // > What blocks a rename on Windows blocks the removal too, so it is also tried again.
+    const removal = { recursive: true, force: true, maxRetries: 4, retryDelay: 100 };
+    const isLeft =
+      hasDraft &&
+      (await rm(draft, removal).then(
+        () => false,
+        () => true,
+      ));
     // < `rmdir` removes only an empty folder, so what others put there stays.
     for (const empty of made) await rmdir(empty).catch(() => undefined);
     signal.throwIfAborted();
-    throw error instanceof Refusal ? error : notWritten(name, error);
+    const refusal = error instanceof Refusal ? error : notWritten(name, error);
+    if (!isLeft) throw refusal;
+    throw new Refusal(
+      `${refusal.message} The unfinished folder ${path.basename(draft)} remains beside it.`,
+    );
   }
 }
