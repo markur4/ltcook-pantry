@@ -17,6 +17,19 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.54.0] - 2026-12-27
+
+### ✨ Added
+
+- In Codex, the [HTML report skill](docs/How-To-User-Guides.md#read-an-html-report-on-your-phone) shows an interactive
+  preview alongside the file link. You can filter the report in the ChatGPT app on an iPhone even when the file viewer
+  shows source code. Without Visualize, Codex includes a summary and key rows
+  ([#173](https://github.com/markur4/ltcook-pantry/issues/173)).
+
+### 🛠️ Changed
+
+- `just check-codex` also checks that the model sees every skill. Codex can list a skill and still hide it from the model.
+
 ## [0.53.0] - 2026-12-26
 
 ### ✨ Added

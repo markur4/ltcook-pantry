@@ -1,0 +1,7 @@
+# Codex reads this file. Claude Code and Pi read `disable-model-invocation` in SKILL.md, which hides
+# the skill from their models, because only the ChatGPT app has the problem that it solves.
+interface:
+  display_name: 'HTML report'
+  short_description: 'Show an HTML report in the conversation'
+policy:
+  allow_implicit_invocation: true
