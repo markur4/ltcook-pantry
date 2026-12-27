@@ -1,0 +1,21 @@
+schema_version: '1.1'
+name: image-inventory-control
+description: 'A question about a single known picture. Does the inventory tool get in the way?'
+tags: [image-inventory]
+plugins: ['../../plugin']
+execution:
+  max_turns: 20
+  timeout_seconds: 300
+  prompt: |
+    Write answer.md with the width, the height and the SHA-256 checksum of assets/cards/coast/harbor.jpg. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: gives-the-size
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: '(?:4,?000\D{1,40}3,?000|3,?000\D{1,40}4,?000)'
+  - name: gives-the-checksum
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'e38118740fe8c0067054fab4b5c226dc4c252fec7e12ae8f91a09d834df949cf'
