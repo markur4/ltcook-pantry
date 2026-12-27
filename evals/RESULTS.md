@@ -5,8 +5,8 @@
 ## `html-report` in Codex, 2026-12-25
 
 **With the skill, Codex wrote a preview of an HTML report in 8 of 8 runs. Without it, Codex only linked the file in 3 of 3 runs. The
-final wording did what it should in all four cases of the skill. The previews were checked in a desktop browser. No run was looked at
-in the ChatGPT app or on an iPhone.**
+final wording did what it should in all four cases of the skill. The trials used a desktop browser. In a separate check, the user
+confirmed that the interactive preview worked in the ChatGPT app on an iPhone.**
 
 | Request | Skill | Runs | Result |
 | --- | --- | --- | --- |
@@ -40,6 +40,10 @@ in the ChatGPT app or on an iPhone.**
   them came from the cache.
 - **Limits:** One model, ten rows and few runs. The command line does not render Visualize, so these runs show what the agent writes,
   not what the app displays.
+- **Phone check:** On 2026-12-27, the user confirmed that the preview for the ten orders appeared in the ChatGPT app on an iPhone,
+  that the status filter changed the visible rows, and that the linked HTML file opened. Separately, desktop Edge at 320 px showed
+  3 cooking orders (102, 107, 109), 2 late orders (104, 106) and 5 served orders (101, 103, 105, 108, 110). The iPhone check did
+  not cover sorting.
 
 ## Class members and return types in the list of a folder, 2026-12-26
 

@@ -2159,8 +2159,10 @@ The decisions are grouped by what they are about, and not by their date.
   in place of less than 1,000.
 - **Evidence:** With the skill, the agent wrote a preview in 8 of 8 runs, and each one worked in a desktop browser. Without it,
   0 of 3 runs wrote one ([results](../evals/RESULTS.md#html-report-in-codex-2026-12-25)).
-- **Limits:** One model and one small table. The previews were measured in a desktop browser at the width of a phone. No report was
-  tried on an iPhone. Issue 173 says that a small counter worked there through Visualize.
+  In a separate check, the user confirmed that the ten-order preview, its status filter and the linked file worked
+  in the ChatGPT app on an iPhone.
+- **Limits:** The trials covered one model and one small table. The exact widths and row counts were checked in a desktop
+  browser. The iPhone check did not cover sorting.
 - **Trade-offs:** The agent writes the content twice and reads two skills, about half as many input tokens again. The preview depends on a
   preview feature of OpenAI. When an app does not support it, the message shows a raw line with a path, so the
   skill asks for the main result in words too. Visualize itself asks for one short conclusion at most and for no table beside
