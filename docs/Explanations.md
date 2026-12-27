@@ -153,7 +153,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -643,7 +643,7 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare, arrange, check or edit them. There are six. `image_diff`
+The image tools decode images and compare, arrange, check, cut or edit them. There are seven. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
@@ -659,6 +659,11 @@ by their pixels, names the images of an unusual size or format, and pairs each i
 companion file, such as a text that describes it. It reports what does not match up and leaves the
 decision to the agent. The [reference](References.md#image_inventory-in-detail) lists its inputs and an example
 answer.
+
+`image_crop_set` saves regions of images as files of their own. Each PNG has exactly the pixels of its
+box in the upright image and no metadata, and a manifest beside them says which image, which box and which
+SHA-256 each one came from. The set goes into a new folder, which appears complete or not at all. The
+[reference](References.md#image_crop_set-in-detail) lists its inputs and the manifest.
 
 Three editing tools change pixels and write the result to a new PNG. `image_composite` places a
 patch image into a box of a base image, `image_warp` moves points of an image and bends the pixels
@@ -680,7 +685,7 @@ A call runs in four steps:
 2. The server starts one [Python worker](#python-worker) for that call and sends it only the
    bytes of the images, never their paths.
 3. The worker decodes the images, compares their pixels or places them on a sheet, and writes the
-   numbers as one line of JSON. For a montage, a heatmap or an edit it may also write a PNG after that line.
+   numbers as one line of JSON. For a montage, a heatmap, an edit or crops it may also write PNG files after that line.
    It exits when it has written its answer.
 4. The server answers with the text that the agent reads and, for a montage or a heatmap, with the
    PNG as an image. For a montage of two or more panels, the server also writes the page.

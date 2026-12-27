@@ -31,6 +31,7 @@ from PIL import Image
 
 from ._codec import encode_png, to_common_mode
 from ._composite_request import composite_operation
+from ._crops_request import crops_operation
 from ._detail_request import transfer_detail_operation
 from ._fit import box_that_fits, largest_scale
 from ._inventory_request import inventory_operation
@@ -448,4 +449,5 @@ _OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], Outcome]] = {
     "warp": warp_operation,
     "transfer_detail": transfer_detail_operation,
     "inventory": inventory_operation,
+    "crops": crops_operation,
 }

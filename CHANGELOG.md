@@ -17,6 +17,16 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.56.0] - 2026-12-27
+
+### ✨ Added
+
+- [`image_crop_set`](docs/References.md#image_crop_set-in-detail) saves regions of images as PNG files into a new folder.
+  Each has exactly the pixels of its box in the upright image and no metadata, and `manifest.json` gives the box
+  and the SHA-256 of each source and crop. A box that leaves its image is refused, and a set is
+  written completely or not at all
+  ([#181](https://github.com/markur4/ltcook-pantry/issues/181)).
+
 ## [0.55.0] - 2026-12-27
 
 ### ✨ Added

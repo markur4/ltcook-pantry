@@ -54,6 +54,7 @@ work. Update this page in the same change that closes an issue.
 | `image_diff` | Pantry. Pixels are compared in a Python worker with Pillow and NumPy | Ready | Compares two images pixel for pixel, inside and outside an allowed box or mask, and answers with a text report. [All it does](#image_diff-in-detail). | Haiku 5.5 found the same stray pixels as without it, in 38 % less time and with one turn fewer, at 4 % less cost. That misses the rule of 10 %, and the tool was kept, because the case holds only plain PNG files ([results](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21)). It needs uv. |
 | `image_montage` | Pantry. Panels are placed in the same Python worker as `image_diff`, with Pillow | Ready | Shows labeled regions of one or more images as one PNG sheet, at one scale, and says where each region lies. [All it does](#image_montage-in-detail). | Haiku 5.5 read a label 7 pixels high in three revisions as often as without it, at 4 % more cost and in 15 % more time. That misses the rule of 10 %, and the tool was kept, because the difference is smaller than the spread between runs ([results](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21)). It needs uv. |
 | `image_inventory` | Pantry. Images are decoded in the same Python worker as in `image_diff`, with Pillow | Ready | Checks a folder of images in one call for damaged files, copies, wrong suffixes, unusual sizes, and images and companion files that do not match up. Lists formats, sizes and SHA-256 on request. [All it does](#image_inventory-in-detail). | Found every fault among 160 images in 8 of 8 runs on Haiku 5.5, at 40 % less cost than plain Claude Code with Pillow, which missed a damaged photo in 2 of 4 ([results](../evals/RESULTS.md#image_inventory-on-folders-of-picture-cards-2026-12-27)). It needs uv. |
+| `image_crop_set` | Pantry. Images are decoded and cut in the same Python worker as in `image_diff`, with Pillow | Ready | Exports regions of images as PNG files with their exact pixels and without metadata into a new folder, with a manifest of the boxes and SHA-256 values. [All it does](#image_crop_set-in-detail). | Haiku 5.5 exported 11 regions of three pictures as exactly as plain Claude Code with Pillow, at 23 % less cost over 8 runs each ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). It needs uv. |
 | `image_composite` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Places a patch image into a box of a base image and writes the result to a new PNG, with a report of the change. [All it does](#image_composite-in-detail). | [Haiku 5.5 placed a turned, resized sticker as exactly as without it, at 32 to 48 % less cost and in 53 to 64 % less time, against two batches without it](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). A crop of the same size cost the same, in 37 % less time. It needs uv. |
 | `image_warp` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves points of an image to new places, bends the pixels around them and writes the result to a new PNG. [All it does](#image_warp-in-detail). | [Haiku 5.5 moved a chart marker as exactly as without it, at 55 % less cost and in 71 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
 | `image_transfer_detail` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves fine texture from one image into a region of another and keeps the broad shading of the base. Writes a new PNG. [All it does](#image_transfer_detail-in-detail). | [Haiku 5.5 brought paper grain over without the shadow as often as without it, 2 of 3 runs each, at 51 % less cost and in 65 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
@@ -261,7 +262,7 @@ Limits:
 - **Pixels:** 64 million pixels per image, and 32 million pixels for the sheet.
 - **Answer image:** At most 1,568 pixels on the long side of the sheet. A larger one is refused, as above.
 - **Time:** 60 seconds per call.
-- **Calls:** At most two image calls at once across the six image tools. A call waits for its turn as for `image_diff`.
+- **Calls:** At most two image calls at once across the seven image tools. A call waits for its turn as for `image_diff`.
 
 ### `image_inventory` in detail
 
@@ -359,7 +360,78 @@ Limits:
 - **Folders:** The walk opens no further folder after 50,000 entries.
 - **Partial result:** When a call stops at one of these limits, its first line begins with "Partial result" and says from which image on nothing was examined, or that folders are missing. It begins so too when a folder could not be read.
 - **Time:** 60 seconds per batch. 100 photos of 12 megapixels took 7 seconds on one computer.
-- **Calls:** As for `image_montage`, at most two workers at once across the six image tools. Another image call can run between two batches.
+- **Calls:** As for `image_montage`, at most two workers at once across the seven image tools. Another image call can run between two batches.
+
+### `image_crop_set` in detail
+
+What it does:
+
+- **Exact crops:** It cuts regions out of one or more images and writes each as a PNG with exactly the pixels of its box, alpha included, at the original size. The worker opens each PNG again and compares it with the crop before anything is written.
+- **Upright boxes:** A box counts in pixels of the image as a viewer shows it, after the EXIF orientation.
+- **No metadata:** The PNG files hold nothing but pixels, so a place, a comment or a color profile of the image does not travel along.
+- **A manifest:** `manifest.json` in the same folder says for each crop which image and box it came from, with the SHA-256 of both files. So a later change of the image shows, and the same set can be made again.
+- **All or nothing:** The set goes into a new folder, which appears only when every file is written. With any problem nothing is written, and the answer names every image and every box with a problem.
+
+When it beats the built-in way: for several regions, above all when a photo is stored turned or its metadata must not travel along. With Pillow at hand, plain Claude Code cut 11 regions out of three pictures just as exactly, with one script and mostly a second one that checked it. The tool cost 23 % less ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). To look at a region without saving it, use [`image_montage`](#image_montage-in-detail).
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
+
+Inputs:
+
+- **`output`\*:** Path of the new folder. Missing folders above it are created. Nothing may have this name yet, also no link that leads nowhere.
+- **`crops`\*:** 1 to 200 regions. Each has these inputs:
+  - **`file`\*:** Path of the image. Crops that name the same file share it, and it is read and decoded once.
+  - **`box`\*:** `[left, top, right, bottom]` in pixels of the upright image, where right and bottom are exclusive. It must lie inside the image.
+  - **`name`\*:** The PNG inside `output`, such as `coast.png` or `map/coast.png`.
+  - **`sha256`:** The SHA-256 that the image must have, such as `source_sha256` of an older manifest. With another one nothing is written.
+- **`preview`:** `true` makes every check and writes nothing. The answer then also gives the SHA-256 of each image. It defaults to `false`. Because a refused call writes nothing either, a set needs no preview first.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+Answer, for four crops of two images:
+
+```text
+Wrote 4 crops of 2 images and manifest.json to the new folder assets/crops. Nothing else changed.
+Checked: each PNG has exactly the pixels of its box in the upright image, at the original size with alpha, and no metadata.
+manifest.json gives for each crop file, source, source_sha256, box, width, height and sha256.
+- assets/map.png, 2400 × 1600: coast.png 400 × 300, harbor.png 280 × 295.
+- assets/shelf.jpg, 1800 × 2400; turned upright by its EXIF orientation: jar.png 300 × 420, lid.png 293 × 191.
+```
+
+It names up to 24 crops of each image and counts the rest. The line of an image also says when it was converted to 8 bits per channel, when it has several frames, of which only the first is used, and when it has a color profile other than sRGB. The crops leave that profile out, so their colors may look different.
+
+The manifest has one line for each image and each crop, shown here for one of each:
+
+```json
+{
+  "version": 1,
+  "tool": "image_crop_set",
+  "sources": [
+    {"file":"../map.png","sha256":"1ce5…5704","format":"PNG","mode":"RGBA","width":2400,"height":1600,"notes":[]}
+  ],
+  "crops": [
+    {"file":"coast.png","source":"../map.png","source_sha256":"1ce5…5704","box":[120,80,520,380],"width":400,"height":300,"sha256":"9138…d746"}
+  ]
+}
+```
+
+`source` starts at the folder of the manifest. When the image or the folder lies outside the workspace, only the file name of the image is given, because the path could name a private folder. The manifest holds no date, so the same call gives the same files in the same environment. Another version of Pillow may compress a PNG differently.
+
+Refusals:
+
+- **A box that leaves its image, an empty box, or an image that cannot be read:** "Nothing was written. Call again without these crops, or with corrected ones:", followed by one line for each, such as "- tag.png: the box [1500, 2210, 1810, 2330] leaves assets/shelf.jpg, which is 1800 × 2400 upright."
+- **A folder that exists:** "{output} exists. Give the path of a new folder. Nothing was written."
+- **An image that has changed:** "Nothing was written, because an image is not the expected one:", followed by its SHA-256.
+- **A name that leaves the folder:** A name must end in `.png` and must work on Linux, macOS and Windows, so `..`, a leading `/` and the characters `< > : " \ | ? *` are refused.
+- **Two names for one file:** "{name} and {name} would be the same file. Give each crop its own name." Names that differ only in case count as the same.
+
+Limits:
+
+- **Crops:** 200 per call, with 100 million pixels and 60 MiB of PNG files together.
+- **Bytes:** 64 MiB per image and 200 MiB per call.
+- **Pixels:** 64 million pixels per image.
+- **Formats and modes:** As for [`image_montage`](#image_montage-in-detail).
+- **Time:** 60 seconds per call.
+- **Calls:** As for `image_montage`, at most two workers at once across the seven image tools.
 
 ### Shared rules of the editing tools
 
@@ -424,7 +496,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the six image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the seven image tools.
 
 ### `image_warp` in detail
 
@@ -476,7 +548,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Without a `box`, or with one as large as the image, the worker's memory of 6 GB reaches about 16 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the six image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the seven image tools.
 
 ### `image_transfer_detail` in detail
 
@@ -532,7 +604,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Over a region as large as the image, the worker's memory of 6 GB reaches about 8 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the six image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the seven image tools.
 
 ## Planned
 
@@ -583,7 +655,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
-| [uv](https://docs.astral.sh/uv/) | The six image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
+| [uv](https://docs.astral.sh/uv/) | The seven image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the `pantry-web` server offers no web tools. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
@@ -648,6 +720,7 @@ defaults to `main`.
 | `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `heatmap`, `heatmapBox`, `checkout`. [Details](#image_diff-in-detail) | No |
 | `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `checkout`. [Details](#image_montage-in-detail) | No file of the workspace. With two or more panels it writes a page to the pantry's data folder. |
 | `image_inventory` | `folder` or `files`, `recursive`, `exclude`, `companions`, `rows`, `after`, `checkout`. [Details](#image_inventory-in-detail) | No |
+| `image_crop_set` | `output`\*, `crops`\* with `file`\*, `box`\*, `name`\* and `sha256` for each, `preview`, `checkout`. [Details](#image_crop_set-in-detail) | Writes the new folder `output` with the PNG files and `manifest.json` |
 | `image_composite` | `base`\*, `patch`\*, `box`\*, `output`\*, `patchBox`, `rotate`, `polygon`, `mask`, `opacity`, `stretch`, `blend`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_composite-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_warp` | `file`\*, `moves`\* with `from` and `to` for each, `anchors`, `box`, `protect`, `method`, `interpolation`, `output`\*, `overwrite`, `record`, `show`, `checkout`. [Details](#image_warp-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_transfer_detail` | `base`\*, `source`\*, `output`\*, `offset`, `box`, `polygon`, `mask`, `radius`, `fineRadius`, `strength`, `mode`, `channels`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_transfer_detail-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
@@ -672,7 +745,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_<server>__<tool>`, w
 
 - `pantry`: the repository tools, `file_inspect`, `code_trace` and `repo_env_overview`.
 - `pantry-git`: the Deliver tools and the worktree tools.
-- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_composite`, `image_warp` and `image_transfer_detail`.
+- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_composite`, `image_warp` and `image_transfer_detail`.
 - `pantry-web`: the six web tools.
 
 For example, `mcp__plugin_pantry_pantry__file_inspect` and
@@ -753,7 +826,7 @@ lists the servers by their plain names.
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| The six image tools | 64 MiB per file, 200 MiB per call (`image_inventory` reads up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all six tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail) and [inventory](#image_inventory-in-detail) |
+| The seven image tools | 64 MiB per file, 200 MiB per call (`image_inventory` reads up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all seven tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail) and [crops](#image_crop_set-in-detail) |
 
 <br>
 

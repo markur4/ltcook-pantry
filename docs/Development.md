@@ -215,6 +215,7 @@ plugin/                      What a harness installs
 src/
 ├── images/                  The image tools, their Python environment and the worker start
 │   ├── composite.ts         The `image_composite` tool and its text
+│   ├── crops.ts             The `image_crop_set` tool, its manifest and its text
 │   ├── detail.ts            The `image_transfer_detail` tool and its text
 │   ├── diff.ts              The `image_diff` tool and its text report
 │   ├── edits.ts             What the editing tools share: output, overwrite, protect, record and the answer
@@ -227,6 +228,7 @@ src/
 │   ├── inventory-pairs.ts   Pairs images with their companion files by name
 │   ├── inventory-report.ts  The text and the CSV rows of `image_inventory`
 │   ├── montage.ts           The `image_montage` tool and its text
+│   ├── new-folder.ts        Writes a new folder of files completely or not at all
 │   ├── page.ts              The page of a montage, one HTML file that flips between its panels
 │   ├── warp.ts              The `image_warp` tool and its text
 │   └── worker.ts            Starts the Python worker for one call and reads its answer
@@ -235,6 +237,7 @@ src/
 │   ├── __main__.py          Starts the worker as `python -m pantry_images`
 │   ├── _codec.py            Decodes image bytes into the modes that the functions accept
 │   ├── _composite_request.py  Reads the options of `composite` and answers with its picture
+│   ├── _crops_request.py    Cuts the boxes of `crops` out of their images as PNG files
 │   ├── _detail_request.py   Reads the options of `transfer_detail` and answers with its picture
 │   ├── _fit.py              Finds the scale or box that fits the answer limit
 │   ├── _inventory_request.py  Decodes each image of `inventory` and answers with its facts

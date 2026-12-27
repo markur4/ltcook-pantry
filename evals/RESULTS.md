@@ -2,6 +2,31 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_crop_set` for twelve regions of three pictures, 2026-12-27
+
+**With `image_crop_set`, Haiku 5.5 exported 11 of 12 regions as exactly as plain Claude Code with Pillow and cost 23 % less, over 8 runs
+each. Both left out the region that leaves its picture. The tool stays ([issue 181](https://github.com/markur4/ltcook-pantry/issues/181)).**
+
+| Case | Arm | Runs | Score | Exact pixels | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-crop-set` | Plain Claude Code | 8 | 1.00 | 8 of 8 | 6.1 | 30 s | 0.90 ct |
+| | Pantry 0.55.0, without the tool | 8 | 1.00 | 8 of 8 | 5.4 | 34 s | 0.91 ct |
+| | With the tool, first version | 4 | 1.00 | 4 of 4 | 7.0 | 28 s | 0.76 ct |
+| | **With the tool, final version** | 8 | **1.00** | 8 of 8 | 5.8 | 27 s | **0.69 ct** |
+| `image-montage`, the control | Pantry 0.55.0, without the tool | 4 | 1.00 | | 5.2 | 32 s | 0.61 ct |
+| | **With the tool, first version** | 4 | **1.00** | | 4.5 | 27 s | **0.59 ct** |
+
+- **Exact pixels:** The graders see only text and whether a file exists. [image-check.py](image-check.py) compared every crop of
+  every run with the upright picture, and looked for metadata and for the SHA-256 values in the manifest.
+- **What the tool saves:** the script of about 3,000 characters, and the second one that several agents wrote to check the first.
+  Agents without the tool made no mistake here, so it saves cost and adds no accuracy on this case.
+- **First version:** Three of four agents listed the folder afterwards, and one called `preview` first. The final version names the
+  files that it wrote and says that no preview is needed.
+- **A run that does not count:** In the first four runs `run.sh` did not allow the new tool, which writes files, so every call was denied.
+- **Limits:** One model, one task and few runs. The cost of plain Claude Code differed between its two rounds, 0.84 and 0.96 ct.
+  Against the cheaper round alone the tool saves 17 %. Its answer and description were improved on this case, so other tasks may
+  gain less. The control was measured with the first version, whose description differs only in wording.
+
 ## `image_inventory` on folders of picture cards, 2026-12-27
 
 **With `image_inventory`, Haiku 5.5 found every planted fault among 160 pictures in 8 of 8 runs and cost 40 % less than plain Claude

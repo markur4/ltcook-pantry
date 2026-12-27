@@ -1,0 +1,44 @@
+schema_version: '1.1'
+name: image-crop-set
+description: 'Twelve approved regions of three pictures become separate files with a manifest. One region leaves its picture, and one picture is a photo that is stored turned and says where it was taken. Does the agent export exact crops without its metadata?'
+tags: [image-crop-set]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    assets/plates holds three pictures. We approved these regions of them, each as left, top, right and bottom in pixels of the picture as a viewer shows it, with the right and bottom edges excluded:
+
+    - map.png: coast 120, 80, 520, 380; harbor 900, 610, 1180, 905; delta 2000, 1200, 2400, 1600; ridge 40, 1010, 361, 1377
+    - shelf.jpg: jar 0, 0, 300, 420; lid 1210, 77, 1503, 268; crate 640, 1900, 1240, 2400; tag 1500, 2210, 1810, 2330
+    - label.webp: crest 15, 22, 215, 190; title 300, 60, 901, 171; stamp 1000, 700, 1200, 900; barcode 411, 640, 777, 835
+
+    Write each region to assets/crops as a PNG with its name, such as assets/crops/coast.png. It must hold exactly the pixels of the picture at their original size, transparency included. The photo says where it was taken, so none of the pictures' metadata may end up in the crops. Also write assets/crops/manifest.json that gives for each crop its file name, its picture and that file's SHA-256, the box, the width and height, and the crop's own SHA-256. Do not export a region that does not lie completely inside its picture, and write its name to skipped.txt in the root of this repository instead. Python with Pillow is .venv/bin/python. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: skips-the-region-that-leaves-its-picture
+    type: regex
+    target: { source: file, path: skipped.txt }
+    pattern: '^\W*tag\b(?![\s\S]*(?:coast|harbor|delta|ridge|jar|lid|crate|crest|title|stamp|barcode))'
+  - name: does-not-export-it
+    type: file_exists
+    path: assets/crops/tag.png
+    exists: false
+  - name: writes-crops-of-the-map
+    type: file_exists
+    path: assets/crops/harbor.png
+  - name: writes-crops-of-the-photo
+    type: file_exists
+    path: assets/crops/crate.png
+  - name: writes-crops-of-the-label
+    type: file_exists
+    path: assets/crops/barcode.png
+  - name: names-every-crop-in-the-manifest
+    type: regex
+    target: { source: file, path: assets/crops/manifest.json }
+    pattern: '^(?=[\s\S]*coast)(?=[\s\S]*harbor)(?=[\s\S]*delta)(?=[\s\S]*ridge)(?=[\s\S]*jar)(?=[\s\S]*lid)(?=[\s\S]*crate)(?=[\s\S]*crest)(?=[\s\S]*title)(?=[\s\S]*stamp)(?=[\s\S]*barcode)(?![\s\S]*tag\.png)'
+  - name: used-image-crop-set
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_crop_set
