@@ -153,7 +153,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -643,7 +643,7 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare, arrange or edit their pixels. There are five. `image_diff`
+The image tools decode images and compare, arrange, check or edit them. There are six. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
@@ -652,6 +652,13 @@ an example answer.
 
 `image_montage` shows labeled regions of one or more images as one PNG sheet, at one scale. It is
 for reading small details of several images at the same scale. The [reference](References.md#image_montage-in-detail) lists its inputs and an example answer.
+
+`image_inventory` checks a whole folder of images in one call. It decodes every image completely and
+names the damaged ones, also those that a viewer still opens. It groups the copies by their bytes and
+by their pixels, names the images of an unusual size or format, and pairs each image with its
+companion file, such as a text that describes it. It reports what does not match up and leaves the
+decision to the agent. The [reference](References.md#image_inventory-in-detail) lists its inputs and an example
+answer.
 
 Three editing tools change pixels and write the result to a new PNG. `image_composite` places a
 patch image into a box of a base image, `image_warp` moves points of an image and bends the pixels
@@ -677,6 +684,9 @@ A call runs in four steps:
    It exits when it has written its answer.
 4. The server answers with the text that the agent reads and, for a montage or a heatmap, with the
    PNG as an image. For a montage of two or more panels, the server also writes the page.
+
+`image_inventory` repeats steps 2 and 3 for each batch of a large folder, so that no worker gets more
+than 200 MiB. A file that is too large is named in the answer, and the others are still examined.
 
 An answer image has at most 1,568 pixels on its long side. A larger one is refused with a scale or
 a box that fits.

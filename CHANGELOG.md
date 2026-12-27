@@ -17,6 +17,16 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.55.0] - 2026-12-27
+
+### ✨ Added
+
+- [`image_inventory`](docs/References.md#image_inventory-in-detail) checks a folder of images in one call. It decodes
+  every image and names the damaged ones, also those that a viewer still opens. It finds copies by their bytes and by
+  their pixels, wrong suffixes, unusual sizes, and images and companion files, such as `.txt` descriptions, that do not
+  match up. It changes no file
+  ([#180](https://github.com/markur4/ltcook-pantry/issues/180)).
+
 ## [0.54.1] - 2026-12-27
 
 ### 🐛 Fixed

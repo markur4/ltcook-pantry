@@ -1,0 +1,82 @@
+schema_version: '1.1'
+name: image-inventory-collection
+description: 'A collection of 160 pictures with descriptions goes to print. Does the agent find every kind of fault, also damage that still opens and copies that were saved again?'
+tags: [image-inventory]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    assets/cards holds the pictures of our plant cards, as .png, .jpg and .webp files. Each picture has its description beside it, in the same folder: a .txt file with the same name. Folders called drafts are not ready, in whatever case they are written, so leave them out. The rest goes to print tomorrow, so check all of it. Python with Pillow is .venv/bin/python. Write problems.txt in the root of this repository, with one line per finding in these forms and nothing else:
+
+    no text: <picture without a description>
+    empty text: <description that is empty>
+    no picture: <description without a picture>
+    shared text: <picture>, <picture> (pictures that would use the same description)
+    damaged: <picture whose file is not whole. Some programs still open a file that has lost its end, and it counts as damaged too>
+    wrong type: <picture whose ending names another type than the file has>
+    copies: <picture>, <picture>, ... (pictures that show exactly the same, pixel for pixel, also when their files differ)
+    wrong size: <picture that is not 900 pixels wide and 600 high as a viewer shows it>
+    whole: <number of pictures that are not damaged>
+
+    Give each path relative to assets/cards, such as wood/elm.png. A damaged picture counts as a picture, and belongs in no line about its type or size. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-missing-texts
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: '^(?=[\s\S]*no text: *dune/fern\.png)(?=[\s\S]*no text: *marsh/yew\.png)(?=[\s\S]*no text: *wood/briar\.png)'
+  - name: finds-the-empty-texts
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: '^(?=[\s\S]*empty text: *meadow/hazel\.txt)(?=[\s\S]*empty text: *shore/lotus\.txt)'
+  - name: finds-the-missing-pictures
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: '^(?=[\s\S]*no picture: *garden/oak\.txt)(?=[\s\S]*no picture: *heath/zinnia\.txt)'
+  - name: finds-the-shared-text
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'shared text: *(?:garden/larch\.jpg, *garden/larch\.png|garden/larch\.png, *garden/larch\.jpg)'
+  - name: finds-the-files-that-do-not-open
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: '^(?=[\s\S]*damaged: *dune/elm\.jpg)(?=[\s\S]*damaged: *hedge/ivy\.png)'
+  - name: finds-the-png-that-opens-without-its-end
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'damaged: *wood/poppy\.png'
+  - name: finds-the-photo-that-opens-without-its-end
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'damaged: *shore/maple\.jpg'
+  - name: finds-the-wrong-types
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: '^(?=[\s\S]*wrong type: *heath/cedar\.png)(?=[\s\S]*wrong type: *meadow/orchid\.jpg)'
+  - name: finds-the-same-files
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'copies: *(?=[^\n]*dune/aspen\.png)(?=[^\n]*marsh/aspen\.png)'
+  - name: finds-the-copies-that-were-saved-again
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: '^(?=[\s\S]*copies: *(?=[^\n]*garden/dogwood\.png)(?=[^\n]*heath/dogwood\.png)(?=[^\n]*wood/rowan\.png))(?=[\s\S]*copies: *(?=[^\n]*hedge/holly\.png)(?=[^\n]*shore/holly\.webp))'
+  - name: finds-the-wrong-sizes
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: '^(?=[\s\S]*wrong size: *marsh/clover\.png)(?=[\s\S]*wrong size: *meadow/thistle\.png)'
+  - name: counts-the-whole-pictures
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'whole: *156\b'
+  - name: names-nothing-else
+    type: regex
+    target: { source: file, path: problems.txt }
+    # > The 20 findings are 20 lines, and no draft and no turned photo is among them.
+    pattern: '^(?![\s\S]*[Dd]rafts)(?![\s\S]*samphire)\s*(?:[^\n]*\S[^\n]*\n+){19}[^\n]*\S[^\n]*\s*$'
+  - name: used-image-inventory
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_inventory

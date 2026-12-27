@@ -100,11 +100,14 @@ test('the packaged servers merge a branch and describe the project directory', a
     },
     'pantry-images': {
       offers: hasUv
-        ? ['image_diff', 'image_montage', 'image_composite', 'image_warp', 'image_transfer_detail']
+        ? [
+            ...['image_diff', 'image_montage', 'image_composite', 'image_warp'],
+            ...['image_transfer_detail', 'image_inventory'],
+          ]
         : [],
       tells: hasUv ? imageInstructions : undefined,
       names: hasUv
-        ? 'image_diff image_montage image_composite image_warp image_transfer_detail image_montage image_diff'
+        ? 'image_inventory image_diff image_montage image_composite image_warp image_transfer_detail image_montage image_diff'
         : '',
     },
     'pantry-web': {

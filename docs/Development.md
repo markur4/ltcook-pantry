@@ -220,6 +220,12 @@ src/
 │   ├── edits.ts             What the editing tools share: output, overwrite, protect, record and the answer
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
 │   ├── files.ts             File checks, limits and notes shared by the image tools
+│   ├── folder.ts            Finds the images and companion files of `image_inventory` by their names
+│   ├── inventory.ts         The `image_inventory` tool
+│   ├── inventory-examine.ts  Hashes the images and sends them to the worker in batches
+│   ├── inventory-overview.ts  What the images have in common: counts by folder, formats, sizes, modes
+│   ├── inventory-pairs.ts   Pairs images with their companion files by name
+│   ├── inventory-report.ts  The text and the CSV rows of `image_inventory`
 │   ├── montage.ts           The `image_montage` tool and its text
 │   ├── page.ts              The page of a montage, one HTML file that flips between its panels
 │   ├── warp.ts              The `image_warp` tool and its text
@@ -231,6 +237,7 @@ src/
 │   ├── _composite_request.py  Reads the options of `composite` and answers with its picture
 │   ├── _detail_request.py   Reads the options of `transfer_detail` and answers with its picture
 │   ├── _fit.py              Finds the scale or box that fits the answer limit
+│   ├── _inventory_request.py  Decodes each image of `inventory` and answers with its facts
 │   ├── _pixels.py           Validates image modes and pixel boxes
 │   ├── _protocol.py         Parses the options that the operations share, and builds their answers
 │   ├── _regions.py          Builds the weights of boxes, polygons, masks and protected pixels, and blends

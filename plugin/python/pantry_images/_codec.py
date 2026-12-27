@@ -20,6 +20,10 @@ _NOT_READABLE = "The file is not a readable image."
 _SIXTEEN_BIT_RAWMODE = re.compile(r";16[BLN]$")
 
 
+class BrokenImage(ImageRefusal):
+    """A refusal for a file that is cut or broken, or whose bytes are no image."""
+
+
 @dataclass(frozen=True, slots=True)
 class Decoded:
     """A decoded 8-bit image and the facts that the decoding discarded."""
@@ -136,12 +140,16 @@ def _decode(data: bytes, max_pixels: int) -> Decoded:
             f"The image has more than {max_pixels:,} pixels, which is too many."
         ) from None
     except Image.UnidentifiedImageError:
-        raise ImageRefusal(_unlisted_format(data)) from None
+        # > Only the sentence tells a broken file from an unlisted format.
+        sentence = _unlisted_format(data)
+        if sentence == _NOT_READABLE:
+            raise BrokenImage(sentence) from None
+        raise ImageRefusal(sentence) from None
     except MemoryError:
         raise
     except Exception:  # noqa: BLE001
         # < Pillow raises OSError, SyntaxError, EOFError and others for broken data.
-        raise ImageRefusal(_NOT_READABLE) from None
+        raise BrokenImage(_NOT_READABLE) from None
     return Decoded(
         image=_to_allowed_mode(upright),
         format=source_format,

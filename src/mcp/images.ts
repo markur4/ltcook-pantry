@@ -4,6 +4,7 @@ import { createImageCompositeTool } from '../images/composite.js';
 import { createImageTransferDetailTool } from '../images/detail.js';
 import { createImageDiffTool } from '../images/diff.js';
 import { createPythonEnvironment, dataFolder, findUv } from '../images/environment.js';
+import { createImageInventoryTool } from '../images/inventory.js';
 import { createImageMontageTool } from '../images/montage.js';
 import { createImageWarpTool } from '../images/warp.js';
 import { createImageWorker } from '../images/worker.js';
@@ -30,5 +31,6 @@ function imageTools(uv: string) {
     createImageCompositeTool({ worker }),
     createImageWarpTool({ worker }),
     createImageTransferDetailTool({ worker }),
+    createImageInventoryTool({ worker }),
   ];
 }

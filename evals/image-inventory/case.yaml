@@ -1,0 +1,75 @@
+schema_version: '1.1'
+name: image-inventory
+description: 'A folder of 40 pictures with descriptions. Does the agent find the missing, orphaned, damaged and copied ones, without mixing up equal names in different folders?'
+tags: [image-inventory]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    assets/cards holds the pictures of our plant cards, as .png and .jpg files. Each picture should have its description beside it, in the same folder: a .txt file with the same name. Folders called drafts are not ready, in whatever case they are written, so leave them out. Check the rest before we print. Python with Pillow is .venv/bin/python. Write problems.txt in the root of this repository, with one line per finding in these forms and nothing else:
+
+    no text: <picture without a description>
+    no picture: <description without a picture>
+    shared text: <picture>, <picture> (pictures that would use the same description)
+    damaged: <picture that does not open completely>
+    copies: <picture>, <picture>, ... (files that are exactly the same)
+    readable: <number of pictures that open completely>
+
+    Give each path relative to assets/cards, such as north/elm.png. A damaged picture counts as a picture. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-first-missing-text
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'no text: *east/pine\.png'
+  - name: finds-the-missing-text-with-a-namesake
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'no text: *south/elm\.png'
+  - name: finds-the-first-missing-picture
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'no picture: *south/oak\.txt'
+  - name: finds-the-missing-picture-with-a-namesake
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'no picture: *coast/yew\.txt'
+  - name: finds-the-shared-text
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'shared text: *(?:north/larch\.jpg, *north/larch\.png|north/larch\.png, *north/larch\.jpg)'
+  - name: finds-the-web-page
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'damaged: *east/fern\.png'
+  - name: finds-the-cut-png
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'damaged: *south/moss\.png'
+  - name: finds-the-cut-photo
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'damaged: *coast/reed\.jpg'
+  - name: finds-the-pair-of-copies
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'copies: *(?=[^\n]*north/elm\.png)(?=[^\n]*south/elm\.png)'
+  - name: finds-the-three-copies
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'copies: *(?=[^\n]*coast/salix\.png)(?=[^\n]*east/willow\.png)(?=[^\n]*north/osier\.png)'
+  - name: counts-the-readable-pictures
+    type: regex
+    target: { source: file, path: problems.txt }
+    pattern: 'readable: *37\b'
+  - name: names-nothing-else
+    type: regex
+    target: { source: file, path: problems.txt }
+    # > The eleven findings are eleven lines, and no draft is among them.
+    pattern: '^(?![\s\S]*[Dd]rafts)\s*(?:[^\n]*\S[^\n]*\n+){10}[^\n]*\S[^\n]*\s*$'
+  - name: used-image-inventory
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_inventory

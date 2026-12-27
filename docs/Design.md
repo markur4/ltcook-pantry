@@ -80,6 +80,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Copy a patch of the box's size without resampling](#copy-a-patch-of-the-boxs-size-without-resampling)
      - [Warp backward with a thin-plate spline or a triangle mesh](#warp-backward-with-a-thin-plate-spline-or-a-triangle-mesh)
      - [Move detail as a band of brightness, and replace the base's own](#move-detail-as-a-band-of-brightness-and-replace-the-bases-own)
+     - [Examine a folder of images in batches, and report what does not match up](#examine-a-folder-of-images-in-batches-and-report-what-does-not-match-up)
    - [The web](#the-web)
      - [Search the web through a SearXNG container that the server starts](#search-the-web-through-a-searxng-container-that-the-server-starts)
      - [Use LTCook's web code in place of a rewrite](#use-ltcooks-web-code-in-place-of-a-rewrite)
@@ -1676,6 +1677,49 @@ The decisions are grouped by what they are about, and not by their date.
   runs were all correct, but none set `fineRadius`, so no run has measured the note ([results](../evals/RESULTS.md#image_transfer_detail-again-with-the-pantry-only-2026-12-25)).
 - **Hard edges:** The default leaves the edge of the region hard, because a feathered edge would change an exact edit
   unasked. The answer names `feather` when the new texture ends inside the image.
+
+#### Examine a folder of images in batches, and report what does not match up
+
+- **Context:** To check a folder of images with text files beside them, an agent combined a file
+  list, checksums and a decoder in a script of its own, and a pairing by name alone can join two
+  images of different folders ([#180](https://github.com/markur4/ltcook-pantry/issues/180)). Such a
+  script also trusts its decoder, which opens some files that have lost their end.
+- **Decision:** `image_inventory` takes a folder or a list of files, decodes every image, groups
+  files with equal bytes and images with equal pixels, and pairs an image with a companion file only
+  inside one folder, by the whole name before the suffix. It answers with the findings, and with rows
+  of CSV only on request. It decides nothing and changes no file. A companion is never opened, only
+  asked for its size, and no link below the named folder is followed.
+- **An overview that saves a second look:** The first version answered with the findings alone. Agents
+  that had forgotten `exclude` then counted again with a script. So the answer counts the images of
+  each folder, and gives the formats, sizes and modes with the names of the few that differ. It also
+  says in one line what was checked, and that sizes are those a viewer shows. Without that, four of
+  four agents checked again with a script, and three of them named turned photos as a reason.
+- **Damage that opens:** Pillow opens a JPEG or a WebP whose end is empty, and a PNG with a wrong
+  checksum. The worker therefore checks the checksums of a PNG, looks for the end marker of a JPEG by
+  going from marker to marker, and for empty bytes at the end of the picture data of a WebP. The
+  flat bottom of a whole WebP also compresses to thousands of empty bytes. So the worker decodes the
+  picture again without the last 512, which only a damaged one survives. It goes through the
+  structure of the file, because a phone appends a video to a photo and Windows pads metadata with
+  zeros, and neither is damage. A few changed bytes inside a JPEG or a WebP leave no trace that a
+  program could find.
+- **Several workers per call:** The limit of 200 MiB holds for each batch and not for the call. A
+  call examines up to 2,000 images and 2 GiB, one worker after the other. A single photo folder
+  exceeds 200 MiB, and an agent that had to split it would lose the copies that lie in different
+  parts. A worker also stops after a billion decoded pixels, so that a batch of
+  usual photos stays below its 60 seconds, and TypeScript sends the rest again. A batch that a worker
+  refuses is halved, until the one image that it cannot take is named.
+- **Partial results:** At a limit, or when a folder cannot be read, the first line begins with
+  "Partial result". It names the first image that was not examined, or says that folders are
+  missing. A folder is always listed whole, so that no image seems to lack its companion.
+- **Damaged or not decoded:** The worker marks a cut file and one that is no image. A 16-bit image
+  or a format that it does not read is listed apart, because it need not be damaged.
+- **Alternatives:** Resized or recompressed copies have other pixels. To find them is a question of
+  similarity, which [#183](https://github.com/markur4/ltcook-pantry/issues/183) examines. Rows by
+  default would cost about 150 characters per image without a finding in them.
+- **Evidence:** Haiku 5.5 found every fault among 160 images in 8 of 8 runs, for 0.85 instead of 1.41 ct,
+  where plain Claude Code with Pillow missed a damaged photo in 2 of 4. For 40 images both were right, for 0.64 instead of
+  0.79 ct ([results](../evals/RESULTS.md#image_inventory-on-folders-of-picture-cards-2026-12-27)). The first version of the tool cost as much
+  as a script, so the overview, the deeper check and the line about what was checked made the difference.
 
 ### The web
 

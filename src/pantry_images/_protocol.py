@@ -24,6 +24,9 @@ MAX_REGIONS = 64
 # > Pillow's polygon drawing overflows far beyond this, and no image reaches it.
 MAX_COORDINATE = 10_000_000
 
+# -- The sentence for an image whose decoding ran out of memory in the worker.
+OUT_OF_MEMORY = "The image needs more memory than the worker may use."
+
 
 class Outcome(NamedTuple):
     """The result of an operation and the PNG files that go with it."""
