@@ -160,7 +160,7 @@ export async function walkFolder(
  * Whether one of the paths leads to the same file. They differ only in case, which some file systems
  * ignore, and one file named twice must not look like two identical ones.
  */
-async function isSameFile(key: string, others: string[]): Promise<boolean> {
+export async function isSameFile(key: string, others: string[]): Promise<boolean> {
   if (others.includes(key)) return true;
   const [own, ...rest] = await Promise.all(
     [key, ...others].map((each) => realpath(each).catch(() => undefined)),

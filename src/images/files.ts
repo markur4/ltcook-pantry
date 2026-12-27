@@ -36,6 +36,13 @@ export const checkoutField = path_
   .optional()
   .describe('Absolute path of another checkout or worktree. Relative paths then belong to it.');
 
+/** A file name may hold a line break, and must not look like a line of the answer then. */
+export const oneLine = (name: string) =>
+  name.replace(
+    /[\p{Cc}\u2028\u2029]/gu,
+    (mark) => `\\u${mark.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+
 export const count = (value: number) => value.toLocaleString('en-US');
 export const pixels = (value: number) => `${count(value)} ${value === 1 ? 'pixel' : 'pixels'}`;
 /** Coordinates stay plain digits, because `[1,024, 0]` could read as five numbers. */

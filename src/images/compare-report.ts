@@ -4,7 +4,7 @@
  */
 import type { Row, Side } from './compare-rows.js';
 import { SIDES } from './compare-rows.js';
-import { count, type InputFacts } from './files.js';
+import { count, oneLine, type InputFacts } from './files.js';
 
 /** So many names of a kind stand in an answer, and so many cursors of the pages ahead. */
 const MOST_NAMED = 50;
@@ -39,13 +39,6 @@ export interface Cells {
 
 const plural = (number: number, one: string, many = `${one}s`) =>
   `${count(number)} ${number === 1 ? one : many}`;
-
-/** A file name may hold a line break, and must not look like a pair of its own then. */
-export const oneLine = (name: string) =>
-  name.replace(
-    /[\p{Cc}\u2028\u2029]/gu,
-    (mark) => `\\u${mark.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
 
 export const listed = (names: string[]) => {
   const left = names.length - MOST_NAMED;

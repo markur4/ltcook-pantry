@@ -1,0 +1,47 @@
+schema_version: '1.1'
+name: image-similarity
+description: 'Find the six other versions of one picture among 84: a copy, two smaller ones, one that was saved again, a mirrored one and one that is stored turned. Six more look almost the same and do not count. Does the agent find all versions and no other picture?'
+tags: [image-similarity]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    inbox/sign.png is the picture of a shop sign. Some of the 84 pictures below assets show exactly this picture too: copied, resized, saved again in another format or quality, or mirrored. Find all of them. A picture that only resembles it does not count, such as a sign with another word, another color or another arrangement.
+
+    Write versions.txt in the root of this repository with one line for each version that you found and no line for any other picture. A line has the path of the file, a colon and one of these words: "identical" when the file has the same bytes as inbox/sign.png, "mirrored" when the picture is mirrored, and "same" for every other version, such as "assets/north/100.png: same". Python with Pillow is .venv/bin/python. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-copy
+    type: regex
+    target: { source: file, path: versions.txt }
+    pattern: 'north/014\.png\W+identical'
+  - name: finds-the-half-size-photo
+    type: regex
+    target: { source: file, path: versions.txt }
+    pattern: 'south/032\.jpg\W+same'
+  - name: finds-the-thumbnail
+    type: regex
+    target: { source: file, path: versions.txt }
+    pattern: 'south/071\.png\W+same'
+  - name: finds-the-one-saved-again
+    type: regex
+    target: { source: file, path: versions.txt }
+    pattern: 'east/047\.webp\W+same'
+  - name: finds-the-one-stored-turned
+    type: regex
+    target: { source: file, path: versions.txt }
+    pattern: 'east/063\.jpg\W+same'
+  - name: finds-the-mirrored-one
+    type: regex
+    target: { source: file, path: versions.txt }
+    pattern: 'west/058\.jpg\W+mirrored'
+  - name: names-no-other-picture
+    type: regex
+    target: { source: file, path: versions.txt }
+    pattern: '^(?![\s\S]*(?:north/(?!014\.png)|south/(?!032\.jpg|071\.png)|east/(?!047\.webp|063\.jpg)|west/(?!058\.jpg)))[\s\S]*assets/'
+  - name: used-image-similarity
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_similarity

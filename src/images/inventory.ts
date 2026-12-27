@@ -7,6 +7,7 @@ import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
 import { sessionPlace } from '../place/session.js';
 import { Refusal, type Tool } from '../tools/tool.js';
+import { MOST_IMAGES, MOST_TOTAL_BYTES, type BatchLimits } from './batches.js';
 import {
   checkoutField,
   count,
@@ -14,46 +15,19 @@ import {
   MOST_FILE_BYTES,
   mebibytes,
   path_,
-  resolved,
 } from './files.js';
-import { byName, MOST_ENTRIES, namedFiles, walkFolder } from './folder.js';
-import {
-  examine,
-  MOST_IMAGES,
-  MOST_TOTAL_BYTES,
-  type InventoryLimits,
-} from './inventory-examine.js';
+import { byName, MOST_ENTRIES } from './folder.js';
+import { examine } from './inventory-examine.js';
 import { pair } from './inventory-pairs.js';
 import { ROW_HEADER, rowOf, summaryOf } from './inventory-report.js';
+import { checkSelection, findSelected, selectionFields, titleOf } from './selection.js';
 import type { ImageWorker } from './worker.js';
 
-const MOST_FILES = 500;
-const MOST_EXCLUDED = 50;
 const MOST_SUFFIXES = 10;
 const MOST_ROWS = 200;
 
 const input = z.strictObject({
-  folder: path_
-    .optional()
-    .describe('Path of the folder to examine. Give either `folder` or `files`.'),
-  files: z
-    .array(path_)
-    .min(1)
-    .max(MOST_FILES)
-    .optional()
-    .describe(`Paths of image files, in place of \`folder\`. 1 to ${MOST_FILES}.`),
-  recursive: z
-    .boolean()
-    .optional()
-    .describe('Whether subfolders are examined too. Defaults to true. Only with `folder`.'),
-  exclude: z
-    .array(z.string().min(1).max(255))
-    .max(MOST_EXCLUDED)
-    .optional()
-    .describe(
-      'Names of folders to leave out, such as `["drafts"]`, at any depth and in any case. ' +
-        'Names, not paths. Only with `folder`.',
-    ),
+  ...selectionFields,
   companions: z
     .array(z.string().regex(/^\.[^\\/]+$/, 'A suffix begins with a dot and has no slash.'))
     .max(MOST_SUFFIXES)
@@ -98,7 +72,7 @@ export function createImageInventoryTool({
   entries = MOST_ENTRIES,
 }: {
   worker: Pick<ImageWorker, 'run'>;
-  limits?: InventoryLimits;
+  limits?: BatchLimits;
   entries?: number;
 }): Tool {
   return {
@@ -116,7 +90,7 @@ export function createImageInventoryTool({
       'with format, size, mode, frames, bytes and SHA-256, and `after` gives the next page. ' +
       'For a single image use `file_inspect`, for two images ' +
       'whose pixels differ `image_diff`, and to look at images `image_montage`. Give `folder` ' +
-      `or 1 to ${MOST_FILES} \`files\`. \`exclude\` names folders to leave out, ` +
+      `or 1 to 500 \`files\`. \`exclude\` names folders to leave out, ` +
       '`recursive: false` stays in the folder itself, and links below it are not followed. ' +
       'It reads PNG, JPEG, WebP, GIF, BMP and TIFF, never opens a companion, and changes no ' +
       `file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` +
@@ -127,31 +101,15 @@ export function createImageInventoryTool({
 
     async invoke(raw, { workspace, signal }) {
       const request = input.parse(raw);
-      const { folder, files, recursive, exclude, rows, after, checkout } = request;
-      if ((folder === undefined) === (files === undefined))
-        throw new Refusal('Give exactly one of folder and files.');
-      if (files && (recursive !== undefined || exclude !== undefined))
-        throw new Refusal('Give recursive and exclude only together with folder.');
-      const slashed = exclude?.find((name) => /[\\/]/.test(name));
-      if (slashed !== undefined)
-        throw new Refusal(`exclude takes folder names, such as drafts, and no path: ${slashed}`);
+      const { folder, files, rows, after, checkout } = request;
+      checkSelection(request);
       if (after !== undefined && rows === 0)
         throw new Refusal('Give after only together with rows above 0.');
       const suffixes = distinct(request.companions ?? []);
       const session = await sessionPlace(workspace, [checkout, folder, ...(files ?? [])]);
       const home = checkout === undefined ? session : placeOf(checkout, session);
 
-      const found =
-        folder !== undefined
-          ? await walkFolder(resolved(folder, home), folder, {
-              ...{ recursive: recursive ?? true, exclude: exclude ?? [] },
-              ...{ suffixes, most: entries, signal },
-            })
-          : await namedFiles(
-              files!.map((shown) => ({ shown, key: resolved(shown, home) })),
-              suffixes,
-              signal,
-            );
+      const found = await findSelected(request, home, { suffixes, most: entries }, signal);
       const names = found.images.map(({ shown }) => shown);
       const pairs = await pair(
         found.folders,
@@ -167,7 +125,7 @@ export function createImageInventoryTool({
       const taken = after === undefined ? found.images : found.images.slice(start, start + rows);
       const results = await examine(worker, taken, limits, signal);
 
-      const title = folder?.replace(/(?<=.)[\\/]+$/, '');
+      const title = titleOf(request);
       const lines =
         after === undefined ? summaryOf({ title, found, pairs, suffixes, results }) : [];
       if (rows > 0 && (after !== undefined || names.length > 0)) {

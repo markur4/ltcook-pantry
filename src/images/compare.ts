@@ -14,7 +14,6 @@ import { ImageAnswer, Refusal, type Tool } from '../tools/tool.js';
 import {
   aheadOf,
   listed,
-  oneLine,
   overviewOf,
   pageLines,
   type Cell,
@@ -31,6 +30,7 @@ import {
   type Side,
 } from './compare-rows.js';
 import {
+  oneLine,
   checkoutField,
   count,
   MOST_CALL_BYTES,
@@ -42,7 +42,7 @@ import {
   type ImageLimits,
 } from './files.js';
 import { codeOf, MOST_ENTRIES, walkFolder, type Found } from './folder.js';
-import { contentOf, sizeOf } from './inventory-examine.js';
+import { contentOf, sizeOf } from './batches.js';
 import type { ImageWorker, InputImage } from './worker.js';
 
 /** Two panels for each row, and `image_montage` shows up to 24 panels too. */

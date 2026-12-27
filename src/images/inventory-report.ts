@@ -7,6 +7,7 @@ import { count } from './files.js';
 import { byName, type Found } from './folder.js';
 import type { Examined } from './inventory-examine.js';
 import { foldersOf, kindsOf, type Named, type Readable } from './inventory-overview.js';
+import { partialOf, passedOf, several } from './selection.js';
 import { listOf, type Group, type Pairs, type State } from './inventory-pairs.js';
 
 /** Each group shows at most this many lines. */
@@ -14,9 +15,6 @@ const MOST_LINES = 50;
 const MOST_SUFFIXES = 5;
 
 export const ROW_HEADER = 'file,format,width,height,mode,frames,bytes,sha256,companion,problem';
-
-const several = (value: number, one: string, many = `${one}s`) =>
-  `${count(value)} ${value === 1 ? one : many}`;
 
 /** What Pillow calls the format behind each suffix. A phone may write a JPEG of the kind MPO. */
 const FORMATS: Record<string, string[]> = {
@@ -112,7 +110,7 @@ export interface Inventory {
  * so when the result is partial, and its numbers add up to the images.
  */
 export function summaryOf({ title, found, pairs, suffixes, results }: Inventory): string[] {
-  const { images, others, links, leftOut, unopened, unread, stopped } = found;
+  const { images, others, unread, stopped } = found;
   const names = images.map(({ shown }) => shown);
   const taken: Named[] = results.map((result, index) => ({ shown: names[index]!, result }));
   const inState = (state: Examined['state']) =>
@@ -128,21 +126,7 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
   const hint = `\`rows\` lists every image${subfolder}`;
   const outside = title === undefined ? hint : 'give a subfolder as `folder`';
 
-  const partial: string[] = [];
-  if (stopped)
-    partial.push(
-      'the walk reached its limit of entries, so folders are missing; give a subfolder as ' +
-        '`folder`',
-    );
-  // > With `files`, only the companions beside an image are unknown then, and no image is missing.
-  if (title !== undefined && unread.length > 0)
-    partial.push(`${several(unread.length, 'folder')} could not be read`);
-  if (left > 0)
-    partial.push(
-      `${several(left, 'image is', 'images are')} not examined, from ${names[results.length]} on`,
-    );
-  const first = partial.length > 0 ? `Partial result: ${partial.join(', and ')}. ` : '';
-
+  const first = partialOf(found, title, results.length);
   const lines: string[] = [];
   const subject = title === undefined ? '' : `${title}: `;
   if (images.length === 0) lines.push(`${first}${subject}there is no image.`);
@@ -150,7 +134,7 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
     const folders = new Set(images.map(({ key }) => path.dirname(key))).size;
     const examined = results.length - skipped.length;
     const decoded = whole.length + inState('damaged').length;
-    const all = partial.length === 0 && decoded === images.length;
+    const all = first === '' && decoded === images.length;
     const rest = [
       `${count(whole.length)} readable`,
       `${count(broken.length)} not`,
@@ -169,15 +153,7 @@ export function summaryOf({ title, found, pairs, suffixes, results }: Inventory)
   }
 
   const aside = [
-    ...(leftOut.length > 0
-      ? [`Left out: ${several(leftOut.length, 'folder')} (${listOf(leftOut)}).`]
-      : []),
-    ...(unopened.length > 0
-      ? [`Not searched: ${several(unopened.length, 'subfolder')} (${listOf(unopened)}).`]
-      : []),
-    ...(links.length > 0
-      ? [`Not followed: ${several(links.length, 'link')} (${listOf(links)}).`]
-      : []),
+    ...passedOf(found),
     ...(title !== undefined ? [`Other files: ${othersOf(others)}.`] : []),
     ...(title === undefined && suffixes.length > 0
       ? [`With \`files\`, no ${suffixes.join(' or ')} without an image is looked for.`]
