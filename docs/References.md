@@ -636,19 +636,21 @@ How it decides, which the answer calls method 1:
 | --- | --- |
 | One place fits, with exactly the pixels of the crop | Every visible pixel is equal there, and nowhere else in any of the images |
 | One place fits | The colors match by at least 80 % (their correlation), the fine detail alone by at least 60 %, and the mean difference of the colors is at most 4 %. With a match of 97 % the colors may differ more, as in a brighter copy, and the answer then says "in other colors or brightness". At least 90 % of the crop lies inside the image, and its corners are certain to 5 % of its side |
-| Ambiguous | Further places have the same pixels, or their mismatch is less than three times that of the best place. A place in other colors that matches better than the best place counts too |
+| Ambiguous | Further places have the same pixels, or their mismatch is less than three times that of the best place. A place in other colors that matches better than the best place counts too. Two finds that are closer together than the answer is certain are one place |
 | The crop shows too little | A place matches, but one of the other limits is missed. This is typical of a crop with one straight edge or a smooth surface |
 | No place fits | No image has a place that matches this well. The answer names the closest one |
 | The crop cannot be looked for | It is transparent or of one color, or has fewer than 16 × 16 visible pixels |
 
-An image that shows the crop and nothing around it, such as another export of it, is named apart when a larger source fits too. With a border of even one pixel, it is a source like any other. Files with the same bytes count as one source, and the answer names them all.
+An image that shows the crop and nothing around it, such as another export of it, is named apart when a larger source fits too. With a border of even one pixel, counted in the coarser of the two pictures, it is a source like any other. Files with the same bytes count as one source, and the answer names them all.
 
 How sure the answers are: They were measured with 220 random crops that had no part in choosing the limits, from photographs and drawn signs of up to 1,400 pixels. Each was resized, turned by up to 8 degrees, saved as a JPEG or made brighter or darker, or several of these.
 
-- **Named places:** The tool named one place for 107 crops, and all were right. At the worst corner, half of them were off by less than 0.1 pixels and 95 % by less than 1 pixel. The largest error was 12 pixels, for a smooth crop whose answer allowed 18.
-- **Crops with recognizable detail:** Of 129 such crops without a painted patch, 103 were placed, 1 was ambiguous, 21 showed too little for the tool, and 4 were not found.
+- **Named places:** The tool named one place for 105 crops, and all were right. At the worst corner, half of them were off by less than 0.1 pixels and 95 % by less than 1.5 pixels. The largest error was 12 pixels, for a smooth crop whose answer allowed 18.
+- **Crops with recognizable detail:** Of 129 such crops without a painted patch, 101 were placed, 1 was ambiguous, 23 showed too little for the tool, and 4 were not found.
 - **When the source was missing:** The same crops were also looked for in another image, for the signs in one with the same word. Three were placed there, and in each case that file held the same photograph.
-- **Long strips:** Of 78 further random strips, 4 to 40 times as long as wide, 29 were placed, and all were right. 25 showed too little, and 24 were not found, 16 of them with a painted patch. When the source was missing, one strip through a word was placed in a sign with the same word in other colors.
+- **Long strips:** Of 91 further random strips, 4 to 40 times as long as wide, 31 were placed, and all were right. 5 were ambiguous, 24 showed too little, and 31 were not found, 26 of them with a painted patch.
+- **Rows of a table:** From 150 drawn tables of 12 to 60 rows, all with the same bold label at the start, one row was looked for. 117 rows were placed, and all were right. 32 were ambiguous, mostly because another row differed in one word only, and 1 was not found.
+- **A strip whose source is missing** can be placed in a similar image. One of 242 strips went through a word and was placed in a sign with the same word in other colors. The first line then says that the colors differ.
 
 What it misses:
 

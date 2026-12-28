@@ -66,9 +66,12 @@ class View:
         corners = guess.corners(crop.size)
         across, down = zip(*corners, strict=True)
         margin = guess.scale * (4 * self._per_cell + 0.1 * crop.side)
-        left, top = max(0.0, min(across) - margin), max(0.0, min(down) - margin)
-        right = min(float(image.width), max(across) + margin)
-        bottom = min(float(image.height), max(down) + margin)
+        # > It starts and ends on whole pixels. In cells of one pixel, the image is then read
+        # > as it is. In between, it would get blurred, and thin lines would not match.
+        left = max(0, math.floor(min(across) - margin))
+        top = max(0, math.floor(min(down) - margin))
+        right = min(image.width, math.ceil(max(across) + margin))
+        bottom = min(image.height, math.ceil(max(down) + margin))
         cell = guess.scale * self._per_cell
         self.is_empty = right - left < 2 * cell or bottom - top < 2 * cell
         if self.is_empty:

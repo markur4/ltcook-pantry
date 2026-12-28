@@ -8,7 +8,7 @@ who knows the other images too.
 """
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from PIL import Image
@@ -18,6 +18,10 @@ from ._coarse import CoarseSearch, Search
 from ._identical import Identical, IdenticalSearch
 from ._placement import Box, Crop, Match, Placement, distinct
 
+# > A long crop is looked for as a whole at the sizes and angles of so many places, and
+# > then at those of the best one, so many times at most.
+_MOST_ALIKE = 3
+_MOST_REPEATS = 3
 # > The rounds of the alignment: the side of a square with the area of the crop, in cells.
 _SIDES = (56, 112, 224, 448)
 _MOST_ALIGNED = 8
@@ -86,9 +90,13 @@ class Locator:
         ]
         likely = self._coarse.places(image)
         places = [self._widened(image, place) for place in likely.places]
-        aligned = self._aligned(image, places, 1.0 if exact else 0.0)
+        rough = self._ranked(self._roughly(image, places))
+        if self._coarse.has_part:
+            rough = self._with_whole(image, rough)
+        aligned = self._aligned(image, rough, has_exact=bool(exact))
+        matches = distinct([*exact, *aligned], self._crop.size, is_final=True)
         return Found(
-            matches=tuple(distinct([*exact, *aligned], self._crop.size)[:MOST_MATCHES]),
+            matches=tuple(matches[:MOST_MATCHES]),
             identical=len(exact),
             more_identical=same.more,
             scales=likely.scales,
@@ -110,32 +118,60 @@ class Locator:
                 place = view.align(guess).shifted(-left, -top)
         return place
 
-    def _aligned(
-        self, image: Image.Image, places: list[Placement], best: float
-    ) -> list[Match]:
-        """Align the likely places, the more promising ones with growing detail.
+    def _with_whole(self, image: Image.Image, matches: list[Match]) -> list[Match]:
+        """Add the places of a long crop that the search for its part has missed.
 
-        :param best: The score that another place has already, or 0.
+        A match in the wrong row of a table has a size and an angle that are a little off,
+        because its text is another one. At these, a search finds a better row, whose size
+        and angle are more exact, and so on.
+        """
+        tried: list[complex] = []
+        most = _MOST_ALIKE
+        for _ in range(1 + _MOST_REPEATS):
+            alike = [match.placement for match in matches[:most]]
+            others = self._coarse.places_of_whole(image, alike, tried)
+            if not others:
+                break
+            matches = self._ranked([*matches, *self._roughly(image, others)])
+            most = 1
+        return matches
+
+    def _roughly(
+        self, image: Image.Image, places: list[Placement]
+    ) -> Iterator[Match | None]:
+        """Align places in the first round, which shows the more promising ones."""
+        return (_fitted(self._crop, image, place, _SIDES[0]) for place in places)
+
+    def _aligned(
+        self, image: Image.Image, matches: list[Match], *, has_exact: bool
+    ) -> list[Match]:
+        """Align the more promising places with growing detail.
+
+        :param matches: The places after the first round, the best first.
+        :param has_exact: Whether the image has the exact pixels of the crop. No other
+            place is a rival of those, so it needs no more detail.
         """
         crop = self._crop
-        first, *further = _SIDES
-        matches = self._ranked(_fitted(crop, image, place, first) for place in places)
         fitted: list[Match] = []
+        # -- The best score of each round. More detail can raise a score a lot, as with thin
+        # -- lines, so a place must not be dropped for what the best one gained by it.
+        bests = [0.0] * len(_SIDES)
         # > The best place comes first, so that its rivals are measured against it.
         for match in matches[:_MOST_ALIGNED]:
-            for side in further:
+            for at, side in enumerate(_SIDES[1:]):
+                bests[at] = max(bests[at], match.score)
                 # > More cells than pixels, in the crop or in the image, show nothing new.
                 finest = min(1.0, match.placement.scale) * crop.side
-                limit = _RIVAL_SHARE * (1 - best) + _RIVAL_MARGIN if best else 1.0
+                rival = 1.0 if has_exact else min(bests[at], bests[-1] or 1.0)
                 if (
                     side / 2 >= finest
                     or match.score < _LEAST_PROMISING
-                    or 1 - match.score > limit
+                    or 1 - match.score > _RIVAL_SHARE * (1 - rival) + _RIVAL_MARGIN
                 ):
                     break
                 match = _fitted(crop, image, match.placement, side) or match
             fitted.append(match)
-            best = max(best, match.score)
+            bests[-1] = max(bests[-1], match.score)
         return self._ranked(fitted)
 
     def _ranked(self, matches: Iterable[Match | None]) -> list[Match]:

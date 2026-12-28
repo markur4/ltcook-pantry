@@ -166,16 +166,25 @@ def on_white(image: Image.Image) -> Image.Image:
     return ground
 
 
-def distinct(matches: list[Match], size: tuple[int, int]) -> list[Match]:
+def distinct(
+    matches: list[Match], size: tuple[int, int], *, is_final: bool = False
+) -> list[Match]:
     """Keep the first of the matches that show one place.
 
     :param matches: The better ones first.
     :param size: The size of the crop.
+    :param is_final: Whether no further alignment follows. Matches that are closer
+        together than the better one is certain then show one place too. Before, one of
+        them could still lead to another place.
     """
     kept: list[tuple[Match, list[Point]]] = []
     for match in matches:
         corners = match.placement.corners(size)
         near = max(_SAME_PLACE_PIXELS, _SAME_PLACE * match.placement.scale * min(size))
-        if all(max(map(math.dist, corners, other)) > near for _, other in kept):
+        if all(
+            max(map(math.dist, corners, other))
+            > (max(near, better.spread) if is_final else near)
+            for better, other in kept
+        ):
             kept.append((match, corners))
     return [match for match, _ in kept]

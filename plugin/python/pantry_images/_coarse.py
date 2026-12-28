@@ -6,6 +6,7 @@ template with every position, at a few angles, then gives the likely places. A l
 step aligns and measures them.
 """
 
+import cmath
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -37,6 +38,11 @@ _LONGEST_UNCHANGED = 4096
 _PEAKS = 4
 _PEAKS_UNCHANGED = 12
 _MOST_PLACES = 16
+# > The whole of a long crop is looked for in cells so many times as fine. Otherwise the
+# > text beside a strong label would count less than where a row lies between two cells.
+_FINER = 2.0
+# > Two sizes and angles are the same when no corner of a long crop moves by more cells.
+_SAME_TURN = 0.25
 _PAD = 2
 # > The spectra of templates are kept up to this size, 8 bytes for each cell and angle.
 _MOST_KEPT_CELLS = 8_000_000
@@ -90,82 +96,51 @@ class _Spectra(NamedTuple):
     weight: NDArray[np.complex64]
 
 
-class CoarseSearch:
-    """The coarse step for one crop, which any number of images go through."""
+class _Sought:
+    """A picture that is looked for, reduced to templates."""
 
-    def __init__(self, crop: Crop, search: Search) -> None:
-        """Reduce the crop to its templates, one for each angle."""
-        self._whole = crop.size
-        self._side = crop.side
-        self._search = search
-        self._cells = min(
-            1.0,
-            max(_TEMPLATE_SIDE / crop.side, _SHORTEST_TEMPLATE_SIDE / min(crop.size)),
-        )
-        self.box = _telling_box(crop, self._cells)
-        """The part of the crop that is looked for, which mostly is all of it."""
-        crop = crop if self.box == (0, 0, *crop.size) else crop.part(self.box)
-        self._size_sought = crop.size
-        # -- So large a step moves a corner of the template by the cells named above.
-        self._step = _STEP_CELLS / (self._cells * math.hypot(*crop.size) / 2)
-        self._axis = _strongest_axis(crop)
-        turns = math.ceil(math.radians(search.angle) / self._step)
-        steps = np.linspace(-search.angle, search.angle, 2 * turns + 1)
-        self._angles = [float(angle) for angle in steps]
-        self._templates = {
-            angle: _template(crop, self._cells, angle, self._axis)
-            for angle in {*self._angles, 0.0}
-        }
+    def __init__(
+        self, crop: Crop, cells: float, angles: list[float], axis: Floats | None = None
+    ) -> None:
+        """Reduce the picture.
+
+        :param cells: The cells of the templates for each pixel of the picture.
+        :param angles: The angles whose templates are kept, because each image needs them.
+        :param axis: The mixture of colors to compare, when it is known already.
+        """
+        self.crop = crop
+        self.cells = cells
+        self._axis = _strongest_axis(crop) if axis is None else axis
+        self._templates = {angle: self._template(angle) for angle in angles}
         # -- The spectra of the templates, for images that follow in the same size.
         self._spectra: dict[tuple[float, tuple[int, int]], _Spectra] = {}
-        self._size = (0, 0)
 
-    def places(self, image: Image.Image) -> Likely:
-        """Return the places of an RGB image that look most like the crop.
+    def in_cells(self, cells: float) -> "_Sought":
+        """Return the same picture in finer or coarser cells, without any templates."""
+        return _Sought(self.crop, cells, [], self._axis)
 
-        The placements are those of the part that :attr:`box` names.
-        """
-        if image.size != self._size:
-            self._spectra.clear()
-            self._size = image.size
-        search, sought = self._search, self._size_sought
-        longest = self._cells * max(image.size)
-        wanted = max(search.smallest, SMALLEST_SIDE / self._side)
-        smallest = max(wanted, longest / _LONGEST_SEARCHED)
-        # > A little more than fits is tried, because the exact size is not known yet.
-        largest = min(
-            search.largest,
-            1.05 * min(image.width / self._whole[0], image.height / self._whole[1]),
-        )
-        trials = [
-            (scale, self._angles, _PEAKS)
-            for scale in _scales(smallest, largest, self._step)
-        ]
-        if (
-            search.smallest <= 1 <= largest
-            and self._side >= SMALLEST_SIDE
-            and longest <= _LONGEST_UNCHANGED
-        ):
-            trials.append((1.0, [0.0], _PEAKS_UNCHANGED))
-        if not trials:
-            return Likely([], None, wanted <= largest)
+    def forget_spectra(self) -> None:
+        """Drop the spectra, which fit images of one size only."""
+        self._spectra.clear()
 
-        halves = _halves(_along(image, self._axis))
-        found: list[tuple[float, Placement]] = []
-        for scale, angles, most in trials:
-            reduced = _reduced(halves, self._cells / scale)
-            for peak in self._peaks(reduced, angles, most):
-                middle = (
-                    peak.x * image.width / reduced.shape[1],
-                    peak.y * image.height / reduced.shape[0],
-                )
-                angle = math.radians(peak.angle)
-                turn = scale * complex(math.cos(angle), math.sin(angle))
-                found.append((peak.score, Placement.around(middle, turn, sought)))
-        found.sort(key=lambda entry: -entry[0])
-        tried = (smallest, largest) if smallest <= largest else (1.0, 1.0)
-        places = _apart([place for _, place in found], sought)
-        return Likely(places, tried, smallest > wanted)
+    def halves(self, image: Image.Image) -> list[Image.Image]:
+        """Return an image and its halves, in the color in which the picture varies."""
+        return _halves(_along(image, self._axis))
+
+    def places(
+        self, halves: list[Image.Image], scale: float, angles: list[float], most: int
+    ) -> Iterator[tuple[float, Placement]]:
+        """Give the best places at one scale, as many for each angle, with their scores."""
+        whole = halves[0]
+        reduced = _reduced(halves, self.cells / scale)
+        for peak in self._peaks(reduced, angles, most):
+            middle = (
+                peak.x * whole.width / reduced.shape[1],
+                peak.y * whole.height / reduced.shape[0],
+            )
+            angle = math.radians(peak.angle)
+            turn = scale * complex(math.cos(angle), math.sin(angle))
+            yield peak.score, Placement.around(middle, turn, self.crop.size)
 
     def _peaks(self, image: Floats, angles: list[float], most: int) -> Iterator[_Peak]:
         """Correlate the templates with every position, and give the best positions."""
@@ -174,13 +149,14 @@ class CoarseSearch:
         shape = (_fast_length(rows), _fast_length(columns))
         plain, squared = _spectrum(padded, shape), _spectrum(np.square(padded), shape)
         for angle in angles:
-            values, weight = self._templates[angle]
+            template = self._templates.get(angle) or self._template(angle)
+            values, weight = template
             height, width = values.shape
             total = float(weight.sum())
             if height > rows or width > columns or not total:
                 continue
             # -- The sums under the template at every position, by way of the spectrum.
-            by = self._spectra_of(angle, shape)
+            by = self._spectra_of(angle, template, shape)
             products = [plain * by.values, plain * by.weight, squared * by.weight]
             sums: Floats = np.asarray(fft.irfft2(np.stack(products), shape))
             product, mean, square = sums[:, : rows - height + 1, : columns - width + 1]
@@ -202,18 +178,116 @@ class CoarseSearch:
                     max(0, column - wide) : column + wide + 1,
                 ] = -1
 
-    def _spectra_of(self, angle: float, shape: tuple[int, int]) -> _Spectra:
+    def _template(self, angle: float) -> _Template:
+        return _template(self.crop, self.cells, angle, self._axis)
+
+    def _spectra_of(
+        self, angle: float, template: _Template, shape: tuple[int, int]
+    ) -> _Spectra:
         """Return the spectra of a template, and keep them when they are small."""
         known = self._spectra.get((angle, shape))
         if known:
             return known
-        values, weight = self._templates[angle]
+        values, weight = template
         made = _Spectra(
             np.conj(_spectrum(values, shape)), np.conj(_spectrum(weight, shape))
         )
-        if len(self._angles) * shape[0] * shape[1] <= _MOST_KEPT_CELLS:
+        is_small = len(self._templates) * shape[0] * shape[1] <= _MOST_KEPT_CELLS
+        if angle in self._templates and is_small:
             self._spectra[angle, shape] = made
         return made
+
+
+class CoarseSearch:
+    """The coarse step for one crop, which any number of images go through."""
+
+    def __init__(self, crop: Crop, search: Search) -> None:
+        """Reduce the crop to its templates, one for each angle."""
+        self._side = crop.side
+        self._search = search
+        cells = min(
+            1.0,
+            max(_TEMPLATE_SIDE / crop.side, _SHORTEST_TEMPLATE_SIDE / min(crop.size)),
+        )
+        self.box = _telling_box(crop, cells)
+        """The part of the crop that is looked for, which mostly is all of it."""
+        self.has_part = self.box != (0, 0, *crop.size)
+        """Whether that is less than the whole crop."""
+        part = crop.part(self.box) if self.has_part else crop
+        # -- So large a step moves a corner of the template by the cells named above.
+        self._step = _STEP_CELLS / (cells * math.hypot(*part.size) / 2)
+        turns = math.ceil(math.radians(search.angle) / self._step)
+        steps = np.linspace(-search.angle, search.angle, 2 * turns + 1)
+        self._angles = [float(angle) for angle in steps]
+        self._part = _Sought(part, cells, [*{*self._angles, 0.0}])
+        self._whole = _Sought(crop, cells, []) if self.has_part else self._part
+        self._size = (0, 0)
+
+    def places(self, image: Image.Image) -> Likely:
+        """Return the places of an RGB image that look most like the crop.
+
+        The placements are those of the part that :attr:`box` names.
+        """
+        if image.size != self._size:
+            self._part.forget_spectra()
+            self._size = image.size
+        search, part, whole = self._search, self._part, self._whole.crop.size
+        longest = part.cells * max(image.size)
+        wanted = max(search.smallest, SMALLEST_SIDE / self._side)
+        smallest = max(wanted, longest / _LONGEST_SEARCHED)
+        # > A little more than fits is tried, because the exact size is not known yet.
+        largest = min(
+            search.largest,
+            1.05 * min(image.width / whole[0], image.height / whole[1]),
+        )
+        trials = [
+            (scale, self._angles, _PEAKS)
+            for scale in _scales(smallest, largest, self._step)
+        ]
+        if (
+            search.smallest <= 1 <= largest
+            and self._side >= SMALLEST_SIDE
+            and longest <= _LONGEST_UNCHANGED
+        ):
+            trials.append((1.0, [0.0], _PEAKS_UNCHANGED))
+        if not trials:
+            return Likely([], None, wanted <= largest)
+
+        halves = part.halves(image)
+        found = [place for trial in trials for place in part.places(halves, *trial)]
+        tried = (smallest, largest) if smallest <= largest else (1.0, 1.0)
+        return Likely(_apart(found, part.crop.size), tried, smallest > wanted)
+
+    def places_of_whole(
+        self, image: Image.Image, alike: list[Placement], tried: list[complex]
+    ) -> list[Placement]:
+        """Look for the whole of a crop of which :meth:`places` sought a part.
+
+        The part may repeat, as a label does in every row of a table, and then the right
+        row may be missing among the places of the part. The whole tells the rows apart.
+        It is quick to look for as soon as its size and angle are known.
+
+        :param alike: Placements of the whole crop with the sizes and angles to try.
+        :param tried: The turns that were tried in this image. The new ones are added.
+        """
+        if not self.has_part:
+            return []
+        whole = self._whole
+        reach = whole.cells * math.hypot(*whole.crop.size) / 2
+        halves: list[Image.Image] = []
+        found: list[tuple[float, Placement]] = []
+        for place in alike:
+            turn = complex(place.a, place.b)
+            if any(abs(turn - o) / abs(turn) * reach < _SAME_TURN for o in tried):
+                continue
+            tried.append(turn)
+            halves = halves or whole.halves(image)
+            angle = math.degrees(cmath.phase(turn))
+            finest = _LONGEST_SEARCHED * abs(turn) / max(image.size)
+            cells = min(1.0, max(whole.cells, min(_FINER * whole.cells, finest)))
+            finer = whole.in_cells(cells)
+            found.extend(finer.places(halves, abs(turn), [angle], _MOST_PLACES))
+        return _apart(found, whole.crop.size)
 
 
 def _scales(smallest: float, largest: float, step: float) -> list[float]:
@@ -248,6 +322,11 @@ def _telling_box(crop: Crop, cells: float) -> Box:
     part = min(_LONGEST_TEMPLATE_SIDE, count)
     xx, yy, xy = (total[part:] - total[:-part] for total in sums)
     held = (xx + yy) / 2 - np.sqrt(((xx - yy) / 2) ** 2 + xy**2)
+    if held.max() <= 0:
+        # > With clear pixels all over the crop, no cell is solid. The most visible part is
+        # > taken then, because the first one may be all clear.
+        seen = np.append(0, np.cumsum(weight.sum(axis=along, dtype=np.float64)))
+        held = seen[part:] - seen[:-part]
     start = round(int(np.argmax(held)) * max(width, height) / count)
     start = min(start, max(width, height) - length)
     if width > height:
@@ -348,10 +427,12 @@ def _spectrum(values: Floats, shape: tuple[int, int]) -> NDArray[np.complex64]:
     return np.asarray(fft.rfft2(values, shape))
 
 
-def _apart(places: list[Placement], size: tuple[int, int]) -> list[Placement]:
-    """Keep the best of the places that lie close together at a similar size."""
+def _apart(
+    found: list[tuple[float, Placement]], size: tuple[int, int]
+) -> list[Placement]:
+    """Return the best places first, and one of those close together at a similar size."""
     kept: list[Placement] = []
-    for place in places:
+    for _, place in sorted(found, key=lambda entry: -entry[0]):
         middle = place.middle(size)
         near = place.scale * min(size) / 6
         if all(

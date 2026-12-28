@@ -1719,17 +1719,23 @@ The decisions are grouped by what they are about, and not by their date.
 - **Long strips by a part of them:** The number of sizes and angles to try grows with the length of the crop. A line of text of 900 × 30 pixels took
   46 seconds for each image. The search now looks for the part of a strip that is held most firmly in both directions, and then aligns longer and longer
   parts. That takes 4 seconds, and crops up to four times as long as wide are searched as before.
+- **Then the whole strip once more:** The part may be a label that stands in every row of a table, and the search for it keeps 16 places. In 6 of 100 drawn
+  tables, the tool therefore named a wrong row. Now it also looks for the whole strip, at the sizes and angles found and in finer cells, and repeats this
+  with the best find. In 150 further tables, no wrong row was named.
 - **No new dependency:** SciPy's Fourier transforms make the correlation fast enough. Local features would need OpenCV, and flat
   drawings have few of them.
 - **Why the limits are as they are:** They come from random crops of photographs that come with the operating system and of drawn signs, which were
-  resized, turned, saved again and changed in brightness. More than 1,000 of them served to choose the limits, and 220 others to check them: all 107 places that the tool named were right,
+  resized, turned, saved again and changed in brightness. More than 1,000 of them served to choose the limits, and 220 others to check them: all 105 places that the tool named were right,
   and none was named in an image that did not show the crop.
 - **Colors count apart from the pattern:** The match ignores brightness and contrast, so a sign of the same word in another
   color matched by 87 %. A mean difference of more than 4 % therefore rules a place out, unless the pattern matches by 97 %, as it
   does after a change of brightness.
 - **Fine detail counts apart too:** Two smooth areas match well without being the same. The fine detail alone has to match by 60 %.
 - **A rival is measured against the best place:** A second place counts as a rival when its mismatch is less than three times as large. A fixed
-  distance would call two copies apart in a sharp image and ambiguous in a compressed one.
+  distance would call two copies apart in a sharp image and ambiguous in a compressed one. The two are compared in the same round of the
+  alignment, because more detail can raise a match from 92 to 99.9 %, and one of two equal places would otherwise drop out.
+- **The image is read on whole pixels:** In the last round, a window that began between two pixels blurred the image but not the crop. A pattern of dots of one
+  pixel then matched its own copy by only 76 %.
 - **Another export is no source, but a trimmed image is:** An image that shows the crop and nothing around it is set aside when a larger one fits. An
   image with a border of one pixel is not, because a lookalike at 80 % would otherwise win over the picture that the crop was cut from.
 - **What it does not do:** It ignores mirrored crops, changed proportions and crops with a large changed part, and says so in the

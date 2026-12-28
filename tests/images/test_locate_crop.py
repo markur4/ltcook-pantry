@@ -179,6 +179,10 @@ class GeometryTests(unittest.TestCase):
         self.assertTrue(all(match["score"] < 0.8 for match in entry["matches"]))
 
 
+# > A strong pattern of 3 × 30 cells, such as a word in bold type.
+LABEL = np.random.default_rng(45).choice(np.array([0, 255], np.uint8), (3, 30))
+
+
 class StripTests(unittest.TestCase):
     """Long, thin crops, such as a line of text."""
 
@@ -219,6 +223,48 @@ class StripTests(unittest.TestCase):
 
         self.assert_found(sheet, (600, 24), 0)
 
+    def test_a_strip_with_clear_pixels_all_over_is_found_by_its_visible_end(
+        self,
+    ) -> None:
+        sheet = paper(43)
+        strip = sheet.crop((20, 200, 620, 220)).convert("RGBA")
+        alpha = np.full((20, 600), 255, dtype=np.uint8)
+        alpha[::3, ::3] = 0
+        alpha[:, :400] = 0
+        strip.putalpha(Image.fromarray(alpha))
+        # > Without the search for equal pixels, which would find the strip as well.
+        options = {"smallest": 0.8, "largest": 0.99}
+        smaller = sheet.resize((576, 432), Image.Resampling.BICUBIC)
+
+        best = locate(png(strip), [png(smaller)], options)["images"][0]["matches"][0]
+
+        self.assertLess(
+            farthest(corners_of(best, strip.size), upright(18, 180, 558, 198)),
+            max(1, best["spread"]),
+        )
+        self.assertGreater(best["score"], 0.9)
+
+    def test_the_right_row_of_a_table_is_found(self) -> None:
+        # > All rows begin with the same strong label, which is the part that is looked
+        # > for. There are more rows than places that the search for a part keeps.
+        random = np.random.default_rng(47)
+        rows = random.integers(110, 256, (40, 1, 110), np.uint8).repeat(3, axis=1)
+        cells = np.full((40 * 5, 150), 255, np.uint8)
+        for row, texts in enumerate(rows):
+            cells[row * 5 + 1 : row * 5 + 4, 36:146] = texts
+            cells[row * 5 + 1 : row * 5 + 4, 3:33] = LABEL
+        table = Image.fromarray(cells).convert("RGB").resize((900, 1200), 0)
+        options = {"smallest": 0.8, "largest": 1.6, "angle": 2}
+
+        for row in (5, 22, 38):
+            box = (12, row * 30, 888, row * 30 + 30)
+            strip = table.crop(box).resize((674, 23), Image.Resampling.LANCZOS)
+            found = locate(png(strip), [png(table)], options)["images"][0]["matches"]
+            with self.subTest(row):
+                corners = corners_of(found[0], strip.size)
+                self.assertLess(farthest(corners, upright(*box)), 2)
+                self.assertGreater(found[0]["score"], 0.95)
+
     def test_a_very_long_strip_ends_in_time(self) -> None:
         # > With a template of the whole strip, this took longer than a worker may run.
         noise = np.random.default_rng(41).integers(0, 256, (600, 800, 3), np.uint8)
@@ -227,10 +273,44 @@ class StripTests(unittest.TestCase):
         self.assert_found(sheet, (1500, 16), 0)
 
 
+class DetailTests(unittest.TestCase):
+    def test_the_finest_detail_counts_in_full(self) -> None:
+        # > Dots of one pixel are gone as soon as one of the two pictures is blurred.
+        dots = np.random.default_rng(3).random((60, 300)) < 0.12
+        crop = Image.fromarray(np.where(dots, 0, 255).astype(np.uint8))
+        sheet = Image.new("L", (900, 700), 255)
+        sheet.paste(crop, (61, 93))
+
+        best = locate(encoded(crop, "JPEG", quality=70), [png(sheet)])["images"][0][
+            "matches"
+        ][0]
+
+        self.assertEqual(best["placement"], [1, 0, 61, 93])
+        self.assertGreater(best["score"], 0.99)
+
+
 class RivalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.twice = SHEET.copy()
         self.twice.paste(NATIVE, (400, 300))
+
+    def test_equal_places_get_equal_scores(self) -> None:
+        # > Thin lines match much better after the last round. The second place must not
+        # > be dropped after the first round for that.
+        lines = np.full((120, 300), 255, np.uint8)
+        lines[4:-4, 1 + np.random.default_rng(53).choice(298, 40, replace=False)] = 0
+        sign = Image.fromarray(lines)
+        sheet = Image.new("L", (900, 700), 255)
+        for left, top in ((60, 90), (431, 517)):
+            sheet.paste(sign, (left, top))
+
+        found = locate(encoded(sign, "JPEG", quality=70), [png(sheet)])["images"][0][
+            "matches"
+        ]
+
+        tops = sorted(round(match["placement"][3]) for match in found[:2])
+        self.assertEqual(tops, [90, 517])
+        self.assertAlmostEqual(found[0]["score"], found[1]["score"], 3)
 
     def test_every_place_with_the_same_pixels_is_counted(self) -> None:
         entry = locate(png(NATIVE), [png(self.twice)])["images"][0]

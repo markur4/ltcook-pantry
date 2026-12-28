@@ -34625,10 +34625,10 @@ function headOf({ kind, listed: [best], rivals, hasMore, isIdentical }, { size, 
     case "none":
       return `No place fits${among}. The closest one, ${place}, matches ${matchOf(match)}` + (match.score < NEEDED ? `, and a find needs ${percent(NEEDED, 0)}.` : `, but its colors differ by ${percent(match.difference)} on average, and a find ` + `allows ${percent(MOST_DIFFERENT, 0)}.`) + gap;
     case "unclear":
-      return `The crop shows too little to say where it comes from. The closest place, ${place}, ` + `matches ${matchOf(match)}, but ${doubtsOf(match, size)}.`;
+      return `The crop shows too little to say where it comes from. The closest place, ${place}, ` + `matches ${matchOf(match)}, but ${doubtsOf(match, size)}.${gap}`;
     case "ambiguous": {
       const least = !hasMore ? "" : isIdentical ? "more than " : "at least ";
-      return `Ambiguous: ${least}${several(rivals, "place")} ` + `${isIdentical ? "have exactly the pixels of the crop" : "fit about equally well"}, so ` + "the crop alone does not show which one it comes from.";
+      return `Ambiguous: ${least}${several(rivals, "place")} ` + `${isIdentical ? "have exactly the pixels of the crop" : "fit about equally well"}, so ` + `the crop alone does not show which one it comes from.${gap}`;
     }
     case "unique":
       return `One place fits${among}${isRecolored(match) ? ", in other colors or brightness" : ""}: ${place}, ` + `${match.identical ? "with exactly the pixels of the crop" : `match ${matchOf(match)}`}.` + (isComplete ? "" : " The search is not complete, so this does not show that it is the only one.") + gap;

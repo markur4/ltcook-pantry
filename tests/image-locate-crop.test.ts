@@ -483,7 +483,18 @@ describe('the search', () => {
       'large.png': JSON.stringify({ scales: [0.81, 4], isCoarse: true, matches: [match()] }),
     });
     expect(answer[0]).toStartWith('One place fits: sheets/large.png');
-    expect(answer[0]).toEndWith('The smallest sizes were not searched in 1 large image.');
+    const gap = 'The smallest sizes were not searched in 1 large image.';
+    expect(answer[0]).toEndWith(gap);
+    for (const matches of [
+      [match(), match({ placement: [1, 0, 400, 300] })],
+      [match({ spread: 60 })],
+    ]) {
+      const other = await located({
+        'large.png': JSON.stringify({ scales: [0.81, 4], isCoarse: true, matches }),
+      });
+      expect(other[0]).toMatch(/^(Ambiguous|The crop shows too little)/);
+      expect(other[0]).toEndWith(gap);
+    }
     expect(answer).toContain(
       'The crop does not fit into 1 image at these sizes: sheets/small.png.',
     );

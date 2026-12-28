@@ -289,14 +289,14 @@ function headOf(
     case 'unclear':
       return (
         `The crop shows too little to say where it comes from. The closest place, ${place}, ` +
-        `matches ${matchOf(match)}, but ${doubtsOf(match, size)}.`
+        `matches ${matchOf(match)}, but ${doubtsOf(match, size)}.${gap}`
       );
     case 'ambiguous': {
       const least = !hasMore ? '' : isIdentical ? 'more than ' : 'at least ';
       return (
         `Ambiguous: ${least}${several(rivals, 'place')} ` +
         `${isIdentical ? 'have exactly the pixels of the crop' : 'fit about equally well'}, so ` +
-        'the crop alone does not show which one it comes from.'
+        `the crop alone does not show which one it comes from.${gap}`
       );
     }
     case 'unique':
