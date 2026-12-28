@@ -1,0 +1,341 @@
+"""Behavior of the worker's search for a crop, through the worker process.
+
+The expected corners come from the drawing of the test images, never from the search.
+"""
+
+import math
+import unittest
+from io import BytesIO
+from typing import Any
+
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from test_worker import ask, ask_images, build_request, png
+
+Point = tuple[float, float]
+
+
+def paper(seed: int) -> Image.Image:
+    """Return a 640 × 480 sheet of blurred noise."""
+    noise = np.random.default_rng(seed).integers(0, 256, (480, 640, 3), dtype=np.uint8)
+    return Image.fromarray(noise).filter(ImageFilter.GaussianBlur(2))
+
+
+def marked_sheet() -> Image.Image:
+    """Return a sheet with a red box, a blue disk and a white diagonal."""
+    sheet = paper(17)
+    draw = ImageDraw.Draw(sheet)
+    draw.rectangle((175, 113, 216, 139), fill="red")
+    draw.ellipse((290, 175, 316, 201), fill="blue")
+    draw.line((193, 201, 292, 120), fill="white", width=5)
+    return sheet
+
+
+BOX = (160, 96, 352, 224)
+SHEET = marked_sheet()
+NATIVE = SHEET.crop(BOX)
+SMALL = NATIVE.resize((144, 96), Image.Resampling.BICUBIC)
+# < Pillow turns counterclockwise, so the crop has to be turned clockwise to fit.
+TURNED = SMALL.convert("RGBA").rotate(4, Image.Resampling.BICUBIC)
+
+
+def encoded(image: Image.Image, format_name: str, **options: object) -> bytes:
+    """Save an image in a format as bytes."""
+    buffer = BytesIO()
+    image.save(buffer, format_name, **options)
+    return buffer.getvalue()
+
+
+def locate(
+    crop: bytes, images: list[bytes], options: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Look for a crop in images, and return the result of the worker."""
+    answer = ask(build_request([crop, *images], options or {}, operation="locate"))
+    assert "result" in answer, answer
+    result: dict[str, Any] = answer["result"]
+    return result
+
+
+def corners_of(match: dict[str, Any], size: tuple[int, int]) -> list[Point]:
+    """Return the corners of a placement by the formula of the documentation."""
+    a, b, left, top = match["placement"]
+    width, height = size
+    return [
+        (a * u - b * v + left, b * u + a * v + top)
+        for u, v in ((0, 0), (width, 0), (width, height), (0, height))
+    ]
+
+
+def farthest(found: list[Point], expected: list[Point]) -> float:
+    """Return the largest distance between two lists of corners."""
+    return max(map(math.dist, found, expected))
+
+
+def upright(left: float, top: float, right: float, bottom: float) -> list[Point]:
+    """Return the corners of a box, clockwise from its top left."""
+    return [(left, top), (right, top), (right, bottom), (left, bottom)]
+
+
+class GeometryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sheets = [png(paper(23)), png(SHEET), png(paper(29))]
+
+    def assert_only_the_marked_sheet_fits(self, result: dict[str, Any]) -> None:
+        plain, _, other = result["images"]
+        for entry in (plain, other):
+            self.assertEqual(entry["identical"], 0)
+            self.assertTrue(all(match["score"] < 0.6 for match in entry["matches"]))
+
+    def test_an_untouched_crop_is_found_to_the_pixel(self) -> None:
+        result = locate(png(NATIVE), self.sheets)
+
+        best = result["images"][1]["matches"][0]
+        self.assertEqual(best["placement"], [1, 0, 160, 96])
+        self.assertIs(best["identical"], True)
+        self.assertEqual((best["score"], best["difference"]), (1, 0))
+        self.assertEqual(result["images"][1]["identical"], 1)
+        self.assert_only_the_marked_sheet_fits(result)
+
+    def test_a_reduced_crop_is_found_within_a_pixel(self) -> None:
+        result = locate(png(SMALL), self.sheets)
+
+        best = result["images"][1]["matches"][0]
+        found = corners_of(best, SMALL.size)
+        self.assertLess(farthest(found, upright(*BOX)), 1)
+        self.assertIs(best["identical"], False)
+        self.assertGreater(best["score"], 0.97)
+        self.assert_only_the_marked_sheet_fits(result)
+
+    def test_a_turned_crop_with_clear_corners_is_found_within_a_pixel(self) -> None:
+        result = locate(png(TURNED), self.sheets)
+
+        # -- From the crop to the sheet: around its middle, 4° clockwise, 4 / 3 as large.
+        turn = math.radians(4)
+        cosine, sine = math.cos(turn) * 4 / 3, math.sin(turn) * 4 / 3
+        expected = [
+            (cosine * u - sine * v + 256, sine * u + cosine * v + 160)
+            for u, v in ((-72, -48), (72, -48), (72, 48), (-72, 48))
+        ]
+        self.assertLess(result["crop"]["visible"], 0.97)
+        best = result["images"][1]["matches"][0]
+        self.assertLess(farthest(corners_of(best, TURNED.size), expected), 1)
+        self.assertGreater(best["score"], 0.97)
+        self.assert_only_the_marked_sheet_fits(result)
+
+    def test_an_enlarged_jpeg_of_a_crop_is_found(self) -> None:
+        large = NATIVE.resize((480, 320), Image.Resampling.LANCZOS)
+
+        result = locate(encoded(large, "JPEG", quality=60), self.sheets)
+
+        best = result["images"][1]["matches"][0]
+        self.assertLess(farthest(corners_of(best, large.size), upright(*BOX)), 1)
+
+    def test_a_photo_that_is_stored_turned_has_upright_coordinates(self) -> None:
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        stored = SHEET.transpose(Image.Transpose.ROTATE_90)
+
+        result = locate(png(SMALL), [png(stored, exif=exif)])
+
+        entry = result["images"][0]
+        self.assertIs(entry["oriented"], True)
+        self.assertEqual(entry["size"], [640, 480])
+        found = corners_of(entry["matches"][0], SMALL.size)
+        self.assertLess(farthest(found, upright(*BOX)), 1)
+
+    def test_the_answer_does_not_depend_on_the_order_or_the_call(self) -> None:
+        forward = locate(png(TURNED), self.sheets)
+        backward = locate(png(TURNED), self.sheets[::-1])
+
+        self.assertEqual(forward["images"], backward["images"][::-1])
+        self.assertEqual(forward, locate(png(TURNED), self.sheets))
+
+    def test_a_crop_whose_colors_are_equally_bright_is_found(self) -> None:
+        # > Red 100 and green 51 have the same brightness, so gray values show no shape.
+        sheet = Image.new("RGB", (400, 300), (100, 0, 0))
+        draw = ImageDraw.Draw(sheet)
+        draw.rectangle((210, 90, 260, 170), fill=(0, 51, 0))
+        draw.ellipse((150, 160, 200, 200), fill=(0, 51, 0))
+        crop = sheet.crop((130, 70, 290, 220)).resize((80, 75), Image.Resampling.BOX)
+
+        best = locate(png(crop), [png(sheet)])["images"][0]["matches"][0]
+
+        self.assertGreater(best["score"], 0.8)
+
+    def test_a_brighter_crop_still_matches_but_differs_in_color(self) -> None:
+        brighter = ImageChops.add(NATIVE, Image.new("RGB", NATIVE.size, (30, 30, 30)))
+
+        best = locate(png(brighter), [png(SHEET)])["images"][0]["matches"][0]
+
+        self.assertLess(farthest(corners_of(best, NATIVE.size), upright(*BOX)), 1)
+        self.assertGreater(best["score"], 0.97)
+        self.assertGreater(best["difference"], 0.04)
+
+    def test_a_mirrored_crop_is_not_taken_for_the_original(self) -> None:
+        mirrored = NATIVE.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+
+        entry = locate(png(mirrored), [png(SHEET)])["images"][0]
+
+        self.assertTrue(all(match["score"] < 0.8 for match in entry["matches"]))
+
+
+class RivalTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.twice = SHEET.copy()
+        self.twice.paste(NATIVE, (400, 300))
+
+    def test_every_place_with_the_same_pixels_is_counted(self) -> None:
+        entry = locate(png(NATIVE), [png(self.twice)])["images"][0]
+
+        exact = [match for match in entry["matches"] if match["identical"]]
+        self.assertEqual(entry["identical"], 2)
+        self.assertIs(entry["moreIdentical"], False)
+        self.assertEqual(
+            [match["placement"][2:] for match in exact], [[160, 96], [400, 300]]
+        )
+
+    def test_a_resized_crop_that_fits_twice_has_two_equal_matches(self) -> None:
+        first, second = locate(png(SMALL), [png(self.twice)])["images"][0]["matches"][
+            :2
+        ]
+
+        self.assertAlmostEqual(first["score"], second["score"], delta=0.01)
+        lefts = sorted(match["placement"][2] for match in (first, second))
+        self.assertAlmostEqual(lefts[0], 160, delta=1)
+        self.assertAlmostEqual(lefts[1], 400, delta=1)
+
+    def test_a_small_untouched_crop_is_found_in_a_large_sheet(self) -> None:
+        large = Image.new("RGB", (5000, 3000), (244, 240, 230))
+        draw = ImageDraw.Draw(large)
+        for index in range(60):
+            left, top = 80 * index + 20, 47 * index + 30
+            draw.rectangle((left, top, left + 30, top + 20 + index), fill="navy")
+        large.paste(NATIVE.resize((48, 32)), (3011, 207))
+        crop = large.crop((3003, 201, 3067, 249))
+
+        entry = locate(png(crop), [encoded(large, "WEBP", lossless=True)])["images"][0]
+
+        self.assertEqual(entry["matches"][0]["placement"], [1, 0, 3003, 201])
+        self.assertEqual(entry["identical"], 1)
+        # > The answer has to say that the smallest sizes were not tried here.
+        self.assertIs(entry["isCoarse"], True)
+
+
+class LimitTests(unittest.TestCase):
+    def test_a_crop_that_shows_nothing_is_refused_before_the_search(self) -> None:
+        clear = Image.new("RGBA", (60, 40), (200, 10, 10, 0))
+        for crop, reason in (
+            (Image.new("RGB", (60, 40), "green"), "one color"),
+            (clear, "fully transparent"),
+            (NATIVE.crop((50, 40, 62, 52)), "too few visible pixels"),
+        ):
+            with self.subTest(reason):
+                result = locate(png(crop), [png(SHEET)])
+
+                self.assertIn(reason, result["crop"]["unusable"])
+                self.assertEqual(result["images"], [{}])
+
+    def test_a_broken_image_stands_beside_the_others(self) -> None:
+        broken = png(SHEET)[:20_000]
+        deep = png(Image.new("I;16", (64, 64)))
+
+        entries = locate(png(NATIVE), [broken, deep, png(SHEET)])["images"]
+
+        self.assertEqual(
+            [entry.get("broken") for entry in entries], [True, False, None]
+        )
+        self.assertEqual(entries[2]["identical"], 1)
+
+    def test_the_time_ends_the_search_after_whole_images(self) -> None:
+        images = [png(paper(23)), png(SHEET), png(SHEET)]
+
+        result = locate(png(NATIVE), images, {"seconds": 0})
+
+        self.assertEqual(len(result["images"]), 1)
+
+    def test_only_the_wanted_sizes_and_angles_are_tried(self) -> None:
+        only_unchanged = {"smallest": 1, "largest": 1, "angle": 0}
+        native = locate(png(NATIVE), [png(SHEET)], only_unchanged)["images"][0]
+        small = locate(png(SMALL), [png(SHEET)], only_unchanged)["images"][0]
+        larger = locate(png(SMALL), [png(SHEET)], {"smallest": 2, "largest": 4})
+
+        self.assertEqual(native["identical"], 1)
+        self.assertEqual(native["scales"], [1, 1])
+        for entry in (small, larger["images"][0]):
+            self.assertTrue(all(match["score"] < 0.8 for match in entry["matches"]))
+
+    def test_an_image_that_is_too_small_for_the_crop_has_no_match(self) -> None:
+        entry = locate(png(SHEET), [png(NATIVE)], {"smallest": 1})["images"][0]
+
+        self.assertIsNone(entry["scales"])
+        self.assertEqual(entry["matches"], [])
+
+    def test_wrong_options_are_refused(self) -> None:
+        for options in (
+            {"smallest": 2, "largest": 1},
+            {"smallest": 0},
+            {"angle": 31},
+            {"seconds": -1},
+            {"mirror": True},
+        ):
+            with self.subTest(options):
+                request = build_request(
+                    [png(NATIVE), png(SHEET)], options, operation="locate"
+                )
+                self.assertIn("problem", ask(request))
+        alone = build_request([png(NATIVE)], {}, operation="locate")
+        self.assertIn("problem", ask(alone))
+
+
+class PictureTests(unittest.TestCase):
+    def place(self, **changes: object) -> dict[str, Any]:
+        """Return a place on the first image, with some of its keys changed."""
+        return {"image": 1, "placement": [1, 0, 160, 96], "label": "1", **changes}
+
+    def test_each_place_is_a_row_with_the_outline_on_the_whole_image(self) -> None:
+        plain = Image.new("RGB", (640, 480), "white")
+        request = build_request(
+            [png(NATIVE), png(SHEET), png(plain)],
+            {"places": [self.place(), self.place(image=2, label="2")]},
+            operation="place",
+        )
+
+        answer, (data,) = ask_images(request)
+
+        with Image.open(BytesIO(data)) as picture:
+            picture.load()
+        self.assertEqual(answer["result"]["size"], list(picture.size))
+        rows = answer["result"]["rows"]
+        self.assertEqual(len(rows), 2)
+        self.assertAlmostEqual(rows[0]["image"], 330 / 480, places=3)
+        # -- The first two parts of the first row show the same pixels of the sheet.
+        crop = picture.crop((0, 20, 495, 350))
+        fitted = picture.crop((512, 20, 512 + 495, 350))
+        for part in (crop, fitted):
+            red, green, blue = np.asarray(part)[80, 90].tolist()
+            self.assertGreater(red - max(green, blue), 150)
+        # -- On the white image of the second row, only the outline has a color.
+        second = picture.crop((1024, 350 + 12 + 20, 1524, 350 + 12 + 20 + 330))
+        colored = np.argwhere(np.asarray(second)[:, :, 1] < 100)
+        top, left = colored.min(axis=0)
+        bottom, right = colored.max(axis=0)
+        scale = rows[1]["image"]
+        for found, expected in zip((left, top, right, bottom), BOX, strict=True):
+            self.assertAlmostEqual(found, expected * scale, delta=3)
+
+    def test_wrong_places_are_refused(self) -> None:
+        for places in (
+            [],
+            [self.place()] * 5,
+            [self.place(image=0)],
+            [self.place(image=2)],
+            [self.place(placement=[1, 0, 160])],
+            [self.place(placement=[0, 0, 160, 96])],
+            [self.place(label="1\n2")],
+            [{"image": 1}],
+        ):
+            with self.subTest(places):
+                request = build_request(
+                    [png(NATIVE), png(SHEET)], {"places": places}, operation="place"
+                )
+                self.assertIn("problem", ask(request))

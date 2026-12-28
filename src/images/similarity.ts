@@ -3,14 +3,12 @@
  * reference image. The Python worker measures the distance of each one, and the ranking, the copies
  * and the text are made here.
  */
-import { realpath } from 'node:fs/promises';
-import path from 'node:path';
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
 import { sessionPlace } from '../place/session.js';
 import { ImageAnswer, Refusal, type Tool, type ToolImage } from '../tools/tool.js';
 import {
-  contentOf,
+  contentAgain,
   hashOf,
   inBatches,
   MOST_IMAGES,
@@ -33,14 +31,15 @@ import {
   resolved,
   type InputFacts,
 } from './files.js';
-import { byName, isSameFile, MOST_ENTRIES } from './folder.js';
+import { byName, MOST_ENTRIES } from './folder.js';
 import { listOf } from './inventory-pairs.js';
 import {
+  besidesOf,
   checkSelection,
+  failuresOf,
   findSelected,
-  othersOf,
+  imagesBeside,
   partialOf,
-  passedOf,
   selectionFields,
   several,
   titleOf,
@@ -51,8 +50,6 @@ const MOST_SHOWN = 50;
 const SHOWN = 10;
 /** The picture shows the reference and at most so many images, which stay large enough to read. */
 const MOST_DRAWN = 11;
-/** A failed image is named with its reason, and so many of them. */
-const MOST_FAILED = 10;
 /**
  * How the worker measures a distance. A change that moves the numbers gets the next version, so that
  * nobody compares the numbers of two methods.
@@ -103,12 +100,6 @@ export interface Likeness extends InputFacts {
 interface Compared extends Image {
   result: Examination<Likeness> & { entry: Likeness };
 }
-
-/** The path of an image as the agent can use it again. Joining would shorten `//server/share`. */
-const below = (title: string | undefined, shown: string) =>
-  title === undefined || title === '.'
-    ? shown
-    : `${title}${/[\\/]$/.test(title) ? '' : '/'}${shown}`;
 
 /** The closest first. Equal ones stand in the order of their names, so that each call agrees. */
 const closest = (a: Compared, b: Compared) =>
@@ -161,13 +152,10 @@ async function drawn(
     'compare',
     options,
     async () => {
-      for (const { shown, key, result } of closest) {
-        bytes += result.bytes!;
+      for (const image of closest) {
+        bytes += image.result.bytes!;
         if (bytes > most) break;
-        const content = await contentOf({ key, size: result.bytes! });
-        if (!Buffer.isBuffer(content) || hashOf(content) !== result.sha256)
-          throw new Refusal(`${shown} has changed since it was compared.`);
-        images.push({ name: shown, bytes: content });
+        images.push({ name: image.shown, bytes: await contentAgain(image, image.result) });
       }
       const nameOf = (index: number) => {
         if (index === 0) return 'reference';
@@ -238,37 +226,11 @@ export function createImageSimilarityTool({
       const read = await checkImages('image_similarity', [file], home, limits, signal);
       const options = { suffixes: [], most: entries };
       const found = await findSelected(request, home, options, signal);
-      const own = resolved(file, home);
-      // > The reference may be a link with another name than its file. Only an image with one of the
-      // > two names is looked up on the disk, and each one of a list, which may hold links too.
-      const target = await realpath(own).catch(() => own);
-      const ownNames = [own, target].map((each) => path.basename(each).toLowerCase());
-      const isOwn = await Promise.all(
-        found.images.map(async ({ key }) => {
-          const alike = files !== undefined || ownNames.includes(path.basename(key).toLowerCase());
-          return alike && (path.relative(key, own) === '' || (await isSameFile(key, [own])));
-        }),
-      );
       const title = titleOf(request);
-      const images: Image[] = found.images
-        .filter((_, index) => !isOwn[index])
-        .map(({ shown, key }) => ({
-          // > The whole path, so that it can go into the next call as it stands.
-          shown: oneLine(below(title, shown)),
-          key,
-        }));
+      const images = await imagesBeside(resolved(file, home), found, request);
       const where = oneLine(title ?? 'the list');
       const named = oneLine(file);
-      const passed = [
-        ...(folder !== undefined && found.unread.length > 0
-          ? [
-              `Not read: ${several(found.unread.length, 'folder')} ` +
-                `(${listOf(found.unread.map(({ shown, code }) => `${shown}: ${code}`))}).`,
-            ]
-          : []),
-        ...passedOf(found),
-        ...(found.others.length > 0 ? [`Other files: ${othersOf(found.others)}.`] : []),
-      ];
+      const passed = besidesOf(found, request);
       if (images.length === 0)
         return [
           `${partialOf({ ...found, images }, title, 0)}There is no other image in ${where}.`,
@@ -297,32 +259,24 @@ export function createImageSimilarityTool({
 
       const taken = results.map((result, index) => ({ ...images[index]!, result }));
       const compared = taken.filter((image): image is Compared => image.result.entry !== undefined);
-      const failed = taken.filter(({ result }) => result.entry === undefined);
-      if (compared.length === 0 && failed.length > 0) {
-        const [{ shown, result }] = failed as [(typeof failed)[0]];
+      const failed = taken.flatMap(({ shown, result }) =>
+        'problem' in result ? [{ shown, problem: result.problem }] : [],
+      );
+      if (compared.length === 0 && failed.length > 0)
         throw new Refusal(
           `None of the ${several(failed.length, 'image')} could be compared. ` +
-            `${shown}: ${'problem' in result ? result.problem : ''}`,
+            `${failed[0]!.shown}: ${failed[0]!.problem}`,
         );
-      }
       const hash = hashOf(reference!.bytes);
       const copies = compared.filter(({ result }) => result.sha256 === hash);
       const others = compared.filter(({ result }) => result.sha256 !== hash).sort(closest);
       const shown = others.slice(0, top);
-      const reasons = failed
-        .slice(0, MOST_FAILED)
-        .map((image) => `${image.shown}: ${'problem' in image.result ? image.result.problem : ''}`);
 
       const lines = [
         `${partialOf({ ...found, images }, title, results.length)}Compared ${named}, ` +
           `${[facts.size.map(count).join(' × '), ...remarksOf(facts)].join(', ')}, with ${count(compared.length)} of ` +
           `${several(images.length, 'image')} in ${where}${mirror ? ', each also mirrored' : ''}.`,
-        ...(failed.length > 0
-          ? [
-              `Not compared: ${count(failed.length)} (${reasons.join(' ')}` +
-                `${failed.length > MOST_FAILED ? ' and more' : ''})`,
-            ]
-          : []),
+        ...(failed.length > 0 ? [`Not compared: ${failuresOf(failed)}`] : []),
         ...passed,
         `The same bytes, by SHA-256: ${count(copies.length)}` +
           `${copies.length > 0 ? ` (${listOf(copies.map((copy) => copy.shown))})` : ''}.`,

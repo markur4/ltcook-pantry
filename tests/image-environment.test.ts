@@ -317,7 +317,7 @@ describe('the image worker', () => {
     expect(result.request.images).toEqual([]);
   });
 
-  test('starts NumPy with one math thread, and adds no other variable', async () => {
+  test('starts NumPy and SciPy with one thread, and adds no other variable', async () => {
     const seen: NodeJS.ProcessEnv[] = [];
     const worker = createImageWorker({
       environment: { interpreter: async () => '/home/cook/python' },
@@ -328,7 +328,8 @@ describe('the image worker', () => {
     });
     await worker.run('echo', {}, nothing, signal());
     const bare = process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {};
-    expect(seen).toEqual([{ ...bare, OPENBLAS_NUM_THREADS: '1' }]);
+    const threads = { OPENBLAS_NUM_THREADS: '1', DUCC0_NUM_THREADS: '1' };
+    expect(seen).toEqual([{ ...bare, ...threads }]);
   });
 
   test('returns the result with the answer images behind its line', async () => {

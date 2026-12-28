@@ -25966,7 +25966,7 @@ var require_dist = __commonJS(function(exports, module) {
 });
 
 // src/mcp/images.ts
-import path17 from "node:path";
+import path16 from "node:path";
 
 // src/images/compare.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -32875,6 +32875,12 @@ async function contentOf({
     return cannotRead(error);
   }
 }
+async function contentAgain({ shown, key }, { bytes, sha256 }) {
+  const content = await contentOf({ key, size: bytes });
+  if (!Buffer.isBuffer(content) || hashOf(content) !== sha256)
+    throw new Refusal(`${shown} has changed since it was compared.`);
+  return content;
+}
 async function inBatches(worker, { operation, options = {}, before, seen }, images, limits, signal) {
   const results = [];
   const pending = [];
@@ -34209,10 +34215,12 @@ function kindsOf(images) {
 }
 
 // src/images/selection.ts
+import { realpath as realpath3 } from "node:fs/promises";
 import path11 from "node:path";
 var MOST_FILES2 = 500;
 var MOST_EXCLUDED = 50;
 var MOST_SUFFIXES = 5;
+var MOST_FAILED = 10;
 var selectionFields = {
   folder: path_2.optional().describe("Path of the folder to examine. Give either `folder` or `files`."),
   files: array(path_2).min(1).max(MOST_FILES2).optional().describe(`Paths of image files, in place of \`folder\`. 1 to ${MOST_FILES2}.`),
@@ -34238,6 +34246,17 @@ async function findSelected({ folder, files, recursive, exclude }, home, { suffi
   const named = files.map((shown) => ({ shown, key: resolved(shown, home) }));
   return namedFiles(named, suffixes, signal);
 }
+var below = (title, shown) => title === undefined || title === "." ? shown : `${title}${/[\\/]$/.test(title) ? "" : "/"}${shown}`;
+async function imagesBeside(own, { images }, request) {
+  const target = await realpath3(own).catch(() => own);
+  const ownNames = [own, target].map((each) => path11.basename(each).toLowerCase());
+  const isOwn = await Promise.all(images.map(async ({ key }) => {
+    const alike = request.files !== undefined || ownNames.includes(path11.basename(key).toLowerCase());
+    return alike && (path11.relative(key, own) === "" || await isSameFile(key, [own]));
+  }));
+  const title = titleOf(request);
+  return images.filter((_, index) => !isOwn[index]).map(({ shown, key }) => ({ shown: oneLine2(below(title, shown)), key }));
+}
 var titleOf = ({ folder }) => folder?.replace(/(?<=.)[\\/]+$/, "");
 function partialOf({ images, unread, stopped }, title, taken) {
   const partial = [];
@@ -34255,6 +34274,17 @@ var passedOf = ({ leftOut, unopened, links }) => [
   ...unopened.length > 0 ? [`Not searched: ${several(unopened.length, "subfolder")} (${listOf(unopened)}).`] : [],
   ...links.length > 0 ? [`Not followed: ${several(links.length, "link")} (${listOf(links)}).`] : []
 ];
+var besidesOf = (found, { folder }) => [
+  ...folder !== undefined && found.unread.length > 0 ? [
+    `Not read: ${several(found.unread.length, "folder")} ` + `(${listOf(found.unread.map(({ shown, code }) => `${shown}: ${code}`))}).`
+  ] : [],
+  ...passedOf(found),
+  ...found.others.length > 0 ? [`Other files: ${othersOf(found.others)}.`] : []
+];
+function failuresOf(failed) {
+  const reasons = failed.slice(0, MOST_FAILED).map(({ shown, problem }) => `${shown}: ${problem}`);
+  return `${count(failed.length)} (${reasons.join(" ")}${failed.length > MOST_FAILED ? " and more" : ""})`;
+}
 function othersOf(names) {
   const counts = new Map;
   for (const name of names) {
@@ -34471,6 +34501,336 @@ function createImageInventoryTool({
   };
 }
 
+// src/images/locate-verdict.ts
+var METHOD = "method 1";
+var NEEDED = 0.8;
+var NEEDED_DETAIL = 0.6;
+var MOST_DIFFERENT = 0.04;
+var NEEDED_RECOLORED = 0.97;
+var MOST_SPREAD = 0.05;
+var LEAST_COVERAGE = 0.9;
+var RIVAL_FACTOR = 3;
+var ROUNDING = 0.0005;
+var WHOLE = 0.9;
+var MOST_LISTED = 5;
+var EDGE = 0.25;
+var cornersOf = ({ placement: [a, b, left, top] }, [width, height]) => [
+  [0, 0],
+  [width, 0],
+  [width, height],
+  [0, height]
+].map(([u, v]) => [a * u - b * v + left, b * u + a * v + top]);
+function boxOf(match, size, [width, height]) {
+  const corners = cornersOf(match, size);
+  const across = corners.map(([x]) => x);
+  const down = corners.map(([, y]) => y);
+  const within = (value, most) => Math.min(most, Math.max(0, value));
+  return [
+    within(Math.floor(Math.min(...across) + EDGE), width),
+    within(Math.floor(Math.min(...down) + EDGE), height),
+    within(Math.ceil(Math.max(...across) - EDGE), width),
+    within(Math.ceil(Math.max(...down) - EDGE), height)
+  ];
+}
+var scaleOf2 = ({ placement: [a, b] }) => Math.hypot(a, b);
+var sideOf = (match, [width, height]) => scaleOf2(match) * Math.sqrt(width * height);
+function placesOf(images) {
+  const byHash = new Map;
+  for (const image of images) {
+    const first = byHash.get(image.result.sha256);
+    if (first)
+      first.copies = [...first.copies ?? [], image.shown];
+    else
+      byHash.set(image.result.sha256, image);
+  }
+  return [...byHash.values()].flatMap((image) => image.found.matches.map((match) => ({ image, match }))).sort((one, other) => Number(other.match.identical) - Number(one.match.identical) || other.match.score - one.match.score);
+}
+function isVersion({ image, match }, size) {
+  const [width, height] = image.found.size;
+  return sideOf(match, size) ** 2 * match.coverage >= WHOLE * width * height;
+}
+var unexplained = ({ match }) => 1 - match.score;
+var fits = ({ match }) => match.score >= (match.difference <= MOST_DIFFERENT ? NEEDED : NEEDED_RECOLORED);
+function judge(places, size) {
+  const versions = places.filter((place) => fits(place) && isVersion(place, size));
+  const parts = places.filter((place) => !versions.includes(place));
+  const hasPart = parts.some(fits);
+  const [best, ...rest] = hasPart ? parts : [...versions, ...parts];
+  const besides = { versions: hasPart ? versions : [], hasMore: false };
+  if (!best || !fits(best))
+    return { kind: "none", listed: best ? [best] : [], rivals: 0, ...besides };
+  if (best.match.identical) {
+    const images = new Set([best, ...rest].map(({ image }) => image));
+    const found = [...images].map((image) => image.found);
+    const rivals = found.reduce((sum, { identical }) => sum + identical, 0);
+    const hasMore = found.some(({ moreIdentical }) => moreIdentical);
+    const isOnly = rivals === 1 && !hasMore;
+    const alike = [best, ...rest].filter(({ match }) => match.identical);
+    return {
+      kind: isOnly ? "unique" : "ambiguous",
+      listed: isOnly ? [best, ...rest.slice(0, 1)] : alike.slice(0, MOST_LISTED),
+      ...{ rivals, ...besides, hasMore }
+    };
+  }
+  const alike = rest.filter((place) => fits(place) && unexplained(place) < RIVAL_FACTOR * (unexplained(best) + ROUNDING));
+  const isClear = best.match.detail >= NEEDED_DETAIL && best.match.spread <= MOST_SPREAD * sideOf(best.match, size) && best.match.coverage >= LEAST_COVERAGE;
+  const kind = !isClear ? "unclear" : alike.length > 0 ? "ambiguous" : "unique";
+  return {
+    kind,
+    listed: alike.length > 0 ? [best, ...alike].slice(0, MOST_LISTED) : [best, ...rest.slice(0, 1)],
+    ...{ rivals: 1 + alike.length, ...besides }
+  };
+}
+var percent = (share, digits = 1) => `${(share * 100).toFixed(digits)} %`;
+var matchOf = ({ score }) => score > 0.9994 ? "above 99.9 %" : percent(Math.max(0, score));
+function doubtsOf(match, size) {
+  const doubts = [
+    ...match.detail < NEEDED_DETAIL ? [
+      `its fine detail matches only ${percent(Math.max(0, match.detail), 0)}, and ` + `${percent(NEEDED_DETAIL, 0)} are needed`
+    ] : [],
+    ...match.spread > MOST_SPREAD * sideOf(match, size) ? [
+      `its corners could lie up to ${count(Math.ceil(match.spread))} source pixels away, as ` + "with a crop of one straight edge"
+    ] : [],
+    ...match.coverage < LEAST_COVERAGE ? [`only ${percent(match.coverage, 0)} of it lies inside the image`] : []
+  ];
+  return doubts.join(", and ");
+}
+function headOf({ kind, listed: [best], rivals, hasMore }, size, isComplete) {
+  if (!best)
+    return "No place fits.";
+  const { image, match } = best;
+  const place = `${image.shown}, box ${bounds(boxOf(match, size, image.found.size))}`;
+  switch (kind) {
+    case "none":
+      return `No place fits. The closest one, ${place}, matches ${matchOf(match)}` + (match.score < NEEDED ? `, and a find needs ${percent(NEEDED, 0)}.` : `, but its colors differ by ${percent(match.difference)} on average, and a find ` + `allows ${percent(MOST_DIFFERENT, 0)}.`);
+    case "unclear":
+      return `The crop shows too little to say where it comes from. The closest place, ${place}, ` + `matches ${matchOf(match)}, but ${doubtsOf(match, size)}.`;
+    case "ambiguous":
+      return `Ambiguous: ${hasMore ? "more than " : ""}${several(rivals, "place")} ` + `${match.identical ? "have exactly the pixels of the crop" : "fit about equally well"}, so ` + "the crop alone does not show which one it comes from.";
+    case "unique":
+      return `One place fits${isComplete ? "" : " among the images searched"}: ${place}, ` + `${match.identical ? "with exactly the pixels of the crop" : `match ${matchOf(match)}`}.` + (isComplete ? "" : " The search is not complete, so this does not show that it is the only one.");
+  }
+}
+var signed = (value) => `${value < 0 ? "−" : "+"} ${Math.abs(value)}`;
+var rounded = (value, digits) => Number(value.toFixed(digits)) + 0;
+function describe2({ image, match }, index, size) {
+  const { found, shown, copies = [] } = image;
+  const [a, b, left, top] = match.placement;
+  const [cosine, sine] = [rounded(a, 6), rounded(b, 6)];
+  const degrees = rounded(Math.atan2(b, a) * 180 / Math.PI, 2);
+  const isLevel = Math.abs(b) * Math.max(...size) < 0.5;
+  const turned = isLevel ? "not turned" : `turned ${Math.abs(degrees)}° ${degrees > 0 ? "clockwise" : "counterclockwise"}`;
+  const corners = cornersOf(match, size).map(([x, y]) => `(${rounded(x, 1).toFixed(1)}, ${rounded(y, 1).toFixed(1)})`);
+  return [
+    `${index + 1}. ${[
+      shown,
+      found.size.map(count).join(" × "),
+      ...found.oriented ? ["turned upright"] : [],
+      ...found.frames > 1 ? [`first of ${count(found.frames)} frames`] : []
+    ].join(", ")}: box ${bounds(boxOf(match, size, found.size))}, ` + (match.identical ? "identical pixels" : `match ${matchOf(match)}, fine detail ${percent(Math.max(0, match.detail), 0)}, ` + `mean color difference ${percent(match.difference)}, corners within ` + `${Math.max(0.1, match.spread).toFixed(1)} px`) + (match.coverage < 0.995 ? `, ${percent(match.coverage, 0)} of the crop inside` : ""),
+    `   scale ${rounded(scaleOf2(match), 4)}, ${turned}, corners ${corners.join(" ")}`,
+    `   x = ${cosine}·u ${signed(rounded(-b, 6))}·v ${signed(rounded(left, 3))}, ` + `y = ${sine}·u ${signed(rounded(a, 6))}·v ${signed(rounded(top, 3))}`,
+    ...copies.length > 0 ? [`   The same bytes: ${listOf(copies)}`] : []
+  ].join(`
+`);
+}
+function answerOf(verdict, { size, isComplete }) {
+  const { kind, listed, versions, rivals, hasMore } = verdict;
+  const [best] = listed;
+  const isPlaced = best !== undefined && kind !== "none";
+  const main = kind === "none" ? [] : kind === "ambiguous" ? listed : listed.slice(0, 1);
+  const next = listed[main.length];
+  return {
+    head: headOf(verdict, size, isComplete),
+    places: [
+      ...isPlaced ? [
+        "Boxes are [left, top, right, bottom] in pixels of the upright image, right and " + "bottom excluded. scale is source pixels per crop pixel, the angle is how the crop " + "has to be turned to fit, and the formula leads from a point (u, v) of the crop to " + "(x, y) in the image, with the center of the first pixel at 0.5."
+      ] : [],
+      ...main.map((place, index) => describe2(place, index, size)),
+      ...kind === "ambiguous" && (hasMore || rivals > listed.length) ? [`These are the first ${listed.length}.`] : [],
+      ...next && kind !== "none" ? [
+        `The next distinct place, in ${next.image.shown} at ` + `${bounds(boxOf(next.match, size, next.image.found.size))}, matches ` + `${matchOf(next.match)}.`
+      ] : [],
+      ...isPlaced && best.match.difference > MOST_DIFFERENT ? [
+        `The colors of place 1 differ by ${percent(best.match.difference)} on average, so it ` + "may be a version in other colors or brightness."
+      ] : [],
+      ...versions.length > 0 ? [
+        "Other versions of the crop itself, which fill their whole image and count as no " + `source: ${listOf([...new Set(versions.map(({ image }) => image.shown))])}.`
+      ] : []
+    ]
+  };
+}
+
+// src/images/locate.ts
+var AT_ONCE4 = 2;
+var SLICE = 16;
+var MOST_SECONDS = 240;
+var MOST_DRAWN = 3;
+var LEAST_DRAWN = 0.5;
+var SCALES = [0.25, 4];
+var ANGLE = 10;
+var input8 = strictObject({
+  file: path_2.describe("Path of the crop, the image whose place is looked for in the others."),
+  ...selectionFields,
+  scale: array(number2().min(0.05).max(20)).length(2).default([...SCALES]).describe("The sizes to try, as `[smallest, largest]` in source pixels per pixel of the crop. " + `Defaults to [${SCALES.join(", ")}], so the crop may have been enlarged or reduced up to ` + "4 times. `[1, 1]` looks only for a crop in its own size."),
+  angle: number2().min(0).max(30).default(ANGLE).describe(`The largest angle to try in both directions, 0 to 30 degrees. Defaults to ${ANGLE}. A ` + "larger one takes longer."),
+  picture: boolean2().default(true).describe("Whether the answer also shows the crop, the found place in the same view and the outline " + "on the whole image. Defaults to true."),
+  checkout: checkoutField
+});
+async function drawn(worker, crop, places, signal) {
+  const images = [...new Set(places.map(({ image }) => image))];
+  const { images: made } = await worker.run("place", {
+    places: places.map(({ image, placement, label }) => ({
+      ...{ image: images.indexOf(image) + 1, placement, label }
+    }))
+  }, async () => [
+    crop,
+    ...await Promise.all(images.map(async (image) => ({
+      name: image.shown,
+      bytes: await contentAgain(image, image.result)
+    })))
+  ], signal);
+  return pictureOf(made);
+}
+async function searched2(search, images, limits, seconds, isDone) {
+  const slices = [];
+  const until = Date.now() + seconds * 1000;
+  let next = 0;
+  let total = 0;
+  let isOver = false;
+  const run = async () => {
+    while (next < Math.min(images.length, limits.images) && !isOver) {
+      const start = next;
+      if (start > 0 && Date.now() >= until)
+        return;
+      next = Math.min(start + SLICE, limits.images);
+      const slice = images.slice(start, next);
+      try {
+        const results = await search(slice, { ...limits, total: limits.total - total });
+        slices[start / SLICE] = results;
+        total += results.reduce((sum, { bytes = 0 }) => sum + bytes, 0);
+        isOver ||= results.length < slice.length || total >= limits.total || isDone();
+      } catch (error) {
+        isOver = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE4 }, run));
+  const end = slices.findIndex((results, at) => results.length < SLICE && at < slices.length - 1);
+  return slices.slice(0, end < 0 ? undefined : end + 1).flat();
+}
+function createImageLocateCropTool({
+  worker,
+  limits = {
+    file: MOST_FILE_BYTES,
+    call: MOST_CALL_BYTES,
+    images: MOST_IMAGES,
+    total: MOST_TOTAL_BYTES
+  },
+  entries = MOST_ENTRIES,
+  seconds = MOST_SECONDS
+}) {
+  return {
+    name: "image_locate_crop",
+    description: "Finds which image a crop was taken from, and where it lies in it, in a folder or a list of " + "files, in place of a script with template matching. The crop may have been resized, saved " + "again in another format or quality, turned by a few degrees, or have transparent parts. " + "The first line of the answer says whether one place fits, several fit equally well, the " + "crop shows too little to tell, or none fits. Rivals count also within one image. Each " + "place comes with its box in the source, the scale, the angle, the corners and the " + "formula from crop to source pixels, so that `image_crop_set` can cut the region again and " + "`image_composite` can put an edited crop back. A picture shows the crop beside the " + "place and its outline on the whole image; `picture: false` leaves it out. Mirrored crops " + "and ones turned further than `angle` are not found. To find other versions of a whole " + "image use `image_similarity`. Give `file` and either `folder` or 1 to 500 `files`. " + "`exclude` names folders to leave out, `recursive: false` stays in the folder itself, and " + "links below it are not followed. It reads PNG, JPEG, WebP, GIF, BMP and TIFF, and changes " + `no file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images, ` + `${mebibytes(limits.total)} and ${seconds / 60} minutes per call; a partial result says so ` + "in its first line. Relative paths start in the workspace, or in `checkout`.",
+    inputSchema: { ...toJSONSchema(input8, { io: "input" }), type: "object" },
+    readOnly: true,
+    async invoke(raw, { workspace, signal }) {
+      const request = input8.parse(raw);
+      const { file, folder, files, scale, angle, picture, checkout } = request;
+      checkSelection(request);
+      const [smallest, largest] = scale;
+      if (smallest > largest)
+        throw new Refusal("Give scale as [smallest, largest].");
+      const session = await sessionPlace(workspace, [checkout, file, folder, ...files ?? []]);
+      const home = checkout === undefined ? session : placeOf(checkout, session);
+      const read = await checkImages("image_locate_crop", [file], home, limits, signal);
+      const found = await findSelected(request, home, { suffixes: [], most: entries }, signal);
+      const title = titleOf(request);
+      const images = await imagesBeside(resolved(file, home), found, request);
+      const where = oneLine2(title ?? "the list");
+      const named = oneLine2(file);
+      const passed = besidesOf(found, request);
+      if (images.length === 0)
+        return [
+          `${partialOf({ ...found, images }, title, 0)}There is no other image in ${where}.`,
+          ...passed
+        ].join(`
+`);
+      let crop;
+      let facts;
+      const results = await searched2((slice, rest) => inBatches(worker, {
+        operation: "locate",
+        options: { smallest, largest, angle },
+        before: async () => crop ??= (await read())[0],
+        seen: (result) => {
+          facts = result.crop;
+        }
+      }, slice, rest, signal), images, limits, seconds, () => facts?.unusable !== undefined);
+      if (facts?.unusable !== undefined)
+        return `${named} cannot be looked for. ${facts.unusable} No image was searched.`;
+      const taken = results.map((result, index) => ({ ...images[index], result }));
+      const failed = taken.flatMap(({ shown, result }) => ("problem" in result) ? [{ shown, problem: result.problem }] : []);
+      const done = taken.flatMap(({ shown, key, result }) => result.entry ? [{ shown, key, result, found: result.entry }] : []);
+      if (done.length === 0)
+        throw new Refusal(`None of the ${several(failed.length, "image")} could be searched. ` + `${failed[0].shown}: ${failed[0].problem}`);
+      const hash = hashOf(crop.bytes);
+      const same = done.filter(({ result }) => result.sha256 === hash);
+      const others = done.filter(({ result }) => result.sha256 !== hash);
+      const { size } = facts;
+      const verdict = judge(placesOf(others), size);
+      const partial = partialOf({ ...found, images }, title, results.length);
+      const isComplete = partial === "" && failed.length === 0;
+      const { head, places } = answerOf(verdict, { size, isComplete });
+      const lines = [
+        `${partial}${head}`,
+        ...places,
+        `Searched ${count(done.length)} of ${several(images.length, "image")} in ${where} for ` + `${named}, ${[
+          size.map(count).join(" × "),
+          ...facts.oriented ? ["turned upright"] : [],
+          ...(facts.frames ?? 1) > 1 ? [`first of ${count(facts.frames)} frames`] : [],
+          ...facts.visible < 1 ? [`${Math.round(facts.visible * 100)} % visible`] : []
+        ].join(", ")}, at ${smallest} to ${largest} source pixels per crop pixel and up to ` + `${angle}° either way (${METHOD}).`,
+        ...limitsOf(others),
+        ...failed.length > 0 ? [`Not searched: ${failuresOf(failed)}`] : [],
+        ...same.length > 0 ? [`The same bytes as the crop: ${listOf(same.map(({ shown }) => shown))}.`] : [],
+        ...passed
+      ];
+      const shown = verdict.listed.filter(({ match }) => match.score >= LEAST_DRAWN).slice(0, verdict.kind === "ambiguous" ? MOST_DRAWN : 1);
+      if (!picture || shown.length === 0)
+        return lines.join(`
+`);
+      try {
+        const sheet = await drawn(worker, crop, shown.map(({ image, match }, index) => ({
+          ...{ image, placement: match.placement, label: `${index + 1}` }
+        })), signal);
+        lines.push(`The picture shows ${shown.length === 1 ? "place 1" : `places 1 to ${shown.length}, one in each row`}: the ` + "crop, the same part of the source fitted to it, and the outline on the whole source.");
+        return new ImageAnswer(lines.join(`
+`), [sheet]);
+      } catch (error) {
+        if (signal.aborted || !(error instanceof Refusal))
+          throw error;
+        return [...lines, `There is no picture: ${error.message}`].join(`
+`);
+      }
+    }
+  };
+}
+function limitsOf(images) {
+  const unfit = images.filter(({ found }) => found.scales === null);
+  const coarse = images.filter(({ found }) => found.isCoarse);
+  const least = Math.max(...coarse.map(({ found }) => found.scales[0]));
+  return [
+    ...unfit.length > 0 ? [
+      `The crop does not fit into ${several(unfit.length, "image")} at these sizes: ` + `${listOf(unfit.map(({ shown }) => shown))}.`
+    ] : [],
+    ...coarse.length > 0 ? [
+      `Not searched in ${several(coarse.length, "large image")}: places below ` + `${least.toFixed(2)} source pixels per crop pixel, except in the crop's own size.`
+    ] : []
+  ];
+}
+
 // src/images/montage.ts
 import path14 from "node:path";
 
@@ -34538,7 +34898,7 @@ async function writePage(folder, html) {
 // src/images/montage.ts
 var MOST_PANELS = 24;
 var MOST_LABEL2 = 200;
-var input8 = strictObject({
+var input9 = strictObject({
   panels: array(strictObject({
     file: path_2.describe("Path of the image file."),
     label: string2().max(MOST_LABEL2).optional().describe(`A caption on one line, up to ${MOST_LABEL2} characters.`),
@@ -34580,10 +34940,10 @@ function createImageMontageTool({
   return {
     name: "image_montage",
     description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. With two or more panels it also writes a page for a person, which " + "flips between the panels with a click or a tap, and the text ends with its path; " + "`page: false` leaves it out. When a person wants to compare the images, give them that " + "page, for example by sending the file. It changes no file of the workspace, because the " + "page goes to the pantry's data folder, which keeps it for at least a day.",
-    inputSchema: { ...toJSONSchema(input8, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input9, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { panels, layout, columns, box, scale, page, checkout } = input8.parse(raw);
+      const { panels, layout, columns, box, scale, page, checkout } = input9.parse(raw);
       if (columns !== undefined && layout !== "grid")
         throw new Refusal("Give columns only together with the layout grid.");
       const session = await sessionPlace(workspace, [checkout, ...panels.map(({ file }) => file)]);
@@ -34626,15 +34986,12 @@ ${note}`, [picture]);
 }
 
 // src/images/similarity.ts
-import { realpath as realpath3 } from "node:fs/promises";
-import path15 from "node:path";
 var MOST_SHOWN = 50;
 var SHOWN = 10;
-var MOST_DRAWN = 11;
-var MOST_FAILED = 10;
-var METHOD = "method 1, shapes at 32 × 32 and colors at 8 × 8";
+var MOST_DRAWN2 = 11;
+var METHOD2 = "method 1, shapes at 32 × 32 and colors at 8 × 8";
 var ASPECT = 0.02;
-var input9 = strictObject({
+var input10 = strictObject({
   file: path_2.describe("Path of the reference, the image whose other versions are looked for."),
   ...selectionFields,
   mirror: boolean2().default(false).describe("Whether each image is also compared as its mirror image. Defaults to false. The answer " + "names the images that were closer that way."),
@@ -34642,7 +34999,6 @@ var input9 = strictObject({
   picture: boolean2().default(true).describe("Whether the answer also shows the reference and the closest images in one picture. " + "Defaults to true."),
   checkout: checkoutField
 });
-var below = (title, shown) => title === undefined || title === "." ? shown : `${title}${/[\\/]$/.test(title) ? "" : "/"}${shown}`;
 var closest = (a, b) => a.result.entry.distance - b.result.entry.distance || a.result.entry.local - b.result.entry.local || byName(a.shown, b.shown);
 var remarksOf = ({ oriented, frames = 1 }) => [
   ...oriented ? ["turned upright"] : [],
@@ -34661,19 +35017,16 @@ function lineOf({ shown, result }, index, [wide, high]) {
     ...remarksOf(result.entry)
   ].join(", ");
 }
-async function drawn(worker, reference, closest, most, signal) {
+async function drawn2(worker, reference, closest, most, signal) {
   const images = [reference];
   let bytes = reference.bytes.length;
   const options = { rows: [] };
   const { result, images: made } = await worker.run("compare", options, async () => {
-    for (const { shown, key, result } of closest) {
-      bytes += result.bytes;
+    for (const image of closest) {
+      bytes += image.result.bytes;
       if (bytes > most)
         break;
-      const content = await contentOf({ key, size: result.bytes });
-      if (!Buffer.isBuffer(content) || hashOf(content) !== result.sha256)
-        throw new Refusal(`${shown} has changed since it was compared.`);
-      images.push({ name: shown, bytes: content });
+      images.push({ name: image.shown, bytes: await contentAgain(image, image.result) });
     }
     const nameOf = (index) => {
       if (index === 0)
@@ -34706,11 +35059,11 @@ function createImageSimilarityTool({
 }) {
   return {
     name: "image_similarity",
-    description: "Finds the images that look most like one reference image, in a folder or a list of files, " + "in place of a script that computes hashes or thumbnails. It finds versions that were " + "resized, saved again in another format or quality, or stored turned, and with " + "`mirror: true` also mirrored ones. Files with the same bytes are named apart. The others " + "are ranked: `distance` grows from 0 as shapes and colors differ, " + "and `local` is the largest difference within one small field, with its place, so that a " + "changed word or corner shows although the rest is the same. Every image is compared as a " + "whole, so a crop, a turned copy or one in another frame ranks low. The numbers suggest " + "candidates and prove nothing, so the answer also has one picture with the reference and up " + `to ${MOST_DRAWN} of the closest images. Judge by it, and you need not open the files one by one; ` + "`picture: false` leaves it out. To see a detail larger use `image_montage`. To " + "compare two images of one size pixel for pixel use `image_diff`, and to find copies " + "within a folder `image_inventory`. Give `file` and either `folder` or 1 to 500 `files`. " + "`exclude` names folders to leave out, `recursive: false` stays in the folder itself, and " + "links below it are not followed. It reads PNG, JPEG, WebP, GIF, BMP and TIFF, and changes " + `no file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` + `and ${mebibytes(limits.total)} per call; a partial result says so in its first line. ` + "Relative paths start in the workspace, or in `checkout`.",
-    inputSchema: { ...toJSONSchema(input9, { io: "input" }), type: "object" },
+    description: "Finds the images that look most like one reference image, in a folder or a list of files, " + "in place of a script that computes hashes or thumbnails. It finds versions that were " + "resized, saved again in another format or quality, or stored turned, and with " + "`mirror: true` also mirrored ones. Files with the same bytes are named apart. The others " + "are ranked: `distance` grows from 0 as shapes and colors differ, " + "and `local` is the largest difference within one small field, with its place, so that a " + "changed word or corner shows although the rest is the same. Every image is compared as a " + "whole, so a crop, a turned copy or one in another frame ranks low. The numbers suggest " + "candidates and prove nothing, so the answer also has one picture with the reference and up " + `to ${MOST_DRAWN2} of the closest images. Judge by it, and you need not open the files one by one; ` + "`picture: false` leaves it out. To see a detail larger use `image_montage`. To " + "compare two images of one size pixel for pixel use `image_diff`, and to find copies " + "within a folder `image_inventory`. Give `file` and either `folder` or 1 to 500 `files`. " + "`exclude` names folders to leave out, `recursive: false` stays in the folder itself, and " + "links below it are not followed. It reads PNG, JPEG, WebP, GIF, BMP and TIFF, and changes " + `no file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` + `and ${mebibytes(limits.total)} per call; a partial result says so in its first line. ` + "Relative paths start in the workspace, or in `checkout`.",
+    inputSchema: { ...toJSONSchema(input10, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const request = input9.parse(raw);
+      const request = input10.parse(raw);
       const { file, folder, files, mirror, top, picture, checkout } = request;
       checkSelection(request);
       const session = await sessionPlace(workspace, [checkout, file, folder, ...files ?? []]);
@@ -34718,27 +35071,11 @@ function createImageSimilarityTool({
       const read = await checkImages("image_similarity", [file], home, limits, signal);
       const options = { suffixes: [], most: entries };
       const found = await findSelected(request, home, options, signal);
-      const own = resolved(file, home);
-      const target = await realpath3(own).catch(() => own);
-      const ownNames = [own, target].map((each) => path15.basename(each).toLowerCase());
-      const isOwn = await Promise.all(found.images.map(async ({ key }) => {
-        const alike = files !== undefined || ownNames.includes(path15.basename(key).toLowerCase());
-        return alike && (path15.relative(key, own) === "" || await isSameFile(key, [own]));
-      }));
       const title = titleOf(request);
-      const images = found.images.filter((_, index) => !isOwn[index]).map(({ shown, key }) => ({
-        shown: oneLine2(below(title, shown)),
-        key
-      }));
+      const images = await imagesBeside(resolved(file, home), found, request);
       const where = oneLine2(title ?? "the list");
       const named = oneLine2(file);
-      const passed = [
-        ...folder !== undefined && found.unread.length > 0 ? [
-          `Not read: ${several(found.unread.length, "folder")} ` + `(${listOf(found.unread.map(({ shown, code }) => `${shown}: ${code}`))}).`
-        ] : [],
-        ...passedOf(found),
-        ...found.others.length > 0 ? [`Other files: ${othersOf(found.others)}.`] : []
-      ];
+      const passed = besidesOf(found, request);
       if (images.length === 0)
         return [
           `${partialOf({ ...found, images }, title, 0)}There is no other image in ${where}.`,
@@ -34760,25 +35097,20 @@ function createImageSimilarityTool({
       }, images, limits, signal);
       const taken = results.map((result, index) => ({ ...images[index], result }));
       const compared = taken.filter((image) => image.result.entry !== undefined);
-      const failed = taken.filter(({ result }) => result.entry === undefined);
-      if (compared.length === 0 && failed.length > 0) {
-        const [{ shown, result }] = failed;
-        throw new Refusal(`None of the ${several(failed.length, "image")} could be compared. ` + `${shown}: ${"problem" in result ? result.problem : ""}`);
-      }
+      const failed = taken.flatMap(({ shown, result }) => ("problem" in result) ? [{ shown, problem: result.problem }] : []);
+      if (compared.length === 0 && failed.length > 0)
+        throw new Refusal(`None of the ${several(failed.length, "image")} could be compared. ` + `${failed[0].shown}: ${failed[0].problem}`);
       const hash = hashOf(reference.bytes);
       const copies = compared.filter(({ result }) => result.sha256 === hash);
       const others = compared.filter(({ result }) => result.sha256 !== hash).sort(closest);
       const shown = others.slice(0, top);
-      const reasons = failed.slice(0, MOST_FAILED).map((image) => `${image.shown}: ${"problem" in image.result ? image.result.problem : ""}`);
       const lines = [
         `${partialOf({ ...found, images }, title, results.length)}Compared ${named}, ` + `${[facts.size.map(count).join(" × "), ...remarksOf(facts)].join(", ")}, with ${count(compared.length)} of ` + `${several(images.length, "image")} in ${where}${mirror ? ", each also mirrored" : ""}.`,
-        ...failed.length > 0 ? [
-          `Not compared: ${count(failed.length)} (${reasons.join(" ")}` + `${failed.length > MOST_FAILED ? " and more" : ""})`
-        ] : [],
+        ...failed.length > 0 ? [`Not compared: ${failuresOf(failed)}`] : [],
         ...passed,
         `The same bytes, by SHA-256: ${count(copies.length)}` + `${copies.length > 0 ? ` (${listOf(copies.map((copy) => copy.shown))})` : ""}.`,
         ...shown.length > 0 ? [
-          `The closest ${count(shown.length)} of the other ${count(others.length)}. distance ` + `(${METHOD}) grows from 0 as shapes and colors differ, and a small one proves nothing. ` + "local is the largest difference within one small " + `field, with that field in pixels of ${named}:`,
+          `The closest ${count(shown.length)} of the other ${count(others.length)}. distance ` + `(${METHOD2}) grows from 0 as shapes and colors differ, and a small one proves nothing. ` + "local is the largest difference within one small " + `field, with that field in pixels of ${named}:`,
           ...shown.map((image, index) => lineOf(image, index, facts.size))
         ] : [],
         ...mirror ? [] : ["Mirrored versions were not looked for. `mirror: true` finds them."]
@@ -34787,7 +35119,7 @@ function createImageSimilarityTool({
         return lines.join(`
 `);
       try {
-        const sheet = await drawn(worker, reference, shown.slice(0, MOST_DRAWN), limits.call, signal);
+        const sheet = await drawn2(worker, reference, shown.slice(0, MOST_DRAWN2), limits.call, signal);
         lines.push(`The picture shows ${named} first and then ${sheet.count === 1 ? "number 1" : `1 to ${sheet.count}`}, ` + "each fitted into a place of the same size" + `${shown.slice(0, sheet.count).some(({ result }) => result.entry.mirrored) ? ". The mirrored ones are shown as they are stored" : ""}.`);
         return new ImageAnswer(lines.join(`
 `), [sheet.picture]);
@@ -34805,7 +35137,7 @@ function createImageSimilarityTool({
 var MOST_MOVES = 64;
 var MOST_ANCHORS = 256;
 var LARGE_ERROR = 0.5;
-var input10 = strictObject({
+var input11 = strictObject({
   file: path_2.describe("Path of the image to warp."),
   moves: array(strictObject({
     from: pointSchema.describe("Where the content is now, `[x, y]`."),
@@ -34859,10 +35191,10 @@ function createImageWarpTool({
   return {
     name: "image_warp",
     description: "Moves chosen points of an image to new places and writes the result as a new PNG: " + "each point in `moves` takes the content at `from` to `to`, while `anchors`, the edge " + "of `box` and `protect` regions stay fixed, and no pixel outside the box changes. It " + "answers with the changed pixels, the largest move and how exactly the points are met. " + "Use it to shift or reshape part of a picture, such as to center a knob, straighten a " + "bent line or nudge a shape, instead of a script: resizing a crop also moves and " + "stretches its lettering, and one affine transform cannot hold three corners and move " + "the center. Give a tight `box`, and anchor or protect what must not bend, such as " + "lettering. `method` is `smooth` (default) or `mesh`, and `show: true` shows before " + "and after with a grid. A warp that would fold the image over itself, and points that " + "conflict, are refused with their place. To place a patch from another image use " + "`image_composite`, and to look closely at a region use `image_montage`. Relative " + "paths start in the workspace, or in `checkout`. Limits: " + `${mebibytes(limits.file)} and 64 million pixels per image.`,
-    inputSchema: { ...toJSONSchema(input10, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input11, { io: "input" }), type: "object" },
     readOnly: false,
     async invoke(raw, { workspace, signal }) {
-      const args = input10.parse(raw);
+      const args = input11.parse(raw);
       const { file, moves, anchors, box, protect, method, interpolation, show } = args;
       const session = await sessionPlace(workspace, [args.checkout, file, args.output], {
         writes: true
@@ -34895,7 +35227,7 @@ function createImageWarpTool({
 
 // src/images/worker.ts
 import { existsSync as existsSync4 } from "node:fs";
-import path16 from "node:path";
+import path15 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/files/program.ts
@@ -34994,7 +35326,7 @@ var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
 var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
 function modulesFolder() {
   const candidates = ["../python", ".."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
-  const holds = (folder) => existsSync4(path16.join(folder, "pantry_images", "__main__.py"));
+  const holds = (folder) => existsSync4(path15.join(folder, "pantry_images", "__main__.py"));
   return candidates.find(holds) ?? candidates[0];
 }
 var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
@@ -35048,7 +35380,10 @@ function createImageWorker({
           ...{ operation, options, megabytes: LARGE.megabytes },
           images: images.map(({ bytes }) => ({ bytes: bytes.length }))
         };
-        const env = { ...bareEnvironment(), OPENBLAS_NUM_THREADS: "1" };
+        const env = {
+          ...bareEnvironment(),
+          ...{ OPENBLAS_NUM_THREADS: "1", DUCC0_NUM_THREADS: "1" }
+        };
         const limits = {
           ...{ seconds, output: MOST_OUTPUT_BYTES },
           ...{ cwd: modules ?? modulesFolder(), env }
@@ -35099,6 +35434,7 @@ var imageInstructions = [
   "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
   '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script that makes contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It reads both folders itself, so you need no listing or check of them before it. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side, large enough to read a caption. Then ask for all further pages at once with the cursors of the first answer.',
   '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes, ranks the others by how little they differ, and shows the closest ones beside the reference in one picture, so you need not open them.',
+  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. The first line says whether one place fits, several fit equally well or none fits, and each place has its box, scale and angle, measured in every image of the folder. Ask it once for each crop; a second search by script adds nothing.',
   '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of PNG files and a manifest.json with the box and the SHA-256 of each source and crop. It turns photos upright, leaves out their metadata, compares the pixels and names the files, so nothing is left to check or to list. When a box leaves its image, it writes nothing and names every such box.',
   "- To place one image into another, such as an edited crop, a generated patch, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff."
 ].join(`
@@ -36050,7 +36386,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.58.0",
+  version: "0.59.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -37674,13 +38010,14 @@ function imageTools(uv) {
   const worker = createImageWorker({ environment });
   return [
     createImageDiffTool({ worker }),
-    createImageMontageTool({ worker, pages: path17.join(data, "pages") }),
+    createImageMontageTool({ worker, pages: path16.join(data, "pages") }),
     createImageCompositeTool({ worker }),
     createImageWarpTool({ worker }),
     createImageTransferDetailTool({ worker }),
     createImageInventoryTool({ worker }),
     createImageCropSetTool({ worker }),
     createImageCompareSetTool({ worker }),
-    createImageSimilarityTool({ worker })
+    createImageSimilarityTool({ worker }),
+    createImageLocateCropTool({ worker })
   ];
 }

@@ -36,6 +36,7 @@ from ._crops_request import crops_operation
 from ._detail_request import transfer_detail_operation
 from ._fit import box_that_fits, largest_scale
 from ._inventory_request import inventory_operation
+from ._locate_request import locate_operation, place_operation
 from ._pixels import Box, ImageRefusal, region
 from ._protocol import (
     MAX_ANSWER_SIDE,
@@ -454,4 +455,6 @@ _OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], Outcome]] = {
     "crops": crops_operation,
     "compare": compare_operation,
     "similarity": similarity_operation,
+    "locate": locate_operation,
+    "place": place_operation,
 }

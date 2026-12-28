@@ -128,6 +128,20 @@ export async function contentOf({
 }
 
 /**
+ * Reads an image once more that was examined before, for a picture of it.
+ * @throws A `Refusal` when it changed since then, so that the picture never contradicts the text.
+ */
+export async function contentAgain(
+  { shown, key }: Image,
+  { bytes, sha256 }: Pick<Examination<object>, 'bytes' | 'sha256'>,
+): Promise<Buffer> {
+  const content = await contentOf({ key, size: bytes! });
+  if (!Buffer.isBuffer(content) || hashOf(content) !== sha256)
+    throw new Refusal(`${shown} has changed since it was compared.`);
+  return content;
+}
+
+/**
  * Examines the images in order, up to the limits of one call.
  * @returns One result for each image that the call took, so a shorter list than `images` says
  * where the limits stopped it.
