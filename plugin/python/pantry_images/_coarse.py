@@ -38,6 +38,8 @@ _LONGEST_UNCHANGED = 4096
 _PEAKS = 4
 _PEAKS_UNCHANGED = 12
 _MOST_PLACES = 16
+# > A copy at a known size stands out more, so fewer of its likely places are kept.
+_MOST_COPIES = 6
 # > At a known size and angle, the crop is looked for in cells so many times as fine. In
 # > coarse ones, a text counts less than where its lines lie between two cells.
 _FINER = 4.0
@@ -60,6 +62,9 @@ class Search:
     """The largest scale."""
     angle: float = 10.0
     """The largest angle in degrees, in both directions."""
+    for_copies: bool = False
+    """Whether the size and angle are those of a place that was found in another image.
+    Only copies of it are looked for then, so no other size and angle are tried."""
 
 
 class Likely(NamedTuple):
@@ -221,6 +226,8 @@ class CoarseSearch:
         self._part = _Sought(part, cells, [*{*self._angles, 0.0}])
         self._whole = _Sought(crop, cells, []) if has_part else self._part
         self._size = (0, 0)
+        self.known = _only_turns(search)
+        """Placements with the size and angle, when only one size is wanted."""
 
     def places(self, image: Image.Image) -> Likely:
         """Return the places of an RGB image that look most like the crop.
@@ -256,6 +263,15 @@ class CoarseSearch:
         found = [place for trial in trials for place in part.places(halves, *trial)]
         tried = (smallest, largest) if smallest <= largest else (1.0, 1.0)
         return Likely(_apart(found, part.crop.size), tried, smallest > wanted)
+
+    def copies(self, image: Image.Image) -> Likely:
+        """Return where the whole crop may lie at the known size and angle."""
+        wanted = [place for place in self.known if self.is_wanted(image, place)]
+        if not wanted:
+            return Likely([], None, coarse=True)
+        size = self._search.smallest
+        places = self.places_like(image, wanted, [])[:_MOST_COPIES]
+        return Likely(places, (size, size), coarse=False)
 
     def places_like(
         self, image: Image.Image, alike: list[Placement], tried: list[complex]
@@ -301,6 +317,18 @@ class CoarseSearch:
             and abs(cmath.phase(turn)) <= math.radians(search.angle) + self._step
             and self._whole.cells * max(image.size) <= _LONGEST_UNCHANGED * abs(turn)
         )
+
+
+def _only_turns(search: Search) -> list[Placement]:
+    """Return a placement for each wanted angle, when only one size is wanted.
+
+    The caller then knows the size already, such as that of a copy in another image.
+    """
+    if search.smallest != search.largest:
+        return []
+    angles = {math.radians(search.angle), -math.radians(search.angle)}
+    turns = [cmath.rect(search.smallest, angle) for angle in sorted(angles)]
+    return [Placement(turn.real, turn.imag, 0.0, 0.0) for turn in turns]
 
 
 def _scales(smallest: float, largest: float, step: float) -> list[float]:

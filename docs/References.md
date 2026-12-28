@@ -641,23 +641,26 @@ How it decides, which the answer calls method 1:
 | No place fits | No image has a place that matches this well. The answer names the closest one |
 | The crop cannot be looked for | It is transparent or of one color, or has fewer than 16 × 16 visible pixels |
 
+When one place fits, the other images are searched once more at exactly its size and angle, so that a copy among many similar places is not missed. When this was not possible for all images, for lack of time or because a file changed, the first line says "among the images searched", and a later line how many are missing.
+
 An image that shows the crop and nothing around it, such as another export of it, is named apart when a larger source fits too. With a border of even one pixel, counted in the coarser of the two pictures, it is a source like any other. Files with the same bytes count as one source, and the answer names them all.
 
 How sure the answers are: They were measured with 220 random crops that had no part in choosing the limits, from photographs and drawn signs of up to 1,400 pixels. Each was resized, turned by up to 8 degrees, saved as a JPEG or made brighter or darker, or several of these.
 
 - **Named places:** The tool named one place for 108 crops, and all were right. At the worst corner, half of them were off by less than 0.1 pixels and 95 % by less than 0.5 pixels. The largest error was 11 pixels, for a smooth crop whose answer allowed 18.
-- **Crops with recognizable detail:** Of 127 such crops without a painted patch, counted by the tool's own measure of detail at the true place, 103 were placed, 2 were ambiguous, 20 showed too little for the tool, and 2 were not found.
+- **Crops with recognizable detail:** Of 127 such crops without a painted patch, counted by the tool's own measure of detail at the true place, 104 were placed, 1 was ambiguous, 20 showed too little for the tool, and 2 were not found.
 - **When the source was missing:** The same crops were also looked for in another image, for the signs in one with the same word. Three were placed there, and in each case that file held the same photograph.
 - **Long strips:** Of 91 further random strips, 4 to 40 times as long as wide, 33 were placed, and all were right. 1 was ambiguous, 26 showed too little, and 31 were not found, 26 of them with a painted patch.
-- **Rows of a table:** From 150 drawn tables of 12 to 60 rows, all with the same bold label at the start, one row was looked for. 141 rows were placed, and all were right. The other 9 were ambiguous, each in a table with a row that differed in one word only.
-- **A second copy on the same page:** On 284 of 400 drawn pages of text, columns or shapes, the same piece stood in two places. The tool never called one of them the only place: 279 crops were ambiguous with both places listed, and 5 showed too little. Of the 116 crops without a copy, 112 were placed, and all were right.
+- **Rows of a table:** From 150 drawn tables of 12 to 60 rows, all with the same bold label at the start, one row was looked for. 142 rows were placed, and all were right. The other 8 were ambiguous, each in a table with a row that differed in one word only.
+- **A second copy on the same page:** On 305 of 400 drawn pages of text, columns or shapes, the same piece stood in two places. The tool never called one of them the only place: 300 crops were ambiguous, 3 showed too little, and 2 got no place. Of the 95 crops without a copy, 91 were placed, and all were right.
+- **A copy in another image:** In 307 drawn pairs of such pages, the same piece stood in both. The tool never called one of them the only place: 302 crops were ambiguous, and 5 showed too little.
 - **A strip whose source is missing** can be placed in a similar image. One of 242 strips went through a word and was placed in a sign with the same word in other colors. The first line then says that the colors differ.
 
 What it misses:
 
 - **Mirrored crops**, and ones turned further than `angle`.
 - **Crops with changed proportions**, because it looks for one scale in both directions.
-- **Crops with a changed part.** With a patch of one color over 6 to 20 % of the crop, 5 of 50 were placed. The others got no place, and none got a wrong one.
+- **Crops with a changed part.** With a patch of one color over 6 to 20 % of the crop, 4 of 50 were placed. The others got no place, and none got a wrong one.
 - **Small places in large images.** A place smaller than about 1.4 % of the long side of its image is found only when the crop has its original size. The first line then says that the smallest sizes were not searched, and a later line which ones. An image that is too large for all sizes counts as not searched. A place of fewer than 16 × 16 pixels is never looked for.
 
 Partial results: the first line begins with "Partial result:" when the call reached a limit or could not open a folder, and names the first image that was not searched. The answer then speaks of one place "among the images searched" and says that this does not show that it is the only one. An image that cannot be read, or that is too large for every size, has the same effect and is named with its reason.
@@ -669,10 +672,10 @@ Limits:
 - **Images:** 2,000 in one call and 500 in `files`. A folder may have up to 50,000 entries.
 - **Bytes:** 64 MiB per file. After 2 GiB in one call, no further images are taken.
 - **Pixels:** 64 million pixels per image.
-- **Time:** After 4 minutes, no further images are taken. An image takes about one second, a large photograph one to three, and with a long strip three to five. Two are searched at once.
+- **Time:** After 4 minutes, no further images are taken. An image takes about one second, a large photograph one to three, and with a long strip three to five. When one place fits, the second search adds up to half a second for each. Two are searched at once.
 - **Places:** The five best of each image, and up to 100 with the same pixels.
 - **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Transparent parts of the crop are left out of the comparison, and those of a source are white. Of an animation, only the first frame counts, and the answer says so.
-- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. A search uses both, 16 images at a time, and another image call can run in between.
+- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. A search uses both, with up to 16 images each, and another image call can run in between.
 
 ### Shared rules of the editing tools
 

@@ -32,7 +32,19 @@ import {
 } from './files.js';
 import { MOST_ENTRIES } from './folder.js';
 import { listOf } from './inventory-pairs.js';
-import { answerOf, judge, METHOD, placesOf, type Found, type Searched } from './locate-verdict.js';
+import {
+  answerOf,
+  copiesOf,
+  improved,
+  judge,
+  LEAST_SCALE,
+  METHOD,
+  MOST_ANGLE,
+  MOST_SCALE,
+  placesOf,
+  type Found,
+  type Searched,
+} from './locate-verdict.js';
 import {
   besidesOf,
   checkSelection,
@@ -48,7 +60,7 @@ import type { ImageWorker, InputImage } from './worker.js';
 
 /** A search takes about half a second for each image, so two workers share the images. */
 const AT_ONCE = 2;
-/** Each turn of a worker takes so many images, so that other image calls get their turn between. */
+/** Each turn of a worker takes at most so many images, so that other calls get their turn between. */
 const SLICE = 16;
 /** After this time no further batch is taken, and the answer says which images are left. */
 const MOST_SECONDS = 240;
@@ -66,18 +78,18 @@ const input = z.strictObject({
   file: path_.describe('Path of the crop, the image whose place is looked for in the others.'),
   ...selectionFields,
   scale: z
-    .array(z.number().min(0.05).max(20))
+    .array(z.number().min(LEAST_SCALE).max(MOST_SCALE))
     .length(2)
     .default([...SCALES])
     .describe(
       'The sizes to try, as `[smallest, largest]` in source pixels per pixel of the crop. ' +
         `Defaults to [${SCALES.join(', ')}], so the crop may have been enlarged or reduced up to ` +
-        '4 times. `[1, 1]` looks only for a crop in its own size.',
+        '4 times. `[1, 1]` looks only for a crop in about its own size.',
     ),
   angle: z
     .number()
     .min(0)
-    .max(30)
+    .max(MOST_ANGLE)
     .default(ANGLE)
     .describe(
       `The largest angle to try in both directions, 0 to 30 degrees. Defaults to ${ANGLE}. A ` +
@@ -143,18 +155,21 @@ async function searched(
   isDone: () => boolean,
 ): Promise<Examination<Searched['found']>[]> {
   const slices: Examination<Searched['found']>[][] = [];
+  const most = Math.min(images.length, limits.images);
+  // > A few images are shared evenly, so that no worker waits for the other one.
+  const size = Math.max(1, Math.min(SLICE, Math.ceil(most / AT_ONCE)));
   let next = 0;
   let total = 0;
   let isOver = false;
   const run = async () => {
-    while (next < Math.min(images.length, limits.images) && !isOver) {
+    while (next < most && !isOver) {
       const start = next;
       if (start > 0 && Date.now() >= until) return;
-      next = Math.min(start + SLICE, limits.images);
+      next = Math.min(start + size, limits.images);
       const slice = images.slice(start, next);
       try {
         const results = await search(slice, { ...limits, total: limits.total - total });
-        slices[start / SLICE] = results;
+        slices[start / size] = results;
         total += results.reduce((sum, { bytes = 0 }) => sum + bytes, 0);
         isOver ||= results.length < slice.length || total >= limits.total || isDone();
       } catch (error) {
@@ -166,7 +181,7 @@ async function searched(
   };
   await Promise.all(Array.from({ length: AT_ONCE }, run));
   // > A slice that stopped early ends the row, so that the first image left out can be named.
-  const end = slices.findIndex((results, at) => results.length < SLICE && at < slices.length - 1);
+  const end = slices.findIndex((results, at) => results.length < size && at < slices.length - 1);
   return slices.slice(0, end < 0 ? undefined : end + 1).flat();
 }
 
@@ -234,29 +249,31 @@ export function createImageLocateCropTool({
       let crop: InputImage | undefined;
       let facts: CropFacts | undefined;
       const until = Date.now() + seconds * 1_000;
-      const results = await searched(
-        (slice, rest) =>
-          inBatches<Searched['found']>(
-            worker,
-            {
-              operation: 'locate',
-              options: { smallest, largest, angle },
-              before: async () => (crop ??= (await read())[0]!),
-              seen: (result) => {
-                facts = (result as { crop: CropFacts }).crop;
+      const look = (options: object, at: Image[]) =>
+        searched(
+          (slice, rest) =>
+            inBatches<Searched['found']>(
+              worker,
+              {
+                operation: 'locate',
+                options,
+                before: async () => (crop ??= (await read())[0]!),
+                seen: (result) => {
+                  facts = (result as { crop: CropFacts }).crop;
+                },
+                hasAnswered: () => facts !== undefined,
+                until,
               },
-              hasAnswered: () => facts !== undefined,
-              until,
-            },
-            slice,
-            rest,
-            signal,
-          ),
-        images,
-        limits,
-        until,
-        () => facts?.unusable !== undefined,
-      );
+              slice,
+              rest,
+              signal,
+            ),
+          at,
+          limits,
+          until,
+          () => facts?.unusable !== undefined,
+        );
+      const results = await look({ smallest, largest, angle }, images);
       if (facts?.unusable !== undefined)
         return `${named} cannot be looked for. ${facts.unusable} No image was searched.`;
 
@@ -277,12 +294,34 @@ export function createImageLocateCropTool({
         );
       const hash = hashOf(crop!.bytes);
       const same = done.filter(({ result }) => result.sha256 === hash);
-      const others = done.filter(({ result }) => result.sha256 !== hash);
+      let others = done.filter(({ result }) => result.sha256 !== hash);
       const { size } = facts!;
-      const verdict = judge(placesOf(others), size);
+      let verdict = judge(placesOf(others), size);
+      // > Among many similar places, a copy in another image can be missed as long as its size is
+      // > not known. Now it is, so the other images are searched once more at exactly that size.
+      let missing = 0;
+      if (verdict.kind === 'unique' && !verdict.isIdentical) {
+        const [{ image, match }] = verdict.listed as [(typeof verdict.listed)[0]];
+        const rest = others.filter(
+          ({ result, found }) => result.sha256 !== image.result.sha256 && !isTooLarge(found),
+        );
+        const again = await secondLook(() => look(copiesOf(match, size), rest), until, signal);
+        // > A file that changed since the first search counts as one that was not searched again,
+        // > and so does one that is too large for this size, unless the answer says so already.
+        missing = rest.filter(({ result, found }, at) => {
+          const { entry, sha256 } = again[at] ?? {};
+          return !entry || sha256 !== result.sha256 || (isTooLarge(entry) && !found.isCoarse);
+        }).length;
+        const better = new Map(improved(rest, again).map((found) => [found.key, found]));
+        others = others.map((one) => better.get(one.key) ?? one);
+        verdict = judge(placesOf(others), size);
+      }
       const partial = partialOf({ ...found, images }, title, results.length);
       const isComplete =
-        partial === '' && failed.length === 0 && !others.some(({ found }) => isTooLarge(found));
+        partial === '' &&
+        failed.length === 0 &&
+        missing === 0 &&
+        !others.some(({ found }) => isTooLarge(found));
 
       const coarse = others.filter(({ found }) => found.isCoarse && !isTooLarge(found));
       const { head, places } = answerOf(verdict, { size, isComplete, coarse: coarse.length });
@@ -298,6 +337,12 @@ export function createImageLocateCropTool({
           ].join(', ')}, at ${smallest} to ${largest} source pixels per crop pixel and up to ` +
           `${angle}° either way (${METHOD}).`,
         ...limitsOf(others, coarse, smallest <= 1 && largest >= 1),
+        ...(missing > 0 && verdict.kind === 'unique'
+          ? [
+              `Not searched once more at exactly the size of place 1: ${several(missing, 'image')}. ` +
+                'Among many similar places, a copy there could have been missed.',
+            ]
+          : []),
         ...(failed.length > 0 ? [`Not searched: ${failuresOf(failed)}`] : []),
         ...(same.length > 0
           ? [`The same bytes as the crop: ${listOf(same.map(({ shown }) => shown))}.`]
@@ -329,6 +374,21 @@ export function createImageLocateCropTool({
       }
     },
   };
+}
+
+/** Searches for a copy of the only place. Without it, that place is still the best answer. */
+async function secondLook<Result>(
+  look: () => Promise<Result[]>,
+  until: number,
+  signal: AbortSignal,
+): Promise<Result[]> {
+  if (Date.now() >= until) return [];
+  try {
+    return await look();
+  } catch (error) {
+    if (signal.aborted || !(error instanceof Refusal)) throw error;
+    return [];
+  }
 }
 
 /** Whether an image is so large that it was searched for no more than equal pixels. */

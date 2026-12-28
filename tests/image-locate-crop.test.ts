@@ -62,12 +62,15 @@ const exact = (left: number, top: number) =>
 const sheet = (...matches: Match[]) => JSON.stringify({ matches });
 const nothing = sheet(match({ score: 0.2, detail: 0.1 }));
 
-function entryOf({ bytes }: InputImage): Found | Refused {
+/** Whether the worker looks only for copies of a place that was found before. */
+const isCloser = (options: object) => 'copies' in options;
+
+function entryOf({ bytes }: InputImage, options: object): Found | Refused {
   const text = bytes.toString();
   if (text.startsWith('broken'))
     return { problem: 'The file is not a readable image.', broken: true };
-  const said = JSON.parse(text) as Partial<Found>;
-  const matches = said.matches ?? [];
+  const { closer, ...said } = JSON.parse(text) as Partial<Found> & { closer?: Match[] };
+  const matches = (isCloser(options) ? closer : undefined) ?? said.matches ?? [];
   return {
     ...{ format: 'PNG', mode: 'RGB', frames: 1, oriented: false, size: [800, 600] },
     ...{ identical: matches.filter(({ identical }) => identical).length, moreIdentical: false },
@@ -108,7 +111,7 @@ function stub({
       const facts = { ...{ format: 'PNG', mode: 'RGB', frames: 1, oriented: false }, visible: 1 };
       const result = {
         crop: { ...facts, size: [200, 100], ...crop },
-        images: images.slice(1, 1 + most).map(entryOf),
+        images: images.slice(1, 1 + most).map((image) => entryOf(image, options)),
       };
       // > A worker's answer of the right shape; the generic `Result` cannot be named here.
       return { images: [], result } as never;
@@ -401,11 +404,97 @@ describe('the search', () => {
     const answer = await located(sheets(41), { worker, changes });
     expect(answer[0]).toStartWith('One place fits: sheets/040.png');
     expect(answer.join('\n')).toContain('Searched 41 of 41 images in sheets');
-    expect(batches.map((names) => names[0])).toEqual(['crop.png', 'crop.png', 'crop.png']);
-    expect(batches.map((names) => names.length - 1).toSorted((one, two) => two - one)).toEqual([
+    const first = batches.slice(0, 3);
+    expect(first.map((names) => names[0])).toEqual(['crop.png', 'crop.png', 'crop.png']);
+    expect(first.map((names) => names.length - 1).toSorted((one, two) => two - one)).toEqual([
       16, 16, 9,
     ]);
     expect(asked[0]).toEqual({ smallest: 0.5, largest: 2, angle: 3 });
+  });
+
+  test('shares a few images evenly between the two workers', async () => {
+    for (const [count, parts] of [
+      [20, [10, 10]],
+      [19, [10, 9]],
+      [1, [1]],
+    ] as const) {
+      const { worker, batches } = stub();
+      const none = Object.fromEntries(Object.keys(sheets(count)).map((name) => [name, nothing]));
+      await located(none, { worker });
+      expect(batches.map((names) => names.length - 1).toSorted((one, two) => two - one)).toEqual([
+        ...parts,
+      ]);
+    }
+  });
+
+  test('looks for a copy of the only place in all other images, at its size', async () => {
+    const turn = (-3 * Math.PI) / 180;
+    const only = match({ placement: [2 * Math.cos(turn), 2 * Math.sin(turn), 60, 90] });
+    const missed = (closer: Match) =>
+      JSON.stringify({ matches: [match({ score: 0.6 })], closer: [closer] });
+    const { worker, batches, asked } = stub();
+    const some = { 'a.png': sheet(only), 'b.png': missed(only), 'c.png': nothing };
+    const answer = await located(some, { worker });
+    expect(answer[0]).toStartWith('Ambiguous: 2 places fit about equally well');
+    expect(answer.join('\n')).toContain('2. sheets/b.png');
+    // > The second look starts after all batches of the first one.
+    const start = asked.findIndex(isCloser);
+    const again = batches.slice(start).flatMap((names) => names.slice(1));
+    expect(again.toSorted()).toEqual(['sheets/b.png', 'sheets/c.png']);
+    const { copies, smallest, largest, angle } = asked[start] as Record<string, number>;
+    expect(copies as unknown).toBe(true);
+    expect([smallest, largest, angle].map((value) => value!.toFixed(6))).toEqual([
+      '2.000000',
+      '2.000000',
+      '3.000000',
+    ]);
+
+    // -- A worse place at that size changes nothing.
+    const worse = missed(match({ score: 0.5 }));
+    const same = await located({ 'a.png': sheet(only), 'b.png': worse });
+    expect(same[0]).toStartWith('One place fits: sheets/a.png');
+    expect(same.join('\n')).toContain('matches 60.0 %');
+  });
+
+  test('does not look again when nothing could change', async () => {
+    for (const some of [
+      { 'a.png': sheet(exact(7, 9)), 'b.png': nothing },
+      { 'a.png': sheet(match()), 'b.png': sheet(match()) },
+      { 'a.png': nothing, 'b.png': nothing },
+    ]) {
+      const { worker, asked } = stub();
+      await located(some, { worker });
+      expect(asked.length).toBeGreaterThan(0);
+      expect(asked.some(isCloser)).toBe(false);
+    }
+  });
+
+  test('counts a file that changed in between as not searched again', async () => {
+    const { worker } = stub();
+    const place = folder({
+      'crop.png': 'crop',
+      'sheets/a.png': sheet(match()),
+      'sheets/b.png': '{}',
+    });
+    const run: ImageWorker['run'] = async (operation, options, read, stop) => {
+      if (isCloser(options)) writeFileSync(path.join(place, 'sheets/b.png'), sheet(match()));
+      return worker.run(operation, options, read, stop);
+    };
+    const answer = (await answered(place, request, { worker: { run } })) as string;
+    expect(answer).toStartWith('One place fits among the images searched: sheets/a.png');
+    expect(answer).toContain('exactly the size of place 1: 1 image.');
+  });
+
+  test('does not claim the only place when it could not look again', async () => {
+    const { worker } = stub();
+    const run: ImageWorker['run'] = async (operation, options, read, stop) => {
+      if (isCloser(options)) throw new Refusal('The worker is gone.');
+      return worker.run(operation, options, read, stop);
+    };
+    const some = { 'a.png': sheet(match()), 'b.png': nothing };
+    const answer = await located(some, { worker: { run } });
+    expect(answer[0]).toStartWith('One place fits among the images searched: sheets/a.png');
+    expect(answer.join('\n')).toContain('exactly the size of place 1: 1 image.');
   });
 
   test('goes on where a worker stopped for lack of time', async () => {

@@ -34523,6 +34523,9 @@ var MOST_MARGIN = 0.75;
 var MOST_LISTED = 5;
 var MOST_FOUND = 5;
 var EDGE = 0.25;
+var LEAST_SCALE = 0.05;
+var MOST_SCALE = 20;
+var MOST_ANGLE = 30;
 var WHOLE = { placement: [1, 0, 0, 0] };
 var cornersOf = ({ placement: [a, b, left, top] }, [width, height]) => [
   [0, 0],
@@ -34543,6 +34546,7 @@ function boxOf(match, size, [width, height]) {
   ];
 }
 var scaleOf2 = ({ placement: [a, b] }) => Math.hypot(a, b);
+var isLevel = ({ placement: [, b] }, size) => Math.abs(b) * Math.max(...size) < 0.5;
 var sideOf = (match, [width, height]) => scaleOf2(match) * Math.sqrt(width * height);
 function placesOf(images) {
   const byHash = new Map;
@@ -34551,10 +34555,21 @@ function placesOf(images) {
     if (first)
       first.copies = [...first.copies ?? [], image.shown];
     else
-      byHash.set(image.result.sha256, image);
+      byHash.set(image.result.sha256, { ...image });
   }
   return [...byHash.values()].flatMap((image) => image.found.matches.map((match) => ({ image, match }))).sort((one, other) => Number(other.match.identical) - Number(one.match.identical) || other.match.score - one.match.score);
 }
+function copiesOf2(match, size) {
+  const [a, b] = match.placement;
+  const scale = Math.min(MOST_SCALE, Math.max(LEAST_SCALE, scaleOf2(match)));
+  const angle = isLevel(match, size) ? 0 : Math.abs(Math.atan2(b, a) * 180 / Math.PI);
+  return { smallest: scale, largest: scale, angle: Math.min(MOST_ANGLE, angle), copies: true };
+}
+var improved = (images, again) => images.map((image, at) => {
+  const { entry, sha256 } = again[at] ?? {};
+  const [first, second] = [image.found, entry].map((found) => found?.matches[0]?.score ?? -1);
+  return entry && sha256 === image.result.sha256 && second > first ? { ...image, found: { ...image.found, matches: entry.matches } } : image;
+});
 function isVersion({ image, match }, size) {
   const margin = MOST_MARGIN * Math.max(1, scaleOf2(match));
   const edges = cornersOf(WHOLE, image.found.size);
@@ -34642,8 +34657,7 @@ function describe2({ image, match }, index, size) {
   const [a, b, left, top] = match.placement;
   const [cosine, sine] = [rounded(a, 6), rounded(b, 6)];
   const degrees = rounded(Math.atan2(b, a) * 180 / Math.PI, 2);
-  const isLevel = Math.abs(b) * Math.max(...size) < 0.5;
-  const turned = isLevel ? "not turned" : `turned ${Math.abs(degrees)}° ${degrees > 0 ? "clockwise" : "counterclockwise"}`;
+  const turned = isLevel(match, size) ? "not turned" : `turned ${Math.abs(degrees)}° ${degrees > 0 ? "clockwise" : "counterclockwise"}`;
   const corners = cornersOf(match, size).map(([x, y]) => `(${rounded(x, 1).toFixed(1)}, ${rounded(y, 1).toFixed(1)})`);
   return [
     `${index + 1}. ${[
@@ -34698,8 +34712,8 @@ var EQUAL_PIXELS = ", except for exactly the pixels of the crop";
 var input8 = strictObject({
   file: path_2.describe("Path of the crop, the image whose place is looked for in the others."),
   ...selectionFields,
-  scale: array(number2().min(0.05).max(20)).length(2).default([...SCALES]).describe("The sizes to try, as `[smallest, largest]` in source pixels per pixel of the crop. " + `Defaults to [${SCALES.join(", ")}], so the crop may have been enlarged or reduced up to ` + "4 times. `[1, 1]` looks only for a crop in its own size."),
-  angle: number2().min(0).max(30).default(ANGLE).describe(`The largest angle to try in both directions, 0 to 30 degrees. Defaults to ${ANGLE}. A ` + "larger one takes longer."),
+  scale: array(number2().min(LEAST_SCALE).max(MOST_SCALE)).length(2).default([...SCALES]).describe("The sizes to try, as `[smallest, largest]` in source pixels per pixel of the crop. " + `Defaults to [${SCALES.join(", ")}], so the crop may have been enlarged or reduced up to ` + "4 times. `[1, 1]` looks only for a crop in about its own size."),
+  angle: number2().min(0).max(MOST_ANGLE).default(ANGLE).describe(`The largest angle to try in both directions, 0 to 30 degrees. Defaults to ${ANGLE}. A ` + "larger one takes longer."),
   picture: boolean2().default(true).describe("Whether the answer also shows the crop, the found place in the same view and the outline " + "on the whole image. Defaults to true."),
   checkout: checkoutField
 });
@@ -34720,19 +34734,21 @@ async function drawn(worker, crop, places, signal) {
 }
 async function searched2(search, images, limits, until, isDone) {
   const slices = [];
+  const most = Math.min(images.length, limits.images);
+  const size = Math.max(1, Math.min(SLICE, Math.ceil(most / AT_ONCE4)));
   let next = 0;
   let total = 0;
   let isOver = false;
   const run = async () => {
-    while (next < Math.min(images.length, limits.images) && !isOver) {
+    while (next < most && !isOver) {
       const start = next;
       if (start > 0 && Date.now() >= until)
         return;
-      next = Math.min(start + SLICE, limits.images);
+      next = Math.min(start + size, limits.images);
       const slice = images.slice(start, next);
       try {
         const results = await search(slice, { ...limits, total: limits.total - total });
-        slices[start / SLICE] = results;
+        slices[start / size] = results;
         total += results.reduce((sum, { bytes = 0 }) => sum + bytes, 0);
         isOver ||= results.length < slice.length || total >= limits.total || isDone();
       } catch (error) {
@@ -34742,7 +34758,7 @@ async function searched2(search, images, limits, until, isDone) {
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE4 }, run));
-  const end = slices.findIndex((results, at) => results.length < SLICE && at < slices.length - 1);
+  const end = slices.findIndex((results, at) => results.length < size && at < slices.length - 1);
   return slices.slice(0, end < 0 ? undefined : end + 1).flat();
 }
 function createImageLocateCropTool({
@@ -34786,16 +34802,17 @@ function createImageLocateCropTool({
       let crop;
       let facts;
       const until = Date.now() + seconds * 1000;
-      const results = await searched2((slice, rest) => inBatches(worker, {
+      const look = (options, at) => searched2((slice, rest) => inBatches(worker, {
         operation: "locate",
-        options: { smallest, largest, angle },
+        options,
         before: async () => crop ??= (await read())[0],
         seen: (result) => {
           facts = result.crop;
         },
         hasAnswered: () => facts !== undefined,
         until
-      }, slice, rest, signal), images, limits, until, () => facts?.unusable !== undefined);
+      }, slice, rest, signal), at, limits, until, () => facts?.unusable !== undefined);
+      const results = await look({ smallest, largest, angle }, images);
       if (facts?.unusable !== undefined)
         return `${named} cannot be looked for. ${facts.unusable} No image was searched.`;
       const taken = results.map((result, index) => ({ ...images[index], result }));
@@ -34807,11 +34824,24 @@ function createImageLocateCropTool({
         throw new Refusal(`None of the ${several(failed.length, "image")} could be searched. ` + `${failed[0].shown}: ${failed[0].problem}`);
       const hash = hashOf(crop.bytes);
       const same = done.filter(({ result }) => result.sha256 === hash);
-      const others = done.filter(({ result }) => result.sha256 !== hash);
+      let others = done.filter(({ result }) => result.sha256 !== hash);
       const { size } = facts;
-      const verdict = judge(placesOf(others), size);
+      let verdict = judge(placesOf(others), size);
+      let missing = 0;
+      if (verdict.kind === "unique" && !verdict.isIdentical) {
+        const [{ image, match }] = verdict.listed;
+        const rest = others.filter(({ result, found }) => result.sha256 !== image.result.sha256 && !isTooLarge(found));
+        const again = await secondLook(() => look(copiesOf2(match, size), rest), until, signal);
+        missing = rest.filter(({ result, found }, at) => {
+          const { entry, sha256 } = again[at] ?? {};
+          return !entry || sha256 !== result.sha256 || isTooLarge(entry) && !found.isCoarse;
+        }).length;
+        const better = new Map(improved(rest, again).map((found) => [found.key, found]));
+        others = others.map((one) => better.get(one.key) ?? one);
+        verdict = judge(placesOf(others), size);
+      }
       const partial = partialOf({ ...found, images }, title, results.length);
-      const isComplete = partial === "" && failed.length === 0 && !others.some(({ found }) => isTooLarge(found));
+      const isComplete = partial === "" && failed.length === 0 && missing === 0 && !others.some(({ found }) => isTooLarge(found));
       const coarse = others.filter(({ found }) => found.isCoarse && !isTooLarge(found));
       const { head, places } = answerOf(verdict, { size, isComplete, coarse: coarse.length });
       const lines = [
@@ -34824,6 +34854,9 @@ function createImageLocateCropTool({
           ...facts.visible < 1 ? [`${Math.round(facts.visible * 100)} % visible`] : []
         ].join(", ")}, at ${smallest} to ${largest} source pixels per crop pixel and up to ` + `${angle}° either way (${METHOD}).`,
         ...limitsOf(others, coarse, smallest <= 1 && largest >= 1),
+        ...missing > 0 && verdict.kind === "unique" ? [
+          `Not searched once more at exactly the size of place 1: ${several(missing, "image")}. ` + "Among many similar places, a copy there could have been missed."
+        ] : [],
         ...failed.length > 0 ? [`Not searched: ${failuresOf(failed)}`] : [],
         ...same.length > 0 ? [`The same bytes as the crop: ${listOf(same.map(({ shown }) => shown))}.`] : [],
         ...passed
@@ -34847,6 +34880,17 @@ function createImageLocateCropTool({
       }
     }
   };
+}
+async function secondLook(look, until, signal) {
+  if (Date.now() >= until)
+    return [];
+  try {
+    return await look();
+  } catch (error) {
+    if (signal.aborted || !(error instanceof Refusal))
+      throw error;
+    return [];
+  }
 }
 var isTooLarge = ({ scales, isCoarse }) => scales === null && isCoarse;
 function limitsOf(images, coarse, hasOwnSize) {

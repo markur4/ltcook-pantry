@@ -1723,6 +1723,11 @@ The decisions are grouped by what they are about, and not by their date.
   may begin with the same label. The tool therefore missed one of two equal places in 25 of 145 drawn pages and named a wrong row in 6 of 100 drawn
   tables. Now it looks for the whole crop once more at the sizes and angles of the best places, in cells four times as fine, and repeats
   this with the best find. That is quick, because only a few sizes are left.
+- **A second look at the other images:** An image that holds only lookalikes gives the second search a size that is a little off. A copy in another
+  image was therefore missed in 3 of 307 drawn pairs of pages, and the answer named the other one as the only place. When one place fits, the tool now
+  searches the other images once more, only at exactly its size and angle. It found the copy in 303 of the 307 pairs, and in the other four a
+  place that matched as well. It takes 0.1 to 0.4 seconds for each image. If it is not possible for all images, the answer does not claim that
+  the place is the only one.
 - **No new dependency:** SciPy's Fourier transforms make the correlation fast enough. Local features would need OpenCV, and flat
   drawings have few of them.
 - **Why the limits are as they are:** They come from random crops of photographs that come with the operating system and of drawn signs, which were
@@ -1737,10 +1742,12 @@ The decisions are grouped by what they are about, and not by their date.
   alignment, because more detail can raise a match from 92 to 99.9 %, and one of two equal places would otherwise drop out.
 - **Crop and image are reduced in the same cells:** The cells of the image begin where the crop begins. When they lay anywhere, two equal places matched by
   97 and 95 %, and a pattern of dots of one pixel matched its own copy by only 76 %. The outermost cells are left out where the image is
-  reduced, because what lies beside the place bleeds into them. An enlarged crop keeps more cells than the image has pixels there, because fewer
+  reduced, because what lies beside the place bleeds into them. At the edge of the image, up to a quarter of a
+  cell is left out, because squeezing all cells for it made a copy there match worse. An enlarged crop keeps more cells than the image has pixels there, because fewer
   would blur its letters.
-- **Repeats only for good matches:** The alignment is repeated once from the place it found, when that matches by 85 %. In 8,400 alignments, no repeat below that
-  turned a place into a match, and more repeats changed nothing that mattered. This keeps the second search almost as fast as before.
+- **Repeats only for good matches:** The alignment is repeated from the place it found until it settles, at most three times, when that place matches by
+  85 %. With a single repeat, two equal copies could differ by 0.7 points. In 8,400 alignments, no place below 85 % rose to 90 % by a repeat, so
+  leaving those out keeps the second search almost as fast as the first version.
 - **Another export is no source, but a trimmed image is:** An image that shows the crop and nothing around it is set aside when a larger one fits. An
   image with a border of one pixel is not, because a lookalike at 80 % would otherwise win over the picture that the crop was cut from.
 - **What it does not do:** It ignores mirrored crops, changed proportions and crops with a large changed part, and says so in the

@@ -9,6 +9,7 @@ from io import BytesIO
 from typing import Any
 
 import numpy as np
+import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from test_worker import ask, ask_images, build_request, png
 
@@ -299,6 +300,76 @@ class DetailTests(unittest.TestCase):
 
         self.assertEqual(best["placement"], [1, 0, 61, 93])
         self.assertGreater(best["score"], 0.99)
+
+
+def page_of_shapes(seed: int) -> Image.Image:
+    """Return a page of many small boxes and disks, which resemble each other."""
+    random = np.random.default_rng(seed)
+    page = Image.new("RGB", (900, 700), "white")
+    draw = ImageDraw.Draw(page)
+    for _ in range(90):
+        x, y, w, h = (int(v) for v in random.integers((0, 0, 8, 8), (900, 700, 70, 70)))
+        shape = draw.rectangle if random.random() < 0.5 else draw.ellipse
+        color = tuple(int(v) for v in random.integers(0, 256, 3))
+        shape((x, y, x + w, y + h), fill=color, outline="black")
+    return page
+
+
+@pytest.mark.parametrize("seed", [125, 256])
+@pytest.mark.parametrize("copies", [False, True])
+def test_a_copy_is_found_when_its_size_is_known(seed: int, copies: bool) -> None:
+    # > Among similar shapes, the places that the coarse search finds are all wrong ones.
+    page, other = page_of_shapes(seed), page_of_shapes(seed + 500)
+    piece = page.crop((315, 384, 703, 435))
+    other.paste(piece, (52, 231))
+    crop = encoded(piece, "JPEG", quality=70)
+    only = {"smallest": 1, "largest": 1, "angle": 0, "copies": copies}
+    entries = locate(crop, [png(page), png(other)], only)["images"]
+    first, second = (entry["matches"][0] for entry in entries)
+    assert second["placement"] == pytest.approx([1, 0, 52, 231], abs=0.2)
+    assert second["score"] == pytest.approx(first["score"], abs=0.0005)
+
+
+def test_copies_are_looked_for_at_the_known_angle_in_both_directions() -> None:
+    page = page_of_text(7)
+    crop = png(page.rotate(-4, Image.Resampling.BICUBIC).crop((200, 180, 420, 300)))
+    found = locate(crop, [png(page)])["images"][0]["matches"][0]
+    a, b, *_ = found["placement"]
+    size, angle = math.hypot(a, b), math.degrees(math.atan2(b, a))
+    known = {"smallest": size, "largest": size, "angle": abs(angle), "copies": True}
+    again = locate(crop, [png(page)], known)["images"][0]
+    assert abs(angle) == pytest.approx(4, abs=0.1)
+    assert again["matches"][0]["placement"] == pytest.approx(
+        found["placement"], abs=0.2
+    )
+    assert again["scales"] == pytest.approx([size, size], abs=0.001)
+
+
+def test_an_image_that_is_too_large_for_the_size_of_copies_is_reported() -> None:
+    large = Image.new("RGB", (6000, 300), "white")
+    large.paste(paper(3).crop((0, 0, 640, 300)), (0, 0))
+    crop = png(paper(3).crop((40, 40, 240, 240)).resize((800, 800)))
+    known = {"smallest": 0.05, "largest": 0.05, "angle": 0, "copies": True}
+    entry = locate(crop, [png(large)], known)["images"][0]
+    assert (entry["scales"], entry["isCoarse"], entry["matches"]) == (None, True, [])
+
+
+def test_copies_need_one_size() -> None:
+    request = build_request(
+        [png(paper(1)), png(paper(2))], {"copies": True}, operation="locate"
+    )
+    assert "needs one size" in ask(request)["problem"]
+
+
+@pytest.mark.parametrize("seed", [193, 225])
+def test_a_copy_at_the_right_edge_matches_as_well_as_the_original(seed: int) -> None:
+    page, other = page_of_text(seed), page_of_text(seed + 1000)
+    piece = page.crop((150, 120, 260, 230))
+    other.paste(piece, (other.width - 112, 24))
+    small = piece.resize((43, 43), Image.Resampling.LANCZOS)
+    entries = locate(encoded(small, "JPEG", quality=80), [png(page), png(other)])
+    first, second = (entry["matches"][0]["score"] for entry in entries["images"])
+    assert second == pytest.approx(first, abs=0.0005)
 
 
 class RivalTests(unittest.TestCase):

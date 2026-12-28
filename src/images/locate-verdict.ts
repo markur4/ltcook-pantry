@@ -104,6 +104,11 @@ export interface Verdict {
   versions: Place[];
 }
 
+/** The scales and angles that the worker can look for. */
+export const LEAST_SCALE = 0.05;
+export const MOST_SCALE = 20;
+export const MOST_ANGLE = 30;
+
 /** An image as a place in itself. */
 const WHOLE: Pick<Match, 'placement'> = { placement: [1, 0, 0, 0] };
 
@@ -135,6 +140,8 @@ export function boxOf(match: Match, size: Size, [width, height]: Size): number[]
 }
 
 const scaleOf = ({ placement: [a, b] }: Match) => Math.hypot(a, b);
+/** An angle that moves no corner by half a pixel is within the error of the measurement. */
+const isLevel = ({ placement: [, b] }: Match, size: Size) => Math.abs(b) * Math.max(...size) < 0.5;
 const sideOf = (match: Match, [width, height]: Size) => scaleOf(match) * Math.sqrt(width * height);
 
 /**
@@ -146,7 +153,7 @@ export function placesOf(images: Searched[]): Place[] {
   for (const image of images.toSorted((one, other) => byName(one.shown, other.shown))) {
     const first = byHash.get(image.result.sha256!);
     if (first) first.copies = [...(first.copies ?? []), image.shown];
-    else byHash.set(image.result.sha256!, image);
+    else byHash.set(image.result.sha256!, { ...image });
   }
   return [...byHash.values()]
     .flatMap((image) => image.found.matches.map((match) => ({ image, match })))
@@ -156,6 +163,27 @@ export function placesOf(images: Searched[]): Place[] {
         other.match.score - one.match.score,
     );
 }
+
+/** The options with which the worker looks only for copies of a place, at its size and angle. */
+export function copiesOf(match: Match, size: Size) {
+  const [a, b] = match.placement;
+  const scale = Math.min(MOST_SCALE, Math.max(LEAST_SCALE, scaleOf(match)));
+  const angle = isLevel(match, size) ? 0 : Math.abs((Math.atan2(b, a) * 180) / Math.PI);
+  return { smallest: scale, largest: scale, angle: Math.min(MOST_ANGLE, angle), copies: true };
+}
+
+/**
+ * Takes over what a second look at the images found, where that is better.
+ * @param again What the second look says about each image, or nothing where it did not come.
+ */
+export const improved = (images: Searched[], again: (Examination<Found> | undefined)[]) =>
+  images.map((image, at) => {
+    const { entry, sha256 } = again[at] ?? {};
+    const [first, second] = [image.found, entry].map((found) => found?.matches[0]?.score ?? -1);
+    return entry && sha256 === image.result.sha256 && second! > first!
+      ? { ...image, found: { ...image.found, matches: entry.matches } }
+      : image;
+  });
 
 /** Whether a place fills its image, so that the image shows the crop and nothing around it. */
 function isVersion({ image, match }: Place, size: Size): boolean {
@@ -323,9 +351,7 @@ function describe({ image, match }: Place, index: number, size: Size): string {
   const [a, b, left, top] = match.placement;
   const [cosine, sine] = [rounded(a, 6), rounded(b, 6)];
   const degrees = rounded((Math.atan2(b, a) * 180) / Math.PI, 2);
-  // > An angle that moves no corner by half a pixel is within the error of the measurement.
-  const isLevel = Math.abs(b) * Math.max(...size) < 0.5;
-  const turned = isLevel
+  const turned = isLevel(match, size)
     ? 'not turned'
     : `turned ${Math.abs(degrees)}° ${degrees > 0 ? 'clockwise' : 'counterclockwise'}`;
   const corners = cornersOf(match, size).map(

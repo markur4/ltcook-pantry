@@ -31,11 +31,12 @@ from ._protocol import (
     input_facts,
     is_int,
     is_number,
+    parse_flag,
     parse_number,
 )
 from .locate import Found, Locator
 
-_LOCATE_OPTIONS = {"smallest", "largest", "angle", "seconds"}
+_LOCATE_OPTIONS = {"smallest", "largest", "angle", "copies", "seconds"}
 _PLACE_OPTIONS = {"places"}
 _PLACE_KEYS = {"image", "placement", "label"}
 
@@ -92,7 +93,10 @@ def locate_operation(payloads: list[bytes], options: dict[str, Any]) -> Outcome:
     if unusable:
         facts["unusable"] = unusable
         return Outcome({"crop": facts, "images": [{} for _ in payloads[1:]]})
-    locator = Locator(crop, Search(smallest, largest, angle))
+    for_copies = parse_flag(options.get("copies"), "copies")
+    if for_copies and smallest != largest:
+        raise Problem("The option copies needs one size, so smallest and largest.")
+    locator = Locator(crop, Search(smallest, largest, angle, for_copies))
     entries: list[dict[str, Any]] = []
     for data in payloads[1:]:
         # > The first image is always searched, so that each request moves on.

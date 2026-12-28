@@ -36,6 +36,8 @@ _ROUNDING = 5e-4
 _SPARE = 0.25
 # > The same for the inexact numbers of a place that ends where the image ends.
 _INEXACT = 1e-6
+# > Cells of at most so many pixels are replaced by the pixels.
+_LIKE_A_PIXEL = 1.02
 
 _Values = NDArray[np.float64]
 
@@ -269,6 +271,7 @@ def _grid(
     would match by 97 and 95 percent, only because of how their cells lie.
 
     Cells smaller than a pixel would show nothing new, so the pixels take their place.
+    Cells that are hardly larger would only blur them.
 
     :param start: Where the first corner of the crop lies, in pixels of the image.
     :param ends: Between which positions the whole crop lies.
@@ -276,15 +279,16 @@ def _grid(
     :param cell: The size of a cell in pixels.
     :param size: The size of the image. No cell leaves it.
     """
-    if cell <= 1:
+    if cell <= _LIKE_A_PIXEL:
         cell, start = 1.0, float(math.floor(start))
     # > Only a cell of the crop itself is moved inside, because that shifts all others.
-    spare = _SPARE if ends[0] < 0 else _INEXACT
+    spare = _SPARE if start < 0 else _INEXACT
     before = math.floor((start - max(0.0, ends[0] - margin)) / cell + spare)
     first = max(0.0, start - before * cell)
     room = (min(float(size), ends[1] + margin) - first) / cell
     count = math.floor(room + _INEXACT)
-    if first + count * cell < min(ends[1], size) - _INEXACT:
+    # > For less than that at the far end, all cells would be squeezed.
+    if first + (count + _SPARE) * cell < min(ends[1], size):
         count = math.floor(room + _SPARE)
     return _Grid(first, min(float(size), first + count * cell), count)
 

@@ -30,8 +30,9 @@ MOST_MATCHES = 5
 # > A start is a place that was found when no corner differs by more cells of the first
 # > round.
 _SAME_START = 0.5
-# > A round is repeated once for a good match, unless no corner moved by more than this
-# > share of a cell. Below this score, a repeat never led to a match.
+# > For a good match, a round is repeated so often at most, until no corner moves by more
+# > than this share of a cell. Places below this score never rose to 0.9 by a repeat.
+_MOST_VIEWS = 4
 _SETTLED = 0.05
 _LEAST_REPEATED = 0.85
 # > Below this score in the first round, no further round follows.
@@ -78,6 +79,7 @@ class Locator:
         takes_unchanged = search.smallest <= 1 <= search.largest
         self._identical = IdenticalSearch(crop) if takes_unchanged else None
         self._coarse = CoarseSearch(crop, search)
+        self._is_for_copies = search.for_copies
         # -- From the part that the coarse step looks for to the whole crop.
         boxes = _growing(self._coarse.box, crop.size)
         self._parts = [(box, crop.part(box)) for box in boxes[:-1]]
@@ -99,10 +101,14 @@ class Locator:
             )
             for left, top in same.places
         ]
-        likely = self._coarse.places(image)
-        places = [self._widened(image, place) for place in likely.places]
-        rough = self._ranked(self._roughly(image, places))
-        rough = self._with_similar(image, rough)
+        if self._is_for_copies:
+            likely = self._coarse.copies(image)
+            rough = self._ranked(self._roughly(image, likely.places))
+        else:
+            likely = self._coarse.places(image)
+            places = [self._widened(image, place) for place in likely.places]
+            rough = self._ranked(self._roughly(image, places))
+            rough = self._with_similar(image, rough)
         aligned = self._aligned(image, rough, has_exact=bool(exact))
         matches = distinct([*exact, *aligned], self._crop.size, is_final=True)
         return Found(
@@ -131,13 +137,18 @@ class Locator:
     def _with_similar(self, image: Image.Image, matches: list[Match]) -> list[Match]:
         """Add the places that the first search has missed among many similar ones.
 
-        They are looked for at the sizes and angles of the best matches. A match in the
-        wrong row of a table has ones that are a little off, because its text is another
-        one. At these, a search finds a better row, whose size and angle are more exact,
-        and so on.
+        They are looked for at the sizes and angles of the best matches, and at the only
+        size when the caller knows it. A match in the wrong row of a table has ones that
+        are a little off, because its text is another one. At these, a search finds a
+        better row, whose size and angle are more exact, and so on.
         """
         size = self._crop.size
         tried: list[complex] = []
+        known = [
+            place
+            for place in self._coarse.known
+            if self._coarse.is_wanted(image, place)
+        ]
         most = _MOST_ALIKE
         for _ in range(1 + _MOST_REPEATS):
             wanted = (
@@ -145,7 +156,8 @@ class Locator:
                 for match in matches
                 if self._coarse.is_wanted(image, match.placement)
             )
-            alike = list(itertools.islice(wanted, most))
+            alike = [*known, *itertools.islice(wanted, most)]
+            known = []
             # > A place that was found is not aligned again. A start that failed is no
             # > such place, because a slightly better size may lead to the right one.
             ends = [
@@ -226,16 +238,19 @@ def _fitted(
     The cells of the image are laid out at the guess. They fit those of the crop only
     when the place is where the guess is, so this is repeated from the place found.
     """
-    cells = _cells(crop, guess, side)
-    match = _measured(crop, View(crop, image, guess, cells), guess)
-    if not match or match.score < _LEAST_REPEATED:
-        return match
-    ends = match.placement.corners(crop.size), guess.corners(crop.size)
-    if max(map(math.dist, *ends)) * cells < _SETTLED * guess.scale:
-        return match
-    guess = match.placement
-    again = _measured(crop, View(crop, image, guess, _cells(crop, guess, side)), guess)
-    return again if again and again.score > match.score else match
+    best: Match | None = None
+    for _ in range(_MOST_VIEWS):
+        cells = _cells(crop, guess, side)
+        match = _measured(crop, View(crop, image, guess, cells), guess)
+        if not match or (best and match.score <= best.score):
+            break
+        best = match
+        ends = match.placement.corners(crop.size), guess.corners(crop.size)
+        moved = max(map(math.dist, *ends)) * cells / guess.scale
+        if match.score < _LEAST_REPEATED or moved < _SETTLED:
+            break
+        guess = match.placement
+    return best
 
 
 def _measured(crop: Crop, view: View, guess: Placement) -> Match | None:
