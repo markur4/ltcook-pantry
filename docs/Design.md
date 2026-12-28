@@ -1596,7 +1596,7 @@ The decisions are grouped by what they are about, and not by their date.
 
 #### Start NumPy's math library with one thread
 
-- **Decision:** The worker's environment holds `OPENBLAS_NUM_THREADS=1`, and on Windows
+- **Decision:** The worker's environment holds `OPENBLAS_NUM_THREADS=1` and, since 0.59.0, `DUCC0_NUM_THREADS=1` for SciPy's Fourier transforms, and on Windows
   `SystemRoot`.
 - **Rationale:** On a computer with 24 cores, importing NumPy reserved 1,034 MiB of address space
   and started 24 threads. With one thread it reserved 113 MiB. Under a limit of 1 GiB, as on a
@@ -1705,6 +1705,34 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** Haiku 5.5 found exactly the right pictures in 8 of 8 runs for 1.17 ct, and plain Claude Code with Pillow in 7 of 8 for
   1.96 ct. So the tool saves cost and adds hardly any accuracy here. The control, a check of an edit with `image_diff`, cost 0.57 ct with
   the tool and 0.55 ct without it ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)).
+
+#### Search for a crop by its pixels, and name one origin only when it has no rival
+
+- **Context:** To correct a crop and put it back, an agent has to know which sheet it was cut from and where. It wrote a new search with
+  template matching each time, and such a search always has a best place, also in the wrong sheet
+  ([#189](https://github.com/markur4/ltcook-pantry/issues/189)).
+- **Decision:** `image_locate_crop` compares the crop with every image at all sizes and angles of a range, and then judges the places of
+  all images together. It names one origin only when the place matches well, shows enough to be recognized, and has no rival.
+- **Three steps:** Equal pixels are looked up first, which finds an untouched crop with certainty and counts every copy of it. A reduced
+  version of the crop, 28 cells on a side, is then correlated with the reduced image at each size and angle, on the mixture of red, green and blue in
+  which the crop varies most. The best places are fitted to a part of a pixel, with more detail in each round.
+- **No new dependency:** SciPy's Fourier transforms make the correlation fast enough. Local features would need OpenCV, and flat
+  drawings have few of them.
+- **Why the limits are as they are:** They come from random crops of photographs that come with the operating system and of drawn signs, which were
+  resized, turned, saved again and changed in brightness. More than 1,000 of them served to choose the limits, and 220 others to check them: all 107 places that the tool named were right,
+  and none was named in an image that did not show the crop.
+- **Colors count apart from the pattern:** The match ignores brightness and contrast, so a sign of the same word in another
+  color matched by 87 %. A mean difference of more than 4 % therefore rules a place out, unless the pattern matches by 97 %, as it
+  does after a change of brightness.
+- **Fine detail counts apart too:** Two smooth areas match well without being the same. The fine detail alone has to match by 60 %.
+- **A rival is measured against the best place:** A second place counts as a rival when its mismatch is less than three times as large. A fixed
+  distance would call two copies apart in a sharp image and ambiguous in a compressed one.
+- **What it does not do:** It ignores mirrored crops, changed proportions and crops with a large changed part, and says so in the
+  [reference](References.md#image_locate_crop-in-detail). Each would need further searches and make a wrong place more likely.
+- **Memory:** On a computer with 24 cores, SciPy's Fourier transforms reserved 1.6 GiB for idle threads. The server now
+  allows the worker one thread, as it already did for NumPy.
+- **Evidence:** Haiku 5.5 named the origin of all five pieces in 8 of 8 runs, in a minute for 0.9 ct. Plain Claude Code finished 1 of 4 runs within
+  15 minutes, and that one was right as well ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). The control was solved in all runs.
 
 #### Show two sets of images in pairs by name, and leave the judgment to the reader
 

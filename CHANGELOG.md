@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.59.0] - 2026-12-28
+
+### ✨ Added
+
+- [`image_locate_crop`](docs/References.md#image_locate_crop-in-detail) finds out which image a crop was taken from, and where it
+  lies in it. The crop may be resized, saved again, turned by a few degrees or partly transparent. The answer says whether one
+  place fits, several fit equally well or none does, and gives the box, scale, angle and corners of each place
+  ([#189](https://github.com/markur4/ltcook-pantry/issues/189)).
+
 ## [0.58.0] - 2026-12-27
 
 ### ✨ Added

@@ -55,6 +55,7 @@ refuses to start when an API key is set, because the key would be billed instead
 | `image-compare-set` | Two versions of 26 numbered picture cards. Every final card was painted again, so its paper, positions and sizes differ. Four cards differ in content, such as `LEEK` and `LEAK`, and each version lacks one card. | Does `image_compare_set` let an agent look at every pair, match them by name and see what changed, for less than contact sheets by script? |
 | `image-compare-set-control` | Say what changed between two pictures that the task names. | Does `image_compare_set` stay out of a task with a single pair, and what does it cost there? |
 | `image-similarity` | One shop sign and 84 pictures in four folders. Six are other versions of the sign: a copy, two smaller ones, one saved again, one stored turned and one mirrored. Five more look almost the same, such as a sign with `HARPER` in place of `HARBOR`, and one other sign has the same file name. The control is `image-diff`. | Does `image_similarity` let an agent find all versions and no lookalike, for less than a script that compares fingerprints? |
+| `image-locate-crop` | Five pieces were cut out of 20 sheets with six shop signs each. One has its own size, one was reduced and saved as a JPEG, one was enlarged and turned by 4°, one fits on two sheets, and one comes from no sheet, although its word stands on several. The control is `image-similarity`. | Does `image_locate_crop` let an agent name the right places and no other, for less than a search by script? |
 
 The graders of the image cases read only text, so they cannot see whether an edit is right. [image-check.py](image-check.py) checks the outputs pixel by pixel. Run the cases with `EVAL_KEEP=1`, unseal each kept folder as the note of `run.sh` says, and pass the folders that hold `assets/`: `uv run --frozen python evals/image-check.py image-warp <folder>...`.
 
@@ -201,6 +202,6 @@ The fixture's own `.sh` and `.mjs` files do not count, as the recorded run shows
   same time, and both still finish and cost money.
 - **The older `image-*` cases have no Pillow.** Plain Claude Code decodes and writes PNG files by itself
   there, so on a computer with Pillow the image tools may save less than their results say. Only the
-  `image-inventory` and `image-compare-set` cases, `image-crop-set` and `image-similarity` put it into the workspace.
+  `image-inventory` and `image-compare-set` cases, `image-crop-set`, `image-similarity` and `image-locate-crop` put it into the workspace, the last one with NumPy and SciPy.
 - **The scratch repository is small.** Looking around costs little there. In a large
   repository the list may help more.

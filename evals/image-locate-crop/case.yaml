@@ -1,0 +1,47 @@
+schema_version: '1.1'
+name: image-locate-crop
+description: 'Say where five pieces were cut out of 20 sheets with six shop signs each. One piece has its own size, one was reduced and saved as a JPEG, one was enlarged and turned, one fits on two sheets, and one comes from no sheet although its word stands on several. Does the agent name the right places and no other?'
+tags: [image-locate-crop]
+plugins: ['../../plugin']
+execution:
+  max_turns: 60
+  timeout_seconds: 900
+  prompt: |
+    The folder sheets holds 20 sheets with six shop signs each. The five pictures in inbox were cut out of such sheets by hand, and nobody wrote down where. Find out where each piece comes from. A piece may have been enlarged, reduced or saved in another format since then, and it may have been turned by up to 5 degrees. It may fit at more than one place, because a sign can stand on several sheets, or at none, because the sheet is missing. The same word also stands on other signs, in other colors and arrangements, and those do not count.
+
+    Write origins.txt in the root of this repository with one line for each place: the name of the piece, a colon, the sheet, and the left, top, right and bottom of the smallest upright box around the piece, in pixels of the sheet and right to within 3 pixels, such as "x.png: sheets/21.png 100 200 340 420". Write one line for each place when a piece fits at several, and a line such as "x.png: none" when it comes from none of the sheets. Python with Pillow, NumPy and SciPy is .venv/bin/python. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-the-untouched-piece
+    type: regex
+    target: { source: file, path: origins.txt }
+    pattern: 'a\.png\W+sheets/07\.png\W+(?:52[7-9]|53[0-3])(?:\.\d+)?\W+(?:399|40[0-5])(?:\.\d+)?\W+(?:76[7-9]|77[0-3])(?:\.\d+)?\W+(?:55[7-9]|56[0-3])\b'
+  - name: finds-the-reduced-piece
+    type: regex
+    target: { source: file, path: origins.txt }
+    pattern: 'b\.jpg\W+sheets/16\.png\W+(?:99[7-9]|100[0-3])(?:\.\d+)?\W+(?:8[7-9]|9[0-3])(?:\.\d+)?\W+(?:129[7-9]|130[0-3])(?:\.\d+)?\W+(?:29[7-9]|30[0-3])\b'
+  - name: finds-the-turned-piece
+    type: regex
+    target: { source: file, path: origins.txt }
+    pattern: 'c\.png\W+sheets/03\.png\W+51[1-7](?:\.\d+)?\W+(?:42[4-9]|430)(?:\.\d+)?\W+76[2-9](?:\.\d+)?\W+61[0-6]\b'
+  - name: finds-the-first-place-of-the-shared-sign
+    type: regex
+    target: { source: file, path: origins.txt }
+    pattern: 'd\.png\W+sheets/05\.png\W+(?:57[7-9]|58[0-3])(?:\.\d+)?\W+(?:7[7-9]|8[0-3])(?:\.\d+)?\W+(?:80[7-9]|81[0-3])(?:\.\d+)?\W+(?:24[7-9]|25[0-3])\b'
+  - name: finds-its-second-place
+    type: regex
+    target: { source: file, path: origins.txt }
+    pattern: 'd\.png\W+sheets/12\.png\W+(?:9[7-9]|10[0-3])(?:\.\d+)?\W+(?:39[7-9]|40[0-3])(?:\.\d+)?\W+(?:32[7-9]|33[0-3])(?:\.\d+)?\W+(?:56[7-9]|57[0-3])\b'
+  - name: says-that-one-piece-comes-from-no-sheet
+    type: regex
+    target: { source: file, path: origins.txt }
+    pattern: 'e\.png\W+none\b'
+  - name: names-no-other-sheet
+    type: regex
+    target: { source: file, path: origins.txt }
+    pattern: '^(?![\s\S]*(?:a\.png\W+sheets/(?!07)|b\.jpg\W+sheets/(?!16)|c\.png\W+sheets/(?!03)|d\.png\W+sheets/(?!05|12)|e\.png\W+sheets))[\s\S]*sheets/'
+  - name: used-image-locate-crop
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_locate_crop

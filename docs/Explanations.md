@@ -153,7 +153,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -643,7 +643,7 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare, arrange, check, cut or edit them. There are nine. `image_diff`
+The image tools decode images and compare, arrange, check, cut or edit them. There are ten. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
@@ -675,6 +675,12 @@ measures how far the shapes and colors are from the reference, so size, format a
 not decide: whether two images show the same picture stays a question for the reader. The
 [reference](References.md#image_similarity-in-detail) lists the measure and what it misses.
 
+`image_locate_crop` finds out which image a crop was taken from, and where it lies in it. It looks for places in every image
+that match the crop at any size and angle within a range, and fits the best of them to a part of a pixel. It then decides, which
+`image_similarity` does not do: a place counts as the origin only when it matches well, shows enough to be recognized, and has no
+rival in any of the images. Otherwise the answer says that several places fit, that the crop shows too little, or that
+none fits. The [reference](References.md#image_locate_crop-in-detail) lists the limits of this decision and what it misses.
+
 Three editing tools change pixels and write the result to a new PNG. `image_composite` places a
 patch image into a box of a base image, `image_warp` moves points of an image and bends the pixels
 around them, and `image_transfer_detail` moves fine texture from one image into a region of another
@@ -695,13 +701,14 @@ A call runs in four steps:
 2. The server starts one [Python worker](#python-worker) for that call and sends it only the
    bytes of the images, never their paths.
 3. The worker decodes the images, compares their pixels or places them on a sheet, and writes the
-   numbers as one line of JSON. For a montage, a page of pairs, the closest images, a heatmap, an edit or crops it may also write PNG files after that line.
+   numbers as one line of JSON. For a montage, a page of pairs, the closest images, the place of a crop, a heatmap, an edit or crops it may also write PNG files after that line.
    It exits when it has written its answer.
-4. The server answers with the text that the agent reads and, for a montage, a page of pairs, the closest images or a heatmap, with the
+4. The server answers with the text that the agent reads and, for a montage, a page of pairs, the closest images, the place of a crop or a heatmap, with the
    PNG as an image. For a montage of two or more panels, the server also writes the page.
 
 `image_inventory` and `image_similarity` repeat steps 2 and 3 for each batch of a large folder, so that no worker
-gets more than 200 MiB. `image_similarity` repeats them once more to draw the closest images. A file that is too large is named in the answer, and the others are still examined.
+gets more than 200 MiB. `image_similarity` repeats them once more to draw the closest images. `image_locate_crop` does the
+same with batches of 16 images, two at a time, because it needs up to two seconds for each image. A file that is too large is named in the answer, and the others are still examined.
 `image_compare_set` treats a file that is too large in the same way, and keeps its place on the page.
 
 An answer image has at most 1,568 pixels on its long side. A larger one is refused with a scale or
