@@ -46,15 +46,22 @@ def build_request(
     return json.dumps(header).encode() + b"\n" + b"".join(images)
 
 
+def server_environment() -> dict[str, str]:
+    """Return the variables that the server gives the worker, and nothing else."""
+    variables = {"OPENBLAS_NUM_THREADS": "1", "DUCC0_NUM_THREADS": "1"}
+    if sys.platform == "win32":
+        variables["SystemRoot"] = os.environ["SystemRoot"]
+    return variables
+
+
 def start(stdin: bytes) -> subprocess.CompletedProcess[bytes]:
     """Run `python -m pantry_images` the way the server starts it."""
-    env = {"SystemRoot": os.environ["SystemRoot"]} if sys.platform == "win32" else {}
     return subprocess.run(
         [sys.executable, "-E", "-s", "-B", "-m", "pantry_images"],
         input=stdin,
         capture_output=True,
         cwd=_SOURCE,
-        env=env,
+        env=server_environment(),
         timeout=60,
         check=False,
     )
@@ -526,12 +533,11 @@ class MemoryLimitTests(unittest.TestCase):
             "    if line.startswith('VmSize:'):\n"
             "        print(int(line.split()[1]) // 1024)\n"
         )
-        env: dict[str, str] = {}
         done = subprocess.run(
             [sys.executable, "-E", "-s", "-B", "-c", code],
             capture_output=True,
             cwd=_SOURCE,
-            env=env,
+            env=server_environment(),
             check=True,
         )
         return int(done.stdout)

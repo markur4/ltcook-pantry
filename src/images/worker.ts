@@ -129,8 +129,12 @@ export function createImageWorker({
           images: images.map(({ bytes }) => ({ bytes: bytes.length })),
         };
         // > NumPy starts one math thread for each core. On 24 cores its import reserved 1,034 MiB
-        // > of address space and failed under a limit of 1 GiB. With one thread: 113 MiB.
-        const env = { ...bareEnvironment(), OPENBLAS_NUM_THREADS: '1' };
+        // > of address space and failed under a limit of 1 GiB. With one thread: 113 MiB. SciPy's
+        // > Fourier transforms do the same, and reserved 1.6 GiB.
+        const env = {
+          ...bareEnvironment(),
+          ...{ OPENBLAS_NUM_THREADS: '1', DUCC0_NUM_THREADS: '1' },
+        };
         const limits = {
           ...{ seconds, output: MOST_OUTPUT_BYTES },
           ...{ cwd: modules ?? modulesFolder(), env },

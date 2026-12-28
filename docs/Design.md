@@ -1596,7 +1596,7 @@ The decisions are grouped by what they are about, and not by their date.
 
 #### Start NumPy's math library with one thread
 
-- **Decision:** The worker's environment holds `OPENBLAS_NUM_THREADS=1`, and on Windows
+- **Decision:** The worker's environment holds `OPENBLAS_NUM_THREADS=1` and, since 0.59.0, `DUCC0_NUM_THREADS=1` for SciPy's Fourier transforms, and on Windows
   `SystemRoot`.
 - **Rationale:** On a computer with 24 cores, importing NumPy reserved 1,034 MiB of address space
   and started 24 threads. With one thread it reserved 113 MiB. Under a limit of 1 GiB, as on a
@@ -1705,6 +1705,58 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** Haiku 5.5 found exactly the right pictures in 8 of 8 runs for 1.17 ct, and plain Claude Code with Pillow in 7 of 8 for
   1.96 ct. So the tool saves cost and adds hardly any accuracy here. The control, a check of an edit with `image_diff`, cost 0.57 ct with
   the tool and 0.55 ct without it ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)).
+
+#### Search for a crop by its pixels, and name one origin only when it has no rival
+
+- **Context:** To correct a crop and put it back, an agent has to know which sheet it was cut from and where. It wrote a new search with
+  template matching each time, and such a search always has a best place, also in the wrong sheet
+  ([#189](https://github.com/markur4/ltcook-pantry/issues/189)).
+- **Decision:** `image_locate_crop` compares the crop with every image at all sizes and angles of a range, and then judges the places of
+  all images together. It names one origin only when the place matches well, shows enough to be recognized, and has no rival.
+- **Three steps:** Equal pixels are looked up first, which finds an untouched crop with certainty and counts every copy of it. A reduced
+  version of the crop, 28 cells on a side, is then correlated with the reduced image at each size and angle, on the mixture of red, green and blue in
+  which the crop varies most. The best places are fitted to a part of a pixel, with more detail in each round.
+- **Long strips by a part of them:** The number of sizes and angles to try grows with the length of the crop. A line of text of 900 × 30 pixels took
+  46 seconds for each image. The search now looks for the part of a strip that is held most firmly in both directions, and then aligns longer and longer
+  parts. That takes 4 seconds, and crops up to four times as long as wide are searched as before.
+- **A second search at a known size:** The first search keeps 16 places in coarse cells. In a page of text all lines look alike there, and in a table every row
+  may begin with the same label. The tool therefore missed one of two equal places in 25 of 145 drawn pages and named a wrong row in 6 of 100 drawn
+  tables. Now it looks for the whole crop once more at the sizes and angles of the best places, in cells four times as fine, and repeats
+  this with the best find. That is quick, because only a few sizes are left.
+- **A second look at the other images:** An image that holds only lookalikes gives the second search a size that is a little off. A copy in another
+  image was therefore missed in 3 of 307 drawn pairs of pages, and the answer named the other one as the only place. When one place fits without having
+  exactly the pixels of the crop, the tool now searches the other images once more, only at its size and angle. A better place found there starts
+  this again, with at most three rounds in all. This search found the copy in 303 of the 307 pairs, and in the other four a place that matched as well.
+  It takes 0.1 to 0.4 seconds for each image. If it is not possible for all images, the answer does not claim that
+  the place is the only one.
+- **No new dependency:** SciPy's Fourier transforms make the correlation fast enough. Local features would need OpenCV, and flat
+  drawings have few of them.
+- **Why the limits are as they are:** They come from random crops of photographs that come with the operating system and of drawn signs, which were
+  resized, turned, saved again and changed in brightness. More than 1,000 of them served to choose the limits, and 220 others to check them: all 108 places that the tool named were right,
+  and none was named in an image that did not show the crop.
+- **Colors count apart from the pattern:** The match ignores brightness and contrast, so a sign of the same word in another
+  color matched by 87 %. A mean difference of more than 4 % therefore rules a place out, unless the pattern matches by 97 %, as it
+  does after a change of brightness.
+- **Fine detail counts apart too:** Two smooth areas match well without being the same. The fine detail alone has to match by 60 %.
+- **A rival is measured against the best place:** A second place counts as a rival when its mismatch is less than three times as large. A fixed
+  distance would call two copies apart in a sharp image and ambiguous in a compressed one. The two are compared in the same round of the
+  alignment, because more detail can raise a match from 92 to 99.9 %, and one of two equal places would otherwise drop out.
+- **Crop and image are reduced in the same cells:** The cells of the image begin where the crop begins. When they lay anywhere, two equal places matched by
+  97 and 95 %, and a pattern of dots of one pixel matched its own copy by only 76 %. The outermost cells are left out where the image is
+  reduced, because what lies beside the place bleeds into them. At the edge of the image, a cell that would lose more than a quarter is left
+  out, because all cells are squeezed for such a one, and a copy there matched worse. An enlarged crop keeps more cells than the image has pixels
+  there, because fewer would blur its letters.
+- **Repeats only for good matches:** The alignment is repeated from the place it found until it settles, at most three times, when that place matches by
+  85 %. With a single repeat, two equal copies could differ by 0.7 points. In 8,400 alignments, no place below 85 % rose to 90 % by a repeat, so
+  leaving those out keeps the second search almost as fast as the first version.
+- **Another export is no source, but a trimmed image is:** An image that shows the crop and nothing around it is set aside when a larger one fits. An
+  image with a border of one pixel is not, because a lookalike at 80 % would otherwise win over the picture that the crop was cut from.
+- **What it does not do:** It ignores mirrored crops, changed proportions and crops with a large changed part, and says so in the
+  [reference](References.md#image_locate_crop-in-detail). Each would need further searches and make a wrong place more likely.
+- **Memory:** On a computer with 24 cores, SciPy's Fourier transforms reserved 1.6 GiB for idle threads. The server now
+  allows the worker one thread, as it already did for NumPy.
+- **Evidence:** Haiku 5.5 named the origin of all five pieces in 12 of 12 runs, in a minute for 0.9 ct. Plain Claude Code finished 1 of 4 runs within
+  15 minutes, and that one was right as well ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). The control was solved in all runs.
 
 #### Show two sets of images in pairs by name, and leave the judgment to the reader
 

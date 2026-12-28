@@ -57,6 +57,7 @@ work. Update this page in the same change that closes an issue.
 | `image_crop_set` | Pantry. Images are decoded and cut in the same Python worker as in `image_diff`, with Pillow | Ready | Exports regions of images as PNG files with their exact pixels and without metadata into a new folder, with a manifest of the boxes and SHA-256 values. [All it does](#image_crop_set-in-detail). | Haiku 5.5 exported 11 regions of three pictures as exactly as plain Claude Code with Pillow, at 23 % less cost over 8 runs each ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). It needs uv. |
 | `image_compare_set` | Pantry. Images are decoded and drawn in the same Python worker as in `image_diff`, with Pillow | Ready | Shows the images of two folders side by side, paired by their names, page by page, with an empty place where one is missing. [All it does](#image_compare_set-in-detail). | Haiku 5.5 found every difference between two versions of 26 picture cards, as plain Claude Code with Pillow did, at 15 % less cost over 20 and 15 runs ([results](../evals/RESULTS.md#image_compare_set-for-two-versions-of-26-cards-2026-12-27)). It needs uv. |
 | `image_similarity` | Pantry. Images are decoded and measured in the same Python worker as in `image_diff`, with Pillow and NumPy | Ready | Finds the images that look most like one reference among up to 2,000: resized, saved again, stored turned or mirrored versions, ranked, with the place of the largest difference and one picture of the closest. [All it does](#image_similarity-in-detail). | Haiku 5.5 found exactly the six versions of a sign among 84 pictures in 8 of 8 runs, and plain Claude Code with Pillow in 7 of 8, at 40 % less cost ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)). It needs uv. |
+| `image_locate_crop` | Pantry. Images are decoded and searched in the same Python worker as in `image_diff`, with Pillow, NumPy and SciPy | Ready | Finds which image a crop was taken from and where, also when it was resized, saved again or turned by a few degrees. Says when several places fit, or none. [All it does](#image_locate_crop-in-detail). | Haiku 5.5 named the origin of five pieces of 20 sheets in 12 of 12 runs, in a minute for 0.9 ct. Plain Claude Code with Pillow, NumPy and SciPy finished 1 of 4 within 15 minutes, at 1.5 ct ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). It needs uv. |
 | `image_composite` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Places a patch image into a box of a base image and writes the result to a new PNG, with a report of the change. [All it does](#image_composite-in-detail). | [Haiku 5.5 placed a turned, resized sticker as exactly as without it, at 32 to 48 % less cost and in 53 to 64 % less time, against two batches without it](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). A crop of the same size cost the same, in 37 % less time. It needs uv. |
 | `image_warp` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves points of an image to new places, bends the pixels around them and writes the result to a new PNG. [All it does](#image_warp-in-detail). | [Haiku 5.5 moved a chart marker as exactly as without it, at 55 % less cost and in 71 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
 | `image_transfer_detail` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves fine texture from one image into a region of another and keeps the broad shading of the base. Writes a new PNG. [All it does](#image_transfer_detail-in-detail). | [Haiku 5.5 brought paper grain over without the shadow as often as without it, 2 of 3 runs each, at 51 % less cost and in 65 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
@@ -205,7 +206,7 @@ Python environment:
   newer is installed. uv gets the server's variables, so proxies and mirrors work.
 - **Fresh install:** Remove the folder to force a fresh install.
 - **Variable:** `CLAUDE_PLUGIN_DATA`, as above.
-- **Worker environment:** The worker starts with an empty environment, except for `OPENBLAS_NUM_THREADS=1`, which limits NumPy's math library to one thread, and for `SystemRoot` on Windows.
+- **Worker environment:** The worker starts with an empty environment, except for `OPENBLAS_NUM_THREADS=1` and `DUCC0_NUM_THREADS=1`, which limit NumPy's math library and SciPy's Fourier transforms to one thread, and for `SystemRoot` on Windows.
 
 ### `image_montage` in detail
 
@@ -264,7 +265,7 @@ Limits:
 - **Pixels:** 64 million pixels per image, and 32 million pixels for the sheet.
 - **Answer image:** At most 1,568 pixels on the long side of the sheet. A larger one is refused, as above.
 - **Time:** 60 seconds per call.
-- **Calls:** At most two image calls at once across the nine image tools. A call waits for its turn as for `image_diff`.
+- **Calls:** At most two image calls at once across the ten image tools. A call waits for its turn as for `image_diff`.
 
 ### `image_inventory` in detail
 
@@ -362,7 +363,7 @@ Limits:
 - **Folders:** The walk opens no further folder after 50,000 entries.
 - **Partial result:** When a call stops at one of these limits, its first line begins with "Partial result" and says from which image on nothing was examined, or that folders are missing. It begins so too when a folder could not be read.
 - **Time:** 60 seconds per batch. 100 photos of 12 megapixels took 7 seconds on one computer.
-- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools. Another image call can run between two batches.
+- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. Another image call can run between two batches.
 
 ### `image_crop_set` in detail
 
@@ -433,7 +434,7 @@ Limits:
 - **Pixels:** 64 million pixels per image.
 - **Formats and modes:** As for [`image_montage`](#image_montage-in-detail).
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools.
+- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools.
 
 ### `image_compare_set` in detail
 
@@ -498,7 +499,7 @@ Limits:
 - **Answer image:** At most 1,568 pixels on the long side. Small images are enlarged to four times their size at most.
 - **Formats and modes:** As for [`image_montage`](#image_montage-in-detail). Transparent pixels are shown on white.
 - **Time:** 60 seconds per page.
-- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools. Up to 32 calls wait for their turn.
+- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. Up to 32 calls wait for their turn.
 
 ### `image_similarity` in detail
 
@@ -585,7 +586,96 @@ Limits:
 - **Picture:** The reference and 11 images, or fewer when they have more than 200 MiB together. It has at most 1,568 pixels on the long side.
 - **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Of an animation, only the first frame is compared, and the answer says so.
 - **Time:** 60 seconds for each batch that the worker decodes, and for the picture.
-- **Calls:** As for `image_montage`, at most two workers at once across the nine image tools. Up to 32 calls wait for their turn.
+- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. Up to 32 calls wait for their turn.
+
+### `image_locate_crop` in detail
+
+What it does:
+
+- **One crop against many images:** It looks for a crop in every image of a folder, or of a list of files, and names the image and the place that it was taken from.
+- **Changed crops too:** The crop may have been enlarged or reduced up to 4 times, saved again in another format or quality, turned by up to 10 degrees, made brighter or darker, or have transparent parts.
+- **A decision with its reasons:** The first line says that one place fits, that several fit equally well, that the crop shows too little to tell, or that none fits. Places in the same image count as rivals too.
+- **Ready for the next step:** Each place has its box in the source, its scale and angle, the four corners and the formula from crop to source pixels. The box fits into [`image_crop_set`](#image_crop_set-in-detail), which cuts the region again, and into [`image_composite`](#image_composite-in-detail), which puts an edited crop back.
+- **One picture to judge by:** The answer also shows the crop, the same part of the source fitted to it, and the outline on the whole source. It changes no file.
+
+When it beats the built-in way: when nobody wrote down where a crop came from. Haiku 5.5 named the origin of five pieces of 20 sheets correctly in every run with the tool, in about a minute. Without it, it wrote its own template matching and finished within 15 minutes in only 1 of 4 runs ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). To find other versions of a whole image, use [`image_similarity`](#image_similarity-in-detail). To compare the crop with its place pixel by pixel, cut the box and use [`image_diff`](#image_diff-in-detail).
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
+
+Inputs, of which `file` and either `folder` or `files` are required:
+
+- **`file`:** Path of the crop. When it lies in the folder itself, it is left out there, also behind a link.
+- **`folder`**, **`files`**, **`recursive`**, **`exclude`** and **`checkout`:** As for [`image_similarity`](#image_similarity-in-detail).
+- **`scale`:** The sizes to try, as `[smallest, largest]` in source pixels per pixel of the crop, from 0.05 to 20. It defaults to `[0.25, 4]`. A crop that was enlarged to twice its size has the scale 0.5. `[1, 1]` looks only for a crop in about its own size and is the fastest. A find can lie a little outside of the sizes and angles, because it is fitted afterwards.
+- **`angle`:** The largest angle to try in both directions, 0 to 30 degrees. It defaults to 10.
+- **`picture`:** Whether the answer also has the picture. It defaults to `true`.
+
+Answer for a piece that was enlarged and turned, among 20 sheets:
+
+```text
+One place fits: sheets/03.png, box [514, 427, 766, 613], match 99.9 %.
+Boxes are [left, top, right, bottom] in pixels of the upright image, right and bottom excluded. scale is source pixels per crop pixel, the angle is how the crop has to be turned to fit, and the formula leads from a point (u, v) of the crop to (x, y) in the image, with the center of the first pixel at 0.5.
+1. sheets/03.png, 1,440 × 640: box [514, 427, 766, 613], match 99.9 %, fine detail 99 %, mean color difference 0.6 %, corners within 0.5 px
+   scale 0.6666, turned 4° clockwise, corners (526.2, 426.8) (765.6, 443.6) (753.8, 613.2) (514.4, 596.4)
+   x = 0.665007·u − 0.046497·v + 526.226, y = 0.046497·u + 0.665007·v + 426.841
+The next distinct place, in sheets/15.png at [34, 473, 286, 640], matches 87.5 %.
+Searched 20 of 20 images in sheets for inbox/c.png, 360 × 255, at 0.25 to 4 source pixels per crop pixel and up to 10° either way (method 1).
+The picture shows place 1: the crop, the same part of the source fitted to it, and the outline on the whole source.
+```
+
+The geometry in the answer:
+
+- **Points:** `(u, v)` is a point of the crop and `(x, y)` the same point of the source, both from the top left corner in pixels of the upright image. The first pixel covers 0 to 1, and its center is at 0.5.
+- **Scale and angle:** `scale` is source pixels per crop pixel. The angle says how the crop has to be turned to fit.
+- **Box:** The smallest upright box of whole source pixels around the place, as `[left, top, right, bottom]` with right and bottom excluded, cut at the edges of the source. For a turned crop it holds more than the crop, and the corners are exact.
+- **Uncertainty:** "corners within 0.5 px" says how far a corner could move before the part that does not match doubles.
+
+How it decides, which the answer calls method 1:
+
+| The answer | When |
+| --- | --- |
+| One place fits, with exactly the pixels of the crop | Every visible pixel is equal there, and nowhere else in any of the images |
+| One place fits | The colors match by at least 80 % (their correlation), the fine detail alone by at least 60 %, and the mean difference of the colors is at most 4 %. With a match of 97 % the colors may differ more, as in a brighter copy, and the answer then says "in other colors or brightness". At least 90 % of the crop lies inside the image, and its corners are certain to 5 % of its side |
+| Ambiguous | Further places have the same pixels, or their mismatch is less than three times that of the best place. A place in other colors that matches better than the best place counts too. Two finds that are closer together than the answer is certain are one place |
+| The crop shows too little | A place matches, but one of the other limits is missed. This is typical of a crop with one straight edge or a smooth surface |
+| No place fits | No image has a place that matches this well. The answer names the closest one |
+| The crop cannot be looked for | It is transparent or of one color, or has fewer than 16 × 16 visible pixels |
+
+When one place fits without having exactly the pixels of the crop, the other images are searched once more at exactly its size and angle, so that a copy among many similar places is not missed. When this was not possible for all images, for lack of time, because a file changed or is too large for this size, or because the worker failed, the first line says "among the images searched", and a later line how many are missing.
+
+An image that shows the crop and nothing around it, such as another export of it, is named apart when a larger source fits too. With a border of even one pixel, counted in the coarser of the two pictures, it is a source like any other. Files with the same bytes count as one source, and the answer names them all.
+
+How sure the answers are: They were measured with 220 random crops that had no part in choosing the limits, from photographs and drawn signs of up to 1,400 pixels. Each was resized, turned by up to 8 degrees, saved as a JPEG or made brighter or darker, or several of these.
+
+- **Named places:** The tool named one place for 108 crops, and all were right. At the worst corner, half of them were off by less than 0.1 pixels and 95 % by less than 0.5 pixels. The largest error was 11 pixels, for a smooth crop whose answer allowed 18.
+- **Crops with recognizable detail:** Of 127 such crops without a painted patch, counted by the tool's own measure of detail at the true place, 104 were placed, 1 was ambiguous, 20 showed too little for the tool, and 2 were not found.
+- **When the source was missing:** The same crops were also looked for in another image, for the signs in one with the same word. Three were placed there, and in each case that file held the same photograph.
+- **Long strips:** Of 91 further random strips, 4 to 40 times as long as wide, 33 were placed, and all were right. 1 was ambiguous, 26 showed too little, and 31 were not found, 26 of them with a painted patch.
+- **Rows of a table:** From 150 drawn tables of 12 to 60 rows, all with the same bold label at the start, one row was looked for. 142 rows were placed, and all were right. The other 8 were ambiguous, each in a table with a row that differed in one word only.
+- **A second copy on the same page:** On 305 of 400 drawn pages of text, columns or shapes, the same piece stood in two places. The tool never called one of them the only place: 300 crops were ambiguous, 3 showed too little, and 2 got no place. Of the 95 crops without a copy, 91 were placed, and all were right.
+- **A copy in another image:** In 307 drawn pairs of such pages, the same piece stood in both. The tool never called one of them the only place: 302 crops were ambiguous, and 5 showed too little.
+- **A strip whose source is missing** can be placed in a similar image. One of 242 strips went through a word and was placed in a sign with the same word in other colors. The first line then says that the colors differ.
+
+What it misses:
+
+- **Mirrored crops**, and ones turned further than `angle`.
+- **Crops with changed proportions**, because it looks for one scale in both directions.
+- **Crops with a changed part.** With a patch of one color over 6 to 20 % of the crop, 4 of 50 were placed. The others got no place, and none got a wrong one.
+- **Small places in large images.** A place smaller than about 1.4 % of the long side of its image is found only when the crop has its original size. The first line then says that the smallest sizes were not searched, and a later line which ones. An image that is too large for all sizes counts as not searched. A place of fewer than 16 × 16 pixels is never looked for.
+
+Partial results: the first line begins with "Partial result:" when the call reached a limit or could not open a folder, and names the first image that was not searched. The answer then speaks of one place "among the images searched" and says that this does not show that it is the only one. An image that cannot be read, or that is too large for every size, has the same effect and is named with its reason.
+
+Refusals: When the crop is not a readable image, or when no image could be searched, the call fails and gives the reason.
+
+Limits:
+
+- **Images:** 2,000 in one call and 500 in `files`. A folder may have up to 50,000 entries.
+- **Bytes:** 64 MiB per file. After 2 GiB in one call, no further images are taken.
+- **Pixels:** 64 million pixels per image.
+- **Time:** After 4 minutes, no further images are taken. An image takes about one second, a large photograph one to three, and with a long strip three to five. When one place fits, the second search adds up to half a second for each. Two are searched at once.
+- **Places:** The five best of each image, and up to 100 with the same pixels.
+- **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Transparent parts of the crop are left out of the comparison, and those of a source are white. Of an animation, only the first frame counts, and the answer says so.
+- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. A search uses both, with up to 16 images each, and another image call can run in between.
 
 ### Shared rules of the editing tools
 
@@ -650,7 +740,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the nine image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the ten image tools.
 
 ### `image_warp` in detail
 
@@ -702,7 +792,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Without a `box`, or with one as large as the image, the worker's memory of 6 GB reaches about 16 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the nine image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the ten image tools.
 
 ### `image_transfer_detail` in detail
 
@@ -758,7 +848,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Over a region as large as the image, the worker's memory of 6 GB reaches about 8 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the nine image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across the ten image tools.
 
 ## Planned
 
@@ -809,7 +899,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
-| [uv](https://docs.astral.sh/uv/) | The nine image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
+| [uv](https://docs.astral.sh/uv/) | The ten image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the `pantry-web` server offers no web tools. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
@@ -877,6 +967,7 @@ defaults to `main`.
 | `image_crop_set` | `output`\*, `crops`\* with `file`\*, `box`\*, `name`\* and `sha256` for each, `preview`, `checkout`. [Details](#image_crop_set-in-detail) | Writes the new folder `output` with the PNG files and `manifest.json` |
 | `image_compare_set` | `left` and `right`, `pairs` with `left`, `right` and `key` for each, or all of them, `pageSize`, `cursor`, `checkout`. [Details](#image_compare_set-in-detail) | Read-only |
 | `image_similarity` | `file`\*, `folder` or `files`, `recursive`, `exclude`, `mirror`, `top`, `picture`, `checkout`. [Details](#image_similarity-in-detail) | Read-only |
+| `image_locate_crop` | `file`\*, `folder` or `files`, `recursive`, `exclude`, `scale`, `angle`, `picture`, `checkout`. [Details](#image_locate_crop-in-detail) | Read-only |
 | `image_composite` | `base`\*, `patch`\*, `box`\*, `output`\*, `patchBox`, `rotate`, `polygon`, `mask`, `opacity`, `stretch`, `blend`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_composite-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_warp` | `file`\*, `moves`\* with `from` and `to` for each, `anchors`, `box`, `protect`, `method`, `interpolation`, `output`\*, `overwrite`, `record`, `show`, `checkout`. [Details](#image_warp-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_transfer_detail` | `base`\*, `source`\*, `output`\*, `offset`, `box`, `polygon`, `mask`, `radius`, `fineRadius`, `strength`, `mode`, `channels`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_transfer_detail-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
@@ -901,7 +992,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_<server>__<tool>`, w
 
 - `pantry`: the repository tools, `file_inspect`, `code_trace` and `repo_env_overview`.
 - `pantry-git`: the Deliver tools and the worktree tools.
-- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_composite`, `image_warp` and `image_transfer_detail`.
+- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`.
 - `pantry-web`: the six web tools.
 
 For example, `mcp__plugin_pantry_pantry__file_inspect` and
@@ -982,7 +1073,7 @@ lists the servers by their plain names.
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| The nine image tools | 64 MiB per file, 200 MiB per call (`image_inventory` and `image_similarity` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all nine tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
+| The ten image tools | 64 MiB per file, 200 MiB per call (`image_inventory`, `image_similarity` and `image_locate_crop` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all ten tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
 
 <br>
 

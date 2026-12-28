@@ -231,6 +231,8 @@ src/
 │   ├── inventory-overview.ts  What the images have in common: counts by folder, formats, sizes, modes
 │   ├── inventory-pairs.ts   Pairs images with their companion files by name
 │   ├── inventory-report.ts  The text and the CSV rows of `image_inventory`
+│   ├── locate.ts            The `image_locate_crop` tool: shares the images out to two workers
+│   ├── locate-verdict.ts    Decides whether a place is the origin of a crop, and words it
 │   ├── montage.ts           The `image_montage` tool and its text
 │   ├── new-folder.ts        Writes a new folder of files completely or not at all
 │   ├── page.ts              The page of a montage, one HTML file that flips between its panels
@@ -241,20 +243,26 @@ src/
 ├── pantry_images/           Internal Python code for decoded images, and the worker
 │   ├── __init__.py          Package marker
 │   ├── __main__.py          Starts the worker as `python -m pantry_images`
+│   ├── _align.py            Fits a crop to a place to a part of a pixel, and measures the match
+│   ├── _coarse.py           Finds the likely places of a crop in a reduced image
 │   ├── _codec.py            Decodes image bytes into the modes that the functions accept
 │   ├── _compare_request.py  Draws the pairs of `compare` as one sheet
 │   ├── _composite_request.py  Reads the options of `composite` and answers with its picture
 │   ├── _crops_request.py    Cuts the boxes of `crops` out of their images as PNG files
 │   ├── _detail_request.py   Reads the options of `transfer_detail` and answers with its picture
 │   ├── _fit.py              Finds the scale or box that fits the answer limit
+│   ├── _identical.py        Finds every place with exactly the pixels of a crop
 │   ├── _inventory_request.py  Decodes each image of `inventory` and answers with its facts
+│   ├── _locate_request.py   Looks for the crop of `locate` in each image, and draws the found places
 │   ├── _pixels.py           Validates image modes and pixel boxes
+│   ├── _placement.py        A crop, a place for it in an image, and a match, with their geometry
 │   ├── _protocol.py         Parses the options that the operations share, and builds their answers
 │   ├── _regions.py          Builds the weights of boxes, polygons, masks and protected pixels, and blends
 │   ├── _similarity_request.py  Measures how far the images of `similarity` are from a reference
 │   ├── _warp_request.py     Reads the options of `warp` and answers with its picture
 │   ├── _worker.py           Reads one request and writes one answer, the protocol
 │   ├── composite.py         Places a patch into a box of a base image
+│   ├── locate.py            Searches one image for a crop, from likely places to exact ones
 │   ├── detail.py            Moves fine detail from a source image into a region of a base image
 │   ├── montage.py           Arranges labeled crops and returns their coordinates
 │   ├── warp.py              Bends an image around moved points

@@ -2,6 +2,35 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_locate_crop` for five pieces of 20 sheets, 2026-12-28
+
+**With `image_locate_crop`, Haiku 5.5 named the origin of all five pieces in 12 of 12 runs, in about a minute each. Plain Claude Code with
+Pillow, NumPy and SciPy was right in the one run of 4 that finished within 15 minutes. The tool stays
+([issue 189](https://github.com/markur4/ltcook-pantry/issues/189)).**
+
+| Case | Arm | Runs | All correct | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-locate-crop` | Plain Claude Code | 4 | 1 | 0.25 | 16.0 | 244 s, and three stopped after 900 s | 1.54 ct |
+|  | With the tool, first version | 4 | 4 | 1.00 | 8.5 | 59 s | 0.86 ct |
+|  | With the tool, second version | 4 | 4 | 1.00 | 9.5 | 54 s | 0.90 ct |
+|  | **With `image_locate_crop`, final version** | 4 | **4** | **1.00** | 10.0 | 55 s | **0.88 ct** |
+| `image-similarity`, the control | Plain Claude Code | 4 | 4 | 1.00 | 16.2 | 88 s | 2.02 ct |
+|  | **With `image_locate_crop`** | 4 | **4** | **1.00** | 10.8 | 50 s | **1.40 ct** |
+
+- **How the runs with the tool went:** Each called the tool once for each piece and wrote the file, and none wrote a script. One of the 12
+  asked again about the piece that comes from no sheet, with more sizes and angles.
+- **How the runs without it went:** They wrote their own template matching with sizes and angles, and most of the time went into waiting for it. The one that finished took 4 minutes. One of the stopped runs had already
+  found most pieces and was still checking the one that comes from no sheet, and it writes its answer at the end.
+- **The time limit weighs on the plain runs:** A run may take 15 minutes, two ran at once, and other checks used the same computer at
+  times. The score of a stopped run therefore says that it was not finished, not that it was wrong.
+- **Why three versions:** After the first round the search became finer in large images, and the worker got one thread for Fourier
+  transforms. A review then led to a faster search for long strips and to clearer first lines. After the last runs, the search for
+  strips and for second copies and the finest detail were corrected once more. On these small sheets the tool named the same places before and after.
+- **What the case does not show:** One model, one task and drawn signs. No run had to find a piece that was mirrored, distorted or
+  painted over, which the tool misses. Its accuracy on photographs was measured without a model, and the
+  [reference](../docs/References.md#image_locate_crop-in-detail) has the numbers.
+- **The control was not disturbed:** `image-similarity` was solved in all runs, as in the round of the day before.
+
 ## `image_similarity` for the versions of one sign, 2026-12-27
 
 **With `image_similarity`, Haiku 5.5 found exactly the six versions of a sign among 84 pictures in 8 of 8 runs, at 40 % less cost than
