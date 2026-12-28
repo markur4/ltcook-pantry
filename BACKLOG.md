@@ -11,7 +11,6 @@ keeps deferred work at the end. Follow the
 ### Table of Contents
 
 1. [Planned Passes](#planned-passes)
-   1. [P3 / E2 - Test what the built-in instruction audit covers](#issue-19)
 2. [Deferred](#deferred)
    1. [P3 / E2 - Shorten long shell output with a hook](#issue-48)
 
@@ -21,16 +20,7 @@ keeps deferred work at the end. Follow the
 
 # Planned Passes
 
-<a id="issue-19"></a>
-
-## P3 / E2 [Question] - _Test what the built-in instruction audit covers_
-
-- **Problem:** The pantry has no instruction audit, because Claude Code has one. Its documentation
-  does not say whether it reads imported files, linked skills, plugins, hooks or the instructions
-  of other harnesses.
-- **Expected outcome:** A test shows which of these the built-in audit reads. The Design then
-  confirms the decision or plans checks for what is left out.
-- **Issue:** https://github.com/markur4/ltcook-pantry/issues/19
+No Pass is planned at the moment.
 
 <br>
 

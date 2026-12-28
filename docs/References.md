@@ -770,7 +770,6 @@ against it. The counts from session logs come from one computer and one author.
 | Component | Lives in | State | What it does | When it beats the built-in way |
 | --- | --- | --- | --- | --- |
 | Output compression | LTCook: `ltcook_original_tool_output` reads the full text back | Deferred, [48](https://github.com/markur4/ltcook-pantry/issues/48) | Shortens long command output and keeps the full text readable. | Little to gain so far: in six days of session logs, only 4 % of the characters in long shell output came from checks, tests and builds. The rest was mostly text that the agent had asked to read. A test hook kept the first and last 10 lines and up to 40 error lines. Claude Haiku 5.5 got 1,201 of 19,469 characters and read the left-out fact from the saved file in 3 of 3 runs ([test](Design.md#shorten-long-shell-output-with-a-hook)). The saving in real work is not measured. |
-| Instruction audit | LTCook: `ltcook eval audit` | To test, [19](https://github.com/markur4/ltcook-pantry/issues/19) | Finds contradictions in instruction files. | Left out so far, because Claude Code has an audit. The issue tests what that audit reads. |
 
 ## Not planned
 
@@ -778,6 +777,7 @@ against it. The counts from session logs come from one computer and one author.
 | --- | --- | --- | --- | --- |
 | Multi-line commands in WSL from a Windows session | Nowhere | Not planned, [56](https://github.com/markur4/ltcook-pantry/issues/56) | A [session inside WSL](How-To-User-Guides.md#run-a-session-inside-wsl) needs no detour, so no tool is planned. | In such a session, a command of ten lines ran on the first attempt. |
 | Warning before a new script | Nowhere | Not planned, [7](https://github.com/markur4/ltcook-pantry/issues/7): the dev routine list already prevents nearly every case that was measured | Points an agent to an existing dev routine when it writes a script. | Little room is left: with the list, Haiku 5.5 ran a module's recipe in 15 of 15 runs and without the pantry in 0 of 15. A hook would start a program for every new file. Whether agents still rewrite dev routines in real sessions is not measured. |
+| Instruction audit | LTCook: `ltcook eval audit` | Not planned, [19](https://github.com/markur4/ltcook-pantry/issues/19): Claude Code has an audit, and a user can [name the folders](Design.md#leave-instruction-audit-out) that it skips | Finds contradictions in instruction files. | It checks each quoted line against the file, and it can serve other harnesses. |
 | BugHunter | LTCook: a background service, not a tool | Not planned: the author dropped it for the pantry | Investigates failures in LTCook and can propose or run repairs. | No evidence. |
 | Summarize | LTCook: `ltcook_summarize` | Not planned: slower and no replacement for reading | Summarizes a text with a small local model. | In LTCook's measurement it took about 10 s longer, and a source read was still needed. |
 | Session memory summaries | Nowhere: removed in LTCook | Not planned | Summarized a session continuously. LTCook still records the conversation, which the next row searches. | No evidence. |
