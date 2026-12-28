@@ -18,20 +18,28 @@ from ._coarse import CoarseSearch, Search
 from ._identical import Identical, IdenticalSearch
 from ._placement import Box, Crop, Match, Placement, distinct
 
-# > A long crop is looked for as a whole at the sizes and angles of so many places, and
-# > then at those of the best one, so many times at most.
+# > The crop is looked for once more at the sizes and angles of so many places, and then at
+# > those of the best one, so many times at most.
 _MOST_ALIKE = 3
 _MOST_REPEATS = 3
 # > The rounds of the alignment: the side of a square with the area of the crop, in cells.
 _SIDES = (56, 112, 224, 448)
 _MOST_ALIGNED = 8
 MOST_MATCHES = 5
+# > Two starts of the first round are the same when no corner differs by more cells.
+_SAME_START = 0.5
+# > A round is repeated until no corner moves by more than this share of a cell.
+_MOST_VIEWS = 3
+_SETTLED = 0.05
 # > Below this score in the first round, no further round follows.
 _LEAST_PROMISING = 0.6
-# > The same holds for a place whose mismatch is so many times that of the best one, and
-# > a little more. Such a place is no rival any more, and more detail only lowers it.
+# > The same holds for a place whose mismatch is so many times that of the best one, and a
+# > little more. Such a place is no rival any more, and more detail only lowers it. The
+# > first round starts from a rough guess, so equal places can differ more after it.
 _RIVAL_SHARE = 4.0
-_RIVAL_MARGIN = 0.01
+_RIVAL_MARGINS = (0.1, 0.03, 0.01)
+# > The image is read in so many cells per pixel at most.
+_MOST_ENLARGED = 1.5
 # > A crop that lies on whole pixels at its own size loses at most this by saying so.
 _EVEN_LOSS = 2e-4
 
@@ -91,8 +99,7 @@ class Locator:
         likely = self._coarse.places(image)
         places = [self._widened(image, place) for place in likely.places]
         rough = self._ranked(self._roughly(image, places))
-        if self._coarse.has_part:
-            rough = self._with_whole(image, rough)
+        rough = self._with_similar(image, rough)
         aligned = self._aligned(image, rough, has_exact=bool(exact))
         matches = distinct([*exact, *aligned], self._crop.size, is_final=True)
         return Found(
@@ -118,18 +125,28 @@ class Locator:
                 place = view.align(guess).shifted(-left, -top)
         return place
 
-    def _with_whole(self, image: Image.Image, matches: list[Match]) -> list[Match]:
-        """Add the places of a long crop that the search for its part has missed.
+    def _with_similar(self, image: Image.Image, matches: list[Match]) -> list[Match]:
+        """Add the places that the first search has missed among many similar ones.
 
-        A match in the wrong row of a table has a size and an angle that are a little off,
-        because its text is another one. At these, a search finds a better row, whose size
-        and angle are more exact, and so on.
+        They are looked for at the sizes and angles of the best matches. A match in the
+        wrong row of a table has ones that are a little off, because its text is another
+        one. At these, a search finds a better row, whose size and angle are more exact,
+        and so on.
         """
+        size = self._crop.size
+        starts = [match.placement.corners(size) for match in matches]
         tried: list[complex] = []
         most = _MOST_ALIKE
         for _ in range(1 + _MOST_REPEATS):
             alike = [match.placement for match in matches[:most]]
-            others = self._coarse.places_of_whole(image, alike, tried)
+            others: list[Placement] = []
+            for place in self._coarse.places_like(image, alike, tried):
+                # > From almost the same start, the alignment ends in the same place.
+                near = _SAME_START * place.scale * self._crop.side / _SIDES[0]
+                ends = place.corners(size)
+                if all(max(map(math.dist, ends, other)) > near for other in starts):
+                    others.append(place)
+                    starts.append(ends)
             if not others:
                 break
             matches = self._ranked([*matches, *self._roughly(image, others)])
@@ -158,15 +175,17 @@ class Locator:
         bests = [0.0] * len(_SIDES)
         # > The best place comes first, so that its rivals are measured against it.
         for match in matches[:_MOST_ALIGNED]:
-            for at, side in enumerate(_SIDES[1:]):
+            for at, (side, margin) in enumerate(
+                zip(_SIDES[1:], _RIVAL_MARGINS, strict=True)
+            ):
                 bests[at] = max(bests[at], match.score)
                 # > More cells than pixels, in the crop or in the image, show nothing new.
-                finest = min(1.0, match.placement.scale) * crop.side
+                finest = _finest(match.placement) * crop.side
                 rival = 1.0 if has_exact else min(bests[at], bests[-1] or 1.0)
                 if (
                     side / 2 >= finest
                     or match.score < _LEAST_PROMISING
-                    or 1 - match.score > _RIVAL_SHARE * (1 - rival) + _RIVAL_MARGIN
+                    or 1 - match.score > _RIVAL_SHARE * (1 - rival) + margin
                 ):
                     break
                 match = _fitted(crop, image, match.placement, side) or match
@@ -187,11 +206,34 @@ class Locator:
 def _fitted(
     crop: Crop, image: Image.Image, guess: Placement, side: float
 ) -> Match | None:
-    """Align one place in cells of one size, and measure it."""
-    view = View(crop, image, guess, _cells(crop, guess, side))
-    if view.is_empty:
-        return None
+    """Align one place in cells of one size, and measure it.
+
+    The cells of the image are laid out at the guess. They fit those of the crop only
+    when the place is where the guess is, so this is repeated from the place found.
+    """
+    best: Match | None = None
+    for _ in range(_MOST_VIEWS):
+        cells = _cells(crop, guess, side)
+        view = View(crop, image, guess, cells)
+        match = None if view.is_empty else _measured(crop, view, guess)
+        if not match or (best and match.score <= best.score):
+            break
+        best = match
+        ends = match.placement.corners(crop.size), guess.corners(crop.size)
+        moved = max(map(math.dist, *ends)) * cells / guess.scale
+        if moved < _SETTLED or match.score < _LEAST_PROMISING:
+            break
+        guess = match.placement
+    return best
+
+
+def _measured(crop: Crop, view: View, guess: Placement) -> Match | None:
+    """Align one place in a view, and measure it."""
     match = view.measure(view.align(guess))
+    # > In coarse cells, the lines of a text can lead away from a place that was right.
+    unmoved = view.measure(guess)
+    if unmoved and (not match or unmoved.score > match.score):
+        match = unmoved
     even = _even(match.placement, crop) if match else None
     settled = view.measure(even) if even else None
     if match and settled and settled.score >= match.score - _EVEN_LOSS:
@@ -200,8 +242,17 @@ def _fitted(
 
 
 def _cells(crop: Crop, guess: Placement, side: float) -> float:
-    """Return the cells per pixel of the crop. The image never has fewer pixels than that."""
-    return min(1.0, guess.scale, side / crop.side)
+    """Return the cells per pixel of the crop."""
+    return min(_finest(guess), side / crop.side)
+
+
+def _finest(placement: Placement) -> float:
+    """Return the cells per pixel of the crop that show all of its detail.
+
+    A crop that was enlarged has more pixels than detail. Reduced to the pixels of the
+    image, it would get blurred, and a text would not match any more.
+    """
+    return min(1.0, _MOST_ENLARGED * placement.scale)
 
 
 def _growing(box: Box, size: tuple[int, int]) -> list[Box]:

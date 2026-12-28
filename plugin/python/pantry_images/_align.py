@@ -6,6 +6,7 @@ method of Lucas and Kanade.
 """
 
 import math
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -17,16 +18,32 @@ from ._placement import Crop, Floats, Match, Placement
 
 _MOST_ITERATIONS = 25
 _SETTLED_CELLS = 0.01
+# > So many steps in a row that explain hardly more of the crop are the last ones.
+_MOST_WITHOUT_GAIN = 4
+_BETTER = 0.99
 # > A guess that would have to move further than this was no good guess.
 _LEAST_DRIFT_CELLS = 6.0
 # > The part of the crop inside the image must be at least so large to be aligned.
 _LEAST_INSIDE = 0.5
+# > The cells at the edge of the crop are left out when there are so many on each side.
+_LEAST_WITH_EDGE = 12
 # > Detail is what changes within this many cells.
 _DETAIL_CELLS = 2.0
 # > Two pictures never agree better than this, because their pixels are whole numbers.
 _ROUNDING = 5e-4
 
+# > A cell that leaves the image by less than this share of it is moved inside.
+_SPARE = 0.25
+
 _Values = NDArray[np.float64]
+
+
+class _Grid(NamedTuple):
+    """The cells along one side of an image, in its pixels."""
+
+    start: float
+    end: float
+    cells: int
 
 
 class View:
@@ -52,6 +69,10 @@ class View:
         shown = np.asarray(crop.weight.resize(shape, Image.Resampling.BOX))
         # > A cell that is partly transparent has a color that is partly made up.
         self._weight: Floats = (shown >= 252).astype(np.float32)
+        if guess.scale > cells and min(shape) >= _LEAST_WITH_EDGE:
+            # > Where the image is reduced, what lies beside the place bleeds into these.
+            self._weight[[0, -1]] = 0
+            self._weight[:, [0, -1]] = 0
         self._per_cell = width / columns
 
         # -- The cells of the crop as complex numbers around its middle, in its pixels.
@@ -64,35 +85,35 @@ class View:
 
         # -- The part of the image, with a margin, in cells of the same size.
         corners = guess.corners(crop.size)
-        across, down = zip(*corners, strict=True)
         margin = guess.scale * (4 * self._per_cell + 0.1 * crop.side)
-        # > It starts and ends on whole pixels. In cells of one pixel, the image is then read
-        # > as it is. In between, it would get blurred, and thin lines would not match.
-        left = max(0, math.floor(min(across) - margin))
-        top = max(0, math.floor(min(down) - margin))
-        right = min(image.width, math.ceil(max(across) + margin))
-        bottom = min(image.height, math.ceil(max(down) + margin))
-        cell = guess.scale * self._per_cell
-        self.is_empty = right - left < 2 * cell or bottom - top < 2 * cell
+        across, down = (
+            _grid(
+                start, min(ends) - margin, max(ends) + margin, guess.scale * cell, end
+            )
+            for start, ends, cell, end in zip(
+                corners[0],
+                zip(*corners, strict=True),
+                (width / columns, height / rows),
+                image.size,
+                strict=True,
+            )
+        )
+        self.is_empty = across.cells < 2 or down.cells < 2
         if self.is_empty:
             return
-        window = (
-            max(2, round((right - left) / cell)),
-            max(2, round((bottom - top) / cell)),
-        )
         self._window: Floats = np.asarray(
             image.resize(
-                window,
+                (across.cells, down.cells),
                 Image.Resampling.BILINEAR,
-                box=(left, top, right, bottom),
+                box=(across.start, down.start, across.end, down.end),
                 reducing_gap=3.0,
             ),
             np.float32,
         )
-        self._origin = (left, top)
+        self._origin = (across.start, down.start)
         self._cells_per_pixel = (
-            window[0] / (right - left),
-            window[1] / (bottom - top),
+            across.cells / (across.end - across.start),
+            down.cells / (down.end - down.start),
         )
         self._slopes = self._descents()
 
@@ -103,6 +124,7 @@ class View:
         visible = float(self._weight.sum())
         turn = start_turn = complex(guess.a, guess.b)
         middle = start_middle = complex(*guess.middle(self._size))
+        least, since = math.inf, 0
         for _ in range(_MOST_ITERATIONS):
             values, used = self._sample(turn, middle, order=1)
             total = float(used.sum())
@@ -114,6 +136,12 @@ class View:
             if gain <= 0:
                 break
             error = (gain * theirs - own).ravel().astype(np.float64)
+            # > At a wrong place, the steps lead around without an end.
+            left = float(error @ error)
+            since = 0 if left < _BETTER * least else since + 1
+            least = min(least, left)
+            if since == _MOST_WITHOUT_GAIN:
+                break
             wider, turned, right, down = np.linalg.solve(hessian, self._slopes @ error)
             # -- The step was found for the crop, so it goes into the placement inverted.
             step = 1 + complex(wider, turned)
@@ -225,6 +253,28 @@ class View:
                 furthest, float(np.linalg.eigvalsh(moves @ slack @ moves.T)[-1])
             )
         return min(math.sqrt(furthest), self._reach)
+
+
+def _grid(start: float, least: float, most: float, cell: float, end: int) -> _Grid:
+    """Lay cells over one side of an image, so that one of them begins at a position.
+
+    The image is then reduced in the same cells as the crop. In others, two equal places
+    would match by 97 and 95 percent, only because of how their cells lie.
+
+    Cells smaller than a pixel would show nothing new, so the pixels take their place.
+
+    :param start: Where the crop begins, in pixels of the image.
+    :param least: Where the cells may begin.
+    :param most: Where they may end.
+    :param cell: The size of a cell in pixels.
+    :param end: The size of the image. No cell leaves it.
+    """
+    if cell <= 1:
+        cell, start = 1.0, float(math.floor(start))
+    before = math.floor((start - max(0.0, least)) / cell + _SPARE)
+    first = max(0.0, start - before * cell)
+    count = math.floor((min(float(end), most) - first) / cell + _SPARE)
+    return _Grid(first, min(float(end), first + count * cell), count)
 
 
 def _centered(values: NDArray[np.floating], used: Floats) -> NDArray[np.floating]:

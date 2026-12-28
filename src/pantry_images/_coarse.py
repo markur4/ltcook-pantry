@@ -38,10 +38,10 @@ _LONGEST_UNCHANGED = 4096
 _PEAKS = 4
 _PEAKS_UNCHANGED = 12
 _MOST_PLACES = 16
-# > The whole of a long crop is looked for in cells so many times as fine. Otherwise the
-# > text beside a strong label would count less than where a row lies between two cells.
-_FINER = 2.0
-# > Two sizes and angles are the same when no corner of a long crop moves by more cells.
+# > At a known size and angle, the crop is looked for in cells so many times as fine. In
+# > coarse ones, a text counts less than where its lines lie between two cells.
+_FINER = 4.0
+# > Two sizes and angles are the same when no corner of the crop moves by more cells.
 _SAME_TURN = 0.25
 _PAD = 2
 # > The spectra of templates are kept up to this size, 8 bytes for each cell and angle.
@@ -211,16 +211,15 @@ class CoarseSearch:
         )
         self.box = _telling_box(crop, cells)
         """The part of the crop that is looked for, which mostly is all of it."""
-        self.has_part = self.box != (0, 0, *crop.size)
-        """Whether that is less than the whole crop."""
-        part = crop.part(self.box) if self.has_part else crop
+        has_part = self.box != (0, 0, *crop.size)
+        part = crop.part(self.box) if has_part else crop
         # -- So large a step moves a corner of the template by the cells named above.
         self._step = _STEP_CELLS / (cells * math.hypot(*part.size) / 2)
         turns = math.ceil(math.radians(search.angle) / self._step)
         steps = np.linspace(-search.angle, search.angle, 2 * turns + 1)
         self._angles = [float(angle) for angle in steps]
         self._part = _Sought(part, cells, [*{*self._angles, 0.0}])
-        self._whole = _Sought(crop, cells, []) if self.has_part else self._part
+        self._whole = _Sought(crop, cells, []) if has_part else self._part
         self._size = (0, 0)
 
     def places(self, image: Image.Image) -> Likely:
@@ -258,26 +257,26 @@ class CoarseSearch:
         tried = (smallest, largest) if smallest <= largest else (1.0, 1.0)
         return Likely(_apart(found, part.crop.size), tried, smallest > wanted)
 
-    def places_of_whole(
+    def places_like(
         self, image: Image.Image, alike: list[Placement], tried: list[complex]
     ) -> list[Placement]:
-        """Look for the whole of a crop of which :meth:`places` sought a part.
+        """Look for the whole crop at the sizes and angles of some placements.
 
-        The part may repeat, as a label does in every row of a table, and then the right
-        row may be missing among the places of the part. The whole tells the rows apart.
-        It is quick to look for as soon as its size and angle are known.
+        That is quick, so it can be done in finer cells. It finds what :meth:`places`
+        misses among many similar places. Lines of text look alike in coarse cells, and
+        a label may stand in every row of a table, when only a part was sought.
 
         :param alike: Placements of the whole crop with the sizes and angles to try.
         :param tried: The turns that were tried in this image. The new ones are added.
         """
-        if not self.has_part:
-            return []
         whole = self._whole
         reach = whole.cells * math.hypot(*whole.crop.size) / 2
         halves: list[Image.Image] = []
         found: list[tuple[float, Placement]] = []
         for place in alike:
             turn = complex(place.a, place.b)
+            if not self._is_wanted(turn):
+                continue
             if any(abs(turn - o) / abs(turn) * reach < _SAME_TURN for o in tried):
                 continue
             tried.append(turn)
@@ -288,6 +287,18 @@ class CoarseSearch:
             finer = whole.in_cells(cells)
             found.extend(finer.places(halves, abs(turn), [angle], _MOST_PLACES))
         return _apart(found, whole.crop.size)
+
+    def _is_wanted(self, turn: complex) -> bool:
+        """Tell whether a size and angle lie in the wanted range, or one step beside it.
+
+        A wrong place can get a better match at another size. Without this limit, the
+        repeated search would follow it out of the range that the caller asked for.
+        """
+        search, more = self._search, 1 + self._step
+        return (
+            search.smallest / more <= abs(turn) <= search.largest * more
+            and abs(cmath.phase(turn)) <= math.radians(search.angle) + self._step
+        )
 
 
 def _scales(smallest: float, largest: float, step: float) -> list[float]:

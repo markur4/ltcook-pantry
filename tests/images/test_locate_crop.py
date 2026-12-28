@@ -179,6 +179,18 @@ class GeometryTests(unittest.TestCase):
         self.assertTrue(all(match["score"] < 0.8 for match in entry["matches"]))
 
 
+def page_of_text(seed: int) -> Image.Image:
+    """Draw lines of dark blocks that look like words."""
+    random = np.random.default_rng(seed)
+    letters = random.random((40, 12, 300)) < 0.45
+    letters[:, 8:] = False
+    # > The gaps between the words.
+    for line in letters:
+        line[:, np.cumsum(random.integers(9, 26, 30)) % 300] = False
+    dots = np.where(letters.reshape(480, 300), 0, 255).astype(np.uint8)
+    return Image.fromarray(dots).resize((600, 480), 0).convert("RGB")
+
+
 # > A strong pattern of 3 × 30 cells, such as a word in bold type.
 LABEL = np.random.default_rng(45).choice(np.array([0, 255], np.uint8), (3, 30))
 
@@ -293,6 +305,38 @@ class RivalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.twice = SHEET.copy()
         self.twice.paste(NATIVE, (400, 300))
+
+    def test_both_copies_in_a_page_of_text_are_found(self) -> None:
+        # > In coarse cells, all lines of a page look alike, and one of the copies was
+        # > missing among the places that the first search keeps.
+        for seed, scale in ((62, 1.25), (63, 1.25), (60, 0.8)):
+            page = page_of_text(seed)
+            page.paste(page.crop((60, 300, 300, 385)), (331, 47))
+            size = (round(240 / scale), round(85 / scale))
+            crop = page.crop((60, 300, 300, 385)).resize(size, Image.Resampling.BICUBIC)
+            data = encoded(crop, "JPEG", quality=80)
+
+            found = locate(data, [png(page)])["images"][0]["matches"]
+
+            with self.subTest((seed, scale)):
+                at = sorted(corners_of(match, size)[0] for match in found[:2])
+                self.assertLess(farthest(at, [(60, 300), (331, 47)]), 1)
+                self.assertGreater(found[1]["score"], 0.95)
+                self.assertAlmostEqual(found[0]["score"], found[1]["score"], 2)
+                self.assertLess(found[2]["score"], 0.9)
+
+    def test_what_lies_beside_a_place_does_not_count(self) -> None:
+        # > The image is reduced with the pixels around the place, the crop without them.
+        sign = paper(67).crop((100, 100, 280, 136))
+        sheet = Image.new("RGB", (700, 500), "white")
+        sheet.paste((0, 0, 0), (0, 0, 350, 500))
+        for left in (80, 430):
+            sheet.paste(sign, (left, 200))
+        crop = sign.resize((120, 24), Image.Resampling.LANCZOS)
+
+        found = locate(png(crop), [png(sheet)])["images"][0]["matches"]
+
+        self.assertAlmostEqual(found[0]["score"], found[1]["score"], 3)
 
     def test_equal_places_get_equal_scores(self) -> None:
         # > Thin lines match much better after the last round. The second place must not

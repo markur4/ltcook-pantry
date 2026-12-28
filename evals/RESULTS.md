@@ -25,7 +25,7 @@ Pillow, NumPy and SciPy was right in the one run of 4 that finished within 15 mi
   times. The score of a stopped run therefore says that it was not finished, not that it was wrong.
 - **Why three versions:** After the first round the search became finer in large images, and the worker got one thread for Fourier
   transforms. A review then led to a faster search for long strips and to clearer first lines. After the last runs, the search for
-  strips and the finest detail were corrected once more. On these small sheets the tool named the same places before and after.
+  strips and for second copies and the finest detail were corrected once more. On these small sheets the tool named the same places before and after.
 - **What the case does not show:** One model, one task and drawn signs. No run had to find a piece that was mirrored, distorted or
   painted over, which the tool misses. Its accuracy on photographs was measured without a model, and the
   [reference](../docs/References.md#image_locate_crop-in-detail) has the numbers.
