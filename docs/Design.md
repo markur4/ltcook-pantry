@@ -2612,10 +2612,30 @@ The decisions are grouped by what they are about, and not by their date.
   files, missing paths and commands, and outdated prompting across `CLAUDE.md`,
   `AGENTS.md`, rules, skills, commands and subagents, then proposes edits.
   [Documentation](https://code.claude.com/docs/en/memory#audit-your-instruction-files)
-- **Decision:** Leave it out under requirement 2.
+- **Scope:** The instructions that Claude Code 2.1.346 gives the audit say what it may
+  read. They were read in the installed program on 2026-12-28.
+
+  | Instructions | Does the audit read them? |
+  | --- | --- |
+  | Files that an instruction file imports from inside the project | Yes |
+  | Imports with an absolute path, `~` or `..`, and files behind a symbolic link | No. The report only names them |
+  | Reference files of a skill inside the project | Yes, when the link is relative |
+  | Skills, commands and subagents of plugins | Yes, but it proposes no edits |
+  | Hooks, other settings and the MCP configuration | No, because they can hold secrets |
+  | Automatic memory under `~/.claude/` and the texts of MCP servers | Not mentioned |
+  | Instruction files of other harnesses | `AGENTS.md` and rule files such as `.cursorrules`. A folder such as `~/.codex/` is not mentioned |
+
+  The skipped files are read when the user names their folder, because the rule covers
+  only paths that the audit finds itself. `/claude-api prompt-audit ~/shared/instructions`
+  starts the same audit for one folder.
+- **Decision:** Leave it out under requirement 2. The largest gap, instructions that are
+  shared through an import or a link, closes when the user names the folder. No case is
+  known in which a contradiction in one of the other places caused harm.
 - **Trade-off:** The built-in audit relies on the model and serves Claude Code
-  only. LTCook's version verifies each quoted line against the file. Reconsider it
-  if the built-in audit proves unreliable or another harness needs one.
+  only. LTCook's version verifies each quoted line against the file. The table shows what
+  the audit is told, not what a run did, since only the user can start `/doctor`.
+  Reconsider the decision if a run misses a folder that the user named, if the built-in
+  audit proves unreliable, or if another harness needs one.
 
 ## Open questions
 
