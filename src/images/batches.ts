@@ -70,6 +70,10 @@ export interface Work {
   before?: () => Promise<InputImage>;
   /** Takes the whole answer about a batch, for what it says beyond the entries. */
   seen?: (result: object) => void;
+  /** Whether an earlier batch of the same call got an answer, so that the worker is not broken. */
+  hasAnswered?: () => boolean;
+  /** The time in milliseconds after which no further batch starts. The first one always does. */
+  until?: number;
 }
 
 interface Pending extends Image {
@@ -144,13 +148,13 @@ export async function contentAgain(
 /**
  * Examines the images in order, up to the limits of one call.
  * @returns One result for each image that the call took, so a shorter list than `images` says
- * where the limits stopped it.
+ * where the limits or the time stopped it.
  * @throws A `Refusal` when the worker cannot start or fails for every image, or refuses the image
  * that goes before each batch, and the abort.
  */
 export async function inBatches<Entry extends object>(
   worker: Pick<ImageWorker, 'run'>,
-  { operation, options = {}, before, seen }: Work,
+  { operation, options = {}, before, seen, hasAnswered = () => false, until = Infinity }: Work,
   images: Image[],
   limits: BatchLimits,
   signal: AbortSignal,
@@ -206,6 +210,8 @@ export async function inBatches<Entry extends object>(
 
   while (next < pending.length) {
     signal.throwIfAborted();
+    // > The images from the next one on were not examined, whatever is known about later ones.
+    if (next > 0 && Date.now() >= until) return results.slice(0, pending[next]!.index);
     let batch: Loaded[] = [];
     let started = false;
     try {
@@ -247,11 +253,17 @@ export async function inBatches<Entry extends object>(
       // > A refusal before the read is about the worker, not about these images.
       if (signal.aborted || !(error instanceof Refusal) || !started) throw error;
       if (first && error.message.startsWith(`${first.name}: `)) throw error;
+      const isProven = answered || hasAnswered();
+      // > Smaller batches could take as long once more, each of them.
+      if (Date.now() >= until) {
+        if (!isProven) throw error;
+        return results.slice(0, pending[next]!.index);
+      }
       if (batch.length > 1) {
         cap = Math.floor(batch.length / 2);
         continue;
       }
-      if (!answered && ++failures >= MOST_FAILURES) throw error;
+      if (!isProven && ++failures >= MOST_FAILURES) throw error;
       const { index, shown, content } = batch[0]!;
       const named = `${shown}: `;
       const { message } = error;

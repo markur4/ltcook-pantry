@@ -18,6 +18,7 @@ from PIL import Image
 
 Floats = NDArray[np.float32]
 Point = tuple[float, float]
+Box = tuple[int, int, int, int]
 
 # > A pixel below this alpha lets its background through, so its color says little.
 _VISIBLE_ALPHA = 250
@@ -58,6 +59,10 @@ class Placement(NamedTuple):
             self.a * u - self.b * v + self.left,
             self.b * u + self.a * v + self.top,
         )
+
+    def shifted(self, u: float, v: float) -> "Placement":
+        """Return the placement with a point of the crop as the new origin."""
+        return Placement(self.a, self.b, *self.point(u, v))
 
     def middle(self, size: tuple[int, int]) -> Point:
         """Return the point of the image for the middle of the crop."""
@@ -116,6 +121,16 @@ class Crop:
     def side(self) -> float:
         """The side of a square with the area of the crop."""
         return math.sqrt(self.image.width * self.image.height)
+
+    def part(self, box: Box) -> "Crop":
+        """Cut a part out, which is looked for in place of a very long crop."""
+        weight = self.weight.crop(box)
+        return Crop(
+            image=self.image.crop(box),
+            weight=weight,
+            visible=weight.histogram()[255] / (weight.width * weight.height),
+            uniform=self.uniform,
+        )
 
 
 def prepare(image: Image.Image) -> Crop:

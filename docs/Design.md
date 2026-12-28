@@ -1716,6 +1716,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **Three steps:** Equal pixels are looked up first, which finds an untouched crop with certainty and counts every copy of it. A reduced
   version of the crop, 28 cells on a side, is then correlated with the reduced image at each size and angle, on the mixture of red, green and blue in
   which the crop varies most. The best places are fitted to a part of a pixel, with more detail in each round.
+- **Long strips by a part of them:** The number of sizes and angles to try grows with the length of the crop. A line of text of 900 × 30 pixels took
+  46 seconds for each image. The search now looks for the part of a strip that is held most firmly in both directions, and then aligns longer and longer
+  parts. That takes 4 seconds, and crops up to four times as long as wide are searched as before.
 - **No new dependency:** SciPy's Fourier transforms make the correlation fast enough. Local features would need OpenCV, and flat
   drawings have few of them.
 - **Why the limits are as they are:** They come from random crops of photographs that come with the operating system and of drawn signs, which were
@@ -1727,11 +1730,13 @@ The decisions are grouped by what they are about, and not by their date.
 - **Fine detail counts apart too:** Two smooth areas match well without being the same. The fine detail alone has to match by 60 %.
 - **A rival is measured against the best place:** A second place counts as a rival when its mismatch is less than three times as large. A fixed
   distance would call two copies apart in a sharp image and ambiguous in a compressed one.
+- **Another export is no source, but a trimmed image is:** An image that shows the crop and nothing around it is set aside when a larger one fits. An
+  image with a border of one pixel is not, because a lookalike at 80 % would otherwise win over the picture that the crop was cut from.
 - **What it does not do:** It ignores mirrored crops, changed proportions and crops with a large changed part, and says so in the
   [reference](References.md#image_locate_crop-in-detail). Each would need further searches and make a wrong place more likely.
 - **Memory:** On a computer with 24 cores, SciPy's Fourier transforms reserved 1.6 GiB for idle threads. The server now
   allows the worker one thread, as it already did for NumPy.
-- **Evidence:** Haiku 5.5 named the origin of all five pieces in 8 of 8 runs, in a minute for 0.9 ct. Plain Claude Code finished 1 of 4 runs within
+- **Evidence:** Haiku 5.5 named the origin of all five pieces in 12 of 12 runs, in a minute for 0.9 ct. Plain Claude Code finished 1 of 4 runs within
   15 minutes, and that one was right as well ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). The control was solved in all runs.
 
 #### Show two sets of images in pairs by name, and leave the judgment to the reader

@@ -15,8 +15,8 @@ from PIL import Image
 
 from ._align import View
 from ._coarse import CoarseSearch, Search
-from ._identical import Identical, identical_places
-from ._placement import Crop, Match, Placement, distinct
+from ._identical import Identical, IdenticalSearch
+from ._placement import Box, Crop, Match, Placement, distinct
 
 # > The rounds of the alignment: the side of a square with the area of the crop, in cells.
 _SIDES = (56, 112, 224, 448)
@@ -43,7 +43,8 @@ class Found:
     more_identical: bool
     """Whether there are more than those, which were not counted."""
     scales: tuple[float, float] | None
-    """The smallest and the largest scale that were tried, or None when none fits."""
+    """The smallest and the largest scale that were tried, or None when none was: the crop
+    does not fit, or with ``coarse``, the image is too large."""
     coarse: bool
     """Whether the image is so large that its smallest scales were left out."""
 
@@ -59,15 +60,17 @@ class Locator:
         :param search: The scales and angles to try.
         """
         self._crop = crop
-        self._takes_unchanged = search.smallest <= 1 <= search.largest
+        takes_unchanged = search.smallest <= 1 <= search.largest
+        self._identical = IdenticalSearch(crop) if takes_unchanged else None
         self._coarse = CoarseSearch(crop, search)
+        # -- From the part that the coarse step looks for to the whole crop.
+        boxes = _growing(self._coarse.box, crop.size)
+        self._parts = [(box, crop.part(box)) for box in boxes[:-1]]
 
     def find(self, image: Image.Image) -> Found:
         """Return the distinct places of an RGB image that look most like the crop."""
         same = (
-            identical_places(self._crop, image)
-            if self._takes_unchanged
-            else Identical([], False)
+            self._identical.places(image) if self._identical else Identical([], False)
         )
         exact = [
             Match(
@@ -82,7 +85,8 @@ class Locator:
             for left, top in same.places
         ]
         likely = self._coarse.places(image)
-        aligned = self._aligned(image, likely.places, 1.0 if exact else 0.0)
+        places = [self._widened(image, place) for place in likely.places]
+        aligned = self._aligned(image, places, 1.0 if exact else 0.0)
         return Found(
             matches=tuple(distinct([*exact, *aligned], self._crop.size)[:MOST_MATCHES]),
             identical=len(exact),
@@ -90,6 +94,21 @@ class Locator:
             scales=likely.scales,
             coarse=likely.coarse,
         )
+
+    def _widened(self, image: Image.Image, place: Placement) -> Placement:
+        """Turn the placement of a part of the crop into one of the whole crop.
+
+        A small error in the angle of a part would be a large one at the ends of a long
+        crop. The part is therefore aligned, then a larger one, and so on.
+        """
+        left, top, *_ = self._coarse.box
+        place = place.shifted(-left, -top)
+        for (left, top, *_), part in self._parts:
+            guess = place.shifted(left, top)
+            view = View(part, image, guess, _cells(part, guess, _SIDES[0]))
+            if not view.is_empty:
+                place = view.align(guess).shifted(-left, -top)
+        return place
 
     def _aligned(
         self, image: Image.Image, places: list[Placement], best: float
@@ -133,7 +152,7 @@ def _fitted(
     crop: Crop, image: Image.Image, guess: Placement, side: float
 ) -> Match | None:
     """Align one place in cells of one size, and measure it."""
-    view = View(crop, image, guess, min(1.0, guess.scale, side / crop.side))
+    view = View(crop, image, guess, _cells(crop, guess, side))
     if view.is_empty:
         return None
     match = view.measure(view.align(guess))
@@ -142,6 +161,28 @@ def _fitted(
     if match and settled and settled.score >= match.score - _EVEN_LOSS:
         return settled
     return match
+
+
+def _cells(crop: Crop, guess: Placement, side: float) -> float:
+    """Return the cells per pixel of the crop. The image never has fewer pixels than that."""
+    return min(1.0, guess.scale, side / crop.side)
+
+
+def _growing(box: Box, size: tuple[int, int]) -> list[Box]:
+    """Return a box and larger ones, each up to twice as long, to the whole crop."""
+    boxes = [box]
+    while boxes[-1] != (0, 0, *size):
+        left, top, right, bottom = boxes[-1]
+        more = (max(right - left, bottom - top) + 1) // 2
+        boxes.append(
+            (
+                max(0, left - more),
+                max(0, top - more),
+                min(size[0], right + more),
+                min(size[1], bottom + more),
+            )
+        )
+    return boxes
 
 
 def _even(placement: Placement, crop: Crop) -> Placement | None:

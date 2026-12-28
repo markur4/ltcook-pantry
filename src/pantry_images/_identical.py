@@ -4,6 +4,7 @@ A crop that nobody resized or saved with loss is found this way with certainty, 
 each further place with the same pixels.
 """
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -17,28 +18,49 @@ MOST_PLACES = 100
 _MOST_CANDIDATES = 2_000_000
 _PROBES = 64
 _WHOLE_IMAGE_PROBES = 6
+# > The pixels to look up are chosen from about so many, evenly spread over the crop.
+_MOST_CHOICES = 1_000_000
 
 
 class Identical(NamedTuple):
-    """The places with the same pixels, as left and top, and whether there are more."""
+    """The places with the same pixels, as left and top, and whether there may be more.
+
+    When too many positions had to be compared, there are no places, and ``more`` is set.
+    """
 
     places: list[tuple[int, int]]
     more: bool
 
 
-def identical_places(crop: Crop, image: Image.Image) -> Identical:
-    """Return the places of an RGB image that equal the crop, in reading order.
+class IdenticalSearch:
+    """The search for one crop, which any number of images go through."""
 
-    A few pixels of the crop are looked up first, the most unusual colors before the
-    others, and only the places where all of them fit are compared as a whole.
-    """
-    width, height = crop.size
-    columns, rows = image.width - width + 1, image.height - height + 1
-    shown = np.asarray(crop.weight) > 0
-    if columns < 1 or rows < 1 or not shown.any():
+    def __init__(self, crop: Crop) -> None:
+        """Choose the pixels of the crop that are looked up first."""
+        self._wanted = np.asarray(crop.image)
+        self._shown = np.asarray(crop.weight) > 0
+        self._probes = _probes(self._wanted, self._shown) if crop.visible else []
+
+    def places(self, image: Image.Image) -> Identical:
+        """Return the places of an RGB image that equal the crop, in reading order.
+
+        A few pixels of the crop are looked up first, the most unusual colors before the
+        others, and only the places where all of them fit are compared as a whole.
+        """
+        return _places(self._wanted, self._shown, self._probes, np.asarray(image))
+
+
+def _places(
+    wanted: np.ndarray,
+    shown: np.ndarray,
+    probes: list[tuple[int, int]],
+    pixels: np.ndarray,
+) -> Identical:
+    """Compare the crop with every position of an image that is large enough."""
+    height, width = shown.shape
+    rows, columns = pixels.shape[0] - height + 1, pixels.shape[1] - width + 1
+    if columns < 1 or rows < 1 or not probes:
         return Identical([], False)
-    pixels, wanted = np.asarray(image), np.asarray(crop.image)
-    probes = _probes(wanted, shown)
 
     fits = np.ones((rows, columns), dtype=bool)
     used = 0
@@ -70,6 +92,11 @@ def identical_places(crop: Crop, image: Image.Image) -> Identical:
 
 def _probes(wanted: np.ndarray, shown: np.ndarray) -> list[tuple[int, int]]:
     """Choose visible pixels to look up, the ones far from the mean color first."""
+    # > A large crop as a whole would take gigabytes here.
+    every = max(1, math.isqrt(shown.size // _MOST_CHOICES))
+    if every > 1 and shown[::every, ::every].any():
+        chosen = _probes(wanted[::every, ::every], shown[::every, ::every])
+        return [(v * every, u * every) for v, u in chosen]
     where = np.argwhere(shown)
     colors = wanted[shown].astype(np.float32)
     unusual = np.abs(colors - colors.mean(axis=0)).sum(axis=1)

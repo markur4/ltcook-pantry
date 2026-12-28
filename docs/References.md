@@ -57,7 +57,7 @@ work. Update this page in the same change that closes an issue.
 | `image_crop_set` | Pantry. Images are decoded and cut in the same Python worker as in `image_diff`, with Pillow | Ready | Exports regions of images as PNG files with their exact pixels and without metadata into a new folder, with a manifest of the boxes and SHA-256 values. [All it does](#image_crop_set-in-detail). | Haiku 5.5 exported 11 regions of three pictures as exactly as plain Claude Code with Pillow, at 23 % less cost over 8 runs each ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). It needs uv. |
 | `image_compare_set` | Pantry. Images are decoded and drawn in the same Python worker as in `image_diff`, with Pillow | Ready | Shows the images of two folders side by side, paired by their names, page by page, with an empty place where one is missing. [All it does](#image_compare_set-in-detail). | Haiku 5.5 found every difference between two versions of 26 picture cards, as plain Claude Code with Pillow did, at 15 % less cost over 20 and 15 runs ([results](../evals/RESULTS.md#image_compare_set-for-two-versions-of-26-cards-2026-12-27)). It needs uv. |
 | `image_similarity` | Pantry. Images are decoded and measured in the same Python worker as in `image_diff`, with Pillow and NumPy | Ready | Finds the images that look most like one reference among up to 2,000: resized, saved again, stored turned or mirrored versions, ranked, with the place of the largest difference and one picture of the closest. [All it does](#image_similarity-in-detail). | Haiku 5.5 found exactly the six versions of a sign among 84 pictures in 8 of 8 runs, and plain Claude Code with Pillow in 7 of 8, at 40 % less cost ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)). It needs uv. |
-| `image_locate_crop` | Pantry. Images are decoded and searched in the same Python worker as in `image_diff`, with Pillow, NumPy and SciPy | Ready | Finds which image a crop was taken from and where, also when it was resized, saved again or turned by a few degrees. Says when several places fit, or none. [All it does](#image_locate_crop-in-detail). | Haiku 5.5 named the origin of five pieces of 20 sheets in 8 of 8 runs, in a minute for 0.9 ct. Plain Claude Code with Pillow, NumPy and SciPy finished 1 of 4 within 15 minutes, at 1.5 ct ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). It needs uv. |
+| `image_locate_crop` | Pantry. Images are decoded and searched in the same Python worker as in `image_diff`, with Pillow, NumPy and SciPy | Ready | Finds which image a crop was taken from and where, also when it was resized, saved again or turned by a few degrees. Says when several places fit, or none. [All it does](#image_locate_crop-in-detail). | Haiku 5.5 named the origin of five pieces of 20 sheets in 12 of 12 runs, in a minute for 0.9 ct. Plain Claude Code with Pillow, NumPy and SciPy finished 1 of 4 within 15 minutes, at 1.5 ct ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). It needs uv. |
 | `image_composite` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Places a patch image into a box of a base image and writes the result to a new PNG, with a report of the change. [All it does](#image_composite-in-detail). | [Haiku 5.5 placed a turned, resized sticker as exactly as without it, at 32 to 48 % less cost and in 53 to 64 % less time, against two batches without it](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). A crop of the same size cost the same, in 37 % less time. It needs uv. |
 | `image_warp` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves points of an image to new places, bends the pixels around them and writes the result to a new PNG. [All it does](#image_warp-in-detail). | [Haiku 5.5 moved a chart marker as exactly as without it, at 55 % less cost and in 71 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
 | `image_transfer_detail` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves fine texture from one image into a region of another and keeps the broad shading of the base. Writes a new PNG. [All it does](#image_transfer_detail-in-detail). | [Haiku 5.5 brought paper grain over without the shadow as often as without it, 2 of 3 runs each, at 51 % less cost and in 65 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
@@ -635,37 +635,38 @@ How it decides, which the answer calls method 1:
 | The answer | When |
 | --- | --- |
 | One place fits, with exactly the pixels of the crop | Every visible pixel is equal there, and nowhere else in any of the images |
-| One place fits | The colors match by at least 80 % (their correlation), the fine detail alone by at least 60 %, and the mean difference of the colors is at most 4 %. With a match of 97 % the colors may differ more, as in a brighter copy. At least 90 % of the crop lies inside the image, and its corners are certain to 5 % of its side |
-| Ambiguous | Further places have the same pixels, or their mismatch is less than three times that of the best place |
+| One place fits | The colors match by at least 80 % (their correlation), the fine detail alone by at least 60 %, and the mean difference of the colors is at most 4 %. With a match of 97 % the colors may differ more, as in a brighter copy, and the answer then says "in other colors or brightness". At least 90 % of the crop lies inside the image, and its corners are certain to 5 % of its side |
+| Ambiguous | Further places have the same pixels, or their mismatch is less than three times that of the best place. A place in other colors that matches better than the best place counts too |
 | The crop shows too little | A place matches, but one of the other limits is missed. This is typical of a crop with one straight edge or a smooth surface |
 | No place fits | No image has a place that matches this well. The answer names the closest one |
 | The crop cannot be looked for | It is transparent or of one color, or has fewer than 16 × 16 visible pixels |
 
-An image that shows the crop and nothing around it, such as another export of it, is named apart when a larger source fits too. Files with the same bytes count as one source.
+An image that shows the crop and nothing around it, such as another export of it, is named apart when a larger source fits too. With a border of even one pixel, it is a source like any other. Files with the same bytes count as one source, and the answer names them all.
 
 How sure the answers are: They were measured with 220 random crops that had no part in choosing the limits, from photographs and drawn signs of up to 1,400 pixels. Each was resized, turned by up to 8 degrees, saved as a JPEG or made brighter or darker, or several of these.
 
 - **Named places:** The tool named one place for 107 crops, and all were right. At the worst corner, half of them were off by less than 0.1 pixels and 95 % by less than 1 pixel. The largest error was 12 pixels, for a smooth crop whose answer allowed 18.
 - **Crops with recognizable detail:** Of 129 such crops without a painted patch, 103 were placed, 1 was ambiguous, 21 showed too little for the tool, and 4 were not found.
 - **When the source was missing:** The same crops were also looked for in another image, for the signs in one with the same word. Three were placed there, and in each case that file held the same photograph.
+- **Long strips:** Of 78 further random strips, 4 to 40 times as long as wide, 29 were placed, and all were right. 25 showed too little, and 24 were not found, 16 of them with a painted patch. When the source was missing, one strip through a word was placed in a sign with the same word in other colors.
 
 What it misses:
 
 - **Mirrored crops**, and ones turned further than `angle`.
 - **Crops with changed proportions**, because it looks for one scale in both directions.
 - **Crops with a changed part.** With a patch of one color over 6 to 20 % of the crop, 4 of 50 were placed. The others got no place, and none got a wrong one.
-- **Small places in large images.** A place smaller than about 1.4 % of the long side of its image is found only when the crop has its original size. The answer then says which sizes it left out.
+- **Small places in large images.** A place smaller than about 1.4 % of the long side of its image is found only when the crop has its original size. The first line then says that the smallest sizes were not searched, and a later line which ones. An image that is too large for all sizes counts as not searched. A place of fewer than 16 × 16 pixels is never looked for.
 
-Partial results: the first line begins with "Partial result:" when the call reached a limit or could not open a folder, and names the first image that was not searched. The answer then speaks of one place "among the images searched" and says that this does not show that it is the only one. An image that cannot be read has the same effect and is named with its reason.
+Partial results: the first line begins with "Partial result:" when the call reached a limit or could not open a folder, and names the first image that was not searched. The answer then speaks of one place "among the images searched" and says that this does not show that it is the only one. An image that cannot be read, or that is too large for every size, has the same effect and is named with its reason.
 
 Refusals: When the crop is not a readable image, or when no image could be searched, the call fails and gives the reason.
 
 Limits:
 
 - **Images:** 2,000 in one call and 500 in `files`. A folder may have up to 50,000 entries.
-- **Bytes:** 64 MiB per file and 2 GiB in one call.
+- **Bytes:** 64 MiB per file. After 2 GiB in one call, no further images are taken.
 - **Pixels:** 64 million pixels per image.
-- **Time:** 4 minutes per call. An image takes about half a second, a large photograph one to two, and two are searched at once.
+- **Time:** After 4 minutes, no further images are taken. An image takes about half a second, a large photograph one to two, and with a long strip three to four. Two are searched at once.
 - **Places:** The five best of each image, and up to 100 with the same pixels.
 - **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Transparent parts of the crop are left out of the comparison, and those of a source are white. Of an animation, only the first frame counts, and the answer says so.
 - **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. A search uses both, 16 images at a time, and another image call can run in between.

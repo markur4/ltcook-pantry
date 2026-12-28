@@ -32881,7 +32881,7 @@ async function contentAgain({ shown, key }, { bytes, sha256 }) {
     throw new Refusal(`${shown} has changed since it was compared.`);
   return content;
 }
-async function inBatches(worker, { operation, options = {}, before, seen }, images, limits, signal) {
+async function inBatches(worker, { operation, options = {}, before, seen, hasAnswered = () => false, until = Infinity }, images, limits, signal) {
   const results = [];
   const pending = [];
   let total = 0;
@@ -32931,6 +32931,8 @@ async function inBatches(worker, { operation, options = {}, before, seen }, imag
   };
   while (next < pending.length) {
     signal.throwIfAborted();
+    if (next > 0 && Date.now() >= until)
+      return results.slice(0, pending[next].index);
     let batch = [];
     let started = false;
     try {
@@ -32965,11 +32967,17 @@ async function inBatches(worker, { operation, options = {}, before, seen }, imag
         throw error;
       if (first && error.message.startsWith(`${first.name}: `))
         throw error;
+      const isProven = answered || hasAnswered();
+      if (Date.now() >= until) {
+        if (!isProven)
+          throw error;
+        return results.slice(0, pending[next].index);
+      }
       if (batch.length > 1) {
         cap = Math.floor(batch.length / 2);
         continue;
       }
-      if (!answered && ++failures >= MOST_FAILURES)
+      if (!isProven && ++failures >= MOST_FAILURES)
         throw error;
       const { index, shown, content } = batch[0];
       const named = `${shown}: `;
@@ -34511,9 +34519,11 @@ var MOST_SPREAD = 0.05;
 var LEAST_COVERAGE = 0.9;
 var RIVAL_FACTOR = 3;
 var ROUNDING = 0.0005;
-var WHOLE = 0.9;
+var MOST_MARGIN = 0.75;
 var MOST_LISTED = 5;
+var MOST_FOUND = 5;
 var EDGE = 0.25;
+var WHOLE = { placement: [1, 0, 0, 0] };
 var cornersOf = ({ placement: [a, b, left, top] }, [width, height]) => [
   [0, 0],
   [width, 0],
@@ -34536,7 +34546,7 @@ var scaleOf2 = ({ placement: [a, b] }) => Math.hypot(a, b);
 var sideOf = (match, [width, height]) => scaleOf2(match) * Math.sqrt(width * height);
 function placesOf(images) {
   const byHash = new Map;
-  for (const image of images) {
+  for (const image of images.toSorted((one, other) => byName(one.shown, other.shown))) {
     const first = byHash.get(image.result.sha256);
     if (first)
       first.copies = [...first.copies ?? [], image.shown];
@@ -34546,39 +34556,48 @@ function placesOf(images) {
   return [...byHash.values()].flatMap((image) => image.found.matches.map((match) => ({ image, match }))).sort((one, other) => Number(other.match.identical) - Number(one.match.identical) || other.match.score - one.match.score);
 }
 function isVersion({ image, match }, size) {
-  const [width, height] = image.found.size;
-  return sideOf(match, size) ** 2 * match.coverage >= WHOLE * width * height;
+  const margin = MOST_MARGIN * Math.max(1, scaleOf2(match));
+  const edges = cornersOf(WHOLE, image.found.size);
+  return cornersOf(match, size).every(([x, y], at) => {
+    const [across, down] = edges[at];
+    return Math.abs(x - across) <= margin && Math.abs(y - down) <= margin;
+  });
 }
 var unexplained = ({ match }) => 1 - match.score;
-var fits = ({ match }) => match.score >= (match.difference <= MOST_DIFFERENT ? NEEDED : NEEDED_RECOLORED);
+var isRecolored = ({ difference }) => difference > MOST_DIFFERENT;
+var fits = ({ match }) => match.score >= (isRecolored(match) ? NEEDED_RECOLORED : NEEDED);
+var mayBeIdentical = (place) => !place.match.identical && place.image.found.moreIdentical && place.image.found.identical === 0 && unexplained(place) < RIVAL_FACTOR * ROUNDING;
 function judge(places, size) {
   const versions = places.filter((place) => fits(place) && isVersion(place, size));
   const parts = places.filter((place) => !versions.includes(place));
   const hasPart = parts.some(fits);
-  const [best, ...rest] = hasPart ? parts : [...versions, ...parts];
-  const besides = { versions: hasPart ? versions : [], hasMore: false };
-  if (!best || !fits(best))
-    return { kind: "none", listed: best ? [best] : [], rivals: 0, ...besides };
-  if (best.match.identical) {
-    const images = new Set([best, ...rest].map(({ image }) => image));
-    const found = [...images].map((image) => image.found);
+  const all = hasPart ? parts : [...versions, ...parts];
+  const besides = { versions: hasPart ? versions : [], hasMore: false, isIdentical: false };
+  const best = all.find(fits);
+  if (!best)
+    return { kind: "none", listed: all.slice(0, 1), rivals: 0, ...besides };
+  const rest = all.filter((place) => place !== best);
+  if (best.match.identical && !rest.some(mayBeIdentical)) {
+    const found = [...new Set(all.map(({ image }) => image))].map((image) => image.found);
     const rivals = found.reduce((sum, { identical }) => sum + identical, 0);
-    const hasMore = found.some(({ moreIdentical }) => moreIdentical);
+    const hasMore = found.some(({ identical, moreIdentical }) => identical > 0 && moreIdentical);
     const isOnly = rivals === 1 && !hasMore;
     const alike = [best, ...rest].filter(({ match }) => match.identical);
     return {
       kind: isOnly ? "unique" : "ambiguous",
       listed: isOnly ? [best, ...rest.slice(0, 1)] : alike.slice(0, MOST_LISTED),
-      ...{ rivals, ...besides, hasMore }
+      ...{ rivals, ...besides, hasMore, isIdentical: true }
     };
   }
-  const alike = rest.filter((place) => fits(place) && unexplained(place) < RIVAL_FACTOR * (unexplained(best) + ROUNDING));
+  const alike = rest.filter((place) => (fits(place) || place.match.score > best.match.score) && unexplained(place) < RIVAL_FACTOR * (unexplained(best) + ROUNDING));
   const isClear = best.match.detail >= NEEDED_DETAIL && best.match.spread <= MOST_SPREAD * sideOf(best.match, size) && best.match.coverage >= LEAST_COVERAGE;
+  const similar = [best, ...alike];
+  const hasMore = similar.some(({ image }) => similar.filter((place) => place.image === image).length >= MOST_FOUND);
   const kind = !isClear ? "unclear" : alike.length > 0 ? "ambiguous" : "unique";
   return {
     kind,
-    listed: alike.length > 0 ? [best, ...alike].slice(0, MOST_LISTED) : [best, ...rest.slice(0, 1)],
-    ...{ rivals: 1 + alike.length, ...besides }
+    listed: alike.length > 0 ? similar.slice(0, MOST_LISTED) : [best, ...rest.slice(0, 1)],
+    ...{ rivals: 1 + alike.length, ...besides, hasMore }
   };
 }
 var percent = (share, digits = 1) => `${(share * 100).toFixed(digits)} %`;
@@ -34595,23 +34614,28 @@ function doubtsOf(match, size) {
   ];
   return doubts.join(", and ");
 }
-function headOf({ kind, listed: [best], rivals, hasMore }, size, isComplete) {
+function headOf({ kind, listed: [best], rivals, hasMore, isIdentical }, { size, isComplete, coarse }) {
+  const among = isComplete ? "" : " among the images searched";
+  const gap = coarse > 0 ? ` The smallest sizes were not searched in ${several(coarse, "large image")}.` : "";
   if (!best)
-    return "No place fits.";
+    return `No place fits${among}.${gap}`;
   const { image, match } = best;
   const place = `${image.shown}, box ${bounds(boxOf(match, size, image.found.size))}`;
   switch (kind) {
     case "none":
-      return `No place fits. The closest one, ${place}, matches ${matchOf(match)}` + (match.score < NEEDED ? `, and a find needs ${percent(NEEDED, 0)}.` : `, but its colors differ by ${percent(match.difference)} on average, and a find ` + `allows ${percent(MOST_DIFFERENT, 0)}.`);
+      return `No place fits${among}. The closest one, ${place}, matches ${matchOf(match)}` + (match.score < NEEDED ? `, and a find needs ${percent(NEEDED, 0)}.` : `, but its colors differ by ${percent(match.difference)} on average, and a find ` + `allows ${percent(MOST_DIFFERENT, 0)}.`) + gap;
     case "unclear":
       return `The crop shows too little to say where it comes from. The closest place, ${place}, ` + `matches ${matchOf(match)}, but ${doubtsOf(match, size)}.`;
-    case "ambiguous":
-      return `Ambiguous: ${hasMore ? "more than " : ""}${several(rivals, "place")} ` + `${match.identical ? "have exactly the pixels of the crop" : "fit about equally well"}, so ` + "the crop alone does not show which one it comes from.";
+    case "ambiguous": {
+      const least = !hasMore ? "" : isIdentical ? "more than " : "at least ";
+      return `Ambiguous: ${least}${several(rivals, "place")} ` + `${isIdentical ? "have exactly the pixels of the crop" : "fit about equally well"}, so ` + "the crop alone does not show which one it comes from.";
+    }
     case "unique":
-      return `One place fits${isComplete ? "" : " among the images searched"}: ${place}, ` + `${match.identical ? "with exactly the pixels of the crop" : `match ${matchOf(match)}`}.` + (isComplete ? "" : " The search is not complete, so this does not show that it is the only one.");
+      return `One place fits${among}${isRecolored(match) ? ", in other colors or brightness" : ""}: ${place}, ` + `${match.identical ? "with exactly the pixels of the crop" : `match ${matchOf(match)}`}.` + (isComplete ? "" : " The search is not complete, so this does not show that it is the only one.") + gap;
   }
 }
 var signed = (value) => `${value < 0 ? "−" : "+"} ${Math.abs(value)}`;
+var leading = (value) => `${value < 0 ? "−" : ""}${Math.abs(value)}`;
 var rounded = (value, digits) => Number(value.toFixed(digits)) + 0;
 function describe2({ image, match }, index, size) {
   const { found, shown, copies = [] } = image;
@@ -34629,19 +34653,20 @@ function describe2({ image, match }, index, size) {
       ...found.frames > 1 ? [`first of ${count(found.frames)} frames`] : []
     ].join(", ")}: box ${bounds(boxOf(match, size, found.size))}, ` + (match.identical ? "identical pixels" : `match ${matchOf(match)}, fine detail ${percent(Math.max(0, match.detail), 0)}, ` + `mean color difference ${percent(match.difference)}, corners within ` + `${Math.max(0.1, match.spread).toFixed(1)} px`) + (match.coverage < 0.995 ? `, ${percent(match.coverage, 0)} of the crop inside` : ""),
     `   scale ${rounded(scaleOf2(match), 4)}, ${turned}, corners ${corners.join(" ")}`,
-    `   x = ${cosine}·u ${signed(rounded(-b, 6))}·v ${signed(rounded(left, 3))}, ` + `y = ${sine}·u ${signed(rounded(a, 6))}·v ${signed(rounded(top, 3))}`,
+    `   x = ${cosine}·u ${signed(rounded(-b, 6))}·v ${signed(rounded(left, 3))}, ` + `y = ${leading(sine)}·u ${signed(rounded(a, 6))}·v ${signed(rounded(top, 3))}`,
     ...copies.length > 0 ? [`   The same bytes: ${listOf(copies)}`] : []
   ].join(`
 `);
 }
-function answerOf(verdict, { size, isComplete }) {
+function answerOf(verdict, reach) {
+  const { size } = reach;
   const { kind, listed, versions, rivals, hasMore } = verdict;
   const [best] = listed;
   const isPlaced = best !== undefined && kind !== "none";
   const main = kind === "none" ? [] : kind === "ambiguous" ? listed : listed.slice(0, 1);
   const next = listed[main.length];
   return {
-    head: headOf(verdict, size, isComplete),
+    head: headOf(verdict, reach),
     places: [
       ...isPlaced ? [
         "Boxes are [left, top, right, bottom] in pixels of the upright image, right and " + "bottom excluded. scale is source pixels per crop pixel, the angle is how the crop " + "has to be turned to fit, and the formula leads from a point (u, v) of the crop to " + "(x, y) in the image, with the center of the first pixel at 0.5."
@@ -34651,7 +34676,7 @@ function answerOf(verdict, { size, isComplete }) {
       ...next && kind !== "none" ? [
         `The next distinct place, in ${next.image.shown} at ` + `${bounds(boxOf(next.match, size, next.image.found.size))}, matches ` + `${matchOf(next.match)}.`
       ] : [],
-      ...isPlaced && best.match.difference > MOST_DIFFERENT ? [
+      ...isPlaced && isRecolored(best.match) ? [
         `The colors of place 1 differ by ${percent(best.match.difference)} on average, so it ` + "may be a version in other colors or brightness."
       ] : [],
       ...versions.length > 0 ? [
@@ -34669,6 +34694,7 @@ var MOST_DRAWN = 3;
 var LEAST_DRAWN = 0.5;
 var SCALES = [0.25, 4];
 var ANGLE = 10;
+var EQUAL_PIXELS = ", except for exactly the pixels of the crop";
 var input8 = strictObject({
   file: path_2.describe("Path of the crop, the image whose place is looked for in the others."),
   ...selectionFields,
@@ -34692,9 +34718,8 @@ async function drawn(worker, crop, places, signal) {
   ], signal);
   return pictureOf(made);
 }
-async function searched2(search, images, limits, seconds, isDone) {
+async function searched2(search, images, limits, until, isDone) {
   const slices = [];
-  const until = Date.now() + seconds * 1000;
   let next = 0;
   let total = 0;
   let isOver = false;
@@ -34760,19 +34785,24 @@ function createImageLocateCropTool({
 `);
       let crop;
       let facts;
+      const until = Date.now() + seconds * 1000;
       const results = await searched2((slice, rest) => inBatches(worker, {
         operation: "locate",
         options: { smallest, largest, angle },
         before: async () => crop ??= (await read())[0],
         seen: (result) => {
           facts = result.crop;
-        }
-      }, slice, rest, signal), images, limits, seconds, () => facts?.unusable !== undefined);
+        },
+        hasAnswered: () => facts !== undefined,
+        until
+      }, slice, rest, signal), images, limits, until, () => facts?.unusable !== undefined);
       if (facts?.unusable !== undefined)
         return `${named} cannot be looked for. ${facts.unusable} No image was searched.`;
       const taken = results.map((result, index) => ({ ...images[index], result }));
       const failed = taken.flatMap(({ shown, result }) => ("problem" in result) ? [{ shown, problem: result.problem }] : []);
       const done = taken.flatMap(({ shown, key, result }) => result.entry ? [{ shown, key, result, found: result.entry }] : []);
+      if (taken.length === 0)
+        throw new Refusal(`The time was over before ${images[0].shown} could be searched.`);
       if (done.length === 0)
         throw new Refusal(`None of the ${several(failed.length, "image")} could be searched. ` + `${failed[0].shown}: ${failed[0].problem}`);
       const hash = hashOf(crop.bytes);
@@ -34781,8 +34811,9 @@ function createImageLocateCropTool({
       const { size } = facts;
       const verdict = judge(placesOf(others), size);
       const partial = partialOf({ ...found, images }, title, results.length);
-      const isComplete = partial === "" && failed.length === 0;
-      const { head, places } = answerOf(verdict, { size, isComplete });
+      const isComplete = partial === "" && failed.length === 0 && !others.some(({ found }) => isTooLarge(found));
+      const coarse = others.filter(({ found }) => found.isCoarse && !isTooLarge(found));
+      const { head, places } = answerOf(verdict, { size, isComplete, coarse: coarse.length });
       const lines = [
         `${partial}${head}`,
         ...places,
@@ -34792,7 +34823,7 @@ function createImageLocateCropTool({
           ...(facts.frames ?? 1) > 1 ? [`first of ${count(facts.frames)} frames`] : [],
           ...facts.visible < 1 ? [`${Math.round(facts.visible * 100)} % visible`] : []
         ].join(", ")}, at ${smallest} to ${largest} source pixels per crop pixel and up to ` + `${angle}° either way (${METHOD}).`,
-        ...limitsOf(others),
+        ...limitsOf(others, coarse, smallest <= 1 && largest >= 1),
         ...failed.length > 0 ? [`Not searched: ${failuresOf(failed)}`] : [],
         ...same.length > 0 ? [`The same bytes as the crop: ${listOf(same.map(({ shown }) => shown))}.`] : [],
         ...passed
@@ -34817,16 +34848,21 @@ function createImageLocateCropTool({
     }
   };
 }
-function limitsOf(images) {
-  const unfit = images.filter(({ found }) => found.scales === null);
-  const coarse = images.filter(({ found }) => found.isCoarse);
+var isTooLarge = ({ scales, isCoarse }) => scales === null && isCoarse;
+function limitsOf(images, coarse, hasOwnSize) {
+  const unfit = images.filter(({ found }) => found.scales === null && !found.isCoarse);
+  const tooLarge = images.filter(({ found }) => isTooLarge(found));
   const least = Math.max(...coarse.map(({ found }) => found.scales[0]));
+  const own = least <= 2 ? ", except in the crop's own size" : EQUAL_PIXELS;
   return [
+    ...tooLarge.length > 0 ? [
+      `Too large to search for so small a place${hasOwnSize ? EQUAL_PIXELS : ""}: ` + `${listOf(tooLarge.map(({ shown }) => shown))}.`
+    ] : [],
     ...unfit.length > 0 ? [
       `The crop does not fit into ${several(unfit.length, "image")} at these sizes: ` + `${listOf(unfit.map(({ shown }) => shown))}.`
     ] : [],
     ...coarse.length > 0 ? [
-      `Not searched in ${several(coarse.length, "large image")}: places below ` + `${least.toFixed(2)} source pixels per crop pixel, except in the crop's own size.`
+      `Not searched in ${several(coarse.length, "large image")}: places below ` + `${least.toFixed(2)} source pixels per crop pixel${hasOwnSize ? own : ""}.`
     ] : []
   ];
 }
@@ -35434,7 +35470,7 @@ var imageInstructions = [
   "- To look closely at a region of an image, such as small text or a thin line, or to compare the same region in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script that crops or enlarges images and no Read of each crop. Its text gives the source and output box of each panel. With two or more panels its text also names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
   '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script that makes contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It reads both folders itself, so you need no listing or check of them before it. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side, large enough to read a caption. Then ask for all further pages at once with the cursors of the first answer.',
   '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes, ranks the others by how little they differ, and shows the closest ones beside the reference in one picture, so you need not open them.',
-  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. The first line says whether one place fits, several fit equally well or none fits, and each place has its box, scale and angle, measured in every image of the folder. Ask it once for each crop; a second search by script adds nothing.',
+  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. The first line says whether one place fits, several fit equally well or none fits, and each place has its box, scale and angle, measured in every image of the folder. Ask it once for each crop; a second search by script is needed only for a mirrored or stretched one.',
   '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of PNG files and a manifest.json with the box and the SHA-256 of each source and crop. It turns photos upright, leaves out their metadata, compares the pixels and names the files, so nothing is left to check or to list. When a box leaves its image, it writes nothing and names every such box.',
   "- To place one image into another, such as an edited crop, a generated patch, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff."
 ].join(`

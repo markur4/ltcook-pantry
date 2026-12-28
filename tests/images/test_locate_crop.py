@@ -179,6 +179,54 @@ class GeometryTests(unittest.TestCase):
         self.assertTrue(all(match["score"] < 0.8 for match in entry["matches"]))
 
 
+class StripTests(unittest.TestCase):
+    """Long, thin crops, such as a line of text."""
+
+    def assert_found(
+        self, sheet: Image.Image, size: tuple[int, int], turned: float
+    ) -> None:
+        """Cut a strip out of the middle of a sheet at scale 0.9, and look for it."""
+        turn = math.radians(turned)
+        a, b = 0.9 * math.cos(turn), 0.9 * math.sin(turn)
+        u, v = size[0] / 2, size[1] / 2
+        left = sheet.width / 2 - (a * u - b * v)
+        top = sheet.height / 2 - (b * u + a * v)
+        strip = sheet.transform(
+            size,
+            Image.Transform.AFFINE,
+            (a, -b, left, b, a, top),
+            Image.Resampling.BICUBIC,
+        )
+
+        best = locate(png(strip), [png(sheet)])["images"][0]["matches"][0]
+
+        expected = corners_of({"placement": [a, b, left, top]}, size)
+        # > A strip that is mostly one line can slide along it, and the worker says how far.
+        error = farthest(corners_of(best, size), expected)
+        self.assertLess(error, max(1, best["spread"]))
+        self.assertGreater(best["score"], 0.97)
+
+    def test_a_turned_strip_is_found_to_its_ends(self) -> None:
+        for size in ((600, 20), (20, 450)):
+            with self.subTest(size):
+                self.assert_found(paper(31), size, 3)
+
+    def test_a_strip_is_found_by_the_part_that_shows_something(self) -> None:
+        sheet = Image.new("RGB", (640, 480), "white")
+        # > A line runs through the strip, and only its right end has more to tell.
+        ImageDraw.Draw(sheet).line((0, 240, 640, 240), fill="black", width=3)
+        sheet.paste(paper(37).crop((0, 0, 90, 480)), (480, 0))
+
+        self.assert_found(sheet, (600, 24), 0)
+
+    def test_a_very_long_strip_ends_in_time(self) -> None:
+        # > With a template of the whole strip, this took longer than a worker may run.
+        noise = np.random.default_rng(41).integers(0, 256, (600, 800, 3), np.uint8)
+        sheet = Image.fromarray(noise).resize((1600, 1200), Image.Resampling.BICUBIC)
+
+        self.assert_found(sheet, (1500, 16), 0)
+
+
 class RivalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.twice = SHEET.copy()
@@ -268,7 +316,18 @@ class LimitTests(unittest.TestCase):
         entry = locate(png(SHEET), [png(NATIVE)], {"smallest": 1})["images"][0]
 
         self.assertIsNone(entry["scales"])
+        self.assertIs(entry["isCoarse"], False)
         self.assertEqual(entry["matches"], [])
+
+    def test_an_image_that_is_too_large_for_every_size_is_told_apart(self) -> None:
+        # > A crop of 40 pixels in 12,000 would be searched from scale 4.1 on.
+        wide = Image.new("RGB", (12_000, 200), "white")
+        crop = NATIVE.crop((20, 20, 60, 60))
+
+        entry = locate(png(crop), [png(wide)])["images"][0]
+
+        self.assertIsNone(entry["scales"])
+        self.assertIs(entry["isCoarse"], True)
 
     def test_wrong_options_are_refused(self) -> None:
         for options in (

@@ -32,7 +32,7 @@ import {
 } from './files.js';
 import { MOST_ENTRIES } from './folder.js';
 import { listOf } from './inventory-pairs.js';
-import { answerOf, judge, METHOD, placesOf, type Searched } from './locate-verdict.js';
+import { answerOf, judge, METHOD, placesOf, type Found, type Searched } from './locate-verdict.js';
 import {
   besidesOf,
   checkSelection,
@@ -50,7 +50,7 @@ import type { ImageWorker, InputImage } from './worker.js';
 const AT_ONCE = 2;
 /** Each turn of a worker takes so many images, so that other image calls get their turn between. */
 const SLICE = 16;
-/** After this time no further images are taken, and the answer says which ones are left. */
+/** After this time no further batch is taken, and the answer says which images are left. */
 const MOST_SECONDS = 240;
 /** The picture shows the best place, and with several that fit so many of them. */
 const MOST_DRAWN = 3;
@@ -59,6 +59,8 @@ const LEAST_DRAWN = 0.5;
 
 const SCALES = [0.25, 4] as const;
 const ANGLE = 10;
+
+const EQUAL_PIXELS = ', except for exactly the pixels of the crop';
 
 const input = z.strictObject({
   file: path_.describe('Path of the crop, the image whose place is looked for in the others.'),
@@ -137,11 +139,10 @@ async function searched(
   search: (images: Image[], limits: BatchLimits) => Promise<Examination<Searched['found']>[]>,
   images: Image[],
   limits: BatchLimits,
-  seconds: number,
+  until: number,
   isDone: () => boolean,
 ): Promise<Examination<Searched['found']>[]> {
   const slices: Examination<Searched['found']>[][] = [];
-  const until = Date.now() + seconds * 1_000;
   let next = 0;
   let total = 0;
   let isOver = false;
@@ -232,6 +233,7 @@ export function createImageLocateCropTool({
 
       let crop: InputImage | undefined;
       let facts: CropFacts | undefined;
+      const until = Date.now() + seconds * 1_000;
       const results = await searched(
         (slice, rest) =>
           inBatches<Searched['found']>(
@@ -243,6 +245,8 @@ export function createImageLocateCropTool({
               seen: (result) => {
                 facts = (result as { crop: CropFacts }).crop;
               },
+              hasAnswered: () => facts !== undefined,
+              until,
             },
             slice,
             rest,
@@ -250,7 +254,7 @@ export function createImageLocateCropTool({
           ),
         images,
         limits,
-        seconds,
+        until,
         () => facts?.unusable !== undefined,
       );
       if (facts?.unusable !== undefined)
@@ -263,6 +267,9 @@ export function createImageLocateCropTool({
       const done: Searched[] = taken.flatMap(({ shown, key, result }) =>
         result.entry ? [{ shown, key, result, found: result.entry }] : [],
       );
+      // > Later images may have been searched, but a result has no gap at its start.
+      if (taken.length === 0)
+        throw new Refusal(`The time was over before ${images[0]!.shown} could be searched.`);
       if (done.length === 0)
         throw new Refusal(
           `None of the ${several(failed.length, 'image')} could be searched. ` +
@@ -274,9 +281,11 @@ export function createImageLocateCropTool({
       const { size } = facts!;
       const verdict = judge(placesOf(others), size);
       const partial = partialOf({ ...found, images }, title, results.length);
-      const isComplete = partial === '' && failed.length === 0;
+      const isComplete =
+        partial === '' && failed.length === 0 && !others.some(({ found }) => isTooLarge(found));
 
-      const { head, places } = answerOf(verdict, { size, isComplete });
+      const coarse = others.filter(({ found }) => found.isCoarse && !isTooLarge(found));
+      const { head, places } = answerOf(verdict, { size, isComplete, coarse: coarse.length });
       const lines = [
         `${partial}${head}`,
         ...places,
@@ -288,7 +297,7 @@ export function createImageLocateCropTool({
             ...(facts!.visible < 1 ? [`${Math.round(facts!.visible * 100)} % visible`] : []),
           ].join(', ')}, at ${smallest} to ${largest} source pixels per crop pixel and up to ` +
           `${angle}° either way (${METHOD}).`,
-        ...limitsOf(others),
+        ...limitsOf(others, coarse, smallest <= 1 && largest >= 1),
         ...(failed.length > 0 ? [`Not searched: ${failuresOf(failed)}`] : []),
         ...(same.length > 0
           ? [`The same bytes as the crop: ${listOf(same.map(({ shown }) => shown))}.`]
@@ -322,13 +331,28 @@ export function createImageLocateCropTool({
   };
 }
 
-/** What the size of an image kept the search from trying, so that no gap stays unsaid. */
-function limitsOf(images: Searched[]): string[] {
-  const unfit = images.filter(({ found }) => found.scales === null);
+/** Whether an image is so large that it was searched for no more than equal pixels. */
+const isTooLarge = ({ scales, isCoarse }: Found) => scales === null && isCoarse;
+
+/**
+ * What the size of an image kept the search from trying, so that no gap stays unsaid.
+ * @param coarse Those of them in which the smallest sizes were left out.
+ * @param hasOwnSize Whether the crop's own size is among the wanted ones.
+ */
+function limitsOf(images: Searched[], coarse: Searched[], hasOwnSize: boolean): string[] {
+  const unfit = images.filter(({ found }) => found.scales === null && !found.isCoarse);
+  const tooLarge = images.filter(({ found }) => isTooLarge(found));
   // > A place of less than 16 × 16 pixels is never looked for, which the References say.
-  const coarse = images.filter(({ found }) => found.isCoarse);
   const least = Math.max(...coarse.map(({ found }) => found.scales![0]));
+  // > Above scale 2, the image is too large to try the crop's own size apart (`_coarse.py`).
+  const own = least <= 2 ? ", except in the crop's own size" : EQUAL_PIXELS;
   return [
+    ...(tooLarge.length > 0
+      ? [
+          `Too large to search for so small a place${hasOwnSize ? EQUAL_PIXELS : ''}: ` +
+            `${listOf(tooLarge.map(({ shown }) => shown))}.`,
+        ]
+      : []),
     ...(unfit.length > 0
       ? [
           `The crop does not fit into ${several(unfit.length, 'image')} at these sizes: ` +
@@ -338,7 +362,7 @@ function limitsOf(images: Searched[]): string[] {
     ...(coarse.length > 0
       ? [
           `Not searched in ${several(coarse.length, 'large image')}: places below ` +
-            `${least.toFixed(2)} source pixels per crop pixel, except in the crop's own size.`,
+            `${least.toFixed(2)} source pixels per crop pixel${hasOwnSize ? own : ''}.`,
         ]
       : []),
   ];

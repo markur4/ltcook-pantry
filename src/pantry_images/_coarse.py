@@ -16,12 +16,15 @@ from numpy.typing import NDArray
 from PIL import Image
 from scipy import fft, ndimage
 
-from ._placement import Crop, Floats, Placement
+from ._placement import Box, Crop, Floats, Placement
 
 # > The side of a square with the area of the template, in cells.
 
 _TEMPLATE_SIDE = 28
 _SHORTEST_TEMPLATE_SIDE = 10
+# > A longer crop, such as a line of text, is looked for by a part of it. The number of sizes
+# > and angles grows with the length, so the whole would take minutes.
+_LONGEST_TEMPLATE_SIDE = 56
 # > Neighboring sizes and angles move the corners of the template by so many cells.
 _STEP_CELLS = 2.0
 # > A smaller place, as the side of a square in pixels, shows too little.
@@ -58,7 +61,8 @@ class Likely(NamedTuple):
 
     places: list[Placement]
     scales: tuple[float, float] | None
-    """None when the crop fits into the image at no scale of the search."""
+    """None when no scale was tried: the crop does not fit, or with ``coarse``, the image
+    is too large for all scales of the search."""
     coarse: bool
     """Whether the image is so large that its smallest scales were left out."""
 
@@ -91,12 +95,17 @@ class CoarseSearch:
 
     def __init__(self, crop: Crop, search: Search) -> None:
         """Reduce the crop to its templates, one for each angle."""
-        self._crop = crop
+        self._whole = crop.size
+        self._side = crop.side
         self._search = search
         self._cells = min(
             1.0,
             max(_TEMPLATE_SIDE / crop.side, _SHORTEST_TEMPLATE_SIDE / min(crop.size)),
         )
+        self.box = _telling_box(crop, self._cells)
+        """The part of the crop that is looked for, which mostly is all of it."""
+        crop = crop if self.box == (0, 0, *crop.size) else crop.part(self.box)
+        self._size_sought = crop.size
         # -- So large a step moves a corner of the template by the cells named above.
         self._step = _STEP_CELLS / (self._cells * math.hypot(*crop.size) / 2)
         self._axis = _strongest_axis(crop)
@@ -112,18 +121,21 @@ class CoarseSearch:
         self._size = (0, 0)
 
     def places(self, image: Image.Image) -> Likely:
-        """Return the places of an RGB image that look most like the crop."""
+        """Return the places of an RGB image that look most like the crop.
+
+        The placements are those of the part that :attr:`box` names.
+        """
         if image.size != self._size:
             self._spectra.clear()
             self._size = image.size
-        crop, search = self._crop, self._search
+        search, sought = self._search, self._size_sought
         longest = self._cells * max(image.size)
-        wanted = max(search.smallest, SMALLEST_SIDE / crop.side)
+        wanted = max(search.smallest, SMALLEST_SIDE / self._side)
         smallest = max(wanted, longest / _LONGEST_SEARCHED)
         # > A little more than fits is tried, because the exact size is not known yet.
         largest = min(
             search.largest,
-            1.05 * min(image.width / crop.size[0], image.height / crop.size[1]),
+            1.05 * min(image.width / self._whole[0], image.height / self._whole[1]),
         )
         trials = [
             (scale, self._angles, _PEAKS)
@@ -131,12 +143,12 @@ class CoarseSearch:
         ]
         if (
             search.smallest <= 1 <= largest
-            and crop.side >= SMALLEST_SIDE
+            and self._side >= SMALLEST_SIDE
             and longest <= _LONGEST_UNCHANGED
         ):
             trials.append((1.0, [0.0], _PEAKS_UNCHANGED))
         if not trials:
-            return Likely([], None, False)
+            return Likely([], None, wanted <= largest)
 
         halves = _halves(_along(image, self._axis))
         found: list[tuple[float, Placement]] = []
@@ -149,10 +161,10 @@ class CoarseSearch:
                 )
                 angle = math.radians(peak.angle)
                 turn = scale * complex(math.cos(angle), math.sin(angle))
-                found.append((peak.score, Placement.around(middle, turn, crop.size)))
+                found.append((peak.score, Placement.around(middle, turn, sought)))
         found.sort(key=lambda entry: -entry[0])
         tried = (smallest, largest) if smallest <= largest else (1.0, 1.0)
-        places = _apart([place for _, place in found], crop)
+        places = _apart([place for _, place in found], sought)
         return Likely(places, tried, smallest > wanted)
 
     def _peaks(self, image: Floats, angles: list[float], most: int) -> Iterator[_Peak]:
@@ -210,6 +222,37 @@ def _scales(smallest: float, largest: float, step: float) -> list[float]:
         return []
     count = math.ceil(math.log(largest / smallest) / math.log1p(step)) + 1
     return [float(scale) for scale in np.geomspace(smallest, largest, count)]
+
+
+def _telling_box(crop: Crop, cells: float) -> Box:
+    """Return the part of a long crop that is easiest to tell from its surroundings.
+
+    Such a part changes in both directions. One that changes in a single direction, such
+    as an underline, could slide along it. The smaller eigenvalue of its summed slopes
+    says how firmly the part is held in place.
+    """
+    width, height = crop.size
+    length = math.ceil(_LONGEST_TEMPLATE_SIDE / cells)
+    if max(width, height) <= length:
+        return (0, 0, width, height)
+    values, weight = _template(crop, cells, 0.0, _strongest_axis(crop))
+    down, across = np.gradient(values)
+    # > Beside a transparent cell, the change is made up.
+    solid = ndimage.minimum_filter(weight, 3) >= 0.99
+    along = 0 if width > height else 1
+    sums = [
+        np.append(0, np.cumsum((part * solid).sum(axis=along, dtype=np.float64)))
+        for part in (across * across, down * down, across * down)
+    ]
+    count = len(sums[0]) - 1
+    part = min(_LONGEST_TEMPLATE_SIDE, count)
+    xx, yy, xy = (total[part:] - total[:-part] for total in sums)
+    held = (xx + yy) / 2 - np.sqrt(((xx - yy) / 2) ** 2 + xy**2)
+    start = round(int(np.argmax(held)) * max(width, height) / count)
+    start = min(start, max(width, height) - length)
+    if width > height:
+        return (start, 0, start + length, height)
+    return (0, start, width, start + length)
 
 
 def _strongest_axis(crop: Crop) -> Floats:
@@ -305,14 +348,14 @@ def _spectrum(values: Floats, shape: tuple[int, int]) -> NDArray[np.complex64]:
     return np.asarray(fft.rfft2(values, shape))
 
 
-def _apart(places: list[Placement], crop: Crop) -> list[Placement]:
+def _apart(places: list[Placement], size: tuple[int, int]) -> list[Placement]:
     """Keep the best of the places that lie close together at a similar size."""
     kept: list[Placement] = []
     for place in places:
-        middle = place.middle(crop.size)
-        near = place.scale * min(crop.size) / 6
+        middle = place.middle(size)
+        near = place.scale * min(size) / 6
         if all(
-            math.dist(middle, other.middle(crop.size)) > near
+            math.dist(middle, other.middle(size)) > near
             or abs(math.log(place.scale / other.scale)) > 0.25
             for other in kept
         ):

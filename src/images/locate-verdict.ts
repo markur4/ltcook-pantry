@@ -5,6 +5,7 @@
  */
 import type { Examination, Image } from './batches.js';
 import { bounds, count, type InputFacts } from './files.js';
+import { byName } from './folder.js';
 import { listOf } from './inventory-pairs.js';
 import { several } from './selection.js';
 
@@ -33,9 +34,15 @@ const RIVAL_FACTOR = 3;
 /** Whole pixel values never agree better than this, so a smaller difference says nothing. */
 const ROUNDING = 5e-4;
 
-/** A place that fills so much of its image shows another version of the crop, no source. */
-const WHOLE = 0.9;
+/**
+ * An image shows another version of the crop, and no source, when no edge of it lies further from
+ * the place, in pixels of the coarser of the two. An export has rounding errors below this. A
+ * border of one pixel is above it, because then somebody cut the crop out of the image.
+ */
+const MOST_MARGIN = 0.75;
 const MOST_LISTED = 5;
+/** The worker names so many places of an image at most, so an image may have more of them. */
+const MOST_FOUND = 5;
 /** An edge that sticks out by less than this is a rounding, and takes no further pixel. */
 const EDGE = 0.25;
 
@@ -61,10 +68,13 @@ export interface Found extends InputFacts {
   size: Size;
   /** Distinct places, the best first. */
   matches: Match[];
-  /** How many places have exactly the pixels of the crop, and whether there are more. */
+  /**
+   * How many places have exactly the pixels of the crop, and whether there are more. With none and
+   * more, too many positions had to be compared, and the image was not searched for equal pixels.
+   */
   identical: number;
   moreIdentical: boolean;
-  /** The scales that were tried, or null when the crop fits at none of them. */
+  /** The scales that were tried. Null when the crop does not fit, or the image is too large. */
   scales: [smallest: number, largest: number] | null;
   /** Whether the image was too large to try the smallest scales in it. */
   isCoarse: boolean;
@@ -86,14 +96,21 @@ export interface Verdict {
   kind: 'unique' | 'ambiguous' | 'unclear' | 'none';
   /** The places to describe, the best first. */
   listed: Place[];
-  /** How many places fit about equally well. */
+  /** How many places fit about equally well, or have exactly the pixels of the crop. */
   rivals: number;
+  isIdentical: boolean;
   hasMore: boolean;
   /** Images that show nothing but the crop itself, such as another export of it. */
   versions: Place[];
 }
 
-const cornersOf = ({ placement: [a, b, left, top] }: Match, [width, height]: Size) =>
+/** An image as a place in itself. */
+const WHOLE: Pick<Match, 'placement'> = { placement: [1, 0, 0, 0] };
+
+const cornersOf = (
+  { placement: [a, b, left, top] }: Pick<Match, 'placement'>,
+  [width, height]: Size,
+) =>
   (
     [
       [0, 0],
@@ -120,10 +137,13 @@ export function boxOf(match: Match, size: Size, [width, height]: Size): number[]
 const scaleOf = ({ placement: [a, b] }: Match) => Math.hypot(a, b);
 const sideOf = (match: Match, [width, height]: Size) => scaleOf(match) * Math.sqrt(width * height);
 
-/** The places of all images, the best first. Images with the same bytes count as one. */
+/**
+ * The places of all images, the best first. Images with the same bytes count as one. Equal places
+ * stand in the order of their names, so that the order of the candidates changes nothing.
+ */
 export function placesOf(images: Searched[]): Place[] {
   const byHash = new Map<string, Searched>();
-  for (const image of images) {
+  for (const image of images.toSorted((one, other) => byName(one.shown, other.shown))) {
     const first = byHash.get(image.result.sha256!);
     if (first) first.copies = [...(first.copies ?? []), image.shown];
     else byHash.set(image.result.sha256!, image);
@@ -139,15 +159,28 @@ export function placesOf(images: Searched[]): Place[] {
 
 /** Whether a place fills its image, so that the image shows the crop and nothing around it. */
 function isVersion({ image, match }: Place, size: Size): boolean {
-  const [width, height] = image.found.size;
-  return sideOf(match, size) ** 2 * match.coverage >= WHOLE * width * height;
+  const margin = MOST_MARGIN * Math.max(1, scaleOf(match));
+  const edges = cornersOf(WHOLE, image.found.size);
+  return cornersOf(match, size).every(([x, y], at) => {
+    const [across, down] = edges[at]!;
+    return Math.abs(x - across) <= margin && Math.abs(y - down) <= margin;
+  });
 }
 
 const unexplained = ({ match }: Place) => 1 - match.score;
 
+/** Whether the colors of a place differ so much that only its pattern is the same. */
+const isRecolored = ({ difference }: Match) => difference > MOST_DIFFERENT;
+
 /** Whether a place shows the same picture, so that the crop may come from it. */
-const fits = ({ match }: Place) =>
-  match.score >= (match.difference <= MOST_DIFFERENT ? NEEDED : NEEDED_RECOLORED);
+const fits = ({ match }: Place) => match.score >= (isRecolored(match) ? NEEDED_RECOLORED : NEEDED);
+
+/** Whether a place looks the same in an image that was not searched for equal pixels. */
+const mayBeIdentical = (place: Place) =>
+  !place.match.identical &&
+  place.image.found.moreIdentical &&
+  place.image.found.identical === 0 &&
+  unexplained(place) < RIVAL_FACTOR * ROUNDING;
 
 /** Decides what the places say about the origin of the crop. */
 export function judge(places: Place[], size: Size): Verdict {
@@ -156,36 +189,43 @@ export function judge(places: Place[], size: Size): Verdict {
   // > An export of the crop is no rival of the sheet that it was cut from. Without such a sheet,
   // > the other version is the best answer.
   const hasPart = parts.some(fits);
-  const [best, ...rest] = hasPart ? parts : [...versions, ...parts];
-  const besides = { versions: hasPart ? versions : [], hasMore: false };
-  if (!best || !fits(best))
-    return { kind: 'none', listed: best ? [best] : [], rivals: 0, ...besides };
+  const all = hasPart ? parts : [...versions, ...parts];
+  const besides = { versions: hasPart ? versions : [], hasMore: false, isIdentical: false };
+  const best = all.find(fits);
+  if (!best) return { kind: 'none', listed: all.slice(0, 1), rivals: 0, ...besides };
 
-  if (best.match.identical) {
-    const images = new Set([best, ...rest].map(({ image }) => image));
-    const found = [...images].map((image) => image.found);
+  const rest = all.filter((place) => place !== best);
+  if (best.match.identical && !rest.some(mayBeIdentical)) {
+    const found = [...new Set(all.map(({ image }) => image))].map((image) => image.found);
     const rivals = found.reduce((sum, { identical }) => sum + identical, 0);
-    const hasMore = found.some(({ moreIdentical }) => moreIdentical);
+    const hasMore = found.some(({ identical, moreIdentical }) => identical > 0 && moreIdentical);
     const isOnly = rivals === 1 && !hasMore;
     const alike = [best, ...rest].filter(({ match }) => match.identical);
     return {
       kind: isOnly ? 'unique' : 'ambiguous',
       listed: isOnly ? [best, ...rest.slice(0, 1)] : alike.slice(0, MOST_LISTED),
-      ...{ rivals, ...besides, hasMore },
+      ...{ rivals, ...besides, hasMore, isIdentical: true },
     };
   }
+  // > A place in other colors that matches even better may be the origin of a brighter crop.
   const alike = rest.filter(
-    (place) => fits(place) && unexplained(place) < RIVAL_FACTOR * (unexplained(best) + ROUNDING),
+    (place) =>
+      (fits(place) || place.match.score > best.match.score) &&
+      unexplained(place) < RIVAL_FACTOR * (unexplained(best) + ROUNDING),
   );
   const isClear =
     best.match.detail >= NEEDED_DETAIL &&
     best.match.spread <= MOST_SPREAD * sideOf(best.match, size) &&
     best.match.coverage >= LEAST_COVERAGE;
+  const similar = [best, ...alike];
+  const hasMore = similar.some(
+    ({ image }) => similar.filter((place) => place.image === image).length >= MOST_FOUND,
+  );
   const kind = !isClear ? 'unclear' : alike.length > 0 ? 'ambiguous' : 'unique';
   return {
     kind,
-    listed: alike.length > 0 ? [best, ...alike].slice(0, MOST_LISTED) : [best, ...rest.slice(0, 1)],
-    ...{ rivals: 1 + alike.length, ...besides },
+    listed: alike.length > 0 ? similar.slice(0, MOST_LISTED) : [best, ...rest.slice(0, 1)],
+    ...{ rivals: 1 + alike.length, ...besides, hasMore },
   };
 }
 
@@ -216,46 +256,64 @@ function doubtsOf(match: Match, size: Size): string {
   return doubts.join(', and ');
 }
 
+/** What a search covered. */
+interface Reach {
+  size: Size;
+  /** Whether every image was searched. */
+  isComplete: boolean;
+  /** How many images were too large to try the smallest sizes in them. */
+  coarse: number;
+}
+
 function headOf(
-  { kind, listed: [best], rivals, hasMore }: Verdict,
-  size: Size,
-  isComplete: boolean,
+  { kind, listed: [best], rivals, hasMore, isIdentical }: Verdict,
+  { size, isComplete, coarse }: Reach,
 ): string {
-  if (!best) return 'No place fits.';
+  const among = isComplete ? '' : ' among the images searched';
+  // > Whoever reads only the first line must not take the search for more than it was.
+  const gap =
+    coarse > 0 ? ` The smallest sizes were not searched in ${several(coarse, 'large image')}.` : '';
+  if (!best) return `No place fits${among}.${gap}`;
   const { image, match } = best;
   const place = `${image.shown}, box ${bounds(boxOf(match, size, image.found.size))}`;
   switch (kind) {
     case 'none':
       return (
-        `No place fits. The closest one, ${place}, matches ${matchOf(match)}` +
+        `No place fits${among}. The closest one, ${place}, matches ${matchOf(match)}` +
         (match.score < NEEDED
           ? `, and a find needs ${percent(NEEDED, 0)}.`
           : `, but its colors differ by ${percent(match.difference)} on average, and a find ` +
-            `allows ${percent(MOST_DIFFERENT, 0)}.`)
+            `allows ${percent(MOST_DIFFERENT, 0)}.`) +
+        gap
       );
     case 'unclear':
       return (
         `The crop shows too little to say where it comes from. The closest place, ${place}, ` +
         `matches ${matchOf(match)}, but ${doubtsOf(match, size)}.`
       );
-    case 'ambiguous':
+    case 'ambiguous': {
+      const least = !hasMore ? '' : isIdentical ? 'more than ' : 'at least ';
       return (
-        `Ambiguous: ${hasMore ? 'more than ' : ''}${several(rivals, 'place')} ` +
-        `${match.identical ? 'have exactly the pixels of the crop' : 'fit about equally well'}, so ` +
+        `Ambiguous: ${least}${several(rivals, 'place')} ` +
+        `${isIdentical ? 'have exactly the pixels of the crop' : 'fit about equally well'}, so ` +
         'the crop alone does not show which one it comes from.'
       );
+    }
     case 'unique':
       return (
-        `One place fits${isComplete ? '' : ' among the images searched'}: ${place}, ` +
+        `One place fits${among}${isRecolored(match) ? ', in other colors or brightness' : ''}: ${place}, ` +
         `${match.identical ? 'with exactly the pixels of the crop' : `match ${matchOf(match)}`}.` +
         (isComplete
           ? ''
-          : ' The search is not complete, so this does not show that it is the only one.')
+          : ' The search is not complete, so this does not show that it is the only one.') +
+        gap
       );
   }
 }
 
 const signed = (value: number) => `${value < 0 ? '−' : '+'} ${Math.abs(value)}`;
+/** The first number of a formula, with the same minus sign as the others. */
+const leading = (value: number) => `${value < 0 ? '−' : ''}${Math.abs(value)}`;
 /** Rounded for reading: the error over the largest crop stays far below a pixel. */
 const rounded = (value: number, digits: number) => Number(value.toFixed(digits)) + 0;
 
@@ -288,23 +346,21 @@ function describe({ image, match }: Place, index: number, size: Size): string {
       (match.coverage < 0.995 ? `, ${percent(match.coverage, 0)} of the crop inside` : ''),
     `   scale ${rounded(scaleOf(match), 4)}, ${turned}, corners ${corners.join(' ')}`,
     `   x = ${cosine}·u ${signed(rounded(-b, 6))}·v ${signed(rounded(left, 3))}, ` +
-      `y = ${sine}·u ${signed(rounded(a, 6))}·v ${signed(rounded(top, 3))}`,
+      `y = ${leading(sine)}·u ${signed(rounded(a, 6))}·v ${signed(rounded(top, 3))}`,
     ...(copies.length > 0 ? [`   The same bytes: ${listOf(copies)}`] : []),
   ].join('\n');
 }
 
 /** The verdict in one sentence, then the places with their geometry. */
-export function answerOf(
-  verdict: Verdict,
-  { size, isComplete }: { size: Size; isComplete: boolean },
-): { head: string; places: string[] } {
+export function answerOf(verdict: Verdict, reach: Reach): { head: string; places: string[] } {
+  const { size } = reach;
   const { kind, listed, versions, rivals, hasMore } = verdict;
   const [best] = listed;
   const isPlaced = best !== undefined && kind !== 'none';
   const main = kind === 'none' ? [] : kind === 'ambiguous' ? listed : listed.slice(0, 1);
   const next = listed[main.length];
   return {
-    head: headOf(verdict, size, isComplete),
+    head: headOf(verdict, reach),
     places: [
       ...(isPlaced
         ? [
@@ -325,7 +381,7 @@ export function answerOf(
               `${matchOf(next.match)}.`,
           ]
         : []),
-      ...(isPlaced && best.match.difference > MOST_DIFFERENT
+      ...(isPlaced && isRecolored(best.match)
         ? [
             `The colors of place 1 differ by ${percent(best.match.difference)} on average, so it ` +
               'may be a version in other colors or brightness.',

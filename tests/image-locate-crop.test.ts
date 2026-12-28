@@ -197,12 +197,13 @@ describe('one place', () => {
     expect(straight[3]).toContain('scale 2, not turned, corners');
     const turned = await located({ 'a.png': sheet(match({ placement: [2, -0.02, 5, 5] })) });
     expect(turned[3]).toContain('turned 0.57° counterclockwise');
+    expect(turned[4]).toBe('   x = 2·u + 0.02·v + 5, y = −0.02·u + 2·v + 5');
   });
 
   test('may differ in color when its pattern matches almost completely', async () => {
     const brighter = match({ score: 0.98, difference: 0.12 });
     const answer = await located({ 'a.png': sheet(brighter) });
-    expect(answer[0]).toStartWith('One place fits: sheets/a.png');
+    expect(answer[0]).toStartWith('One place fits, in other colors or brightness: sheets/a.png');
     expect(answer.join('\n')).toContain('The colors of place 1 differ by 12.0 % on average');
   });
 
@@ -249,19 +250,53 @@ describe('several places', () => {
     );
   });
 
+  test('that only look alike are a least number when an image may have more', async () => {
+    const five = Array.from({ length: 5 }, (_, index) =>
+      match({ placement: [0.5, 0, 110 * index, 0] }),
+    );
+    const [head] = await located({ 'a.png': sheet(...five) });
+    expect(head).toStartWith('Ambiguous: at least 5 places fit about equally well');
+  });
+
+  test('are the same for another order of the candidates', async () => {
+    const place = folder({
+      'crop.png': 'crop',
+      'a.png': sheet(match()),
+      'b.png': sheet(match()),
+      'c.png': sheet(match({ placement: [0.5, 0, 9, 9] })),
+    });
+    const ask = async (files: string[]) =>
+      answered(place, { file: 'crop.png', files, picture: false });
+    const forward = await ask(['a.png', 'b.png', 'c.png']);
+    expect(forward).toStartWith('Ambiguous: 2 places');
+    expect(await ask(['c.png', 'b.png', 'a.png'])).toBe(forward);
+  });
+
+  test('may hide in an image with too many positions to compare', async () => {
+    const unsure = (score: number) =>
+      JSON.stringify({ matches: [match({ score })], identical: 0, moreIdentical: true });
+    const sheets = { 'a.png': sheet(exact(7, 9)) };
+    const other = await located({ ...sheets, 'b.png': unsure(0.9) });
+    expect(other[0]).toStartWith('One place fits: sheets/a.png');
+    const same = await located({ ...sheets, 'b.png': unsure(0.9999) });
+    expect(same[0]).toStartWith('Ambiguous: 2 places fit about equally well');
+  });
+
   test('count once when two files have the same bytes', async () => {
     const answer = await located({ 'a.png': sheet(match()), 'b.png': sheet(match()) });
     expect(answer[0]).toStartWith('One place fits: sheets/a.png');
     expect(answer).toContain('   The same bytes: sheets/b.png');
   });
 
-  test('do not rival when one of them has other colors', async () => {
+  test('rival also in other colors, but only when those match better', async () => {
     const recolored = match({ score: 0.96, difference: 0.2 });
     const answer = await located({
       'a.png': sheet(match({ score: 0.95 })),
       'b.png': sheet(recolored),
     });
-    expect(answer[0]).toStartWith('No place fits');
+    // > A brighter crop could come from the second one, so the first one is not certain.
+    expect(answer[0]).toStartWith('Ambiguous: 2 places');
+    expect(answer.join('\n')).toContain('1. sheets/a.png');
     const better = await located({
       'a.png': sheet(match({ score: 0.965 })),
       'b.png': sheet(recolored),
@@ -316,6 +351,20 @@ describe('versions of the crop itself', () => {
     const answer = await located({ 'large.png': enlarged, 'sheet.png': sheet(match()) });
     expect(answer[0]).toStartWith('One place fits: sheets/sheet.png');
     expect(answer.join('\n')).toContain('count as no source: sheets/large.png.');
+  });
+
+  test('have no border, so an image with one is a source like any other', async () => {
+    const lookalike = sheet(match({ score: 0.82 }));
+    for (const border of [20, 1]) {
+      const size = [200 + 2 * border, 100 + 2 * border];
+      const answer = await located({
+        'a.png': JSON.stringify({ size, matches: [exact(border, border)], identical: 1 }),
+        'b.png': lookalike,
+      });
+      expect(answer[0]).toStartWith('One place fits: sheets/a.png');
+      expect(answer[0]).toEndWith('with exactly the pixels of the crop.');
+      expect(answer.join('\n')).not.toContain('Other versions');
+    }
   });
 
   test('are the answer when nothing else fits', async () => {
@@ -379,11 +428,49 @@ describe('the search', () => {
     }
   });
 
+  test('ends within a slice when the time is over', async () => {
+    const { worker } = stub({ most: 3 });
+    const some = { ...sheets(41), '000.png': sheet(match()) };
+    const answer = await located(some, { worker, seconds: 0 });
+    expect(answer[0]).toContain('from sheets/003.png on');
+    expect(answer[0]).toContain('One place fits among the images searched: sheets/000.png');
+  });
+
+  test('keeps what it found when the worker fails for all later images', async () => {
+    const { worker } = stub();
+    const run: ImageWorker['run'] = async (operation, options, read, stop) => {
+      const images = await read();
+      if (images.some(({ name }) => name >= 'sheets/016')) throw new Refusal('It ended.');
+      return worker.run(operation, options, async () => images, stop);
+    };
+    const all = { ...sheets(32), '000.png': sheet(match()) };
+    const answer = await located(all, { worker: { run } });
+    expect(answer[0]).toStartWith('One place fits among the images searched: sheets/000.png');
+    expect(answer.join('\n')).toContain('Searched 16 of 32 images');
+  });
+
+  test('gives a reason when the time ends before the first image was searched', async () => {
+    const { worker } = stub();
+    const run: ImageWorker['run'] = async (operation, options, read, stop) => {
+      const images = await read();
+      if (images[1]!.name >= 'sheets/016')
+        return worker.run(operation, options, async () => images, stop);
+      await Bun.sleep(60);
+      throw new Refusal('It took too long.');
+    };
+    const files = Object.entries(sheets(32)).map(([name, text]) => [`sheets/${name}`, text]);
+    const place = folder({ 'crop.png': 'crop', ...Object.fromEntries(files) });
+    const call = answered(place, request, { worker: { run }, seconds: 0.05 });
+    expect(await refusal(call)).toBe('The time was over before sheets/000.png could be searched.');
+  });
+
   test('names images that failed, and is not complete without them', async () => {
     const answer = await located({ 'a.png': sheet(match()), 'b.png': 'broken' });
     expect(answer[0]).toStartWith('One place fits among the images searched');
     expect(answer.join('\n')).toContain('Not searched: ');
     expect(answer.join('\n')).toContain('sheets/b.png');
+    const none = await located({ 'a.png': nothing, 'b.png': 'broken' });
+    expect(none[0]).toStartWith('No place fits among the images searched.');
     const place = folder({ 'crop.png': 'crop', 'sheets/b.png': 'broken' });
     expect(await refusal(answered(place, request))).toBe(
       'None of the 1 image could be searched. sheets/b.png: The file is not a readable image.',
@@ -395,12 +482,35 @@ describe('the search', () => {
       'small.png': JSON.stringify({ size: [50, 50], scales: null, matches: [] }),
       'large.png': JSON.stringify({ scales: [0.81, 4], isCoarse: true, matches: [match()] }),
     });
+    expect(answer[0]).toStartWith('One place fits: sheets/large.png');
+    expect(answer[0]).toEndWith('The smallest sizes were not searched in 1 large image.');
     expect(answer).toContain(
       'The crop does not fit into 1 image at these sizes: sheets/small.png.',
     );
     expect(answer).toContain(
       "Not searched in 1 large image: places below 0.81 source pixels per crop pixel, except in the crop's own size.",
     );
+  });
+
+  test('is not complete with an image that was too large for every size', async () => {
+    const huge = JSON.stringify({ scales: null, isCoarse: true, matches: [] });
+    const answer = await located({ 'a.png': sheet(match()), 'huge.png': huge });
+    expect(answer[0]).toStartWith('One place fits among the images searched: sheets/a.png');
+    expect(answer).toContain(
+      'Too large to search for so small a place, except for exactly the pixels of the crop: ' +
+        'sheets/huge.png.',
+    );
+    expect(answer.join('\n')).not.toContain('does not fit into');
+  });
+
+  test('claims the own size of the crop only where it was tried', async () => {
+    const coarse = (least: number) =>
+      JSON.stringify({ scales: [least, 4], isCoarse: true, matches: [match()] });
+    const larger = await located({ 'a.png': coarse(2.5) });
+    expect(larger.join('\n')).toContain('crop pixel, except for exactly the pixels of the crop.');
+    const changes = { scale: [0.25, 0.9] };
+    const smaller = await located({ 'a.png': coarse(0.5) }, { changes });
+    expect(smaller.join('\n')).toContain('places below 0.50 source pixels per crop pixel.');
   });
 
   test('has nothing to do in a folder with only the crop', async () => {
