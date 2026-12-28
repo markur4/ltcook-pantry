@@ -325,6 +325,22 @@ class RivalTests(unittest.TestCase):
                 self.assertAlmostEqual(found[0]["score"], found[1]["score"], 2)
                 self.assertLess(found[2]["score"], 0.9)
 
+    def test_a_copy_near_the_border_matches_as_well_as_one_in_the_middle(self) -> None:
+        # > The cells of the image begin at the crop, also where the margin is cut off.
+        page = page_of_text(62)
+        piece = page.crop((200, 200, 440, 300))
+        crop = piece.resize((96, 40), Image.Resampling.LANCZOS)
+        for near in ((7, 7), (600 - 240 - 7, 480 - 100 - 7)):
+            both = page.copy()
+            both.paste(piece, near)
+
+            found = locate(png(crop), [png(both)])["images"][0]["matches"]
+
+            with self.subTest(near):
+                at = sorted(corners_of(match, crop.size)[0] for match in found[:2])
+                self.assertLess(farthest(at, sorted([near, (200, 200)])), 0.5)
+                self.assertAlmostEqual(found[0]["score"], found[1]["score"], 3)
+
     def test_what_lies_beside_a_place_does_not_count(self) -> None:
         # > The image is reduced with the pixels around the place, the crop without them.
         sign = paper(67).crop((100, 100, 280, 136))

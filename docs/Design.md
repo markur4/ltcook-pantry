@@ -1737,8 +1737,10 @@ The decisions are grouped by what they are about, and not by their date.
   alignment, because more detail can raise a match from 92 to 99.9 %, and one of two equal places would otherwise drop out.
 - **Crop and image are reduced in the same cells:** The cells of the image begin where the crop begins. When they lay anywhere, two equal places matched by
   97 and 95 %, and a pattern of dots of one pixel matched its own copy by only 76 %. The outermost cells are left out where the image is
-  reduced, because what lies beside the place bleeds into them. An enlarged crop is compared in its own pixels, because reducing it
+  reduced, because what lies beside the place bleeds into them. An enlarged crop keeps more cells than the image has pixels there, because fewer
   would blur its letters.
+- **Repeats only for good matches:** The alignment is repeated once from the place it found, when that matches by 85 %. In 8,400 alignments, no repeat below that
+  turned a place into a match, and more repeats changed nothing that mattered. This keeps the second search almost as fast as before.
 - **Another export is no source, but a trimmed image is:** An image that shows the crop and nothing around it is set aside when a larger one fits. An
   image with a border of one pixel is not, because a lookalike at 80 % would otherwise win over the picture that the crop was cut from.
 - **What it does not do:** It ignores mirrored crops, changed proportions and crops with a large changed part, and says so in the

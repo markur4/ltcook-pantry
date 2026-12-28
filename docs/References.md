@@ -606,7 +606,7 @@ Inputs, of which `file` and either `folder` or `files` are required:
 
 - **`file`:** Path of the crop. When it lies in the folder itself, it is left out there, also behind a link.
 - **`folder`**, **`files`**, **`recursive`**, **`exclude`** and **`checkout`:** As for [`image_similarity`](#image_similarity-in-detail).
-- **`scale`:** The sizes to try, as `[smallest, largest]` in source pixels per pixel of the crop, from 0.05 to 20. It defaults to `[0.25, 4]`. A crop that was enlarged to twice its size has the scale 0.5. `[1, 1]` looks only for a crop in its own size and is the fastest.
+- **`scale`:** The sizes to try, as `[smallest, largest]` in source pixels per pixel of the crop, from 0.05 to 20. It defaults to `[0.25, 4]`. A crop that was enlarged to twice its size has the scale 0.5. `[1, 1]` looks only for a crop in about its own size and is the fastest. A find can lie a little outside of the sizes and angles, because it is fitted afterwards.
 - **`angle`:** The largest angle to try in both directions, 0 to 30 degrees. It defaults to 10.
 - **`picture`:** Whether the answer also has the picture. It defaults to `true`.
 
@@ -646,7 +646,7 @@ An image that shows the crop and nothing around it, such as another export of it
 How sure the answers are: They were measured with 220 random crops that had no part in choosing the limits, from photographs and drawn signs of up to 1,400 pixels. Each was resized, turned by up to 8 degrees, saved as a JPEG or made brighter or darker, or several of these.
 
 - **Named places:** The tool named one place for 108 crops, and all were right. At the worst corner, half of them were off by less than 0.1 pixels and 95 % by less than 0.5 pixels. The largest error was 11 pixels, for a smooth crop whose answer allowed 18.
-- **Crops with recognizable detail:** Of 127 such crops without a painted patch, 103 were placed, 2 were ambiguous, 20 showed too little for the tool, and 2 were not found.
+- **Crops with recognizable detail:** Of 127 such crops without a painted patch, counted by the tool's own measure of detail at the true place, 103 were placed, 2 were ambiguous, 20 showed too little for the tool, and 2 were not found.
 - **When the source was missing:** The same crops were also looked for in another image, for the signs in one with the same word. Three were placed there, and in each case that file held the same photograph.
 - **Long strips:** Of 91 further random strips, 4 to 40 times as long as wide, 33 were placed, and all were right. 1 was ambiguous, 26 showed too little, and 31 were not found, 26 of them with a painted patch.
 - **Rows of a table:** From 150 drawn tables of 12 to 60 rows, all with the same bold label at the start, one row was looked for. 141 rows were placed, and all were right. The other 9 were ambiguous, each in a table with a row that differed in one word only.

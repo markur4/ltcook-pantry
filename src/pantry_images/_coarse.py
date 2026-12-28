@@ -275,8 +275,6 @@ class CoarseSearch:
         found: list[tuple[float, Placement]] = []
         for place in alike:
             turn = complex(place.a, place.b)
-            if not self._is_wanted(turn):
-                continue
             if any(abs(turn - o) / abs(turn) * reach < _SAME_TURN for o in tried):
                 continue
             tried.append(turn)
@@ -288,16 +286,20 @@ class CoarseSearch:
             found.extend(finer.places(halves, abs(turn), [angle], _MOST_PLACES))
         return _apart(found, whole.crop.size)
 
-    def _is_wanted(self, turn: complex) -> bool:
-        """Tell whether a size and angle lie in the wanted range, or one step beside it.
+    def is_wanted(self, image: Image.Image, place: Placement) -> bool:
+        """Tell whether :meth:`places_like` may look for the size and angle of a place.
 
-        A wrong place can get a better match at another size. Without this limit, the
-        repeated search would follow it out of the range that the caller asked for.
+        They have to lie in the wanted range, or one step beside it. A wrong place can
+        get a better match at another size, and the repeated search would follow it out
+        of the range that the caller asked for. A size for which the image would need
+        too many cells is not looked for either.
         """
         search, more = self._search, 1 + self._step
+        turn = complex(place.a, place.b)
         return (
             search.smallest / more <= abs(turn) <= search.largest * more
             and abs(cmath.phase(turn)) <= math.radians(search.angle) + self._step
+            and self._whole.cells * max(image.size) <= _LONGEST_UNCHANGED * abs(turn)
         )
 
 

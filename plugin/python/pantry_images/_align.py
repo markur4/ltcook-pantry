@@ -32,8 +32,10 @@ _DETAIL_CELLS = 2.0
 # > Two pictures never agree better than this, because their pixels are whole numbers.
 _ROUNDING = 5e-4
 
-# > A cell that leaves the image by less than this share of it is moved inside.
+# > A cell of the crop that leaves the image by less than this share is moved inside.
 _SPARE = 0.25
+# > The same for the inexact numbers of a place that ends where the image ends.
+_INEXACT = 1e-6
 
 _Values = NDArray[np.float64]
 
@@ -87,9 +89,7 @@ class View:
         corners = guess.corners(crop.size)
         margin = guess.scale * (4 * self._per_cell + 0.1 * crop.side)
         across, down = (
-            _grid(
-                start, min(ends) - margin, max(ends) + margin, guess.scale * cell, end
-            )
+            _grid(start, (min(ends), max(ends)), margin, guess.scale * cell, end)
             for start, ends, cell, end in zip(
                 corners[0],
                 zip(*corners, strict=True),
@@ -161,8 +161,11 @@ class View:
                 return guess
         return Placement.around((middle.real, middle.imag), turn, self._size)
 
-    def measure(self, placement: Placement) -> Match | None:
-        """Say how well the crop matches at a placement, or nothing when it lies outside."""
+    def measure(self, placement: Placement, least: float = -math.inf) -> Match | None:
+        """Say how well the crop matches at a placement.
+
+        Return nothing when it lies outside, or when the score is below the least one.
+        """
         middle = complex(*placement.middle(self._size))
         turn = complex(placement.a, placement.b)
         values, used = self._sample(turn, middle, order=3)
@@ -170,6 +173,8 @@ class View:
         if total == 0:
             return None
         score = _correlation(self._template, values, used)
+        if score < least:
+            return None
         shown = used[:, :, None]
         difference = float((np.abs(self._template - values) * shown).sum())
         return Match(
@@ -255,7 +260,9 @@ class View:
         return min(math.sqrt(furthest), self._reach)
 
 
-def _grid(start: float, least: float, most: float, cell: float, end: int) -> _Grid:
+def _grid(
+    start: float, ends: tuple[float, float], margin: float, cell: float, size: int
+) -> _Grid:
     """Lay cells over one side of an image, so that one of them begins at a position.
 
     The image is then reduced in the same cells as the crop. In others, two equal places
@@ -263,18 +270,23 @@ def _grid(start: float, least: float, most: float, cell: float, end: int) -> _Gr
 
     Cells smaller than a pixel would show nothing new, so the pixels take their place.
 
-    :param start: Where the crop begins, in pixels of the image.
-    :param least: Where the cells may begin.
-    :param most: Where they may end.
+    :param start: Where the first corner of the crop lies, in pixels of the image.
+    :param ends: Between which positions the whole crop lies.
+    :param margin: How far the cells may reach beyond that.
     :param cell: The size of a cell in pixels.
-    :param end: The size of the image. No cell leaves it.
+    :param size: The size of the image. No cell leaves it.
     """
     if cell <= 1:
         cell, start = 1.0, float(math.floor(start))
-    before = math.floor((start - max(0.0, least)) / cell + _SPARE)
+    # > Only a cell of the crop itself is moved inside, because that shifts all others.
+    spare = _SPARE if ends[0] < 0 else _INEXACT
+    before = math.floor((start - max(0.0, ends[0] - margin)) / cell + spare)
     first = max(0.0, start - before * cell)
-    count = math.floor((min(float(end), most) - first) / cell + _SPARE)
-    return _Grid(first, min(float(end), first + count * cell), count)
+    room = (min(float(size), ends[1] + margin) - first) / cell
+    count = math.floor(room + _INEXACT)
+    if first + count * cell < min(ends[1], size) - _INEXACT:
+        count = math.floor(room + _SPARE)
+    return _Grid(first, min(float(size), first + count * cell), count)
 
 
 def _centered(values: NDArray[np.floating], used: Floats) -> NDArray[np.floating]:

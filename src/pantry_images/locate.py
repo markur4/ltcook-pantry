@@ -7,6 +7,7 @@ how good each place is. Whether one of them is the origin is for the caller to j
 who knows the other images too.
 """
 
+import itertools
 import math
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -26,11 +27,13 @@ _MOST_REPEATS = 3
 _SIDES = (56, 112, 224, 448)
 _MOST_ALIGNED = 8
 MOST_MATCHES = 5
-# > Two starts of the first round are the same when no corner differs by more cells.
+# > A start is a place that was found when no corner differs by more cells of the first
+# > round.
 _SAME_START = 0.5
-# > A round is repeated until no corner moves by more than this share of a cell.
-_MOST_VIEWS = 3
+# > A round is repeated once for a good match, unless no corner moved by more than this
+# > share of a cell. Below this score, a repeat never led to a match.
 _SETTLED = 0.05
+_LEAST_REPEATED = 0.85
 # > Below this score in the first round, no further round follows.
 _LEAST_PROMISING = 0.6
 # > The same holds for a place whose mismatch is so many times that of the best one, and a
@@ -134,19 +137,31 @@ class Locator:
         and so on.
         """
         size = self._crop.size
-        starts = [match.placement.corners(size) for match in matches]
         tried: list[complex] = []
         most = _MOST_ALIKE
         for _ in range(1 + _MOST_REPEATS):
-            alike = [match.placement for match in matches[:most]]
-            others: list[Placement] = []
-            for place in self._coarse.places_like(image, alike, tried):
-                # > From almost the same start, the alignment ends in the same place.
-                near = _SAME_START * place.scale * self._crop.side / _SIDES[0]
-                ends = place.corners(size)
-                if all(max(map(math.dist, ends, other)) > near for other in starts):
-                    others.append(place)
-                    starts.append(ends)
+            wanted = (
+                match.placement
+                for match in matches
+                if self._coarse.is_wanted(image, match.placement)
+            )
+            alike = list(itertools.islice(wanted, most))
+            # > A place that was found is not aligned again. A start that failed is no
+            # > such place, because a slightly better size may lead to the right one.
+            ends = [
+                match.placement.corners(size)
+                for match in matches
+                if match.score >= _LEAST_PROMISING
+            ]
+            others = [
+                place
+                for place in self._coarse.places_like(image, alike, tried)
+                if all(
+                    max(map(math.dist, place.corners(size), end))
+                    > _SAME_START * place.scale * self._crop.side / _SIDES[0]
+                    for end in ends
+                )
+            ]
             if not others:
                 break
             matches = self._ranked([*matches, *self._roughly(image, others)])
@@ -211,34 +226,29 @@ def _fitted(
     The cells of the image are laid out at the guess. They fit those of the crop only
     when the place is where the guess is, so this is repeated from the place found.
     """
-    best: Match | None = None
-    for _ in range(_MOST_VIEWS):
-        cells = _cells(crop, guess, side)
-        view = View(crop, image, guess, cells)
-        match = None if view.is_empty else _measured(crop, view, guess)
-        if not match or (best and match.score <= best.score):
-            break
-        best = match
-        ends = match.placement.corners(crop.size), guess.corners(crop.size)
-        moved = max(map(math.dist, *ends)) * cells / guess.scale
-        if moved < _SETTLED or match.score < _LEAST_PROMISING:
-            break
-        guess = match.placement
-    return best
+    cells = _cells(crop, guess, side)
+    match = _measured(crop, View(crop, image, guess, cells), guess)
+    if not match or match.score < _LEAST_REPEATED:
+        return match
+    ends = match.placement.corners(crop.size), guess.corners(crop.size)
+    if max(map(math.dist, *ends)) * cells < _SETTLED * guess.scale:
+        return match
+    guess = match.placement
+    again = _measured(crop, View(crop, image, guess, _cells(crop, guess, side)), guess)
+    return again if again and again.score > match.score else match
 
 
 def _measured(crop: Crop, view: View, guess: Placement) -> Match | None:
     """Align one place in a view, and measure it."""
+    if view.is_empty:
+        return None
     match = view.measure(view.align(guess))
     # > In coarse cells, the lines of a text can lead away from a place that was right.
-    unmoved = view.measure(guess)
-    if unmoved and (not match or unmoved.score > match.score):
-        match = unmoved
+    match = view.measure(guess, match.score if match else -1.0) or match
     even = _even(match.placement, crop) if match else None
-    settled = view.measure(even) if even else None
-    if match and settled and settled.score >= match.score - _EVEN_LOSS:
-        return settled
-    return match
+    if not match or not even:
+        return match
+    return view.measure(even, match.score - _EVEN_LOSS) or match
 
 
 def _cells(crop: Crop, guess: Placement, side: float) -> float:
