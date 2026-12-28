@@ -708,8 +708,8 @@ A call runs in four steps:
 
 `image_inventory` and `image_similarity` repeat steps 2 and 3 for each batch of a large folder, so that no worker
 gets more than 200 MiB. `image_similarity` repeats them once more to draw the closest images. `image_locate_crop` does the
-same with batches of up to 16 images, two at a time, because it needs up to two seconds for each image. When one place fits, it repeats
-them for the other images, at the size found. A file that is too large is named in the answer, and the others are still examined.
+same with batches of up to 16 images, two at a time, because it needs up to two seconds for each image. When one place fits, but not
+with exactly the pixels of the crop, it repeats them for the other images, at the size found. A file that is too large is named in the answer, and the others are still examined.
 `image_compare_set` treats a file that is too large in the same way, and keeps its place on the page.
 
 An answer image has at most 1,568 pixels on its long side. A larger one is refused with a scale or

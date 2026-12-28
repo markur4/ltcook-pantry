@@ -287,7 +287,8 @@ def _grid(
     first = max(0.0, start - before * cell)
     room = (min(float(size), ends[1] + margin) - first) / cell
     count = math.floor(room + _INEXACT)
-    # > For less than that at the far end, all cells would be squeezed.
+    # > A last cell is added when at most a quarter of it is missing. For that, all cells are
+    # > squeezed a little.
     if first + (count + _SPARE) * cell < min(ends[1], size):
         count = math.floor(room + _SPARE)
     return _Grid(first, min(float(size), first + count * cell), count)

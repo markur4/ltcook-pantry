@@ -456,6 +456,70 @@ describe('the search', () => {
     expect(same.join('\n')).toContain('matches 60.0 %');
   });
 
+  /** A worker in which each look for copies, at the size of a place, reveals one more place. */
+  const revealing = (revealed: Record<string, { name: string; match: Match }>) => {
+    const { worker, asked } = stub();
+    const run: ImageWorker['run'] = async (operation, options, read, stop) => {
+      if (!isCloser(options)) return worker.run(operation, options, read, stop);
+      const { smallest } = options as unknown as { smallest: number };
+      const shown = revealed[smallest.toFixed(1)];
+      const images = (await read()).map((image) => ({
+        ...image,
+        bytes: Buffer.from(
+          image.name === 'crop.png'
+            ? 'crop'
+            : image.name === shown?.name
+              ? sheet(shown.match)
+              : nothing,
+        ),
+      }));
+      return worker.run(operation, options, async () => images, stop);
+    };
+    return { worker: { run }, asked };
+  };
+  const placed = (scale: number, score: number) => match({ score, placement: [scale, 0, 60, 40] });
+  /** Different bytes for each sheet, because equal ones count as one source. */
+  const empty = (name: string) => nothing.padEnd(100 + name.charCodeAt(0));
+
+  test('looks again at the size of a better place that the second look found', async () => {
+    const { worker, asked } = revealing({
+      '1.5': { name: 'sheets/b.png', match: placed(2, 0.99) },
+      '2.0': { name: 'sheets/c.png', match: placed(2, 0.99) },
+    });
+    const some = { 'a.png': sheet(placed(1.5, 0.86)), 'b.png': empty('b'), 'c.png': empty('c') };
+    const answer = await located(some, { worker });
+    expect(answer[0]).toStartWith('Ambiguous: 2 places fit about equally well');
+    expect(answer.join('\n')).toContain('1. sheets/b.png');
+    expect(answer.join('\n')).toContain('2. sheets/c.png');
+    expect(new Set(asked.filter(isCloser).map((one) => JSON.stringify(one))).size).toBe(2);
+  });
+
+  test('stops after some better places, and then does not claim the only one', async () => {
+    const { worker } = revealing({
+      '1.1': { name: 'sheets/b.png', match: placed(1.2, 0.97) },
+      '1.2': { name: 'sheets/c.png', match: placed(1.3, 0.991) },
+      '1.3': { name: 'sheets/d.png', match: placed(1.4, 0.9975) },
+      '1.4': { name: 'sheets/e.png', match: placed(1.5, 0.9993) },
+    });
+    const others = Object.fromEntries([...'bcde'].map((name) => [`${name}.png`, empty(name)]));
+    const answer = await located({ 'a.png': sheet(placed(1.1, 0.9)), ...others }, { worker });
+    expect(answer[0]).toStartWith('One place fits among the images searched: sheets/d.png');
+    expect(answer.join('\n')).toContain('exactly the size of place 1: 4 images.');
+  });
+
+  test('searches files with the same bytes once more only once, for all of them', async () => {
+    const { worker, batches, asked } = stub();
+    const twin = JSON.stringify({ matches: [match({ score: 0.6 })], closer: [match()] });
+    const names = { 'sheets/a.png': sheet(match()), 'sheets/b1.png': twin, 'sheets/b2.png': twin };
+    const place = folder({ 'crop.png': 'crop', ...names });
+    const files = ['sheets/b2.png', 'sheets/b1.png', 'sheets/a.png'];
+    const answer = await answered(place, { file: 'crop.png', files, picture: false }, { worker });
+    expect(answer).toStartWith('Ambiguous: 2 places fit about equally well');
+    expect(answer).toContain('sheets/b2.png');
+    const again = batches.slice(asked.findIndex(isCloser)).flatMap((names) => names.slice(1));
+    expect(again).toEqual(['sheets/b1.png']);
+  });
+
   test('does not look again when nothing could change', async () => {
     for (const some of [
       { 'a.png': sheet(exact(7, 9)), 'b.png': nothing },

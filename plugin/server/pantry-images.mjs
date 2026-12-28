@@ -34704,6 +34704,7 @@ function answerOf(verdict, reach) {
 var AT_ONCE4 = 2;
 var SLICE = 16;
 var MOST_SECONDS = 240;
+var MOST_LOOKS = 3;
 var MOST_DRAWN = 3;
 var LEAST_DRAWN = 0.5;
 var SCALES = [0.25, 4];
@@ -34828,16 +34829,24 @@ function createImageLocateCropTool({
       const { size } = facts;
       let verdict = judge(placesOf(others), size);
       let missing = 0;
-      if (verdict.kind === "unique" && !verdict.isIdentical) {
+      let lookedFor = "";
+      for (let round = 0;verdict.kind === "unique" && !verdict.isIdentical; round++) {
         const [{ image, match }] = verdict.listed;
-        const rest = others.filter(({ result, found }) => result.sha256 !== image.result.sha256 && !isTooLarge(found));
-        const again = await secondLook(() => look(copiesOf2(match, size), rest), until, signal);
+        const winner = image.result.sha256;
+        if (winner === lookedFor)
+          break;
+        lookedFor = winner;
+        const rest = others.filter(({ result: { sha256 }, found }, at) => sha256 !== winner && !isTooLarge(found) && others.findIndex(({ result }) => result.sha256 === sha256) === at);
+        const again = round < MOST_LOOKS ? await secondLook(() => look(copiesOf2(match, size), rest), until, signal) : [];
         missing = rest.filter(({ result, found }, at) => {
           const { entry, sha256 } = again[at] ?? {};
           return !entry || sha256 !== result.sha256 || isTooLarge(entry) && !found.isCoarse;
         }).length;
-        const better = new Map(improved(rest, again).map((found) => [found.key, found]));
-        others = others.map((one) => better.get(one.key) ?? one);
+        const better = new Map(improved(rest, again).map(({ result, found }) => [result.sha256, found]));
+        others = others.map((one) => ({
+          ...one,
+          found: better.get(one.result.sha256) ?? one.found
+        }));
         verdict = judge(placesOf(others), size);
       }
       const partial = partialOf({ ...found, images }, title, results.length);

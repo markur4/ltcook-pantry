@@ -64,6 +64,8 @@ const AT_ONCE = 2;
 const SLICE = 16;
 /** After this time no further batch is taken, and the answer says which images are left. */
 const MOST_SECONDS = 240;
+/** So often at most, a new best place makes the search for its copies start again. */
+const MOST_LOOKS = 3;
 /** The picture shows the best place, and with several that fit so many of them. */
 const MOST_DRAWN = 3;
 /** The picture of a place that hardly resembles the crop would show nothing. */
@@ -299,21 +301,38 @@ export function createImageLocateCropTool({
       let verdict = judge(placesOf(others), size);
       // > Among many similar places, a copy in another image can be missed as long as its size is
       // > not known. Now it is, so the other images are searched once more at exactly that size.
+      // > When that finds a better place, its size is the one to look for.
       let missing = 0;
-      if (verdict.kind === 'unique' && !verdict.isIdentical) {
+      let lookedFor = '';
+      for (let round = 0; verdict.kind === 'unique' && !verdict.isIdentical; round++) {
         const [{ image, match }] = verdict.listed as [(typeof verdict.listed)[0]];
+        const winner = image.result.sha256!;
+        if (winner === lookedFor) break;
+        lookedFor = winner;
         const rest = others.filter(
-          ({ result, found }) => result.sha256 !== image.result.sha256 && !isTooLarge(found),
+          ({ result: { sha256 }, found }, at) =>
+            sha256 !== winner &&
+            !isTooLarge(found) &&
+            others.findIndex(({ result }) => result.sha256 === sha256) === at,
         );
-        const again = await secondLook(() => look(copiesOf(match, size), rest), until, signal);
+        const again =
+          round < MOST_LOOKS
+            ? await secondLook(() => look(copiesOf(match, size), rest), until, signal)
+            : [];
         // > A file that changed since the first search counts as one that was not searched again,
         // > and so does one that is too large for this size, unless the answer says so already.
         missing = rest.filter(({ result, found }, at) => {
           const { entry, sha256 } = again[at] ?? {};
           return !entry || sha256 !== result.sha256 || (isTooLarge(entry) && !found.isCoarse);
         }).length;
-        const better = new Map(improved(rest, again).map((found) => [found.key, found]));
-        others = others.map((one) => better.get(one.key) ?? one);
+        // > Files with the same bytes were searched once, and the result counts for all of them.
+        const better = new Map(
+          improved(rest, again).map(({ result, found }) => [result.sha256, found]),
+        );
+        others = others.map((one) => ({
+          ...one,
+          found: better.get(one.result.sha256) ?? one.found,
+        }));
         verdict = judge(placesOf(others), size);
       }
       const partial = partialOf({ ...found, images }, title, results.length);

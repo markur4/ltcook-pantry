@@ -227,7 +227,7 @@ class CoarseSearch:
         self._whole = _Sought(crop, cells, []) if has_part else self._part
         self._size = (0, 0)
         self.known = _only_turns(search)
-        """Placements with the size and angle, when only one size is wanted."""
+        """Placements to start from, when only one size is wanted."""
 
     def places(self, image: Image.Image) -> Likely:
         """Return the places of an RGB image that look most like the crop.
@@ -320,13 +320,15 @@ class CoarseSearch:
 
 
 def _only_turns(search: Search) -> list[Placement]:
-    """Return a placement for each wanted angle, when only one size is wanted.
+    """Return placements to start from, when only one size is wanted.
 
-    The caller then knows the size already, such as that of a copy in another image.
+    The caller then knows the size already, such as that of a copy in another image. The
+    angle is known only of a copy, and otherwise the crop is most likely not turned.
     """
     if search.smallest != search.largest:
         return []
-    angles = {math.radians(search.angle), -math.radians(search.angle)}
+    angle = math.radians(search.angle) if search.for_copies else 0.0
+    angles = {angle, -angle}
     turns = [cmath.rect(search.smallest, angle) for angle in sorted(angles)]
     return [Placement(turn.real, turn.imag, 0.0, 0.0) for turn in turns]
 

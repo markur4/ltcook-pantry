@@ -641,7 +641,7 @@ How it decides, which the answer calls method 1:
 | No place fits | No image has a place that matches this well. The answer names the closest one |
 | The crop cannot be looked for | It is transparent or of one color, or has fewer than 16 × 16 visible pixels |
 
-When one place fits, the other images are searched once more at exactly its size and angle, so that a copy among many similar places is not missed. When this was not possible for all images, for lack of time or because a file changed, the first line says "among the images searched", and a later line how many are missing.
+When one place fits without having exactly the pixels of the crop, the other images are searched once more at exactly its size and angle, so that a copy among many similar places is not missed. When this was not possible for all images, for lack of time, because a file changed or is too large for this size, or because the worker failed, the first line says "among the images searched", and a later line how many are missing.
 
 An image that shows the crop and nothing around it, such as another export of it, is named apart when a larger source fits too. With a border of even one pixel, counted in the coarser of the two pictures, it is a source like any other. Files with the same bytes count as one source, and the answer names them all.
 
