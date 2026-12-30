@@ -1853,8 +1853,14 @@ The decisions are grouped by what they are about, and not by their date.
   corrected. Files of the folder that the list lacks stay behind, and the answer names them.
 - **Checked twice:** Each file is hashed before anything is written and again while it is copied, and each
   copy is read back before the folder gets its name. So a change between the check and the write is found.
-- **Formats by their first bytes:** A replacement that holds another image format than its name says is
-  refused. Decoding it is left to `image_inventory`, so that the tool needs no worker.
+- **Formats by their first bytes:** A replacement for a name with a PNG, JPEG, GIF, WebP, BMP or TIFF suffix
+  must begin as that format does. Decoding it is left to `image_inventory`, so that the tool needs no worker.
+- **One folder on every system:** Two folders of the set that differ only in case, or in how a letter is
+  composed, are refused. Windows and macOS would make one folder of them, and the manifest would not fit it.
+  `image_crop_set` does not check this.
+- **Claim only what was checked:** An agent skips its own check when the answer says that one was made. So the
+  answer names the formats that were compared, a listed manifest that was not checked, and the folders that
+  could not be read.
 - **Never a link:** A link would let the delivery change with the file that it points to. So copies are new
   files, and a source that is a link is refused.
 - **Limits:** A file is not checked for damage, and a set of more than 2,000 files or 2 GiB is refused.

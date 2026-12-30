@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -136,9 +138,13 @@ const filesBelow = (root: string) =>
     .map((name) => name.replaceAll('\\', '/'))
     .sort();
 
+/** The sentence about the formats, whose names the answer and the description give. */
+const FORMATS =
+  'Each replacement had its SHA-256, and each one with a PNG, JPEG, GIF, WebP, BMP or TIFF ' +
+  'suffix begins as that format does.';
 const CHECKED =
-  'Checked: all 4 files of `expected` were in base with their SHA-256, also those that are ' +
-  'replaced. Each replacement had its SHA-256, and each image among them begins as its suffix says.';
+  'Checked: all 4 files of the set were in base with the SHA-256 that `expected` gives, also ' +
+  `those that are replaced. ${FORMATS}`;
 
 describe('a new revision of a set', () => {
   test('has every file of the set, one replacement, and the other files byte for byte', async () => {
@@ -147,10 +153,10 @@ describe('a new revision of a set', () => {
     expect(await call()).toBe(
       [
         'Wrote 4 files and manifest.json to the new folder out/deck: 1 replaced, 3 kept. base and ' +
-          'the replacements were not changed.',
+          'the replacements were only read.',
         CHECKED,
-        'Each new file was read back from the disk and has the SHA-256 in manifest.json, so ' +
-          'nothing needs to be verified again.',
+        'Read back after writing: each of the 4 files of the set has the SHA-256 in ' +
+          'manifest.json, so nothing needs to be verified again.',
         'Replaced:',
         '- south/a.png from proofs/green.png',
         'base has no other files.',
@@ -217,7 +223,7 @@ describe('a new revision of a set', () => {
       'Wrote 4 files and manifest.json to the new folder out/next: 1 replaced',
     );
     expect(answer).toContain('The manifest.json of base is not part of the set.');
-    expect(answer).toContain('base has no other files.');
+    expect(answer).toContain('base has no other files besides its manifest.json.');
     expect(readFileSync(at('out/next/south/a.png'))).toEqual(PROOFS['green.png']);
     expect(readFileSync(at('out/next/c.png'))).toEqual(PROOFS['blue.png']);
     const rows = manifest('out/next').files;
@@ -249,7 +255,13 @@ describe('a new revision of a set', () => {
       `${'0'.repeat(64)}  ./manifest.json`,
     ];
     writeFileSync(at('list.sha256'), `\uFEFF${lines.join('\r\n')}\r\n`);
-    expect(await call({ expected: 'list.sha256' })).toContain('Wrote 5 files');
+    const answer = await call({ expected: 'list.sha256' });
+    expect(answer).toContain('Wrote 5 files');
+    expect(answer).toContain('all 5 files of the set were in base');
+    expect(answer).toEndWith(
+      'base has no other files.\n' +
+        'The manifest.json that `expected` lists was not checked and is not part of the set.',
+    );
     expect(readFileSync(at('out/deck/north/a.txt'), 'utf8')).toBe('A card.\n');
   });
 
@@ -285,7 +297,96 @@ describe('a new revision of a set', () => {
       'Not copied, because `expected` does not list them: 7 files of base ' +
         '(1.txt, 2.png, 3.png, 4.png, 5.png and 2 more).',
     );
+    expect(answer).toEndWith('\nThe manifest.json of base is not part of the set.');
     expect(filesBelow(at('out/deck'))).toHaveLength(5);
+  });
+
+  test('says that a listed manifest.json was not checked, also when it is in base', async () => {
+    const { at, call, state } = setup();
+    writeFileSync(at('deck/manifest.json'), 'changed since');
+    const expected = [...rowsOf(DECK), { name: 'manifest.json', sha256: 'a'.repeat(64) }];
+    const before = state();
+    const note = 'The manifest.json that `expected` lists was not checked and is not part of the set.';
+    const preview = await call({ expected, preview: true });
+    expect(preview).toContain(CHECKED);
+    expect(preview).toContain('base has no other files besides its manifest.json.');
+    expect(preview).toEndWith(note);
+    expect(state()).toEqual(before);
+    expect(await call({ expected })).toEndWith(note);
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'does not say that base has no other files when a folder could not be read',
+    async () => {
+      const { at, call } = setup();
+      mkdirSync(at('deck/locked'));
+      chmodSync(at('deck/locked'), 0o000);
+      try {
+        const answer = await call();
+        expect(answer).toContain('Could not be read, so base may hold more files: locked.');
+        expect(answer).not.toContain('no other files');
+      } finally {
+        chmodSync(at('deck/locked'), 0o755);
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')('does not call a link a file', async () => {
+    const { at, call } = setup();
+    symlinkSync(at('proofs'), at('deck/way'));
+    expect(await call({ preview: true })).toContain(
+      'Not copied, because `expected` does not list it: 1 link of base (way).',
+    );
+    writeFileSync(at('deck/draft.txt'), 'draft');
+    symlinkSync(at('proofs/blue.png'), at('deck/link.png'));
+    expect(await call({ preview: true })).toContain(
+      'does not list them: 1 file and 2 links of base (draft.txt, link.png, way).',
+    );
+  });
+
+  test('speaks of a set of one file in the singular', async () => {
+    const { call } = setup({ 'b.png': DECK['b.png'] });
+    const answer = await call({ replacements: [{ ...green, name: 'b.png' }] });
+    expect(answer).toStartWith('Wrote 1 file and manifest.json');
+    expect(answer).toContain(
+      'Checked: the one file of the set, which is replaced, was in base with the SHA-256 that ' +
+        `\`expected\` gives. ${FORMATS}`,
+    );
+    expect(answer).toContain(
+      'Read back after writing: the file of the set has the SHA-256 in manifest.json',
+    );
+  });
+
+  test('writes new files, and never links them to the sources', async () => {
+    const { at, call } = setup();
+    await call();
+    for (const [copy, source] of [
+      ['out/deck/b.png', 'deck/b.png'],
+      ['out/deck/south/a.png', 'proofs/green.png'],
+    ] as const) {
+      const made = statSync(at(copy), { bigint: true });
+      expect(made.ino).not.toBe(statSync(at(source), { bigint: true }).ino);
+      expect(made.nlink).toBe(1n);
+      expect(statSync(at(source)).nlink).toBe(1);
+    }
+  });
+
+  test('copies a file that is larger than the parts it is read in', async () => {
+    const large = Buffer.alloc(3 * 1024 * 1024 + 7);
+    for (let index = 0; index < large.length; index += 4) large.writeUInt8(index % 251, index);
+    const { at, call } = setup({ ...DECK, 'large.bin': large }, { ...PROOFS, 'new.bin': large });
+    await call();
+    expect(readFileSync(at('out/deck/large.bin')).equals(large)).toBe(true);
+    const row = { name: 'large.bin', file: 'proofs/new.bin', sha256: sha256(large) };
+    await call({ replacements: [row], output: 'out/again' });
+    expect(readFileSync(at('out/again/large.bin')).equals(large)).toBe(true);
+  });
+
+  test('takes a list in UTF-16, as Windows PowerShell writes it', async () => {
+    const { at, call } = setup();
+    const lines = rowsOf(DECK).map(({ name, sha256 }) => `${sha256}  ${name}\r\n`);
+    writeFileSync(at('list'), Buffer.from(`\uFEFF${lines.join('')}`, 'utf16le'));
+    expect(await call({ expected: 'list' })).toContain('Wrote 4 files');
   });
 
   test('names a file outside the workspace only by its file name', async () => {
@@ -445,6 +546,11 @@ describe('a refused revision', () => {
       expect(await refusal(answer)).toContain(`proofs/new, the replacement of ${name}, ${reason}`);
   });
 
+  test('names the formats that it compares, in its description too', () => {
+    expect(tool.description).toContain('a PNG, JPEG, GIF, WebP, BMP or TIFF suffix');
+    expect(tool.description.length).toBeLessThanOrEqual(1_339);
+  });
+
   test('names at most 20 problems, and counts the rest', async () => {
     const { call } = setup();
     const gone = Array.from({ length: 25 }, (_, index) => ({
@@ -453,6 +559,84 @@ describe('a refused revision', () => {
     const answer = await refusal(call({ expected: [...rowsOf(DECK), ...gone] }));
     expect(answer).toContain('- gone19.png is missing in base.\nand 5 more.');
     expect(answer).not.toContain('gone20');
+  });
+
+  test('takes no two folders that differ only in case or in how a letter is composed', async () => {
+    const [composed, decomposed] = ['caf\u00e9', 'cafe\u0301'];
+    // > Rows alone, because Windows and macOS cannot hold such folders side by side.
+    const odd = rowsOf({
+      ...{ 'North/x/1.png': png(1), 'north/x/2.png': png(2), 'north/3.png': png(3) },
+      ...{ [`${composed}/4.png`]: png(4), [`${decomposed}/5.png`]: png(5) },
+    });
+    const { call, state } = setup();
+    const before = state();
+    const answer = await refusal(call({ expected: [...rowsOf(DECK), ...odd] }));
+    const clash = (one: string, other: string) =>
+      `- expected: the folders ${one} and ${other} differ only in case or in how a letter is ` +
+      'composed, so Windows and macOS would make one folder of them.';
+    expect(answer).toContain(clash('north', 'North'));
+    expect(answer).toContain(clash(composed, decomposed));
+    expect(answer.match(/the folders/g)).toHaveLength(2);
+    expect(state()).toEqual(before);
+  });
+
+  test('takes no two names that differ only in how a letter is composed', async () => {
+    const [composed, decomposed] = ['\u00e9.txt', 'e\u0301.txt'];
+    const { call } = setup({ ...DECK, [composed]: 'e' });
+    const expected = [...rowsOf(DECK), ...rowsOf({ [composed]: 'e', [decomposed]: 'e' })];
+    const answer = await refusal(call({ expected }));
+    expect(answer).toContain(`- expected: ${decomposed} and ${composed} would be the same file.`);
+  });
+
+  test('takes no list of more than 8 MiB', async () => {
+    const { at, call } = setup();
+    writeFileSync(at('list'), '');
+    truncateSync(at('list'), 8 * 1024 * 1024 + 1);
+    expect(await refusal(call({ expected: 'list' }))).toStartWith(
+      'Nothing was written. list is larger than 8 MiB.',
+    );
+  });
+
+  test('counts the files of base and the files of the new set against the byte limit', async () => {
+    const small = Buffer.alloc(10);
+    const big = Buffer.alloc(1_000);
+    const limited = createImageReplaceSetTool({ limits: { files: 10, bytes: 500 } });
+    for (const [approved, replacement] of [
+      [big, small],
+      [small, big],
+    ] as const) {
+      const { call, state } = setup({ 'a.bin': approved }, { 'n.bin': replacement });
+      const row = { name: 'a.bin', file: 'proofs/n.bin', sha256: sha256(replacement) };
+      const before = state();
+      expect(await refusal(call({ replacements: [row] }, limited))).toStartWith(
+        'Nothing was written. The set has 1,000 bytes.',
+      );
+      expect(state()).toEqual(before);
+    }
+  });
+
+  test('counts each replacement file once, also one that the set does not take', async () => {
+    const { at, call } = setup();
+    // > A sparse file, which takes no room. Reading it would end in the list of problems.
+    writeFileSync(at('proofs/huge'), '');
+    truncateSync(at('proofs/huge'), 3 * 1024 ** 3);
+    const row = { name: 'none.png', file: 'proofs/huge', sha256: 'a'.repeat(64) };
+    expect(await refusal(call({ replacements: [row] }))).toBe(
+      'Nothing was written. The replacement files have 3,221,225,472 bytes. ' +
+        'image_replace_set takes up to 2 GiB together.',
+    );
+  });
+
+  test('counts a replacement file that several rows name only once', async () => {
+    const { call } = setup({ 'a.bin': 'a' }, { 'n.bin': Buffer.alloc(300) });
+    const limited = createImageReplaceSetTool({ limits: { files: 10, bytes: 500 } });
+    const replacements = ['x.bin', 'y.bin'].map((name) => ({
+      ...{ name, file: 'proofs/n.bin', sha256: sha256(Buffer.alloc(300)) },
+    }));
+    // > Counted twice, the file would exceed the limit, and the names would not be reported.
+    expect(await refusal(call({ replacements }, limited))).toStartWith(
+      'Nothing was written. Correct these and call again:\n- x.bin is not in expected.',
+    );
   });
 
   test('takes no more files and no more bytes than its limits', async () => {
@@ -529,7 +713,8 @@ describe('a refused revision', () => {
     const isLinked = process.platform !== 'win32'; // < Windows needs a permission for links.
     if (isLinked) symlinkSync(at('deck/north'), at('way'));
     const before = state();
-    for (const output of ['deck/new', 'deck/north/x/y', ...(isLinked ? ['way/new'] : [])])
+    const linked = isLinked ? ['way/new', 'way/several/missing/folders'] : [];
+    for (const output of ['deck/new', 'deck/north/x/y', ...linked])
       expect(await refusal(call({ output }))).toBe(
         `${output} lies inside deck, which must stay as it is. Give a folder outside of it. ` +
           'Nothing was written.',
@@ -604,6 +789,34 @@ describe('a write that fails', () => {
     const using = changing(() => cancel.abort());
     await expect(call({}, using, cancel.signal)).rejects.toThrow('abort');
     expect(existsSync(at('out'))).toBe(false);
+  });
+
+  test('leaves nothing when the call is cancelled while a file is copied', async () => {
+    const { at } = setup({ 'large.bin': Buffer.alloc(3 * 1024 * 1024) });
+    mkdirSync(at('out'));
+    const cancel = new AbortController();
+    let asked = 0;
+    let written: number | undefined;
+    // > The signal is asked before the file and before each of its parts, so the third time
+    // > comes when the first part is written.
+    const midway = {
+      throwIfAborted: () => {
+        if (++asked === 3) {
+          const draft = readdirSync(at('out')).find((name) => name.endsWith('.tmp'))!;
+          written = statSync(at('out', draft, 'large.bin')).size;
+          cancel.abort();
+        }
+        cancel.signal.throwIfAborted();
+      },
+    } as AbortSignal;
+    const source = { path: at('deck/large.bin'), shown: 'large.bin' };
+    const files = [
+      { name: 'large.bin', copy: { ...source, sha256: sha256(Buffer.alloc(3 * 1024 * 1024)) } },
+    ];
+    const target = { name: 'out/set', folder: at('out/set') };
+    await expect(writeNewFolder(target, files, midway)).rejects.toThrow('abort');
+    expect(written).toBe(1024 * 1024);
+    expect(readdirSync(at('out'))).toEqual([]);
   });
 
   const copy = (at: (name: string) => string, name: string): NewFile => ({

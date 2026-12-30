@@ -153,6 +153,23 @@ function nameProblems(entries: Entry[], replacements: Replacement[]): string[] {
           ? `expected lists ${oneLine(name)} twice.`
           : `expected: ${oneLine(name)} and ${oneLine(other)} would be the same file.`,
     );
+  // > Windows and macOS would make one folder of two, and the manifest would not fit it.
+  const folders = new Map<string, string>();
+  for (const name of names.filter(isPortable)) {
+    const parts = name.split('/');
+    for (let length = 1; length < parts.length; length++) {
+      const folder = parts.slice(0, length).join('/');
+      const other = folders.get(nameKey(folder));
+      if (other === undefined) folders.set(nameKey(folder), folder);
+      else if (other !== folder) {
+        problems.push(
+          `expected: the folders ${oneLine(other)} and ${oneLine(folder)} differ only in case or ` +
+            'in how a letter is composed, so Windows and macOS would make one folder of them.',
+        );
+        break;
+      }
+    }
+  }
   const known = new Map(names.map((name) => [nameKey(name), name]));
   const set = new Set(names);
   const seen = new Set<string>();
@@ -253,6 +270,12 @@ const FORMATS = [
   { format: 'BMP', suffixes: ['.bmp'], starts: /^424d/ },
   { format: 'TIFF', suffixes: ['.tif', '.tiff'], starts: /^(?:49492[ab]00|4d4d002[ab])/ },
 ];
+
+/** Only a suffix of these formats is compared with the content. */
+const COMPARED =
+  `${FORMATS.slice(0, -1)
+    .map(({ format }) => format)
+    .join(', ')} or ` + FORMATS.at(-1)!.format;
 
 /**
  * Why the content of a replacement does not fit the suffix of its name, or nothing. Names with
@@ -381,22 +404,30 @@ async function plan(
   }
   const baseBytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
 
-  const sources: (Replacement & { path: string })[] = [];
+  const sources: (Replacement & { path: string; size: number })[] = [];
   for (const replacement of replacements) {
     signal.throwIfAborted();
     const file = path.resolve(resolved(replacement.file, home));
     const size = await sizeOfFile(file, oneLine(replacement.file));
     if (typeof size === 'string') problems.push(size);
     else {
-      sources.push({ ...replacement, path: file });
+      sources.push({ ...replacement, path: file, size });
       if (wanted.has(replacement.name)) sizes.set(replacement.name, size);
     }
   }
   const setBytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  // > A replacement that the set does not take is read too, so each source file counts once. In a
+  // > call that can succeed, they are never larger than the set.
+  const distinct = new Map(sources.map(({ path: source, size }) => [source, size]));
+  const sourceBytes = [...distinct.values()].reduce((sum, size) => sum + size, 0);
+  const tooLarge = [
+    { what: 'The set has', bytes: Math.max(baseBytes, setBytes) },
+    { what: 'The replacement files have', bytes: sourceBytes },
+  ].find(({ bytes }) => bytes > limits.bytes);
   // > Before any file is read, so that no time goes into a call that would be refused.
-  if (Math.max(baseBytes, setBytes) > limits.bytes)
+  if (tooLarge)
     throw new Refusal(
-      `Nothing was written. The set has ${count(Math.max(baseBytes, setBytes))} bytes. ` +
+      `Nothing was written. ${tooLarge.what} ${count(tooLarge.bytes)} bytes. ` +
         `image_replace_set takes up to ${gibibytes(limits.bytes)} together.`,
     );
 
@@ -468,15 +499,60 @@ function manifestOf(set: Planned[], nameOf: (file: string) => string): Buffer {
   );
 }
 
-/** The replacements, and what of `base` is not part of the set. */
-function detailsOf(set: Planned[], { kinds, unread }: Tree): string[] {
-  const replaced = set.filter((file) => file.replaced);
+/** How the answer counts what of `base` is not copied. A link may lead to a folder. */
+const KINDS = [
+  ['file', 'file', 'files'],
+  ['link', 'link', 'links'],
+  ['other', 'special file', 'special files'],
+] as const;
+
+/** What of `base` is not part of the set, as far as `base` could be read. */
+function othersOf(set: Planned[], { kinds, unread }: Tree): string[] {
   const names = new Set(set.map(({ name }) => name));
   const others = [...kinds]
     .filter(([name, kind]) => kind !== 'folder' && name !== MANIFEST && !names.has(name))
-    .map(([name]) => name)
-    .sort(byName);
+    .sort(([a], [b]) => byName(a, b));
+  const counted = KINDS.flatMap(([kind, one, many]) => {
+    const number = others.filter(([, each]) => each === kind).length;
+    return number > 0 ? [`${count(number)} ${number === 1 ? one : many}`] : [];
+  });
+  const lines: string[] = [];
+  if (others.length > 0)
+    lines.push(
+      `Not copied, because \`expected\` does not list ${others.length === 1 ? 'it' : 'them'}: ` +
+        `${counted.join(' and ')} of base ` +
+        `(${listed(
+          others.map(([name]) => name),
+          MOST_UNLISTED,
+        )}).`,
+    );
+  if (unread.size > 0)
+    lines.push(
+      'Could not be read, so base may hold more files: ' +
+        `${listed([...unread.keys()].sort(byName), MOST_UNLISTED)}.`,
+    );
+  // > Only a `base` that was read completely is known to hold nothing else.
+  if (lines.length === 0)
+    lines.push(
+      kinds.has(MANIFEST)
+        ? `base has no other files besides its ${MANIFEST}.`
+        : 'base has no other files.',
+    );
+  return lines;
+}
+
+/**
+ * The replacements, and what is not part of the set.
+ * @param isManifestListed Whether `expected` lists the manifest, which is then not checked.
+ */
+function detailsOf(set: Planned[], tree: Tree, isManifestListed: boolean): string[] {
+  const replaced = set.filter((file) => file.replaced);
   const left = replaced.length - MOST_NAMED;
+  const manifest = isManifestListed
+    ? `The ${MANIFEST} that \`expected\` lists was not checked and is not part of the set.`
+    : tree.kinds.has(MANIFEST)
+      ? `The ${MANIFEST} of base is not part of the set.`
+      : undefined;
   return [
     'Replaced:',
     ...replaced.slice(0, MOST_NAMED).map(({ name, shown, sha256, replaced: old }) => {
@@ -484,14 +560,8 @@ function detailsOf(set: Planned[], { kinds, unread }: Tree): string[] {
       return `- ${oneLine(name)} from ${shown}${same}`;
     }),
     ...(left > 0 ? [`and ${count(left)} more.`] : []),
-    others.length > 0
-      ? `Not copied, because \`expected\` does not list them: ${files_(others.length)} of base ` +
-        `(${listed(others, MOST_UNLISTED)}).`
-      : 'base has no other files.',
-    ...(unread.size > 0
-      ? [`Not looked into: ${listed([...unread.keys()].sort(byName), MOST_UNLISTED)} of base.`]
-      : []),
-    ...(kinds.has(MANIFEST) ? [`The ${MANIFEST} of base is not part of the set.`] : []),
+    ...othersOf(set, tree),
+    ...(manifest === undefined ? [] : [manifest]),
   ];
 }
 
@@ -514,14 +584,14 @@ export function createImageReplaceSetTool({
       'approved folder, `expected` names the files of the set with their SHA-256, and each row ' +
       'of `replacements` gives the `name` in the set, the new `file` and its `sha256`. Every ' +
       `other file is copied byte for byte, so no picture is encoded again. ${MANIFEST} says for ` +
-      'each file whether it was kept or replaced, with its SHA-256. The answer names the ' +
-      'replacements and says what was checked, so nothing needs to be verified afterwards.\n' +
+      'each file whether it was kept or replaced, with its SHA-256. The answer says what was ' +
+      'checked, so nothing needs to be verified afterwards.\n' +
       'Use it in place of copying a folder and overwriting names, or of a script: it refuses a ' +
       'base file that has changed, a replacement that is not the approved one, names that ' +
-      'differ only in case and an image whose format does not fit its suffix, and it writes ' +
-      'the whole set or nothing. A refused call writes nothing and names every problem, so no ' +
-      '`preview` is needed first. It adds and removes no file and corrects no spelling. Files ' +
-      'of `base` that `expected` does not list are not copied.\n' +
+      `differ only in case and a ${COMPARED} suffix that the content does not fit, and it ` +
+      'writes the whole set or nothing. A refused call writes nothing and names the problems, ' +
+      'so no `preview` is needed first. It adds and removes no file and corrects no spelling. ' +
+      'Files of `base` that `expected` does not list are not copied.\n' +
       'To look at two sets side by side, use `image_compare_set`. To check that pixels changed ' +
       'only inside allowed regions, use `image_diff_set`. ' +
       `Limits: ${count(limits.files)} files and ${gibibytes(limits.bytes)} together, ` +
@@ -575,18 +645,25 @@ export function createImageReplaceSetTool({
         signal,
       );
 
+      const isManifestListed = entries.length < rows.length;
       const replaced = set.filter((file) => file.replaced).length;
       const counts = `${count(replaced)} replaced, ${count(set.length - replaced)} kept`;
+      // > At least one file is replaced, so a set of one file has only that one.
+      const inBase =
+        set.length === 1
+          ? 'the one file of the set, which is replaced, was in base with the SHA-256 that ' +
+            '`expected` gives'
+          : `all ${files_(set.length)} of the set were in base with the SHA-256 that ` +
+            '`expected` gives, also those that are replaced';
       const checks =
-        `Checked: all ${files_(set.length)} of \`expected\` were in base with their SHA-256, ` +
-        'also those that are replaced. Each replacement had its SHA-256, and each image among ' +
-        'them begins as its suffix says.';
+        `Checked: ${inBase}. Each replacement had its SHA-256, and each one with a ${COMPARED} ` +
+        'suffix begins as that format does.';
       if (preview)
         return [
           `Preview: a set of ${files_(set.length)} can be written to ${output}: ${counts}. ` +
             'Nothing was written.',
           checks,
-          ...detailsOf(set, tree),
+          ...detailsOf(set, tree, isManifestListed),
         ].join('\n');
 
       const root = path.resolve(hostPath(home));
@@ -606,13 +683,15 @@ export function createImageReplaceSetTool({
         output.startsWith('/') && target.folder.startsWith('\\\\')
           ? ` (on Windows ${target.folder})`
           : '';
+      const readBack =
+        set.length === 1 ? 'the file of the set' : `each of the ${files_(set.length)} of the set`;
       return [
         `Wrote ${files_(set.length)} and ${MANIFEST} to the new folder ${output}${where}: ` +
-          `${counts}. base and the replacements were not changed.`,
+          `${counts}. base and the replacements were only read.`,
         checks,
-        `Each new file was read back from the disk and has the SHA-256 in ${MANIFEST}, so ` +
-          'nothing needs to be verified again.',
-        ...detailsOf(set, tree),
+        `Read back after writing: ${readBack} has the SHA-256 in ${MANIFEST}, so nothing needs ` +
+          'to be verified again.',
+        ...detailsOf(set, tree, isManifestListed),
       ].join('\n');
     },
   };

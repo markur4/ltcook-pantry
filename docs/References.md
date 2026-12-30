@@ -527,7 +527,7 @@ What it does:
 
 - **A complete set:** It writes a new folder with every file that `expected` lists. The files that `replacements` names come from their replacement, and all others from `base`.
 - **Byte for byte:** Every file is copied as it is, so no picture is encoded again. The copies are new files and never links.
-- **Checked before it writes:** Every file of `expected` must be in `base` with its SHA-256, also one that is replaced, because an outdated `base` is the risk. Every replacement must have its SHA-256. A replacement whose name ends like an image must begin as a file of that format does.
+- **Checked before it writes:** Every file of `expected` must be in `base` with its SHA-256, also one that is replaced, because an outdated `base` is the risk. Every replacement must have its SHA-256. A replacement for a name with a PNG, JPEG, GIF, WebP, BMP or TIFF suffix must begin as a file of that format does. Other suffixes, also of images, are not compared with the content, and no picture is decoded.
 - **Checked while it writes:** Each file is hashed while it is copied, and each copy is read back once before the folder gets its name. So a file that changed after the check stops the call.
 - **A manifest:** `manifest.json` in the new folder says for each file whether it was kept or replaced, with its SHA-256. It can be `expected` for the next revision.
 - **All or nothing:** The folder appears only when every file is written. With any problem nothing is written, and one answer names all problems of the names and files. A missing `base`, a list of another form and a limit are found before that. When the server itself is ended while it writes, a folder beside `output` with a name such as `.deck.1a2b3c4d.tmp` can remain.
@@ -559,15 +559,15 @@ find . -type f -exec sha256sum {} + > ../deck.sha256
 Answer, for a deck of four cards of which one is corrected:
 
 ```text
-Wrote 4 files and manifest.json to the new folder out/deck: 1 replaced, 3 kept. base and the replacements were not changed.
-Checked: all 4 files of `expected` were in base with their SHA-256, also those that are replaced. Each replacement had its SHA-256, and each image among them begins as its suffix says.
-Each new file was read back from the disk and has the SHA-256 in manifest.json, so nothing needs to be verified again.
+Wrote 4 files and manifest.json to the new folder out/deck: 1 replaced, 3 kept. base and the replacements were only read.
+Checked: all 4 files of the set were in base with the SHA-256 that `expected` gives, also those that are replaced. Each replacement had its SHA-256, and each one with a PNG, JPEG, GIF, WebP, BMP or TIFF suffix begins as that format does.
+Read back after writing: each of the 4 files of the set has the SHA-256 in manifest.json, so nothing needs to be verified again.
 Replaced:
 - south/a.png from proofs/green.png
 base has no other files.
 ```
 
-It names up to 24 replacements and counts the rest. A replacement that equals the approved file is marked as such. Files of `base` that `expected` does not list are not copied, and the answer counts them and names the first five. Empty folders are not made.
+It names up to 24 replacements and counts the rest. A replacement that equals the approved file is marked as such. Files and links of `base` that `expected` does not list are not copied. The answer counts them and names the first five. It names the folders of `base` that it could not read, and says that `base` has no other files only when it read all of it. Empty folders are not made.
 
 The manifest has one line for each file, in the order of the names:
 
@@ -587,15 +587,15 @@ The manifest has one line for each file, in the order of the names:
 Names:
 
 - A name of the set must work on Linux, macOS and Windows, so `..`, a leading `/`, the characters `< > : " \ | ? *` and names that Windows reserves, such as `con.png`, are refused.
-- Two names that differ only in case are one file on Windows and macOS, and are refused.
-- `manifest.json` in the root of the set belongs to the tool. One in `base` or in `expected` is not part of the set.
+- Two names that differ only in case, or in how a letter is composed, are one file on Windows or macOS, and are refused. So are two such folders, such as `North/a.png` beside `north/b.png`, because the two would become one folder.
+- `manifest.json` in the root of the set belongs to the tool. One in `base` or in `expected` is not part of the set. When `expected` lists it, it is not checked, and the answer says so.
 
 Refusals for wrong files or names start with "Nothing was written. Correct these and call again:", followed by one line for each problem, such as "- north/a.png in base has the SHA-256 {found}, not {expected}.". A folder that exists is refused with "{output} exists. Give the path of a new folder. Nothing was written." Links are refused: a file of `base` that is one or lies behind one, and a replacement that is one. `base` itself may be a link.
 
 Limits:
 
 - **Files:** 2,000 in the set.
-- **Bytes:** 2 GiB together, both for the files of `base` that `expected` lists and for the new set.
+- **Bytes:** 2 GiB together, for the files of `base` that `expected` lists, for the new set, and for the replacement files, each counted once. The sizes are compared before any of these files is read.
 - **Replacements:** 500 per call.
 - **Folder:** `base` may hold up to 50,000 files and folders.
 - **Expected file:** 8 MiB.
