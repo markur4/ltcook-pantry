@@ -8,6 +8,7 @@
   - [Update it](#update-it)
   - [Run a session inside WSL](#run-a-session-inside-wsl)
   - [Install it in Codex](#install-it-in-codex)
+    - [Find a tool that Codex does not offer](#find-a-tool-that-codex-does-not-offer)
   - [Install it in Pi](#install-it-in-pi)
 - [Deliver changes](#deliver-changes)
   - [Let deliveries run without prompts](#let-deliveries-run-without-prompts)
@@ -177,6 +178,34 @@ codex plugin add pantry@ltcook-pantry
 These commands were tested with Codex 0.171 on Linux, including an update from 0.13.0 to
 0.14.0. The tools work on the project that the Codex session has open. This was tried with
 `git_deliver_status` and `repo_env_overview`, and on Windows with `git_worktree_remove`.
+
+### Find a tool that Codex does not offer
+
+An agent in Codex may say that a tool such as `image_warp` does not exist, although the pantry has it. Find out where it is lost:
+
+1. **Does the server start with it?** Run `codex mcp list`, and look for the four servers whose names begin with `pantry`.
+   The image tools also need [uv](https://docs.astral.sh/uv/).
+2. **Does the model get it?** In a checkout of the pantry, run `just check-codex`. It prints the tools that Codex hides from a
+   model without tool search.
+3. **Does only your session miss it?** Then look in `~/.codex/config.toml` for `enabled_tools` or `disabled_tools`, and start a new session.
+   A running session keeps the tools of the version with which it started.
+
+The second step is the usual cause. Codex gives a model at most 64,000 bytes of tool definitions from a plugin such as the pantry,
+in alphabetical order of servers and tools, and version 0.61.0 has more than that. In Codex 0.178, `image_similarity`,
+`image_transfer_detail`, `image_warp` and all web tools are left out. According to its source, a model with tool search can still find
+them. For another model, make room in `~/.codex/config.toml` and start a new session. Without the Git server, all image tools fit:
+
+```toml
+[plugins."pantry@ltcook-pantry".mcp_servers.pantry-git]
+enabled = false
+```
+
+You can also choose single tools. With this, Codex offers `image_warp` as the only image tool, and all others of the pantry fit too:
+
+```toml
+[plugins."pantry@ltcook-pantry".mcp_servers.pantry-images]
+enabled_tools = ["image_warp"]
+```
 
 ## Install it in Pi
 

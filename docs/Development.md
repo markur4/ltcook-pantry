@@ -157,9 +157,12 @@ just check-codex
 
 This installs the plugin of your checkout in an empty, temporary Codex home, so your own Codex
 stays as it is. It needs no login and no internet, calls no model and takes a few seconds. It
-checks two things:
+checks three things:
 
-- **Codex offers every skill and every tool** of the plugin, and its model sees every skill.
+- **Codex knows every skill and every tool** of the plugin, and its model sees every skill.
+- **Codex hides a tool from the model only beyond its limit** for plugins. The output names the hidden ones
+  ([why](Design.md#name-the-tools-that-codex-hides-from-a-model)). For this, Codex sends one request to an
+  endpoint inside the check.
 - **A tool works in the project that Codex has open**, although the call names no `checkout`.
 
 Inside WSL, the command runs twice: with the `codex` on your `PATH`, and with the Codex app on
