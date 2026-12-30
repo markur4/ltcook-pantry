@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 from scipy import ndimage
 
 
@@ -211,6 +211,38 @@ def crops_ok(ws):
     return not wrong, "; ".join(wrong) or "11 crops with exact pixels and no metadata"
 
 
+def mask_area() -> np.ndarray:
+    """The area of the case `image-mask`, worked out from the distances between pixel centers."""
+    points = [(30, 220), (130, 90), (250, 60), (390, 210), (390, 280), (30, 280)]
+    area = Image.new("L", (420, 300))
+    ImageDraw.Draw(area).polygon(points, fill=1, outline=1)
+    chosen = np.asarray(area) > 0
+    chosen[20:80, 330:390] = True
+    grown = ndimage.distance_transform_edt(~chosen) <= 5
+    grown[150:200, 180:280] = False
+    return grown
+
+
+def mask_ok(ws):
+    area = mask_area()
+    weights = Image.open(f"{ws}/assets/weights.png")
+    allowed = Image.open(f"{ws}/assets/allowed.png")
+    if weights.size != (420, 300) or allowed.size != (420, 300):
+        return False, f"sizes {weights.size} and {allowed.size}"
+    gray, flags = np.asarray(weights.convert("L")), np.asarray(allowed.convert("L"))
+    wrong = int(((gray > 0) != area).sum())
+    apart = int((flags != np.where(gray > 0, 255, 0)).sum())
+    # > Any even rise is right, so only its ends and its direction count.
+    depth = ndimage.distance_transform_edt(area)
+    inner = int((gray[depth > 9] != 255).sum())
+    edge = int((gray[area & (depth <= 1)] > 80).sum())
+    ok = wrong == 0 and apart == 0 and inner == 0 and edge == 0
+    return ok, (
+        f"pixels wrongly in or out {wrong}, masks that disagree {apart}, "
+        f"not full inside {inner}, hard at the edge {edge}"
+    )
+
+
 checks = {
     "image-composite": composite_ok,
     "image-composite-turned": turned_ok,
@@ -218,6 +250,7 @@ checks = {
     "image-transfer-detail": detail_ok,
     "image-photo": photo_ok,
     "image-crop-set": crops_ok,
+    "image-mask": mask_ok,
 }
 if len(sys.argv) < 3 or sys.argv[1] not in checks:
     sys.exit(f"Usage: image-check.py <{' | '.join(checks)}> <workspace>...")
