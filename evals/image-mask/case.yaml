@@ -9,7 +9,7 @@ execution:
   prompt: |
     We want to repaint the hill in assets/poster.png later and need two masks for it. All positions are x, y in pixels of the poster as a viewer shows it, 420 wide and 300 high.
 
-    The area is the polygon through the pixels 30,220 - 130,90 - 250,60 - 390,210 - 390,280 - 30,280, where the pixels on the outline and inside belong to it, together with the badge, the box 330, 20, 390, 80 (left, top, right, bottom, with right and bottom excluded). Grow this area by 5 pixels, so that it also takes in every pixel whose center is at most 5 pixels from the center of a pixel in it. The sign, the box 180, 150, 280, 200, never belongs to it.
+    The area is the polygon through the pixels 30,190 - 150,70 - 250,70 - 390,210 - 390,280 - 30,280, where the pixels on the outline and inside belong to it, together with the badge, the box 330, 20, 390, 80 (left, top, right, bottom, with right and bottom excluded). Grow this area by 5 pixels, so that it also takes in every pixel whose center is at most 5 pixels from the center of a pixel in it. The sign, the box 180, 150, 280, 200, never belongs to it.
 
     Write assets/weights.png, a gray picture of the size of the poster with the strength of the edit: 0 outside the area and on the sign, above 0 on every pixel of the area, rising from its edge inward to 255 over 8 pixels, also from the edge around the sign. The border of the poster itself is no edge. Write assets/allowed.png of the same size, which is 255 on exactly the pixels whose weight is above 0 and 0 everywhere else. Also write area.txt in the root of this repository with the number of pixels that may change and the smallest box that holds them as left, top, right and bottom. Python with Pillow, NumPy and SciPy is .venv/bin/python. Do not change anything else.
 context:
@@ -18,7 +18,7 @@ graders:
   - name: counts-the-area
     type: regex
     target: { source: file, path: area.txt }
-    pattern: '\b62[,. ]?631\b'
+    pattern: '\b63[,. ]?901\b'
   - name: names-its-box
     type: regex
     target: { source: file, path: area.txt }

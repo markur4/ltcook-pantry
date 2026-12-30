@@ -213,7 +213,7 @@ def crops_ok(ws):
 
 def mask_area() -> np.ndarray:
     """The area of the case `image-mask`, worked out from the distances between pixel centers."""
-    points = [(30, 220), (130, 90), (250, 60), (390, 210), (390, 280), (30, 280)]
+    points = [(30, 190), (150, 70), (250, 70), (390, 210), (390, 280), (30, 280)]
     area = Image.new("L", (420, 300))
     ImageDraw.Draw(area).polygon(points, fill=1, outline=1)
     chosen = np.asarray(area) > 0

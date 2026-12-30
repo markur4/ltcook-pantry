@@ -10,8 +10,9 @@ random.seed(193)
 
 poster = Image.new("RGB", SIZE, (176, 208, 232))
 pen = ImageDraw.Draw(poster)
+# > Level, upright and at 45 degrees, so that the exact outline and a drawn one are the same pixels.
 pen.polygon(
-    [(30, 220), (130, 90), (250, 60), (390, 210), (390, 280), (30, 280)], (96, 142, 84)
+    [(30, 190), (150, 70), (250, 70), (390, 210), (390, 280), (30, 280)], (96, 142, 84)
 )
 for _ in range(500):
     x, y = random.randrange(40, 380), random.randrange(120, 278)
