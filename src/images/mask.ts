@@ -136,8 +136,8 @@ export function createImageMaskTool({
       'Writes an edit mask of boxes and polygons as a new gray PNG of the size of `image`: 255 ' +
       'takes an edit fully, 0 keeps the pixel, and values between lie in a feathered edge. ' +
       'With `binaryOutput` it also writes the allowed area, 255 exactly where the gray mask ' +
-      'is above 0. The answer counts the allowed pixels, gives their bounds and shows the ' +
-      'gray mask. Use it instead of a PIL script when one region serves both an edit, as ' +
+      'is above 0. The answer counts the allowed pixels of the saved masks, gives their bounds ' +
+      'and shows the gray mask, so no script needs to count or check them. Use it instead of a PIL script when one region serves both an edit, as ' +
       '`mask` of `image_composite`, and its check, as `allowedMask` of `image_diff`, so that ' +
       'both agree to the pixel. It unites `regions`, widens them by `expand`, takes `protect` ' +
       'out, then feathers inward. The box [2,2,6,6] and the polygon ' +
@@ -194,6 +194,14 @@ export function createImageMaskTool({
         `Allowed: ${pixels(result.allowed_pixels)} within ${bounds(result.bounds)}, ` +
           `${count(result.full_pixels)} with full weight and ` +
           `${count(result.partial_pixels)} with a part of it.`,
+        ...(result.partial_pixels > 0
+          ? [
+              // > Without this, an agent compares the weights with a straight line and mistrusts them.
+              `The weight rises over ${feather} pixels from the edge inward in a smooth S-curve, as ` +
+                `image_composite blends: half of it ${feather / 2} pixels inside, all of it beyond ` +
+                `${feather}.`,
+            ]
+          : []),
         ...(protect?.length
           ? [`\`protect\` took ${pixels(result.protected_pixels)} out of the selection.`]
           : []),

@@ -40,7 +40,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### 🐛 Fixed
 
 - An editing tool whose output lies below a regular file says that the output could not be written. It said that the output
-  exists.
+  exists. The refusal of an output that is no `.png` speaks of the file and no longer of the editing tools.
 
 ## [0.60.0] - 2026-12-30
 
@@ -48,8 +48,9 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 - [`image_diff_set`](docs/References.md#image_diff_set-in-detail) checks up to 500 before/after pairs of images in one call, each
   with its own box or mask in which changes are allowed. It names every pair that changed elsewhere, with the number and the
-  bounds of these pixels, and every pair that it could not check, with the reason. It also counts the images of the folders that
-  no pair names ([#192](https://github.com/markur4/ltcook-pantry/issues/192)).
+  bounds of these pixels, and every pair that it could not check, with the reason. The pairs can come from a JSON file that
+  maps each name to its region, and `from` goes on after a call that reached a limit. It also counts the images of the folders
+  that no pair names ([#192](https://github.com/markur4/ltcook-pantry/issues/192)).
 
 ### 🛠️ Changed
 

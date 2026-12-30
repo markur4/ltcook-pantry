@@ -4,10 +4,12 @@
  * the Python worker compares the pixels as it does for `image_diff`.
  */
 import { createHash } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { visit } from 'jsonc-parser';
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
+import { asText, DiskFile, MEGABYTE } from '../files/source.js';
 import type { Place } from '../place/run.js';
 import { sessionPlace } from '../place/session.js';
 import { Refusal, type Tool } from '../tools/tool.js';
@@ -34,11 +36,13 @@ import {
   resolved,
   type ImageLimits,
 } from './files.js';
-import { MOST_ENTRIES, walkFolder } from './folder.js';
+import { isSameFile, MOST_ENTRIES, walkFolder } from './folder.js';
 import type { ImageWorker, InputImage } from './worker.js';
 
 const MOST_PAIRS = 500;
 const MOST_KEY = 300;
+/** A list of so many pairs stays far below this. */
+const MOST_LIST_BYTES = 8 * MEGABYTE;
 /** After this time no further batch starts, and the pairs that are left count as unchecked. */
 const MOST_SECONDS = 240;
 /** The lines about single pairs may have so many characters in one answer. */
@@ -47,42 +51,44 @@ const MOST_CHARACTERS = 16_000;
 const MOST_NAMED = 10;
 const MOST_NAME = 200;
 
+const row = z.strictObject({
+  key: z
+    .string()
+    .min(1)
+    .max(MOST_KEY)
+    .describe(
+      'The name of the pair in the answer. Each pair has its own. It is also the path of ' +
+        'an image that the pair does not name, below `beforeFolder` or `afterFolder`.',
+    ),
+  before: path_.optional().describe('Path of the image before the edit.'),
+  after: path_.optional().describe('Path of the image after the edit.'),
+  // > The worker refuses a box outside its image, for this pair alone.
+  allowedBox: z
+    .array(z.int())
+    .length(4)
+    .optional()
+    .describe(
+      'Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom ' +
+        'exclusive. Not together with `allowedMask`.',
+    ),
+  allowedMask: path_
+    .optional()
+    .describe(
+      'Path of a grayscale image of the same size, with 255 where changes are allowed and ' +
+        '0 elsewhere. Not together with `allowedBox`.',
+    ),
+});
+const rows = z.array(row).min(1).max(MOST_PAIRS);
+
 const input = z.strictObject({
   pairs: z
-    .array(
-      z.strictObject({
-        key: z
-          .string()
-          .min(1)
-          .max(MOST_KEY)
-          .describe(
-            'The name of the pair in the answer. Each pair has its own. It is also the path of ' +
-              'an image that the pair does not name, below `beforeFolder` or `afterFolder`.',
-          ),
-        before: path_.optional().describe('Path of the image before the edit.'),
-        after: path_.optional().describe('Path of the image after the edit.'),
-        // > The worker refuses a box outside its image, for this pair alone.
-        allowedBox: z
-          .array(z.int())
-          .length(4)
-          .optional()
-          .describe(
-            'Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom ' +
-              'exclusive. Not together with `allowedMask`.',
-          ),
-        allowedMask: path_
-          .optional()
-          .describe(
-            'Path of a grayscale image of the same size, with 255 where changes are allowed and ' +
-              '0 elsewhere. Not together with `allowedBox`.',
-          ),
-      }),
-    )
-    .min(1)
-    .max(MOST_PAIRS)
+    .union([path_, rows])
     .describe(
-      `The pairs to check, 1 to ${MOST_PAIRS}. A pair without an allowed region must not have ` +
-        'changed at all.',
+      `The pairs to check, 1 to ${MOST_PAIRS}, or the path of a JSON file that lists them. The file ` +
+        'holds such a list, or an object that maps each key to its region: a box, the path of a ' +
+        'mask, `null` when nothing may have changed, or an object with the other fields of a pair. ' +
+        'Paths in the file start where those of a typed pair do, and not at the folder of the ' +
+        'file. A pair without an allowed region must not have changed at all.',
     ),
   beforeFolder: path_
     .optional()
@@ -91,15 +97,31 @@ const input = z.strictObject({
     .optional()
     .describe('Folder in which `after` starts. A pair may then leave `after` out.'),
   maskFolder: path_.optional().describe('Folder in which `allowedMask` starts.'),
+  from: z
+    .string()
+    .min(1)
+    .max(MOST_KEY)
+    .optional()
+    .describe(
+      'The key of the first pair to check. The pairs before it are left out. An answer that did ' +
+        'not reach all pairs names it. Leave it out when the list of pairs changed since then.',
+    ),
   cursor: z
     .string()
-    .regex(/^[1-9][0-9]{0,3}-[0-9a-f]{12}$/, 'A cursor comes from an earlier answer.')
+    .regex(
+      /^[1-9][0-9]{0,3}-[1-9][0-9]{0,2}-[0-9a-f]{12}$/,
+      'A cursor comes from an earlier answer.',
+    )
     .optional()
     .describe('The mark of the next part of a long answer. Repeat the other inputs with it.'),
   checkout: checkoutField,
 });
 
-type Request = z.output<typeof input>;
+/** The same with typed pairs only, because a union does not say which pair is wrong. */
+const typedInput = input.extend({ pairs: rows });
+
+type Row = z.output<typeof row>;
+type Folders = Pick<z.output<typeof input>, 'beforeFolder' | 'afterFolder' | 'maskFolder'>;
 type Role = 'before' | 'after' | 'mask';
 
 /** One image of a pair, by what the answer calls it and by the path under which it is read. */
@@ -128,8 +150,9 @@ type Outcome = { hashes?: string[] } & (
   { problem: string; result?: undefined } | { problem?: undefined; result: DiffResult }
 );
 
-/** So many pairs were not reached, and why. */
+/** The pairs that were not reached. All of them stand from the first one on. */
 interface Stop {
+  first: number;
   pairs: number;
   reason: string;
 }
@@ -158,12 +181,105 @@ const someOf = (names: string[]) => {
 
 const isAbsolute = (name: string) => /^(?:[a-z]:)?[\\/]/i.test(name);
 
+const badList = (file: string, problem: string) =>
+  new Refusal(
+    `No image was read. ${shortened(file)} ${problem} A file for \`pairs\` holds a list of pairs, ` +
+      'or an object that maps each key to a box, to the path of a mask, to null when nothing may ' +
+      'have changed, or to an object with before, after, allowedBox or allowedMask.',
+  );
+
+/**
+ * The names of the outermost object in the order of the text. `JSON.parse` puts numbers first.
+ * @throws A `Refusal` for a name that an object has twice, of which `JSON.parse` keeps the last one.
+ */
+function namesIn(file: string, text: string): string[] {
+  const open: Set<string>[] = [];
+  let outermost: Set<string> | undefined;
+  visit(text, {
+    onObjectBegin: () => {
+      open.push(new Set());
+      outermost ??= open[0];
+    },
+    onObjectProperty: (name, _offset, _length, line) => {
+      const names = open.at(-1)!;
+      if (names.has(name))
+        throw badList(file, `has ${shortened(name)} twice, again in line ${count(line + 1)}.`);
+      names.add(name);
+    },
+    onObjectEnd: () => void open.pop(),
+  });
+  return [...(outermost ?? [])];
+}
+
+/** One pair of a file. @param where What a refusal calls it. */
+function rowIn(file: string, where: string, value: unknown): Row {
+  const read = row.safeParse(value);
+  if (read.success) return read.data;
+  const { path: field, message } = read.error.issues[0]!;
+  const at = field.length > 0 ? `, field ${field.join('.')}` : '';
+  throw badList(file, `has a wrong pair, ${where}${at}: ${shortened(message)}.`);
+}
+
+/** The fields of a pair that a file gives for a key. */
+function regionIn(file: string, key: string, value: unknown): object {
+  if (value === null) return {};
+  if (typeof value === 'string') return { allowedMask: value };
+  if (Array.isArray(value)) return { allowedBox: value };
+  const wrong = (problem: string) =>
+    badList(file, `has a wrong pair, ${shortened(key)}: ${problem}`);
+  if (typeof value !== 'object') throw wrong('its value is no region.');
+  const fields = Object.keys(value);
+  if (fields.length === 0)
+    throw wrong('its value is an empty object. Only null says that nothing may have changed.');
+  if (fields.includes('key')) throw wrong('its value has a key of its own.');
+  return value;
+}
+
+/**
+ * The pairs that a file lists, in its order.
+ * @throws A `Refusal` for a file that cannot be read, and for anything in it that is not a pair.
+ */
+async function readPairs(file: string, home: Place): Promise<Row[]> {
+  const source = new DiskFile(file, resolved(file, home));
+  if ((await source.size()) > MOST_LIST_BYTES)
+    throw badList(file, `is larger than ${mebibytes(MOST_LIST_BYTES)}.`);
+  const { bytes } = await source.bytes(MOST_LIST_BYTES);
+  const text = asText(file, bytes)
+    .toString('utf8')
+    .replace(/^\uFEFF/, '');
+  let data: unknown;
+  let names: string[];
+  try {
+    data = JSON.parse(text);
+    names = namesIn(file, text);
+  } catch (error) {
+    // > A value that is nested very deeply ends the parser too, and no pair has one.
+    throw error instanceof Refusal ? error : badList(file, 'is not valid JSON.');
+  }
+  if (typeof data !== 'object' || data === null) throw badList(file, 'holds no pairs.');
+  const values: unknown[] = Array.isArray(data) ? data : names;
+  if (values.length === 0) throw badList(file, 'lists no pairs.');
+  if (values.length > MOST_PAIRS)
+    throw badList(file, `lists ${count(values.length)} pairs, above the limit of ${MOST_PAIRS}.`);
+  if (!Array.isArray(data)) {
+    const regions = data as Record<string, unknown>;
+    return names.map((key) =>
+      rowIn(file, shortened(key), { ...regionIn(file, key, regions[key]), key }),
+    );
+  }
+  return values.map((value, index) => {
+    const key = (value as { key?: unknown } | null)?.key;
+    const name = typeof key === 'string' ? ` (${shortened(key)})` : '';
+    return rowIn(file, `number ${count(index + 1)}${name}`, value);
+  });
+}
+
 /**
  * The pairs with the path of every file. No file is opened.
  * @throws A `Refusal` for a key that two pairs share, a pair with two regions, and one whose image
  * is not named.
  */
-function pairsOf(request: Request, home: Place): Pair[] {
+function pairsOf(rows: Row[], folders: Folders, home: Place): Pair[] {
   const named = (role: Role, name: string, folder: string | undefined): Named => {
     if (folder === undefined) return { role, shown: name, path: resolved(name, home) };
     return {
@@ -173,7 +289,7 @@ function pairsOf(request: Request, home: Place): Pair[] {
     };
   };
   const seen = new Set<string>();
-  return request.pairs.map(({ key, before, after, allowedBox, allowedMask }) => {
+  return rows.map(({ key, before, after, allowedBox, allowedMask }) => {
     // > The same accented name can be stored in two ways, and a reader sees no difference.
     const normal = key.normalize('NFC');
     const shown = shortened(key);
@@ -183,7 +299,7 @@ function pairsOf(request: Request, home: Place): Pair[] {
     if (allowedBox && allowedMask !== undefined)
       throw new Refusal(`${shown} has an allowedBox and an allowedMask. Give at most one of them.`);
     const sides = (['before', 'after'] as const).map((role) => {
-      const folder = request[`${role}Folder`];
+      const folder = folders[`${role}Folder`];
       const name = { before, after }[role] ?? (folder === undefined ? undefined : key);
       if (name === undefined)
         throw new Refusal(
@@ -195,7 +311,7 @@ function pairsOf(request: Request, home: Place): Pair[] {
       key,
       files: [
         ...sides,
-        ...(allowedMask === undefined ? [] : [named('mask', allowedMask, request.maskFolder)]),
+        ...(allowedMask === undefined ? [] : [named('mask', allowedMask, folders.maskFolder)]),
       ],
       ...(allowedBox && { box: allowedBox }),
     };
@@ -223,18 +339,33 @@ async function each<Item>(
 }
 
 /**
+ * Whether two paths lead to one file: through a link, in another case or as a hard link. Such a pair
+ * would pass without a check, because a file always equals itself.
+ */
+async function areOne(one: string, other: string): Promise<boolean> {
+  if (await isSameFile(one, [other])) return true;
+  const [a, b] = await Promise.all(
+    [one, other].map((each) => stat(each, { bigint: true }).catch(() => undefined)),
+  );
+  // > Some shares give no number for a file, and then only the path tells.
+  return a !== undefined && b !== undefined && a.ino !== 0n && a.ino === b.ino && a.dev === b.dev;
+}
+
+/**
  * Compares the pairs in order. The files of a pair always go to the worker together, and a file that
  * several pairs of a batch name goes there once.
- * @returns One outcome for each pair, and what kept the call from reaching the others.
+ * @param reach Only so many pairs are taken, for a further part of an answer that reached no more.
+ * @returns One outcome for each pair that was reached or whose files could not be used, and what kept
+ * the call from reaching the others.
  * @throws A `Refusal` when the worker cannot start before any pair was compared, and the abort.
  */
 async function compared(
   worker: Pick<ImageWorker, 'run'>,
   pairs: Pair[],
   limits: DiffSetLimits,
-  seconds: number,
+  { seconds, reach }: { seconds: number; reach: number },
   signal: AbortSignal,
-): Promise<{ outcomes: Outcome[]; stops: Stop[] }> {
+): Promise<{ outcomes: (Outcome | undefined)[]; stop?: Stop }> {
   const until = Date.now() + seconds * 1_000;
   const sizes = new Map<string, number | Failure>();
   await each(
@@ -248,41 +379,51 @@ async function compared(
       .filter((key) => !there.has(key))
       .reduce((sum, key) => sum + (sizes.get(key) as number), 0);
 
-  const outcomes: Outcome[] = [];
-  const stops: Stop[] = [];
-  const leave = (indexes: number[], reason: string) => {
-    for (const index of indexes) outcomes[index] = { problem: `Not reached, because ${reason}` };
-    stops.push({ pairs: indexes.length, reason });
-  };
+  const areSame = new Set<Pair>();
+  await each(
+    pairs,
+    async (pair) => {
+      const [before, after] = pair.files;
+      if (await areOne(before!.path, after!.path)) areSame.add(pair);
+    },
+    signal,
+  );
 
+  const outcomes: (Outcome | undefined)[] = pairs.map(() => undefined);
   const pending: number[] = [];
   const beyond: number[] = [];
   const taken = new Set<string>();
   let total = 0;
   for (const [index, pair] of pairs.entries()) {
-    const [before, after] = pair.files;
     const failed = pair.files.flatMap((file) => {
       const size = sizes.get(file.path)!;
       return typeof size === 'number' ? [] : [about(file, reasonOf(size))];
     });
     if (failed.length > 0) outcomes[index] = { problem: failed.join(' ') };
-    // > A file always equals itself, so such a pair would pass without a check.
-    else if (before!.path === after!.path)
-      outcomes[index] = {
-        problem: `before and after are the same file, ${shortened(before!.shown)}.`,
-      };
-    else if (added(pair) > limits.call)
+    else if (areSame.has(pair)) {
+      const [before, after] = pair.files.map(({ role, shown }) => `${role} (${shortened(shown)})`);
+      outcomes[index] = { problem: `${before} and ${after} are the same file.` };
+    } else if (added(pair) > limits.call)
       outcomes[index] = {
         problem: `Its files have more than ${mebibytes(limits.call)} together.`,
       };
-    else if (beyond.length > 0 || total + added(pair, taken) > limits.total) beyond.push(index);
+    // > The first pair is always taken, so that every call moves on.
+    else if (
+      index >= reach ||
+      beyond.length > 0 ||
+      (pending.length > 0 && total + added(pair, taken) > limits.total)
+    )
+      beyond.push(index);
     else {
       total += added(pair, taken);
       for (const file of pair.files) taken.add(file.path);
       pending.push(index);
     }
   }
-  if (beyond.length > 0) leave(beyond, `one call reads up to ${mebibytes(limits.total)}.`);
+  let reason =
+    beyond[0] !== undefined && beyond[0] >= reach
+      ? 'the first part of this answer did not reach them either.'
+      : `one call reads up to ${mebibytes(limits.total)}.`;
 
   /** How many pairs the next batch may hold. It shrinks to what the worker manages. */
   let cap = pending.length;
@@ -355,11 +496,12 @@ async function compared(
   for (let isFirst = true; next < pending.length; isFirst = false) {
     signal.throwIfAborted();
     if (!isFirst && Date.now() >= until) {
-      leave(
-        pending.slice(next),
-        `one call takes up to ${seconds / 60} minutes.${lastProblem && ` ${lastProblem}`}`,
-      );
-      break;
+      if (next > 0) {
+        reason = `the time of one call was over.${lastProblem && ` ${lastProblem}`}`;
+        break;
+      }
+      // > One pair is settled in any case, so that a call from the next one on moves on.
+      cap = 1;
     }
     const asked = batch();
     let sent: Awaited<ReturnType<typeof load>>['sent'] = [];
@@ -402,7 +544,7 @@ async function compared(
       if (!hasStarted) {
         // > What was found so far must reach the agent, also when the worker is not free again.
         if (!hasAnswered) throw error;
-        leave(pending.slice(next), `the image worker could not start again. ${lastProblem}`);
+        reason = `the image worker could not start again. ${lastProblem}`;
         break;
       }
       // > One pair can take the whole worker down. Smaller batches find out which one it is.
@@ -415,15 +557,52 @@ async function compared(
       next++;
       cap = 1;
       if (!hasAnswered && ++failures >= MOST_FAILURES) {
-        leave(
-          pending.slice(next),
-          `the image worker failed for the first ${failures} pairs. ${lastProblem}`,
-        );
+        reason = `the image worker failed for the first ${failures} pairs. ${lastProblem}`;
         break;
       }
     }
   }
-  return { outcomes, stops };
+  const left = [...pending.slice(next), ...beyond];
+  const [first] = left;
+  return { outcomes, ...(first !== undefined && { stop: { first, pairs: left.length, reason } }) };
+}
+
+/**
+ * Says when masks that were not found lie below the folder of the list, because lists often write
+ * them from there. The tool never looks there by itself: a wrong mask could allow a change.
+ */
+async function maskFolderHint(
+  list: string,
+  pairs: Pair[],
+  outcomes: (Outcome | undefined)[],
+  home: Place,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const below = path.dirname(resolved(list, home));
+  const isFile = (file: string) =>
+    stat(file).then(
+      (found) => found.isFile(),
+      () => false,
+    );
+  const masks = pairs.flatMap(({ files }, index) =>
+    files.filter(
+      ({ role, shown }) =>
+        role === 'mask' && !isAbsolute(shown) && outcomes[index]?.problem !== undefined,
+    ),
+  );
+  let found = 0;
+  await each(
+    masks,
+    async (mask) => {
+      if (!(await isFile(mask.path)) && (await isFile(path.join(below, mask.shown)))) found++;
+    },
+    signal,
+  );
+  if (found === 0) return [];
+  return [
+    `${plural(found, 'mask was', 'masks were')} not found, but ${found === 1 ? 'lies' : 'lie'} below ` +
+      `the folder of the list. Add \`maskFolder: ${JSON.stringify(path.dirname(list))}\`.`,
+  ];
 }
 
 /** The changed pixels that a pair must not have. Without a region, that is every changed pixel. */
@@ -446,9 +625,10 @@ function strayLine({ key, files, box }: Pair, result: DiffResult): string {
 }
 
 /** What the counts do not show about the pairs that were compared, each kind in one line. */
-function notesOf(pairs: Pair[], outcomes: Outcome[]): string[] {
+function notesOf(pairs: Pair[], outcomes: (Outcome | undefined)[]): string[] {
   const kinds = { mode: [] as string[], turned: [] as string[], frames: [] as string[] };
-  for (const [index, { result }] of outcomes.entries()) {
+  for (const [index, outcome] of outcomes.entries()) {
+    const result = outcome?.result;
     if (!result) continue;
     const { key, files } = pairs[index]!;
     const found = { mode: [] as string[], turned: [] as string[], frames: [] as string[] };
@@ -481,7 +661,7 @@ const isBelow = (file: string, root: string) => {
  * cannot be listed is a note too, because the pairs were checked without it.
  */
 async function unnamedOf(
-  { beforeFolder, afterFolder, maskFolder }: Request,
+  { beforeFolder, afterFolder, maskFolder }: Folders,
   pairs: Pair[],
   home: Place,
   entries: number,
@@ -539,14 +719,41 @@ async function unnamedOf(
   ];
 }
 
-/** The first line: every pair is in one of its counts. */
-function summaryOf(requested: number, checked: number, stray: number): string {
+/** Whether other frames of an image were not compared. */
+const isPartial = ({ inputs }: DiffResult) => inputs.slice(0, 2).some(({ frames }) => frames > 1);
+
+/**
+ * The first line: every pair is in one of its counts, and what was not compared is said here too.
+ * @param counts.partial The pairs of which only the first frame was compared.
+ * @param counts.earlier The pairs that `from` left out.
+ */
+function summaryOf({
+  requested,
+  checked,
+  stray,
+  partial,
+  earlier,
+}: Record<'requested' | 'checked' | 'stray' | 'partial' | 'earlier', number>): string {
   const unchecked = requested - checked;
-  const counts =
+  const sentences = [
     `${plural(requested, 'pair')} requested, ${count(checked)} checked, ` +
-    `${count(stray)} with changes outside the allowed region, ${count(unchecked)} unchecked.`;
-  if (stray > 0 || unchecked > 0) return counts;
-  return `${counts} All pairs were checked, and none changed outside its allowed region.`;
+      `${count(stray)} with changes outside the allowed region, ${count(unchecked)} unchecked.`,
+  ];
+  if (earlier > 0)
+    sentences.push(
+      `${plural(earlier, 'earlier pair was', 'earlier pairs were')} left out by \`from\` and ${earlier === 1 ? 'is' : 'are'} not in these counts.`,
+    );
+  if (partial > 0)
+    sentences.push(
+      `In ${plural(partial, 'pair')} only the first frame was compared, and the other frames are unchecked.`,
+    );
+  if (stray === 0 && unchecked === 0)
+    sentences.push(
+      partial > 0
+        ? 'Apart from these frames, no pair changed outside its allowed region.'
+        : `All ${earlier > 0 ? 'other ' : ''}pairs were checked, and none changed outside its allowed region.`,
+    );
+  return sentences.join(' ');
 }
 
 /** The options are for tests, which shorten the limits. */
@@ -566,21 +773,22 @@ export function createImageDiffSetTool({
   return {
     name: 'image_diff_set',
     description:
-      'Checks many before/after pairs of images in one call, pixel for pixel, and answers which ' +
-      'ones changed outside their allowed region and which could not be checked. The first line ' +
-      'counts all pairs that you asked for, so none is skipped unnoticed. Then follow the pairs ' +
-      'with changes outside, each with the number and the bounds of those pixels, and the ' +
-      'unchecked ones with the reason. Pairs that are fine are only counted. Use it after an edit ' +
-      'of a whole set, such as a new price on every card, in place of a script with PIL or NumPy ' +
-      'or one `image_diff` for each pair. Each pair has a `key` and its own `allowedBox`, ' +
-      '`[left, top, right, bottom]` with right and bottom exclusive, or `allowedMask`, a grayscale ' +
-      'image with 255 where changes are allowed and 0 elsewhere. Without a region, the pair must ' +
-      'not have changed at all. With `beforeFolder` and `afterFolder`, a pair needs no paths: ' +
-      '`{"key": "north/a.png", "allowedBox": [2, 2, 6, 6]}` compares that file in both folders, ' +
-      'and the answer also counts the images there that no pair names. One changed level in one ' +
-      'channel counts, alpha included. A missing or damaged file, another size and a wrong mask or ' +
-      'box leave only their own pair unchecked. For a single pair, a threshold, a heatmap or error ' +
-      'measures use `image_diff`, and to look at the pictures `image_compare_set`. It reads PNG, ' +
+      'Checks many before/after pairs of images in one call, pixel for pixel, and says which ' +
+      'ones changed outside their allowed region and which could not be checked. Use it after an ' +
+      'edit of a whole set, such as a new price on every card, in place of a script with PIL or ' +
+      'NumPy or one `image_diff` for each pair. When a JSON file holds the regions, name ' +
+      'it and copy no row: `{"pairs": "regions.json", "beforeFolder": "old", "afterFolder": ' +
+      '"new"}`, for a file such as `{"north/a.png": [2, 2, 6, 6]}` with paths below the folders. ' +
+      'Or type pairs with a `key` and an `allowedBox`, `[left, top, right, bottom]` with right and ' +
+      'bottom exclusive, or an `allowedMask`, a grayscale image with 255 where changes are allowed ' +
+      'and 0 elsewhere. Without a region, nothing may have changed. The first line counts all ' +
+      'pairs, so none is skipped. Then come the pairs with changes outside, with the ' +
+      'number and bounds of the pixels, and the unchecked ones with the reason. With folders, it counts the ' +
+      'images that no pair names. One level in one channel counts, alpha included. A missing or ' +
+      'damaged file, ' +
+      'another size and a wrong mask or box leave only their pair unchecked. Of an animation ' +
+      'only the first frame is compared. For a single pair, a threshold, a heatmap or error ' +
+      'measures use `image_diff`, and to look at pictures `image_compare_set`. It reads PNG, ' +
       'JPEG, WebP, GIF, BMP and TIFF with 8 bits per channel, and changes no file. Limits: ' +
       `${MOST_PAIRS} pairs, ${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per pair, ` +
       `${mebibytes(limits.total)} and ${seconds / 60} minutes per call. Relative paths start in ` +
@@ -589,33 +797,81 @@ export function createImageDiffSetTool({
     readOnly: true,
 
     async invoke(raw, { workspace, signal }) {
-      const request = input.parse(raw);
-      const { beforeFolder, afterFolder, maskFolder, cursor, checkout } = request;
-      const session = await sessionPlace(workspace, [
-        ...[checkout, beforeFolder, afterFolder, maskFolder],
-        ...request.pairs.flatMap(({ before, after, allowedMask }) => [before, after, allowedMask]),
+      const isTyped = Array.isArray((raw as { pairs?: unknown } | null)?.pairs);
+      const request = (isTyped ? typedInput : input).parse(raw);
+      const { beforeFolder, afterFolder, maskFolder, from, cursor, checkout } = request;
+      const folders = { beforeFolder, afterFolder, maskFolder };
+      const homeOf = async (names: (string | undefined)[]) => {
+        const all = [checkout, beforeFolder, afterFolder, maskFolder, ...names];
+        const session = await sessionPlace(workspace, all);
+        return checkout === undefined ? session : placeOf(checkout, session);
+      };
+      const list = typeof request.pairs === 'string' ? request.pairs : undefined;
+      const rows =
+        typeof request.pairs === 'string'
+          ? await readPairs(request.pairs, await homeOf([request.pairs]))
+          : request.pairs;
+      const home = await homeOf([
+        list,
+        ...rows.flatMap(({ before, after, allowedMask }) => [before, after, allowedMask]),
       ]);
-      const home = checkout === undefined ? session : placeOf(checkout, session);
-      const pairs = pairsOf(request, home);
-      const { outcomes, stops } = await compared(worker, pairs, limits, seconds, signal);
+      const all = pairsOf(rows, folders, home);
+      const earlier =
+        from === undefined
+          ? 0
+          : all.findIndex(({ key }) => key.normalize('NFC') === from.normalize('NFC'));
+      if (earlier < 0)
+        throw new Refusal(`No pair has the key ${shortened(from!)}, which \`from\` names.`);
+      const pairs = all.slice(earlier);
+      const [first = '0', reach = pairs.length, seen] = cursor?.split('-') ?? [];
+      // > A part of an answer that ran out of time takes the same pairs again, and may take longer.
+      const isAgain = Number(reach) < pairs.length;
+      const { outcomes, stop } = await compared(
+        worker,
+        pairs,
+        limits,
+        { seconds: isAgain ? 2 * seconds : seconds, reach: Number(reach) },
+        signal,
+      );
 
       const stray: string[] = [];
       const unchecked: string[] = [];
       let unchanged = 0;
       let inside = 0;
+      let partial = 0;
       for (const [index, pair] of pairs.entries()) {
-        const { result, problem } = outcomes[index]!;
-        if (!result) unchecked.push(`- ${oneLine(pair.key)}: ${problem}`);
-        else if (strayOf(result) > 0) stray.push(strayLine(pair, result));
+        const { result, problem } = outcomes[index] ?? {};
+        if (problem !== undefined) unchecked.push(`- ${oneLine(pair.key)}: ${problem}`);
+        if (!result) continue;
+        if (isPartial(result)) partial++;
+        if (strayOf(result) > 0) stray.push(strayLine(pair, result));
         else if (result.summary.changed_pixels > 0) inside++;
         else unchanged++;
       }
       const lines = [
-        summaryOf(pairs.length, pairs.length - unchecked.length, stray.length),
+        summaryOf({
+          requested: pairs.length,
+          checked: inside + unchanged + stray.length,
+          stray: stray.length,
+          ...{ partial, earlier },
+        }),
+        ...(list === undefined
+          ? []
+          : [`The pairs come from ${shortened(list)}, which lists ${count(all.length)}.`]),
+        ...(list === undefined || maskFolder !== undefined
+          ? []
+          : await maskFolderHint(list, pairs, outcomes, home, signal)),
         ...(inside + unchanged > 0
           ? [
               `Without a change outside: ${count(inside)} changed only inside the allowed region, ` +
                 `and ${count(unchanged)} did not change at all.`,
+            ]
+          : []),
+        ...(stop
+          ? [
+              `${plural(stop.pairs, 'pair was', 'pairs were')} not reached and ${stop.pairs === 1 ? 'counts' : 'count'} as unchecked, ` +
+                `because ${stop.reason} Call again with the same inputs and ` +
+                `\`from: ${JSON.stringify(pairs[stop.first]!.key)}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`,
             ]
           : []),
       ];
@@ -625,14 +881,20 @@ export function createImageDiffSetTool({
         .update(JSON.stringify([pairs, outcomes]))
         .digest('hex')
         .slice(0, 12);
-      const [first, seen] = cursor?.split('-') ?? ['0', mark];
+      const reached = stop?.first ?? pairs.length;
       const start = Number(first);
       const exceptions = [...stray, ...unchecked];
-      if (seen !== mark || start > Math.max(0, exceptions.length - 1))
+      if (cursor !== undefined && (seen !== mark || start >= exceptions.length)) {
+        if (stop && reached < Number(reach))
+          throw new Refusal(
+            'This call reached fewer pairs than the answer with this cursor, because ' +
+              `${stop.reason} Call again with fewer pairs and without \`cursor\`.`,
+          );
         throw new Refusal(
           'The images, the inputs or the result have changed since the answer with this cursor. ' +
             'Call again without `cursor`.',
         );
+      }
       let end = start;
       let length = 0;
       while (end < exceptions.length) {
@@ -652,17 +914,14 @@ export function createImageDiffSetTool({
         ...section('Changed outside the allowed region', 0, stray),
         ...section('Unchecked', stray.length, unchecked),
       );
-      for (const { pairs: left, reason } of stops)
-        lines.push(`${plural(left, 'pair was', 'pairs were')} not reached, because ${reason}`);
-      if (stops.length > 0) lines.push('Call again with only the pairs that were not reached.');
       if (cursor === undefined) {
-        lines.push(...(await unnamedOf(request, pairs, home, entries, signal)));
+        lines.push(...(await unnamedOf(folders, all, home, entries, signal)));
         lines.push(...notesOf(pairs, outcomes));
       }
       if (end < exceptions.length)
         lines.push(
           `${plural(exceptions.length - end, 'more line')} of this list. Call again with the same ` +
-            `inputs and \`cursor: "${end}-${mark}"\`, which checks the pairs once more.`,
+            `inputs and \`cursor: "${end}-${reached}-${mark}"\`, which checks the pairs once more.`,
         );
       return lines.join('\n');
     },

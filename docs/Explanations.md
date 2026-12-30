@@ -651,7 +651,7 @@ and the largest change. The [reference](References.md#image_diff-in-detail) list
 an example answer.
 
 `image_diff_set` does the same check for many pairs in one call, such as a set of cards that all got a new price. Each
-pair has its own allowed box or mask. The answer counts every requested pair and names those that changed outside their
+pair has its own allowed box or mask. The pairs are typed, or come from a JSON file that already holds the regions. The answer counts every requested pair and names those that changed outside their
 region and those that could not be checked, so that a missing card or a wrong mask never looks like a pair that is fine. The
 [reference](References.md#image_diff_set-in-detail) lists its inputs, an example and what leaves a pair unchecked.
 

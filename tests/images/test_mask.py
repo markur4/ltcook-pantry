@@ -101,7 +101,7 @@ class MaskTests(unittest.TestCase):
         self.assertLess(outcome.result["allowed_pixels"], 80 * 80)
         self.assertEqual(outcome.result["bounds"], [11, 11, 89, 89])
 
-    def test_a_half_weight_is_rounded_to_the_even_level(self) -> None:
+    def test_a_half_weight_is_rounded_and_not_cut_off(self) -> None:
         # > With a ramp of one pixel, the edge has exactly half the weight: 127.5.
         gray, _ = masks(draw((10, 8), regions=[BOX], feather=1))
         self.assertEqual(int(gray[2, 3]), 128)

@@ -227,12 +227,13 @@ Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
 
 Inputs, where `*` marks a required one:
 
-- **`pairs`\*:** 1 to 500 pairs. Each has these inputs:
+- **`pairs`\*:** 1 to 500 pairs, or the path of a JSON file that lists them, [described below](#pairs-from-a-file). Each pair has these inputs:
   - **`key`\*:** The name of the pair in the answer, up to 300 characters. Each pair has its own.
   - **`before`, `after`:** Paths of the two images. One may be left out when its folder is given, and is then `key`.
   - **`allowedBox`:** `[left, top, right, bottom]` in pixels of the upright image, where right and bottom are exclusive.
   - **`allowedMask`:** Path of a grayscale image of the same size, with 255 where changes are allowed and 0 elsewhere. A pair takes a box or a mask, not both. Without either, the pair must not have changed at all.
 - **`beforeFolder`, `afterFolder`, `maskFolder`:** Folders in which the paths of the pairs start. A whole path stays as it is.
+- **`from`:** The key of the first pair to check. The pairs before it are left out, and the first line says how many. An answer that did not reach all pairs names it.
 - **`cursor`:** The mark of the next part of a long answer. Repeat the other inputs with it.
 - **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
 
@@ -265,30 +266,61 @@ Unchecked (1):
 Images that no pair names: 0 in old, 0 in new, 0 in masks.
 ```
 
-When everything is fine, the first line ends with "All pairs were checked, and none changed outside its allowed region." Both lists keep the order of `pairs`. Short notes at the end count the pairs that were compared in another mode, turned upright by their EXIF orientation, or compared by the first frame of an animation, and name up to ten of each.
+<a id="pairs-from-a-file"></a>
+
+Pairs from a file: when the regions already lie in a JSON file, name it in place of the pairs. The call is then short for any number of cards:
+
+```json
+{ "pairs": "regions.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "masks" }
+```
+
+The file is up to 8 MiB large and has one of two forms. It holds a list of pairs, exactly as `pairs` takes them, or an object that maps each key to its region. This file means the same four cards, and two more:
+
+```json
+{
+  "a.png": [2, 2, 6, 6],
+  "b.png": [2, 2, 6, 6],
+  "c.png": "c.png",
+  "d.png": [2, 2, 6, 6],
+  "back.png": null,
+  "e.png": { "after": "e-final.png", "allowedBox": [2, 2, 6, 6] }
+}
+```
+
+- **A list of four numbers** is the allowed box, and **a text** is the path of the mask.
+- **`null`** says that the pair must not have changed at all.
+- **An object** has the fields of a pair without `key`. An empty one is refused.
+- **Paths** in the file start where those of a typed pair do: in the three folders, or in the workspace. They do not start at the folder of the file. When masks are missing but lie below that folder, the answer names the `maskFolder` to add. The tool never uses them unasked.
+- **The order** of the file is the order of the answer, whose second line names the file and says how many pairs it lists.
+
+When everything is fine, the first line ends with "All pairs were checked, and none changed outside its allowed region." When only the first frame of some pairs was compared, the first line says in how many, and limits that sentence. Both lists keep the order of `pairs`. Short notes at the end count the pairs that were compared in another mode, turned upright by their EXIF orientation, or compared by the first frame of an animation, and name up to ten of each.
 
 Long answers: the lines about single pairs take up to 16,000 characters. Then the answer ends with a `cursor` for the next part. The pantry stores nothing between two calls, so the next call checks all pairs again. When the files, the inputs or the result differ by then, it is refused: "The images, the inputs or the result have changed since the answer with this cursor. Call again without `cursor`."
+
+Pairs that were not reached: when a call reaches 2 GiB or its time, or its worker does not go on, one line says how many pairs are left and why, and names the first one. They count as unchecked and are not listed one by one. A call with the same inputs and `from` with that key goes on there. When the list of pairs changed in between, leave out `from`, because a pair that moved before that key would be checked by neither call. A call with a `cursor` takes only the pairs that the first part reached, in up to twice the time. If it still reaches fewer, it is refused and asks for fewer pairs.
 
 What leaves a pair unchecked:
 
 - **Its files:** One is missing, is too large, is no image, cannot be decoded or changed while it was read. A file that lost its end or has a wrong checksum counts as damaged too, also when a viewer still opens it. `image_diff` compares such a file.
 - **Its region:** The mask has another size or holds another value than 0 and 255, or the box is empty or leaves the image.
-- **The pair:** The images differ in size, or `before` and `after` are the same path.
-- **A limit:** The call reached its bytes or its time. The answer says how many pairs were not reached and why.
+- **The pair:** The images differ in size, or `before` and `after` are the same file. That also holds when one is a link to the other, a hard link, or the same path in another case on a file system that ignores case. Such a pair would always look unchanged.
+- **A limit:** The call reached its bytes or its time, as described above.
 - **The worker:** It ran out of time or memory for this pair. When it fails for the first five pairs in a row, the others are not tried.
 
-Refusals of the whole call, before any file is read:
+Refusals of the whole call, before any image is read:
 
 - **Two pairs with one key:** "Two pairs have the key {key}. Give each pair a key of its own."
 - **Two regions:** "{key} has an allowedBox and an allowedMask. Give at most one of them."
 - **An image that is not named:** "{key} names no after image. Give `after` or `afterFolder`."
+- **A wrong key in `from`:** "No pair has the key {key}, which `from` names."
+- **A file that is not exactly a list of pairs:** "No image was read. {file} has a wrong pair, {key}: …" The same holds for a file that is no JSON, an empty list, more than 500 pairs, an unknown field, and a name that stands twice in one object.
 
 Limits:
 
-- **Pairs:** 500 per call.
+- **Pairs:** 500 per call, also from a file.
 - **Bytes:** 64 MiB per file, 200 MiB for the files of one pair, and 2 GiB per call. Pairs are compared in batches of at most 200 MiB. A file that several pairs name counts once, and is read once for each batch.
 - **Pixels:** 64 million pixels per image.
-- **Time:** 60 seconds per batch. After 4 minutes no further batch starts.
+- **Time:** 60 seconds per batch. After 4 minutes no further batch starts, or after 8 in a call with the `cursor` of an answer that did not reach all pairs.
 - **Folders:** The count of images that no pair names covers up to 50,000 entries per folder and follows no link. The answer says when it may be too low.
 - **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Of an animation, only the first frame is compared, and the answer says so.
 - **Calls:** As for `image_montage`, at most two workers at once across all image tools. Another image call can run between two batches.
@@ -1034,7 +1066,7 @@ Inputs, where `*` marks a required one:
 - **`regions`\*:** 1 to 64 boxes `[left, top, right, bottom]` or polygons `[[x, y], ...]`. They are united.
 - **`expand`:** Whole pixels, from 0 to 256. It defaults to 0. It adds every pixel of the image whose center is at most this far, in a straight line, from the center of a selected pixel.
 - **`protect`:** Up to 64 boxes or polygons that are 0 in both masks. `expand` never fills them.
-- **`feather`:** From 0 to 256, default 0. The weight rises over this many pixels from the edge of the selection inward, also from a protected pixel. The border of the image is no edge.
+- **`feather`:** From 0 to 256, default 0. The weight rises over this many pixels from the edge of the selection inward, also from a protected pixel, in the smooth S-curve of the editing tools. The border of the image is no edge.
 - **`output`\*:** Path of the new PNG with the gray weights.
 - **`binaryOutput`:** Path of a second new PNG, in black and white.
 - **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
@@ -1051,12 +1083,12 @@ Allowed: 12 pixels within [2, 2, 6, 6], 12 with full weight and 0 with a part of
 The picture is 10 × 8, at full size.
 ```
 
-The picture shows the gray mask, shrunk to at most 1,568 pixels on its long side. A note follows when the image was turned upright or has several frames.
+With `feather`, one line says how the weight rises: "The weight rises over 8 pixels from the edge inward in a smooth S-curve, as image_composite blends: half of it 4 pixels inside, all of it beyond 8." The picture shows the gray mask, shrunk to at most 1,568 pixels on its long side. A note follows when the image was turned upright or has several frames.
 
 Files:
 
 - **Only new files:** There is no `overwrite`. A name that is taken is refused, also by a link that leads nowhere. So is the input, and so are two outputs that are one file. Names that differ only in case count as one file.
-- **Both or neither:** When one of two files cannot be written, the other one is removed again. A file that appeared meanwhile is not overwritten.
+- **Both or neither:** When one of two files cannot be written, the other one is removed again. A file that appeared meanwhile is not overwritten. Folders that the call created may remain.
 
 Refusals, which write nothing:
 
@@ -1184,7 +1216,7 @@ defaults to `main`.
 | `web_code_search` | `query`\*, `regex`, `caseSensitive`, `wholeWords`, `repo`, `path`, `lang` | No. The query goes to grep.app. |
 | `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
 | `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `heatmap`, `heatmapBox`, `checkout`. [Details](#image_diff-in-detail) | No |
-| `image_diff_set` | `pairs`\* with `key`\*, `before`, `after`, `allowedBox` and `allowedMask` for each, `beforeFolder`, `afterFolder`, `maskFolder`, `cursor`, `checkout`. [Details](#image_diff_set-in-detail) | No |
+| `image_diff_set` | `pairs`\* with `key`\*, `before`, `after`, `allowedBox` and `allowedMask` for each, or the path of a JSON file with them, `beforeFolder`, `afterFolder`, `maskFolder`, `from`, `cursor`, `checkout`. [Details](#image_diff_set-in-detail) | No |
 | `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `checkout`. [Details](#image_montage-in-detail) | No file of the workspace. With two or more panels it writes a page to the pantry's data folder. |
 | `image_inventory` | `folder` or `files`, `recursive`, `exclude`, `companions`, `rows`, `after`, `checkout`. [Details](#image_inventory-in-detail) | No |
 | `image_crop_set` | `output`\*, `crops`\* with `file`\*, `box`\*, `name`\* and `sha256` for each, `preview`, `checkout`. [Details](#image_crop_set-in-detail) | Writes the new folder `output` with the PNG files and `manifest.json` |
@@ -1298,7 +1330,7 @@ lists the servers by their plain names.
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| The image tools that decode pictures | 64 MiB per file, 200 MiB per call (`image_inventory`, `image_similarity` and `image_locate_crop` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp`, `image_transfer_detail` and `image_mask` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all of them, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_diff_set` checks up to 500 pairs, 2 GiB and 4 minutes per call, in batches of 200 MiB. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [pairs](#image_diff_set-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
+| The image tools that decode pictures | 64 MiB per file, 200 MiB per call (`image_inventory`, `image_similarity` and `image_locate_crop` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all of them, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_diff_set` checks up to 500 pairs, 2 GiB and 4 minutes per call, in batches of 200 MiB. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [pairs](#image_diff_set-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
 | `image_replace_set` | 2,000 files and 2 GiB together, 500 replacements, and a `base` with up to 50,000 files and folders. It reads in parts of 1 MiB, starts no worker and has no time limit of its own. [Details](#image_replace_set-in-detail) |
 
 <br>
