@@ -140,7 +140,7 @@ const filesBelow = (root: string) =>
 
 /** The sentence about the formats, whose names the answer and the description give. */
 const FORMATS =
-  'Each replacement had its SHA-256, and each one with a PNG, JPEG, GIF, WebP, BMP or TIFF ' +
+  'Each replacement had its SHA-256, and each one for a name with a PNG, JPEG, GIF, WebP, BMP or TIFF ' +
   'suffix begins as that format does.';
 const CHECKED =
   'Checked: all 4 files of the set were in base with the SHA-256 that `expected` gives, also ' +
@@ -157,6 +157,8 @@ describe('a new revision of a set', () => {
         CHECKED,
         'Read back after writing: each of the 4 files of the set has the SHA-256 in ' +
           'manifest.json, so nothing needs to be verified again.',
+        'Each entry of `files` in manifest.json has `file`, `sha256` and `decision` (kept or ' +
+          'replaced), and a replaced one also `base_sha256` and `source`.',
         'Replaced:',
         '- south/a.png from proofs/green.png',
         'base has no other files.',

@@ -141,6 +141,9 @@ async function readList(file: string, home: Place): Promise<Entry[]> {
 const notPortable = (name: string) =>
   `${JSON.stringify(name)} is no path inside a folder that Linux, macOS and Windows can all write.`;
 
+/** The folders of a set by the `nameKey` of their name, each with its spelling and those in it. */
+type Folders = Map<string, { part: string; below: Folders }>;
+
 /** What is wrong with the names alone, before any file is looked at. */
 function nameProblems(entries: Entry[], replacements: Replacement[]): string[] {
   const names = entries.map(({ name }) => name);
@@ -154,20 +157,24 @@ function nameProblems(entries: Entry[], replacements: Replacement[]): string[] {
           : `expected: ${oneLine(name)} and ${oneLine(other)} would be the same file.`,
     );
   // > Windows and macOS would make one folder of two, and the manifest would not fit it.
-  const folders = new Map<string, string>();
+  const top: Folders = new Map();
   for (const name of names.filter(isPortable)) {
-    const parts = name.split('/');
-    for (let length = 1; length < parts.length; length++) {
-      const folder = parts.slice(0, length).join('/');
-      const other = folders.get(nameKey(folder));
-      if (other === undefined) folders.set(nameKey(folder), folder);
-      else if (other !== folder) {
+    const parts = name.split('/').slice(0, -1);
+    let folders = top;
+    for (const [level, part] of parts.entries()) {
+      const key = nameKey(part);
+      const found = folders.get(key) ?? { part, below: new Map() };
+      if (found.part !== part) {
+        const above = parts.slice(0, level);
+        const [other, folder] = [found.part, part].map((last) => [...above, last].join('/'));
         problems.push(
-          `expected: the folders ${oneLine(other)} and ${oneLine(folder)} differ only in case or ` +
+          `expected: the folders ${oneLine(other!)} and ${oneLine(folder!)} differ only in case or ` +
             'in how a letter is composed, so Windows and macOS would make one folder of them.',
         );
         break;
       }
+      folders.set(key, found);
+      folders = found.below;
     }
   }
   const known = new Map(names.map((name) => [nameKey(name), name]));
@@ -520,7 +527,7 @@ function othersOf(set: Planned[], { kinds, unread }: Tree): string[] {
   if (others.length > 0)
     lines.push(
       `Not copied, because \`expected\` does not list ${others.length === 1 ? 'it' : 'them'}: ` +
-        `${counted.join(' and ')} of base ` +
+        `${counted.join(', ').replace(/, (?=[^,]*$)/, ' and ')} of base ` +
         `(${listed(
           others.map(([name]) => name),
           MOST_UNLISTED,
@@ -656,7 +663,7 @@ export function createImageReplaceSetTool({
           : `all ${files_(set.length)} of the set were in base with the SHA-256 that ` +
             '`expected` gives, also those that are replaced';
       const checks =
-        `Checked: ${inBase}. Each replacement had its SHA-256, and each one with a ${COMPARED} ` +
+        `Checked: ${inBase}. Each replacement had its SHA-256, and each one for a name with a ${COMPARED} ` +
         'suffix begins as that format does.';
       if (preview)
         return [
@@ -691,6 +698,8 @@ export function createImageReplaceSetTool({
         checks,
         `Read back after writing: ${readBack} has the SHA-256 in ${MANIFEST}, so nothing needs ` +
           'to be verified again.',
+        `Each entry of \`files\` in ${MANIFEST} has \`file\`, \`sha256\` and \`decision\` (kept or ` +
+          'replaced), and a replaced one also `base_sha256` and `source`.',
         ...detailsOf(set, tree, isManifestListed),
       ].join('\n');
     },

@@ -36677,18 +36677,21 @@ function nameProblems(entries, replacements) {
   const problems = names.filter((name) => !isPortable(name)).map(notPortable);
   for (const { kind, name, other } of clashesOf(names.filter(isPortable), [MANIFEST2]))
     problems.push(kind === "folder" ? `expected: ${oneLine2(other)} would be both a file and the folder of ${oneLine2(name)}.` : name === other ? `expected lists ${oneLine2(name)} twice.` : `expected: ${oneLine2(name)} and ${oneLine2(other)} would be the same file.`);
-  const folders = new Map;
+  const top = new Map;
   for (const name of names.filter(isPortable)) {
-    const parts = name.split("/");
-    for (let length = 1;length < parts.length; length++) {
-      const folder = parts.slice(0, length).join("/");
-      const other = folders.get(nameKey(folder));
-      if (other === undefined)
-        folders.set(nameKey(folder), folder);
-      else if (other !== folder) {
+    const parts = name.split("/").slice(0, -1);
+    let folders = top;
+    for (const [level, part] of parts.entries()) {
+      const key = nameKey(part);
+      const found = folders.get(key) ?? { part, below: new Map };
+      if (found.part !== part) {
+        const above = parts.slice(0, level);
+        const [other, folder] = [found.part, part].map((last) => [...above, last].join("/"));
         problems.push(`expected: the folders ${oneLine2(other)} and ${oneLine2(folder)} differ only in case or ` + "in how a letter is composed, so Windows and macOS would make one folder of them.");
         break;
       }
+      folders.set(key, found);
+      folders = found.below;
     }
   }
   const known = new Map(names.map((name) => [nameKey(name), name]));
@@ -36944,7 +36947,7 @@ function othersOf2(set, { kinds, unread }) {
   });
   const lines = [];
   if (others.length > 0)
-    lines.push(`Not copied, because \`expected\` does not list ${others.length === 1 ? "it" : "them"}: ` + `${counted.join(" and ")} of base ` + `(${listed3(others.map(([name]) => name), MOST_UNLISTED)}).`);
+    lines.push(`Not copied, because \`expected\` does not list ${others.length === 1 ? "it" : "them"}: ` + `${counted.join(", ").replace(/, (?=[^,]*$)/, " and ")} of base ` + `(${listed3(others.map(([name]) => name), MOST_UNLISTED)}).`);
   if (unread.size > 0)
     lines.push("Could not be read, so base may hold more files: " + `${listed3([...unread.keys()].sort(byName), MOST_UNLISTED)}.`);
   if (lines.length === 0)
@@ -37004,7 +37007,7 @@ function createImageReplaceSetTool({
       const replaced = set.filter((file) => file.replaced).length;
       const counts = `${count(replaced)} replaced, ${count(set.length - replaced)} kept`;
       const inBase = set.length === 1 ? "the one file of the set, which is replaced, was in base with the SHA-256 that " + "`expected` gives" : `all ${files_(set.length)} of the set were in base with the SHA-256 that ` + "`expected` gives, also those that are replaced";
-      const checks = `Checked: ${inBase}. Each replacement had its SHA-256, and each one with a ${COMPARED} ` + "suffix begins as that format does.";
+      const checks = `Checked: ${inBase}. Each replacement had its SHA-256, and each one for a name with a ${COMPARED} ` + "suffix begins as that format does.";
       if (preview)
         return [
           `Preview: a set of ${files_(set.length)} can be written to ${output}: ${counts}. ` + "Nothing was written.",
@@ -37027,6 +37030,7 @@ function createImageReplaceSetTool({
         `Wrote ${files_(set.length)} and ${MANIFEST2} to the new folder ${output}${where}: ` + `${counts}. base and the replacements were only read.`,
         checks,
         `Read back after writing: ${readBack} has the SHA-256 in ${MANIFEST2}, so nothing needs ` + "to be verified again.",
+        `Each entry of \`files\` in ${MANIFEST2} has \`file\`, \`sha256\` and \`decision\` (kept or ` + "replaced), and a replaced one also `base_sha256` and `source`.",
         ...detailsOf(set, tree, isManifestListed)
       ].join(`
 `);

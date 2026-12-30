@@ -592,8 +592,9 @@ Answer, for a deck of four cards of which one is corrected:
 
 ```text
 Wrote 4 files and manifest.json to the new folder out/deck: 1 replaced, 3 kept. base and the replacements were only read.
-Checked: all 4 files of the set were in base with the SHA-256 that `expected` gives, also those that are replaced. Each replacement had its SHA-256, and each one with a PNG, JPEG, GIF, WebP, BMP or TIFF suffix begins as that format does.
+Checked: all 4 files of the set were in base with the SHA-256 that `expected` gives, also those that are replaced. Each replacement had its SHA-256, and each one for a name with a PNG, JPEG, GIF, WebP, BMP or TIFF suffix begins as that format does.
 Read back after writing: each of the 4 files of the set has the SHA-256 in manifest.json, so nothing needs to be verified again.
+Each entry of `files` in manifest.json has `file`, `sha256` and `decision` (kept or replaced), and a replaced one also `base_sha256` and `source`.
 Replaced:
 - south/a.png from proofs/green.png
 base has no other files.
