@@ -14,6 +14,7 @@ import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { MEGABYTE } from '../src/files/source.js';
 import { createImageCompositeTool } from '../src/images/composite.js';
+import { namesStream } from '../src/images/edits.js';
 import { createImageWorker, type ImageWorker, type InputImage } from '../src/images/worker.js';
 import { ImageAnswer, type Tool } from '../src/tools/tool.js';
 
@@ -319,5 +320,18 @@ describe('before the worker', () => {
     expect(tool.inputSchema).toMatchObject({ required: ['base', 'patch', 'box', 'output'] });
     expect(tool.readOnly).toBe(false);
     expect(tool.alwaysVisible).toBeUndefined();
+  });
+});
+
+describe('a colon in an output path', () => {
+  test.each([
+    ['D:\\art\\before.png:x.png', true],
+    ['before.png:x.png', true],
+    ['\\\\server\\share\\before.png:x.png', true],
+    ['D:\\art\\after.png', false],
+    ['D:/art/after.png', false],
+    ['\\\\server\\share\\after.png', false],
+  ])('%s names a stream of another file: %p', (file, expected) => {
+    expect(namesStream(file)).toBe(expected);
   });
 });

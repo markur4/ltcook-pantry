@@ -512,15 +512,20 @@ describe('an output that cannot be saved', () => {
   /** The sources of a workspace of `grids`, to see that they keep every byte. */
   const sources = (workspace: string) =>
     ['before.png', 'after.png'].map((name) => readFileSync(path.join(workspace, name)));
-  /** A stand-in for the worker, which notes that it ran and answers with a few bytes. */
+  /**
+   * A stand-in for the worker, which notes that it ran and answers with a few bytes. It names two
+   * panels, because a page is only written for two or more.
+   */
   function standIn(meanwhile: () => void = () => {}) {
     let runs = 0;
+    const panel = { label: '', source_box: [0, 0, 1, 1], output_box: [0, 0, 1, 1] };
+    const result = { size: [1, 1], scale: 1, panels: [panel, panel], inputs: [] };
     const worker: Pick<ImageWorker, 'run'> = {
       run: async () => {
         runs += 1;
         meanwhile();
         const images = [{ mimeType: 'image/png', bytes: Buffer.from('a picture') }];
-        return { images, result: { size: [1, 1], scale: 1, panels: [], inputs: [] } } as never;
+        return { images, result } as never;
       },
     };
     const pages = folder();

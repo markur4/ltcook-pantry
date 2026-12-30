@@ -247,17 +247,19 @@ def mask_ok(ws):
 def sheet_ok(ws):
     sheet = np.asarray(Image.open(f"{ws}/assets/ash-review.png").convert("L"), dtype=float)
     box, size = (2380, 1510, 2450, 1545), (420, 210)
-    lefts, misses = [], []
+    lefts, misses, start = [], [], 0
     for name in "abc":
         whole = Image.open(f"{ws}/assets/map-rev-{name}.png").convert("L")
-        # > Any usual way to enlarge is right, so the closest of three counts.
-        ways = (Image.Resampling.NEAREST, Image.Resampling.BICUBIC, Image.Resampling.LANCZOS)
-        found = [closest(sheet, np.asarray(whole.crop(box).resize(size, w))) for w in ways]
-        miss, left = min(found)
-        lefts.append(left)
+        # > Any usual way to enlarge is right, so the closest of these counts.
+        ways = (Image.Resampling[way] for way in ("NEAREST", "BILINEAR", "BICUBIC", "LANCZOS"))
+        parts = [np.asarray(whole.crop(box).resize(size, way)) for way in ways]
+        # > Each region must lie right of the one before. A and C show the same pixels, so a search
+        # > of the whole sheet would find A again where C is missing.
+        miss, left = min(closest(sheet[:, start:], part) for part in parts)
+        lefts.append(start + left)
         misses.append(round(miss, 1))
-    # > A and C show the same label, so both are found at the first of the two.
-    ok = max(misses) < 4 and lefts[0] == lefts[2] and lefts[1] >= lefts[0] + size[0]
+        start = lefts[-1] + size[0]
+    ok = max(misses) < 4
     return ok, f"mean distance of A, B and C {misses}, left edges {lefts}, sheet {sheet.shape[::-1]}"
 
 
@@ -265,7 +267,7 @@ def closest(sheet: np.ndarray, part: np.ndarray) -> tuple[float, int]:
     """The smallest mean distance (root of the squares) of a part in a sheet, and its left edge."""
     part = part.astype(float)
     if any(have < want for have, want in zip(sheet.shape, part.shape, strict=True)):
-        raise ValueError(f"the sheet has only {sheet.shape[::-1]} pixels")
+        raise ValueError(f"only {sheet.shape[::-1]} pixels are left for a region")
     ones = np.ones_like(part)
     squares = (
         signal.fftconvolve(sheet**2, ones, "valid")

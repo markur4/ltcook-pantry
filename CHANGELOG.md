@@ -28,7 +28,12 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### 🛠️ Changed
 
 - `image_montage` is no longer marked as read-only, because it can write that file. It says that it only adds files. Claude Code
-  therefore runs its calls one after the other, and Codex asks for each of them only in the approval mode `writes`.
+  therefore runs its calls one after the other, and Codex now also asks for each of them in the approval mode `writes`.
+
+### 🐛 Fixed
+
+- On Windows, the image tools that write a file refuse an output such as `a.png:b.png`. Windows takes it for a second stream of
+  data inside `a.png`, so the call wrote into a file that exists.
 
 ## [0.61.0] - 2026-12-30
 

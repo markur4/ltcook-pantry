@@ -33203,6 +33203,7 @@ async function identity(file) {
   }
 }
 var isTaken = (file) => lstat2(file).then(() => true, () => false);
+var namesStream = (file) => file.slice(path6.win32.parse(file).root.length).includes(":");
 var OR_OVERWRITE = "Choose another name, or pass overwrite: true.";
 var OTHER_NAME = "Choose another name.";
 async function newKey(file) {
@@ -33226,6 +33227,8 @@ async function checkOutput(output, inputs, home, overwrite, record = false) {
   if (!/\.png$/i.test(output))
     throw new Refusal(`${output} must end in .png. It is written as a lossless PNG file.`);
   const file = resolved(output, home);
+  if (process.platform === "win32" && namesStream(file))
+    throw new Refusal(`${output} contains a colon. On Windows it would write into another file.`);
   const existing = await identity(file);
   for (const input of inputs) {
     const source = resolved(input, home);
