@@ -222,6 +222,7 @@ src/
 │   ├── crops.ts             The `image_crop_set` tool, its manifest and its text
 │   ├── detail.ts            The `image_transfer_detail` tool and its text
 │   ├── diff.ts              The `image_diff` tool and its text report
+│   ├── diff-set.ts          The `image_diff_set` tool: its pairs, its batches and its text
 │   ├── edits.ts             What the editing tools share: output, overwrite, protect, record and the answer
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
 │   ├── files.ts             File checks, limits and notes shared by the image tools
@@ -250,6 +251,7 @@ src/
 │   ├── _composite_request.py  Reads the options of `composite` and answers with its picture
 │   ├── _crops_request.py    Cuts the boxes of `crops` out of their images as PNG files
 │   ├── _detail_request.py   Reads the options of `transfer_detail` and answers with its picture
+│   ├── _diff_set_request.py  Compares each pair of `diff_set`, with the same preparation as `diff`
 │   ├── _fit.py              Finds the scale or box that fits the answer limit
 │   ├── _identical.py        Finds every place with exactly the pixels of a crop
 │   ├── _inventory_request.py  Decodes each image of `inventory` and answers with its facts

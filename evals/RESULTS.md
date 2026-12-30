@@ -2,6 +2,36 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_diff_set` for 24 cards with new prices, 2026-12-30
+
+**With `image_diff_set`, Haiku 5.5 found every card that had changed outside its area, as plain Claude Code with Pillow did, and cost
+15 % less. This took three versions: agents left the first two aside. The tool stays
+([issue 192](https://github.com/markur4/ltcook-pantry/issues/192)).**
+
+| Case | Arm | Runs | All correct | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-diff-set`, first version | Plain Claude Code | 4 | 4 | 1.00 | 8.8 | 44 s | 1.22 ct |
+| | With the tool, which no run called | 4 | 4 | 1.00 | 10.0 | 45 s | 1.38 ct |
+| `image-diff-set`, second version | Plain Claude Code | 4 | 4 | 1.00 | 9.2 | 44 s | 1.23 ct |
+| | With the tool, which one run called | 4 | 4 | 1.00 | 10.5 | 45 s | 1.29 ct |
+| `image-diff-set`, third version | Plain Claude Code | 8 | 8 | 1.00 | 8.9 | 43 s | 1.19 ct |
+| | **With `image_diff_set`, which all runs called** | 8 | **8** | **1.00** | 8.9 | 34 s | **1.01 ct** |
+| `image-diff`, the control | Plain Claude Code | 4 | 4 | 1.00 | 4.8 | 16 s | 0.52 ct |
+| | **With `image_diff_set`** | 4 | 4 | 1.00 | 4.2 | 17 s | **0.54 ct** |
+
+- **Why the first version was left aside:** The areas of the cards lay in a JSON file, and the tool wanted every row typed again. A
+  script reads such a file in one line. The second version takes the path of the file.
+- **The second was left aside too:** All four runs began by looking at the files, and three then went on to a script without a call of
+  the tool. For the third version, the tool got the first line of the server's instructions, which says that it is the first call for
+  such a task.
+- **The gain is small:** The third version was measured in two rounds of four runs. It was 10.5 % cheaper in one and 20 % in the other. Six of
+  the eight runs still checked its answer with a script, which is part of their cost.
+- **The control was not disturbed:** For a single pair, all runs called `image_diff` as before.
+- **What the case does not show:** Plain Claude Code made no mistake here, so the tool gains only cost and time. The case has one
+  model, one task and drawn PNG cards. It has no photos, no turned images and no set that needs a second call.
+- **Limits:** The second round of the third version and the control ran with `image_mask` and `image_replace_set` also installed. Afterwards the
+  hint for masks that are not found was corrected. No measured run had seen that hint.
+
 ## `image_locate_crop` for five pieces of 20 sheets, 2026-12-28
 
 **With `image_locate_crop`, Haiku 5.5 named the origin of all five pieces in 12 of 12 runs, in about a minute each. Plain Claude Code with
