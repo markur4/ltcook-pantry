@@ -17,6 +17,16 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.62.0] - 2026-12-30
+
+### ✨ Added
+
+- [`image_replace_set`](docs/References.md#image_replace_set-in-detail) makes the next revision of an approved set of files: a new
+  folder in which only the listed files are replaced and all others are copied byte for byte, with a manifest. It checks the
+  SHA-256 of every file, reads each copy back, and writes the whole set or nothing. A
+  [guide](docs/How-To-User-Guides.md#make-a-new-revision-of-an-approved-set) shows how to keep the list of checksums
+  ([#194](https://github.com/markur4/ltcook-pantry/issues/194)).
+
 ## [0.61.0] - 2026-12-30
 
 ### ✨ Added

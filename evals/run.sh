@@ -48,5 +48,6 @@ claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "
   mcp__plugin_pantry_pantry-images__image_similarity \
   mcp__plugin_pantry_pantry-images__image_locate_crop \
   mcp__plugin_pantry_pantry-images__image_mask \
+  mcp__plugin_pantry_pantry-images__image_replace_set \
   ${EVAL_KEEP:+--keep-temp} ${EVAL_ONLY_WITH:+--ablation none} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"

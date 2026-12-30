@@ -106,6 +106,7 @@ test('the packaged servers merge a branch and describe the project directory', a
               'image_transfer_detail',
               'image_inventory',
               'image_crop_set',
+              'image_replace_set',
               'image_compare_set',
               'image_similarity',
               'image_locate_crop',
@@ -115,7 +116,7 @@ test('the packaged servers merge a branch and describe the project directory', a
         : [],
       tells: hasUv ? imageInstructions : undefined,
       names: hasUv
-        ? 'image_inventory image_diff image_diff_set image_montage image_compare_set image_similarity image_locate_crop image_crop_set image_composite image_warp image_transfer_detail image_montage image_diff image_mask'
+        ? 'image_inventory image_diff image_diff_set image_montage image_compare_set image_similarity image_locate_crop image_crop_set image_composite image_warp image_transfer_detail image_montage image_diff image_mask image_replace_set'
         : '',
     },
     'pantry-web': {

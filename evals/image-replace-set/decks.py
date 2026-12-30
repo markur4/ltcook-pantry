@@ -11,10 +11,28 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, PngImagePlugin
 
 DISTRICTS = ("north", "south", "east", "west", "harbor", "hill")
-CARDS = (
-    "anchor barn bell boat bridge broom candle cart clock cup door fence gate jar key ladder lamp"
-    " mill net oven"
-).split()
+CARDS = [
+    "anchor",
+    "barn",
+    "bell",
+    "boat",
+    "bridge",
+    "broom",
+    "candle",
+    "cart",
+    "clock",
+    "cup",
+    "door",
+    "fence",
+    "gate",
+    "jar",
+    "key",
+    "ladder",
+    "lamp",
+    "mill",
+    "net",
+    "oven",
+]
 COLORS = {"spring": (226, 240, 214), "autumn": (244, 226, 200)}
 CHANGES = {
     "spring": {
