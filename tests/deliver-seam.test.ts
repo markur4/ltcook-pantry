@@ -299,10 +299,11 @@ test('offers each action to an MCP client as its own tool', async () => {
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   try {
     const { tools } = await client.listTools();
-    expect(tools.map(({ name, annotations }) => [name, annotations?.readOnlyHint])).toEqual([
-      ['git_deliver_status', true],
-      ['git_deliver_sneaky', true],
-      ['git_deliver_commit', false],
+    // < No tool here claims more about what it writes than whether it writes.
+    expect(tools.map(({ name, annotations }) => [name, annotations])).toStrictEqual([
+      ['git_deliver_status', { readOnlyHint: true }],
+      ['git_deliver_sneaky', { readOnlyHint: true }],
+      ['git_deliver_commit', { readOnlyHint: false }],
     ]);
     expect(tools[2]?.inputSchema.required).toEqual(['message']);
     expect(

@@ -62,11 +62,14 @@ export function createPantryServer({
   );
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(({ name, description, inputSchema, readOnly, alwaysVisible }) => ({
+    tools: tools.map(({ name, description, inputSchema, readOnly, addsOnly, alwaysVisible }) => ({
       name,
       description,
       inputSchema,
-      annotations: { readOnlyHint: readOnly },
+      annotations: {
+        readOnlyHint: readOnly,
+        ...(addsOnly && { destructiveHint: false, openWorldHint: false }),
+      },
       // > Claude Code otherwise shows only the name until the model looks the tool up.
       ...(alwaysVisible ? { _meta: { 'anthropic/alwaysLoad': true } } : {}),
     })),

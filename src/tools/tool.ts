@@ -48,6 +48,11 @@ export interface Tool {
   /** JSON Schema for an object. `invoke` validates again, because transports may not. */
   inputSchema: { type: 'object'; [keyword: string]: unknown };
   readOnly: boolean;
+  /**
+   * For a tool that is not read-only: it only adds new files, never changes or removes one of the
+   * user's, and reaches nothing outside the computer. A host may then run it without asking.
+   */
+  addsOnly?: boolean;
   /** Whether the model sees the description from the start, where a harness would hide it. */
   alwaysVisible?: boolean;
   /**

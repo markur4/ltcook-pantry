@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
-from scipy import ndimage
+from scipy import ndimage, signal
 
 
 def load(path: str) -> np.ndarray:
@@ -243,6 +243,40 @@ def mask_ok(ws):
     )
 
 
+def sheet_ok(ws):
+    sheet = np.asarray(Image.open(f"{ws}/assets/ash-review.png").convert("L"), dtype=float)
+    box, size = (2380, 1510, 2450, 1545), (420, 210)
+    lefts, misses = [], []
+    for name in "abc":
+        whole = Image.open(f"{ws}/assets/map-rev-{name}.png").convert("L")
+        # > Any usual way to enlarge is right, so the closest of three counts.
+        ways = (Image.Resampling.NEAREST, Image.Resampling.BICUBIC, Image.Resampling.LANCZOS)
+        found = [closest(sheet, np.asarray(whole.crop(box).resize(size, w))) for w in ways]
+        miss, left = min(found)
+        lefts.append(left)
+        misses.append(round(miss, 1))
+    # > A and C show the same label, so both are found at the first of the two.
+    ok = max(misses) < 4 and lefts[0] == lefts[2] and lefts[1] >= lefts[0] + size[0]
+    return ok, f"mean distance of A, B and C {misses}, left edges {lefts}, sheet {sheet.shape[::-1]}"
+
+
+def closest(sheet: np.ndarray, part: np.ndarray) -> tuple[float, int]:
+    """The smallest mean distance (root of the squares) of a part in a sheet, and its left edge."""
+    part = part.astype(float)
+    if any(have < want for have, want in zip(sheet.shape, part.shape, strict=True)):
+        raise ValueError(f"the sheet has only {sheet.shape[::-1]} pixels")
+    ones = np.ones_like(part)
+    squares = (
+        signal.fftconvolve(sheet**2, ones, "valid")
+        - 2 * signal.fftconvolve(sheet, part[::-1, ::-1], "valid")
+        + (part**2).sum()
+    )
+    means = np.sqrt(np.maximum(squares, 0) / part.size)
+    best = float(means.min())
+    # < The first place that is as good, because two panels can look the same.
+    return best, int(np.argwhere(means < best + 0.5)[:, 1].min())
+
+
 checks = {
     "image-composite": composite_ok,
     "image-composite-turned": turned_ok,
@@ -251,6 +285,8 @@ checks = {
     "image-photo": photo_ok,
     "image-crop-set": crops_ok,
     "image-mask": mask_ok,
+    "image-montage-sheet": sheet_ok,
+    "image-montage-sheet-bare": sheet_ok,
 }
 if len(sys.argv) < 3 or sys.argv[1] not in checks:
     sys.exit(f"Usage: image-check.py <{' | '.join(checks)}> <workspace>...")

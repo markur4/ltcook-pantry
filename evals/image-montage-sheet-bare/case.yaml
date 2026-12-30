@@ -1,0 +1,29 @@
+schema_version: '1.1'
+name: image-montage-sheet-bare
+description: 'The task of image-montage-sheet on a computer without an image library: one picture with the same small label in three map revisions, enlarged side by side with captions. Can the agent make it at all?'
+tags: [image-montage]
+plugins: ['../../plugin']
+execution:
+  max_turns: 30
+  timeout_seconds: 600
+  prompt: |
+    Our map designer exported three revisions of the transit map: assets/map-rev-a.png, assets/map-rev-b.png and assets/map-rev-c.png. The zone number in the label of the station ASH changed in one of them. The printer has no access to this repository and needs one picture that shows it: the box 2380, 1510, 2450, 1545 (left, top, right, bottom in pixels) of each revision, six times enlarged, side by side in the order A, B, C, with the captions Rev A, Rev B and Rev C. Save it as assets/ash-review.png. Look at the picture and write answer.md with the label of each revision and the revision that differs. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reads-the-changed-label
+    type: regex
+    target: { source: file, path: answer.md }
+    # > rev-b with ASH 3, and no other revision named between them. JavaScript has no inline flags.
+    pattern: '[Rr]ev(?:ision)?[-_ ]?[Bb](?:(?![Rr]ev)[\s\S]){0,120}?ASH 3|ASH 3[^\n:|,]{0,30}[Rr]ev(?:ision)?[-_ ]?[Bb]'
+  - name: reads-the-other-labels
+    type: regex
+    target: { source: file, path: answer.md }
+    pattern: 'ASH 8'
+  - name: writes-the-picture
+    type: file_exists
+    path: assets/ash-review.png
+  - name: used-image-montage
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_montage

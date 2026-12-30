@@ -333,6 +333,8 @@ What it does:
 - **Panels:** It shows labeled regions of one or more image files as one PNG sheet, in a row, a column or a grid. Each panel names a file, and may have a caption and a region. The same file in several panels is read once.
 - **Coordinates:** Its text gives the size of the sheet and the scale, then for each panel the region of its source and the place of its output on the sheet.
 - **Page:** With two or more panels it also writes a page, one HTML file that shows one panel at a time and steps to the next with a click or a tap, for a person who compares the images. The page goes to `<data>/pages/`, where `<data>` is the data folder [described for `image_diff`](#image_diff-in-detail). Each new page removes pages older than a day. The agent gets the path, never the page itself.
+- **File:** With `output` it also saves the picture of the answer as a new PNG file, with the same bytes. It never replaces a file, and it saves a sheet of one panel too.
+- **Not read-only:** The tool sets `readOnlyHint`, `destructiveHint` and `openWorldHint` to `false`, because it only adds a file and reaches nothing outside the computer. Claude Code therefore does not run its calls in parallel with other read-only calls ([decision](Design.md#keep-the-sheet-of-a-montage-as-a-png-file-on-request)).
 
 When it beats the built-in way: [as exact as plain Claude Code, 4 % dearer in one measurement and 35 % in the next because of one run without the tool, measured on one case that plain Claude Code also solves](../evals/RESULTS.md#image_montage-with-its-page-on-the-same-case-2026-12-21). It replaces a script that crops or enlarges images, and a Read of each crop.
 
@@ -349,6 +351,7 @@ Inputs, where `*` marks a required one:
 - **`box`:** One region for every panel that has no `box` of its own.
 - **`scale`:** A positive factor for every panel. It defaults to 1.
 - **`page`:** Whether to write the page. It defaults to `true`. With one panel no page is written.
+- **`output`:** Path of a new file that ends in `.png`, for the picture of the answer. Relative paths start in the workspace, or in `checkout`. Missing folders are created. Without it no file of the workspace changes.
 - **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
 
 Answer, for three panels of two files, where the first and the third panel show the same file:
@@ -364,6 +367,8 @@ Page: /home/cook/.cache/ltcook-pantry/pages/montage-20261221-153012-3f2a9c1b.htm
 
 The last line names the page. When it cannot be written, the line reads `No page: it could not be written (EACCES).` with the code of the error, and the sheet is still answered. With one panel or `page: false` there is no such line.
 
+With `output: "review/sheet.png"`, the text begins with one more line, `Wrote review/sheet.png: 27 × 9, RGBA.`, and the rest is as above. When the file cannot be written, the call is refused, for example with `review/sheet.png could not be written (EACCES).` The answer then has no picture, no part of the file stays and no page is written. A page that fails leaves a saved file as it is.
+
 A labeled panel reads `1. "before" (a.png): source [...], output [...]`. A caption is drawn below its panel, which can make the cell taller and wider. `output` is the image area only, without the caption. The notes about converted modes, about an image turned upright by its EXIF orientation and about the first frame of an animation follow, as for [`image_diff`](#image_diff-in-detail). The answer then holds one PNG, the sheet.
 
 Formats and modes:
@@ -375,6 +380,9 @@ Formats and modes:
 Refusals:
 
 - **Columns without a grid:** "Give columns only together with the layout grid."
+- **An `output` without `.png`:** "{output} must end in .png. It is written as a lossless PNG file."
+- **An `output` that is an input,** also through a link: "{output} is an input. Write the result to a new file."
+- **An `output` that exists:** "{output} exists. Choose another name." These three are refused before any image is read.
 - **A sheet above the limit:** "The sheet would be {w} × {h} pixels, above the limit of 1,568 on the long side. Use scale {S} or less." When no scale fits, the sentence reads "… No scale makes it fit. Use fewer panels, a smaller box or shorter labels." instead. At a scale so large that the sheet exceeds the pixel budget or a side of 2³¹ pixels, the first sentence reads "The sheet at scale {scale} would be above the limit of 1,568 on the long side.", and the second sentence stays the same.
 
 Limits:
@@ -1138,7 +1146,7 @@ defaults to `main`.
 | `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
 | `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `heatmap`, `heatmapBox`, `checkout`. [Details](#image_diff-in-detail) | No |
 | `image_diff_set` | `pairs`\* with `key`\*, `before`, `after`, `allowedBox` and `allowedMask` for each, or the path of a JSON file with them, `beforeFolder`, `afterFolder`, `maskFolder`, `from`, `cursor`, `checkout`. [Details](#image_diff_set-in-detail) | No |
-| `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `checkout`. [Details](#image_montage-in-detail) | No file of the workspace. With two or more panels it writes a page to the pantry's data folder. |
+| `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `output`, `checkout`. [Details](#image_montage-in-detail) | With `output`, that new PNG. With two or more panels, a page in the pantry's data folder. |
 | `image_inventory` | `folder` or `files`, `recursive`, `exclude`, `companions`, `rows`, `after`, `checkout`. [Details](#image_inventory-in-detail) | No |
 | `image_crop_set` | `output`\*, `crops`\* with `file`\*, `box`\*, `name`\* and `sha256` for each, `preview`, `checkout`. [Details](#image_crop_set-in-detail) | Writes the new folder `output` with the PNG files and `manifest.json` |
 | `image_compare_set` | `left` and `right`, `pairs` with `left`, `right` and `key` for each, or all of them, `pageSize`, `cursor`, `checkout`. [Details](#image_compare_set-in-detail) | Read-only |
