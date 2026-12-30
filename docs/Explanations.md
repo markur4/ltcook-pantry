@@ -121,10 +121,11 @@ use and extend it.
 
 ## The plugin
 
-The plugin is the folder [`plugin/`](../plugin), and it is all that Claude Code and
-Codex install. It contains the skills, the built server, two hooks, one subagent, the
-icons and the license texts. Everything outside that folder, this page included, stays
-in the repository. A skill therefore links only to files inside `plugin/`, and text
+The plugin is the folder [`plugin/`](../plugin), and it is all that Claude Code installs.
+It contains the skills, the built server, two hooks, one subagent, the icons and the
+license texts. Everything outside that folder, this page included, stays in the
+repository. Codex copies the whole repository, but it uses only the skills, the server and
+the icons ([why](Design.md#give-codex-a-manifest-of-its-own)). A skill therefore links only to files inside `plugin/`, and text
 that agents need has to be built into it.
 
 The build writes these files of the plugin from sources elsewhere in the repository:
@@ -143,7 +144,7 @@ They are committed, because installing the plugin does not build anything. A tes
 compares each of them with a fresh build.
 
 The repository root is the marketplace: `.claude-plugin/marketplace.json` lists the
-plugin for Claude Code and for Codex. Pi installs the repository itself as a package and
+plugin for Claude Code, and `.agents/plugins/marketplace.json` for Codex. Pi installs the repository itself as a package and
 finds the skills through the `pi` entry of `package.json`.
 
 ## The servers
@@ -205,7 +206,7 @@ packaging files. One skill, [`html-report`](#html-reports-in-codex), exists for 
 | --- | --- | --- |
 | Skills | [Agent Skills](https://agentskills.io) | The format these skills already use. |
 | Tools | MCP over stdio | Claude Code, Codex and others start such servers themselves. |
-| Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification), [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) and Pi packages | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. Codex reads the Claude Code marketplace, and Pi reads the `pi` entry of `package.json`. |
+| Packaging | [Agent Plugins 1.0](https://agent-plugins.org/specification), [Claude Code plugins](https://code.claude.com/docs/en/plugins/manifest-reference) and Pi packages | Claude Code's documentation does not mention Agent Plugins, so both manifests sit beside one `skills/` folder. Codex has [its own manifest](Design.md#give-codex-a-manifest-of-its-own), and Pi reads the `pi` entry of `package.json`. |
 | Hooks | [Claude Code hooks](https://code.claude.com/docs/en/hooks) | Agent Plugins 1.0 leaves hooks out. A hook file only starts a command of the packaged server, so another harness can call the same command. |
 | Subagents | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) in `plugin/agents/` | Agent Plugins 1.0 leaves them out. Another harness gets the web tools without the subagent. |
 

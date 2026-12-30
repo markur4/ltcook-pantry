@@ -162,7 +162,7 @@ stays as it is. It needs no login and no internet, calls no model and takes a fe
 checks three things:
 
 - **Codex knows every skill and every tool** of the plugin, and its model sees every skill.
-- **Codex hides a tool from the model only beyond its limit** for plugins. The output names the hidden ones
+- **Codex gives the model every tool.** The output names those that it hides
   ([why](Design.md#name-the-tools-that-codex-hides-from-a-model)). For this, Codex sends one request to an
   endpoint inside the check.
 - **A tool works in the project that Codex has open**, although the call names no `checkout`.
@@ -195,7 +195,7 @@ repository state, as in [this example](EXAMPLES.md#the-overview-without-claude-c
 
 ```text
 plugin/                      What a harness installs
-├── plugin.json              Agent Plugins 1.0 manifest
+├── plugin.json              Agent Plugins 1.0 manifest, which Codex does not read
 ├── .claude-plugin/          Claude Code manifest
 ├── mcp.json, .mcp.json      Start the server, once per format
 ├── hooks/hooks.json         Claude Code hooks: the overview and the state, and the hint after a search or a read
@@ -416,7 +416,9 @@ tests/                       Tests of the source, the packaged server and the do
 evals/                       Cases that compare Claude Code with and without the plugin, and a
                              count of the tools that agents choose
 docs/                        Documentation for people and for agents in this repository
-.claude-plugin/              Lists the plugin as a marketplace for Claude Code and Codex
+.claude-plugin/              Lists the plugin as a marketplace for Claude Code
+.agents/plugins/             Lists the repository root as a plugin for Codex
+.codex-plugin/               Codex manifest, which points at the files in plugin/
 BACKLOG.md                   Orders the planned work
 package.json                 Its `pi` entry points Pi at plugin/skills
 ```
@@ -565,9 +567,10 @@ computer, unless it names its own limit.
 
 A merge to `main` publishes the plugin: every marketplace command reads `main`.
 
-1. Raise the version in `package.json`, `plugin/plugin.json` and
-   `plugin/.claude-plugin/plugin.json`, whenever something under `plugin/` changes. Claude
-   Code keeps an installed copy while the version is the same.
+1. Raise the version in `package.json`, `plugin/plugin.json`,
+   `plugin/.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`, whenever something
+   under `plugin/` or in a manifest changes. Claude Code keeps an installed copy while the
+   version is the same.
 2. Run `bun audit`. It needs the network, so `just check` leaves it out. For an advisory whose package
    has no fixed version yet, an entry under `overrides` in `package.json` can pin a patched library.
 3. Run `bun run build`, because the server contains the version.

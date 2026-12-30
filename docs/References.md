@@ -1106,7 +1106,7 @@ the `PATH` that Windows gives it.
 | --- | --- | --- | --- |
 | `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | `html-report` skill | Only when you type `/pantry:html-report`. The model does not see it | `pantry:html-report`, which the model also chooses itself | Only when you type `/skill:html-report` |
-| Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | All are registered, but a model without tool search [does not get all of them](How-To-User-Guides.md#find-a-tool-that-codex-does-not-offer). Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
+| Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | Yes, [since 0.62.1](How-To-User-Guides.md#find-a-tool-that-codex-does-not-offer) also for a model without tool search. Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
 | Repository overview and state at session start | Yes | Not tested. Codex runs a plugin's hooks only after you trust them with `/hooks`. | No |
 | A first line in the `pantry` server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |
 | `web-researcher` subagent | Yes | No | No |
