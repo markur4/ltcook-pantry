@@ -104,7 +104,7 @@ const input = z.strictObject({
     .optional()
     .describe(
       'The key of the first pair to check. The pairs before it are left out. An answer that did ' +
-        'not reach all pairs names it.',
+        'not reach all pairs names it. Leave it out when the list of pairs changed since then.',
     ),
   cursor: z
     .string()
@@ -567,6 +567,44 @@ async function compared(
   return { outcomes, ...(first !== undefined && { stop: { first, pairs: left.length, reason } }) };
 }
 
+/**
+ * Says when masks that were not found lie below the folder of the list, because lists often write
+ * them from there. The tool never looks there by itself: a wrong mask could allow a change.
+ */
+async function maskFolderHint(
+  list: string,
+  pairs: Pair[],
+  outcomes: (Outcome | undefined)[],
+  home: Place,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const below = path.dirname(resolved(list, home));
+  const isFile = (file: string) =>
+    stat(file).then(
+      (found) => found.isFile(),
+      () => false,
+    );
+  const masks = pairs.flatMap(({ files }, index) =>
+    files.filter(
+      ({ role, shown }) =>
+        role === 'mask' && !isAbsolute(shown) && outcomes[index]?.problem !== undefined,
+    ),
+  );
+  let found = 0;
+  await each(
+    masks,
+    async (mask) => {
+      if (!(await isFile(mask.path)) && (await isFile(path.join(below, mask.shown)))) found++;
+    },
+    signal,
+  );
+  if (found === 0) return [];
+  return [
+    `${plural(found, 'mask was', 'masks were')} not found, but ${found === 1 ? 'lies' : 'lie'} below ` +
+      `the folder of the list. Add \`maskFolder: ${JSON.stringify(path.dirname(list))}\`.`,
+  ];
+}
+
 /** The changed pixels that a pair must not have. Without a region, that is every changed pixel. */
 const strayOf = ({ summary }: DiffResult) =>
   summary.outside_changed_pixels ?? summary.changed_pixels;
@@ -820,6 +858,9 @@ export function createImageDiffSetTool({
         ...(list === undefined
           ? []
           : [`The pairs come from ${shortened(list)}, which lists ${count(all.length)}.`]),
+        ...(list === undefined || maskFolder !== undefined
+          ? []
+          : await maskFolderHint(list, pairs, outcomes, home, signal)),
         ...(inside + unchanged > 0
           ? [
               `Without a change outside: ${count(inside)} changed only inside the allowed region, ` +
@@ -830,7 +871,7 @@ export function createImageDiffSetTool({
           ? [
               `${plural(stop.pairs, 'pair was', 'pairs were')} not reached and ${stop.pairs === 1 ? 'counts' : 'count'} as unchecked, ` +
                 `because ${stop.reason} Call again with the same inputs and ` +
-                `\`from: ${JSON.stringify(pairs[stop.first]!.key)}\`, without \`cursor\`, to check from there on.`,
+                `\`from: ${JSON.stringify(pairs[stop.first]!.key)}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`,
             ]
           : []),
       ];

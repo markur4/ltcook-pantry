@@ -427,7 +427,8 @@ describe('the batches', () => {
     expect(answer).toContain(
       '35 pairs were not reached and count as unchecked, because the image worker failed for the ' +
         'first 5 pairs. The image worker gave no answer. Call again with the same inputs and ' +
-        '`from: "006.png"`, without `cursor`, to check from there on.',
+        '`from: "006.png"`, without `cursor`, to check from there on. If the list of pairs changed ' +
+        'since then, leave out `from`.',
     );
     expect(batches.length).toBeLessThan(12);
   });
@@ -673,6 +674,26 @@ describe('pairs from a file', () => {
     expect(batches[1]).toEqual(batches[0]!);
     expect(batches[2]).toEqual(batches[0]!);
     expect(batches[0]).toContain('masks/m.png');
+  });
+
+  test('name the folder for masks that lie beside the list, and never use them unasked', async () => {
+    const { call } = setup(
+      {
+        ...cards(['a.png', 'b.png', 'c.png']),
+        'cards/areas.json':
+          '{"a.png": "stencils/a.png", "b.png": "stencils/none.png", "c.png": null}',
+        'cards/stencils/a.png': 'mask',
+      },
+      recorder(),
+    );
+    const first = await call({ pairs: 'cards/areas.json', ...SIDES });
+    expect(first).toContain('mask (stencils/a.png): There is no file at this path.');
+    expect(first).toContain(
+      '1 mask was not found, but lies below the folder of the list. Add `maskFolder: "cards"`.',
+    );
+    const second = await call({ pairs: 'cards/areas.json', ...SIDES, maskFolder: 'cards' });
+    expect(lineOf(second, 'a.png')).not.toContain('There is no file');
+    expect(second).not.toContain('Add `maskFolder');
   });
 
   test('keep the order of keys that are numbers', async () => {

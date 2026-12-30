@@ -34703,7 +34703,7 @@ var input7 = strictObject({
   beforeFolder: path_2.optional().describe("Folder in which `before` starts. A pair may then leave `before` out."),
   afterFolder: path_2.optional().describe("Folder in which `after` starts. A pair may then leave `after` out."),
   maskFolder: path_2.optional().describe("Folder in which `allowedMask` starts."),
-  from: string2().min(1).max(MOST_KEY).optional().describe("The key of the first pair to check. The pairs before it are left out. An answer that did " + "not reach all pairs names it."),
+  from: string2().min(1).max(MOST_KEY).optional().describe("The key of the first pair to check. The pairs before it are left out. An answer that did " + "not reach all pairs names it. Leave it out when the list of pairs changed since then."),
   cursor: string2().regex(/^[1-9][0-9]{0,3}-[1-9][0-9]{0,2}-[0-9a-f]{12}$/, "A cursor comes from an earlier answer.").optional().describe("The mark of the next part of a long answer. Repeat the other inputs with it."),
   checkout: checkoutField
 });
@@ -35021,6 +35021,21 @@ async function compared(worker, pairs, limits, { seconds, reach }, signal) {
   const [first] = left;
   return { outcomes, ...first !== undefined && { stop: { first, pairs: left.length, reason } } };
 }
+async function maskFolderHint(list, pairs, outcomes, home, signal) {
+  const below = path9.dirname(resolved(list, home));
+  const isFile = (file) => stat7(file).then((found) => found.isFile(), () => false);
+  const masks = pairs.flatMap(({ files }, index) => files.filter(({ role, shown }) => role === "mask" && !isAbsolute(shown) && outcomes[index]?.problem !== undefined));
+  let found = 0;
+  await each(masks, async (mask) => {
+    if (!await isFile(mask.path) && await isFile(path9.join(below, mask.shown)))
+      found++;
+  }, signal);
+  if (found === 0)
+    return [];
+  return [
+    `${plural2(found, "mask was", "masks were")} not found, but ${found === 1 ? "lies" : "lie"} below ` + `the folder of the list. Add \`maskFolder: ${JSON.stringify(path9.dirname(list))}\`.`
+  ];
+}
 var strayOf = ({ summary }) => summary.outside_changed_pixels ?? summary.changed_pixels;
 function strayLine({ key, files, box }, result) {
   const { summary } = result;
@@ -35194,11 +35209,12 @@ function createImageDiffSetTool({
           ...{ partial, earlier }
         }),
         ...list === undefined ? [] : [`The pairs come from ${shortened2(list)}, which lists ${count(all.length)}.`],
+        ...list === undefined || maskFolder !== undefined ? [] : await maskFolderHint(list, pairs, outcomes, home, signal),
         ...inside + unchanged > 0 ? [
           `Without a change outside: ${count(inside)} changed only inside the allowed region, ` + `and ${count(unchanged)} did not change at all.`
         ] : [],
         ...stop ? [
-          `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${JSON.stringify(pairs[stop.first].key)}\`, without \`cursor\`, to check from there on.`
+          `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${JSON.stringify(pairs[stop.first].key)}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`
         ] : []
       ];
       const mark = createHash6("sha256").update(JSON.stringify([pairs, outcomes])).digest("hex").slice(0, 12);
@@ -36844,9 +36860,9 @@ var gitInstructions = [
 ].join(`
 `);
 var imageInstructions = [
+  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box or mask. It names every pair with changes elsewhere, and every one it could not check.',
   '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats. Its first line says whether everything was examined. The size or checksum of a single image needs no call of it.',
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
-  '- To check that many edited images changed only where they may, such as new prices on a deck, call image_diff_set in place of a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new"}`. The JSON file maps each name to its box or mask. It names every pair with changes elsewhere, and every one it could not check.',
   "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",
   '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script that makes contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It needs no listing or check of the folders before it. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
   '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes, ranks the others by how little they differ, and shows the closest ones beside the reference.',

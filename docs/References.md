@@ -288,14 +288,14 @@ The file is up to 8 MiB large and has one of two forms. It holds a list of pairs
 - **A list of four numbers** is the allowed box, and **a text** is the path of the mask.
 - **`null`** says that the pair must not have changed at all.
 - **An object** has the fields of a pair without `key`. An empty one is refused.
-- **Paths** in the file start where those of a typed pair do: in the three folders, or in the workspace. They do not start at the folder of the file.
+- **Paths** in the file start where those of a typed pair do: in the three folders, or in the workspace. They do not start at the folder of the file. When masks are missing but lie below that folder, the answer names the `maskFolder` to add. The tool never uses them unasked.
 - **The order** of the file is the order of the answer, whose second line names the file and says how many pairs it lists.
 
 When everything is fine, the first line ends with "All pairs were checked, and none changed outside its allowed region." When only the first frame of some pairs was compared, the first line says in how many, and limits that sentence. Both lists keep the order of `pairs`. Short notes at the end count the pairs that were compared in another mode, turned upright by their EXIF orientation, or compared by the first frame of an animation, and name up to ten of each.
 
 Long answers: the lines about single pairs take up to 16,000 characters. Then the answer ends with a `cursor` for the next part. The pantry stores nothing between two calls, so the next call checks all pairs again. When the files, the inputs or the result differ by then, it is refused: "The images, the inputs or the result have changed since the answer with this cursor. Call again without `cursor`."
 
-Pairs that were not reached: when a call reaches 2 GiB or its time, or its worker does not go on, one line says how many pairs are left and why, and names the first one. They count as unchecked and are not listed one by one. A call with the same inputs and `from` with that key goes on there. A call with a `cursor` takes only the pairs that the first part reached, in up to twice the time. If it still reaches fewer, it is refused and asks for fewer pairs.
+Pairs that were not reached: when a call reaches 2 GiB or its time, or its worker does not go on, one line says how many pairs are left and why, and names the first one. They count as unchecked and are not listed one by one. A call with the same inputs and `from` with that key goes on there. When the list of pairs changed in between, leave out `from`, because a pair that moved before that key would be checked by neither call. A call with a `cursor` takes only the pairs that the first part reached, in up to twice the time. If it still reaches fewer, it is refused and asks for fewer pairs.
 
 What leaves a pair unchecked:
 
@@ -305,7 +305,7 @@ What leaves a pair unchecked:
 - **A limit:** The call reached its bytes or its time, as described above.
 - **The worker:** It ran out of time or memory for this pair. When it fails for the first five pairs in a row, the others are not tried.
 
-Refusals of the whole call, before any file is read:
+Refusals of the whole call, before any image is read:
 
 - **Two pairs with one key:** "Two pairs have the key {key}. Give each pair a key of its own."
 - **Two regions:** "{key} has an allowedBox and an allowedMask. Give at most one of them."
@@ -318,7 +318,7 @@ Limits:
 - **Pairs:** 500 per call, also from a file.
 - **Bytes:** 64 MiB per file, 200 MiB for the files of one pair, and 2 GiB per call. Pairs are compared in batches of at most 200 MiB. A file that several pairs name counts once, and is read once for each batch.
 - **Pixels:** 64 million pixels per image.
-- **Time:** 60 seconds per batch. After 4 minutes no further batch starts.
+- **Time:** 60 seconds per batch. After 4 minutes no further batch starts, or after 8 in a call with the `cursor` of an answer that did not reach all pairs.
 - **Folders:** The count of images that no pair names covers up to 50,000 entries per folder and follows no link. The answer says when it may be too low.
 - **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Of an animation, only the first frame is compared, and the answer says so.
 - **Calls:** As for `image_montage`, at most two workers at once across the eleven image tools. Another image call can run between two batches.
