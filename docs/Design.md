@@ -1929,6 +1929,37 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** Haiku 5.5 exported 11 regions as exactly as plain Claude Code with Pillow, for 0.69 instead of 0.90 ct
   over 8 runs each. Looking at a region with `image_montage` cost the same with and without the new tool ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)).
 
+#### Make a new revision of a set from a list, and copy the rest byte for byte
+
+- **Context:** After a few files of an approved set were corrected, the next delivery must hold the whole
+  set, with all other files exactly as approved. Copying the folder and overwriting names that match risks an
+  outdated folder, an unapproved draft in the result, or a picture that was encoded again although nobody
+  touched it. A file name alone is ambiguous when two folders of the set have a file of the same name.
+- **Decision:** `image_replace_set` takes the approved folder, the SHA-256 of every file of the set, an
+  explicit list of replacements with their SHA-256, and a new folder. It copies bytes and decodes nothing, and
+  writes a `manifest.json` that says for each file whether it was kept or replaced. It shares the writer of new
+  folders and the rules for names with `image_crop_set`.
+- **Digests of every file:** The files that are replaced are checked too, because an outdated folder shows
+  itself in any of its files. A list in a file keeps a long set from costing thousands of tokens.
+- **Replace and keep only:** A replacement for a name that the list lacks is refused, and no spelling is
+  corrected. Files of the folder that the list lacks stay behind, and the answer names them.
+- **Checked twice:** Each file is hashed before anything is written and again while it is copied, and each
+  copy is read back before the folder gets its name. So a change between the check and the write is found.
+- **Formats by their first bytes:** A replacement for a name with a PNG, JPEG, GIF, WebP, BMP or TIFF suffix
+  must begin as that format does. Decoding it is left to `image_inventory`, so that the tool needs no worker.
+- **One folder on every system:** Two folders of the set that differ only in case, or in how a letter is
+  composed, are refused. Windows and macOS would make one folder of them, and the manifest would not fit it.
+  `image_crop_set` does not check this.
+- **Claim only what was checked:** An agent skips its own check when the answer says that one was made. So the
+  answer names the formats that were compared, a listed manifest that was not checked, and the folders that
+  could not be read.
+- **Never a link:** A link would let the delivery change with the file that it points to. So copies are new
+  files, and a source that is a link is refused.
+- **Limits:** A file is not checked for damage, and a set of more than 2,000 files or 2 GiB is refused.
+- **Kept as an exception:** The tool misses the rule for keeping a component. Haiku 5.5 was as right without it and cost 1.41 instead of 1.46 ct, and
+  only three of eight agents called it ([results](../evals/RESULTS.md#image_replace_set-for-two-decks-of-120-cards-2026-12-30)). The owner keeps it, because a tool saves the
+  throwaway script that an agent would write for each new set.
+
 #### Write the edit weights and the allowed area from one selection
 
 - **Context:** A soft edit needs gray weights, and its check needs a mask of 0 and 255, because `image_diff` takes no other

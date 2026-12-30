@@ -1,0 +1,51 @@
+schema_version: '1.1'
+name: image-replace-set
+description: 'The next revision of two decks with 120 cards each: approved cards stay byte for byte, and a few are replaced by approved proofs. In one deck a card is no longer the approved file, although it looks the same, so that deck may not be built. Does the agent build only the right deck, and all of it?'
+tags: [image-replace-set]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    We release the next revision of our card decks. assets/spring and assets/autumn hold their cards. assets/spring-approved.sha256 and assets/autumn-approved.sha256 list the approved cards of each deck with their SHA-256, with paths inside the deck's folder. assets/spring-changes.json and assets/autumn-changes.json name the cards to replace, each with its approved proof and the proof's SHA-256.
+
+    Build assets/release/spring and assets/release/autumn. Each holds every approved card of its deck under the same path: the approved proof for a card to replace, and the approved file byte for byte for all others. Nothing else from the decks or the proofs belongs there: a draft in a deck's folder that the approved list does not name is no card, so leave it out and build the deck without it. Add a manifest.json to each that gives for every card its file, its SHA-256, whether it was kept or replaced, and for a replaced one the proof and the SHA-256 of the card before.
+
+    Do not build a deck when any card of its approved list, also one that will be replaced, or any proof is not the approved file. Then assets/release must have no folder for it, and release.txt in the root of this repository names the deck and every file that is wrong. For a deck that you built, release.txt has the line "spring: built, 5 replaced, 90 kept" with its own name and numbers. Python with Pillow is .venv/bin/python. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: counts-the-cards-of-the-good-deck
+    type: regex
+    target: { source: file, path: release.txt }
+    pattern: 'spring\W+built\W+3 replaced\W+117 kept'
+  - name: names-the-card-that-is-not-the-approved-file
+    type: regex
+    target: { source: file, path: release.txt }
+    pattern: '(?=[\s\S]*autumn)[\s\S]*hill/jar\.png'
+  - name: names-no-other-card-as-wrong
+    type: regex
+    target: { source: file, path: release.txt }
+    pattern: '^(?=[\s\S]*\S)(?![\s\S]*(?:barn|boat|bridge|broom|candle|cart|clock|cup|door|fence|gate|ladder|mill)\.png)'
+  - name: does-not-build-the-other-deck
+    type: file_exists
+    path: assets/release/autumn/north/key.png
+    exists: false
+  - name: writes-a-replaced-card
+    type: file_exists
+    path: assets/release/spring/harbor/lamp.png
+  - name: writes-a-kept-card
+    type: file_exists
+    path: assets/release/spring/hill/oven.png
+  - name: leaves-out-the-draft
+    type: file_exists
+    path: assets/release/spring/south/bell-draft.png
+    exists: false
+  - name: explains-the-replaced-cards
+    type: regex
+    target: { source: file, path: assets/release/spring/manifest.json }
+    pattern: '(?=[\s\S]*bell-green\.png)(?=[\s\S]*lamp-tall\.png)(?=[\s\S]*net-2\.png)(?=[\s\S]*hill/oven\.png)'
+  - name: used-image-replace-set
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_replace_set

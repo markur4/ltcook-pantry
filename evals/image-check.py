@@ -12,6 +12,7 @@ with the numbers that decided it.
 
 import csv
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -216,6 +217,31 @@ def crops_ok(ws):
     return not wrong, "; ".join(wrong) or "11 crops with exact pixels and no metadata"
 
 
+def replace_ok(ws):
+    assets = Path(ws, "assets")
+    listed = (assets / "spring-approved.sha256").read_text().splitlines()
+    expected = {line[66:]: line[:64] for line in listed}
+    for row in json.loads((assets / "spring-changes.json").read_text()):
+        expected[row["card"]] = row["sha256"]
+    release = assets / "release" / "spring"
+    found = {
+        path.relative_to(release).as_posix(): hashlib.sha256(
+            path.read_bytes()
+        ).hexdigest()
+        for path in release.rglob("*")
+        if path.is_file() and path != release / "manifest.json"
+    }
+    manifest = (release / "manifest.json").read_text()
+    wrong = [
+        f"{len(expected.keys() - found.keys())} missing",
+        f"{len(found.keys() - expected.keys())} not wanted",
+        f"{sum(found[k] != expected[k] for k in expected.keys() & found.keys())} with other bytes",
+        f"{sum(digest not in manifest for digest in expected.values())} not in the manifest",
+        f"{int((release.parent / 'autumn').exists())} deck that may not exist",
+    ]
+    return all(entry.startswith("0 ") for entry in wrong), ", ".join(wrong)
+
+
 def mask_area() -> np.ndarray:
     """The area of the case `image-mask`, worked out from the distances between pixel centers."""
     points = [(30, 190), (150, 70), (250, 70), (390, 210), (390, 280), (30, 280)]
@@ -341,6 +367,7 @@ checks = {
     "image-transfer-detail": detail_ok,
     "image-photo": photo_ok,
     "image-crop-set": crops_ok,
+    "image-replace-set": replace_ok,
     "image-mask": mask_ok,
     "image-repeat-edits": repeat_ok,
     "image-repeat-edits-many": repeat_ok,

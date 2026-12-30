@@ -25966,7 +25966,7 @@ var require_dist = __commonJS(function(exports, module) {
 });
 
 // src/mcp/images.ts
-import path19 from "node:path";
+import path22 from "node:path";
 
 // src/images/compare.ts
 import { createHash as createHash3 } from "node:crypto";
@@ -33441,17 +33441,91 @@ function createImageCompositeTool({
 }
 
 // src/images/crops.ts
-import { createHash as createHash5 } from "node:crypto";
-import path8 from "node:path";
+import { createHash as createHash6 } from "node:crypto";
+import path9 from "node:path";
 init_run();
 
-// src/images/new-folder.ts
-import { randomBytes as randomBytes2 } from "node:crypto";
-import { lstat as lstat3, mkdir as mkdir2, rename as rename2, rm as rm2, rmdir, stat as stat6, writeFile as writeFile2 } from "node:fs/promises";
+// src/images/names.ts
 import path7 from "node:path";
+var DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
+var isPortable = (name) => name.split("/").every((part) => /^[^<>:"\\|?*\u0000-\u001f]+$/.test(part) && !/[. ]$/.test(part) && !DEVICE.test(part));
+var nameKey = (name) => name.normalize("NFC").toLowerCase();
+function* clashesOf(names, reserved) {
+  const keys = new Map(reserved.map((name) => [nameKey(name), name]));
+  for (const name of names) {
+    const key = nameKey(name);
+    const other = keys.get(key);
+    if (other === undefined)
+      keys.set(key, name);
+    else
+      yield { kind: "file", name, other };
+  }
+  for (const [key, name] of keys)
+    for (let end = key.indexOf("/");end >= 0; end = key.indexOf("/", end + 1)) {
+      const other = keys.get(key.slice(0, end));
+      if (other !== undefined)
+        yield { kind: "folder", name, other };
+    }
+}
+function nameInManifest(file, folder, workspace) {
+  const isBelow = (one) => {
+    const way = path7.relative(workspace, one);
+    return !path7.isAbsolute(way) && way.split(path7.sep)[0] !== "..";
+  };
+  return isBelow(file) && isBelow(folder) ? path7.relative(folder, file).split(path7.sep).join("/") : path7.basename(file);
+}
+
+// src/images/new-folder.ts
+import { createHash as createHash5, randomBytes as randomBytes2 } from "node:crypto";
+import { constants as constants3 } from "node:fs";
+import { lstat as lstat3, mkdir as mkdir2, open as open5, rename as rename2, rm as rm2, rmdir, stat as stat6, writeFile as writeFile2 } from "node:fs/promises";
+import path8 from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 var PAUSES = [50, 200, 800];
 var codeOf2 = (error) => error.code;
+var PART = 1024 * 1024;
+async function hashOfFile(file, signal, take) {
+  const flags = constants3.O_RDONLY | (constants3.O_NONBLOCK ?? 0) | (constants3.O_NOFOLLOW ?? 0);
+  const handle = await open5(file, flags);
+  try {
+    if (!(await handle.stat()).isFile())
+      throw Object.assign(new Error("Not a regular file."), { code: "ENOTFILE" });
+    const digest = createHash5("sha256");
+    const buffer = Buffer.allocUnsafe(PART);
+    for (;; ) {
+      signal.throwIfAborted();
+      const { bytesRead } = await handle.read(buffer, 0, PART);
+      if (bytesRead === 0)
+        return digest.digest("hex");
+      const part = buffer.subarray(0, bytesRead);
+      digest.update(part);
+      await take?.(part);
+    }
+  } finally {
+    await handle.close();
+  }
+}
+async function copyInto(place, { path: source, shown, sha256 }, folder, signal) {
+  const copy = await open5(place, "wx");
+  let isWriting = false;
+  let found;
+  try {
+    found = await hashOfFile(source, signal, async (part) => {
+      isWriting = true;
+      await copy.writeFile(part);
+      isWriting = false;
+    });
+  } catch (error) {
+    if (isWriting)
+      throw error;
+    signal.throwIfAborted();
+    throw new Refusal(`${shown} could not be read (${codeOf2(error) ?? "unknown error"}), ` + `so ${folder} was not made.`);
+  } finally {
+    await copy.close();
+  }
+  if (found !== sha256)
+    throw new Refusal(`${shown} changed after it was checked, so ${folder} was not made.`);
+}
 async function checkNew({ name, folder }) {
   try {
     await lstat3(folder);
@@ -33477,7 +33551,7 @@ async function makeFolders(folder, made) {
   try {
     await makeFolder(folder, made);
   } catch (error) {
-    const above = path7.dirname(folder);
+    const above = path8.dirname(folder);
     if (codeOf2(error) !== "ENOENT" || above === folder)
       throw error;
     await makeFolders(above, made);
@@ -33499,20 +33573,27 @@ async function renameDraft(draft, target) {
 }
 async function writeNewFolder(target, files, signal) {
   const { name, folder } = target;
-  const parent = path7.dirname(folder);
-  const draft = path7.join(parent, `.${path7.basename(folder)}.${randomBytes2(4).toString("hex")}.tmp`);
+  const parent = path8.dirname(folder);
+  const draft = path8.join(parent, `.${path8.basename(folder)}.${randomBytes2(4).toString("hex")}.tmp`);
   const made = [];
   let hasDraft = false;
   try {
     await makeFolders(parent, made);
     await mkdir2(draft);
     hasDraft = true;
+    const placeOf = (file) => path8.join(draft, ...file.name.split("/"));
     for (const file of files) {
       signal.throwIfAborted();
-      const place = path7.join(draft, ...file.name.split("/"));
-      await mkdir2(path7.dirname(place), { recursive: true });
-      await writeFile2(place, file.bytes, { flag: "wx" });
+      const place = placeOf(file);
+      await mkdir2(path8.dirname(place), { recursive: true });
+      if ("copy" in file)
+        await copyInto(place, file.copy, name, signal);
+      else
+        await writeFile2(place, file.bytes, { flag: "wx" });
     }
+    for (const file of files)
+      if ("copy" in file && await hashOfFile(placeOf(file), signal) !== file.copy.sha256)
+        throw new Refusal(`The copy of ${file.copy.shown} was not read back as written, so ${name} was not made.`);
     await renameDraft(draft, target);
   } catch (error) {
     const removal = { recursive: true, force: true, maxRetries: 4, retryDelay: 100 };
@@ -33525,7 +33606,7 @@ async function writeNewFolder(target, files, signal) {
     const refusal = error instanceof Refusal ? error : notWritten(name, error);
     if (!isLeft)
       throw refusal;
-    throw new Refusal(`${refusal.message} The unfinished folder ${path7.basename(draft)} remains beside it.`);
+    throw new Refusal(`${refusal.message} The unfinished folder ${path8.basename(draft)} remains beside it.`);
   }
 }
 
@@ -33546,30 +33627,18 @@ var input4 = strictObject({
   checkout: checkoutField
 });
 var KEPT_MODES2 = new Set(["L", "RGB", "RGBA"]);
-var sha2562 = (bytes) => createHash5("sha256").update(bytes).digest("hex");
+var sha2562 = (bytes) => createHash6("sha256").update(bytes).digest("hex");
 var crops_ = (number) => `${count(number)} ${number === 1 ? "crop" : "crops"}`;
 var images_ = (number) => `${count(number)} ${number === 1 ? "image" : "images"}`;
 var sizeOf2 = ([left, top, right, bottom]) => [right - left, bottom - top];
-var DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
-var isInside = (name) => /\.png$/i.test(name) && name.split("/").every((part) => /^[^<>:"\\|?*\u0000-\u001f]+$/.test(part) && !/^\.png$|[. ]$/i.test(part) && !DEVICE.test(part));
+var isInside = (name) => /\.png$/i.test(name) && isPortable(name) && !name.split("/").some((part) => /^\.png$/i.test(part));
 function checkNames(names) {
   const odd = names.find((name) => !isInside(name));
   if (odd !== undefined)
     throw new Refusal(`${JSON.stringify(odd)} cannot be the name of a crop. Give a path inside \`output\` that ` + 'ends in .png, such as coast.png or map/coast.png, without .. and < > : " \\ | ? *, and ' + "without a name that Windows reserves, such as con.png.");
-  const keys = new Map([[MANIFEST, MANIFEST]]);
-  for (const name of names) {
-    const key = name.normalize("NFC").toLowerCase();
-    const other = keys.get(key);
-    if (other !== undefined)
-      throw new Refusal(`${name} and ${other} would be the same file. Give each crop its own name.`);
-    keys.set(key, name);
-  }
-  for (const [key, name] of keys)
-    for (let end = key.indexOf("/");end >= 0; end = key.indexOf("/", end + 1)) {
-      const other = keys.get(key.slice(0, end));
-      if (other !== undefined)
-        throw new Refusal(`${other} would be both a file and the folder of ${name}.`);
-    }
+  const [clash] = clashesOf(names, [MANIFEST]);
+  if (clash)
+    throw new Refusal(clash.kind === "file" ? `${clash.name} and ${clash.other} would be the same file. Give each crop its own name.` : `${clash.other} would be both a file and the folder of ${clash.name}.`);
 }
 function checkDigests(crops, imageOf, digests) {
   const wrong = crops.flatMap(({ file, sha256: expected }, index) => {
@@ -33608,13 +33677,6 @@ function notesOf2({ mode, oriented, frames, profile }) {
     ...profile ? ["its color profile is left out, so colors may look different"] : []
   ];
 }
-function nameInManifest(file, folder, workspace) {
-  const isBelow = (one) => {
-    const way = path8.relative(workspace, one);
-    return !path8.isAbsolute(way) && way.split(path8.sep)[0] !== "..";
-  };
-  return isBelow(file) && isBelow(folder) ? path8.relative(folder, file).split(path8.sep).join("/") : path8.basename(file);
-}
 function manifestOf(sources, crops) {
   const listed = (entries) => entries.map((entry) => `    ${JSON.stringify(entry)}`).join(`,
 `);
@@ -33650,7 +33712,7 @@ function createImageCropSetTool({
         throw new Refusal(`The crops have ${count(total)} pixels together. image_crop_set exports up to ` + `${count(MOST_PIXELS)} per call.`);
       const session = await sessionPlace(workspace, [checkout, output, ...crops.map(({ file }) => file)], { writes: true });
       const home = checkout === undefined ? session : placeOf(checkout, session);
-      const target = { name: output, folder: path8.resolve(resolved(output, home)) };
+      const target = { name: output, folder: path9.resolve(resolved(output, home)) };
       await checkNew(target);
       const keys = [];
       const files = [];
@@ -33690,8 +33752,8 @@ function createImageCropSetTool({
           ...summary
         ].join(`
 `);
-      const root = path8.resolve(hostPath(home));
-      const written = filesOf({ crops, imageOf, images, sources, digests }, (index) => nameInManifest(path8.resolve(keys[index]), target.folder, root));
+      const root = path9.resolve(hostPath(home));
+      const written = filesOf({ crops, imageOf, images, sources, digests }, (index) => nameInManifest(path9.resolve(keys[index]), target.folder, root));
       await writeNewFolder(target, written, signal);
       const where = output.startsWith("/") && target.folder.startsWith("\\\\") ? ` (on Windows ${target.folder})` : "";
       return [
@@ -33948,9 +34010,9 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 }
 
 // src/images/diff-set.ts
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 import { realpath as realpath4, stat as stat7 } from "node:fs/promises";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // node_modules/jsonc-parser/lib/esm/impl/scanner.js
 function createScanner(text, ignoreTrivia = false) {
@@ -35053,8 +35115,8 @@ async function compared(worker, pairs, limits, { seconds, reach }, signal) {
   return { outcomes, ...first !== undefined && { stop: { first, pairs: left.length, reason } } };
 }
 async function maskFolderHint(list, all, home, signal) {
-  const folder = path9.dirname(list);
-  const below = path9.dirname(resolved(list, home));
+  const folder = path10.dirname(list);
+  const below = path10.dirname(resolved(list, home));
   const kindOf = (file) => stat7(file).then((found) => found.isFile() ? "file" : "other", ({ code }) => code === "ENOENT" || code === "ENOTDIR" ? "missing" : "other");
   const masks = new Map(all.flatMap(({ files }) => files).filter(({ role, shown }) => role === "mask" && !isAbsolute(shown)).map((mask) => [mask.path, mask.shown]));
   let found = 0;
@@ -35062,7 +35124,7 @@ async function maskFolderHint(list, all, home, signal) {
   await each([...masks], async ([file, shown]) => {
     if (await kindOf(file) !== "missing")
       present++;
-    else if (await kindOf(path9.join(below, shown)) === "file")
+    else if (await kindOf(path10.join(below, shown)) === "file")
       found++;
   }, signal);
   if (found === 0)
@@ -35113,8 +35175,8 @@ function notesOf3(pairs, outcomes) {
   ];
 }
 var isBelow2 = (file, root) => {
-  const way = path9.relative(root, file);
-  return way !== "" && !path9.isAbsolute(way) && way.split(path9.sep)[0] !== "..";
+  const way = path10.relative(root, file);
+  return way !== "" && !path10.isAbsolute(way) && way.split(path10.sep)[0] !== "..";
 };
 async function unnamedOf({ beforeFolder, afterFolder, maskFolder }, pairs, home, entries, signal) {
   const folders = new Map;
@@ -35122,13 +35184,13 @@ async function unnamedOf({ beforeFolder, afterFolder, maskFolder }, pairs, home,
     if (shown === undefined)
       continue;
     const root = resolved(shown, home);
-    const real = await realpath4(root).catch(() => path9.resolve(root));
+    const real = await realpath4(root).catch(() => path10.resolve(root));
     if (!folders.has(real))
       folders.set(real, { shown, root });
   }
   if (folders.size === 0)
     return [];
-  const named = new Set(pairs.flatMap(({ files }) => files.map((file) => path9.resolve(file.path))));
+  const named = new Set(pairs.flatMap(({ files }) => files.map((file) => path10.resolve(file.path))));
   const counts = [];
   const problems = [];
   for (const [real, { shown, root }] of folders) {
@@ -35138,7 +35200,7 @@ async function unnamedOf({ beforeFolder, afterFolder, maskFolder }, pairs, home,
         ...{ recursive: true, exclude: [], suffixes: [], most: entries, signal }
       });
       const inner = [...folders.keys()].filter((other) => isBelow2(other, real));
-      const left = found.images.filter((image) => !named.has(path9.resolve(image.key)) && !inner.some((other) => isBelow2(path9.join(real, image.shown), other)));
+      const left = found.images.filter((image) => !named.has(path10.resolve(image.key)) && !inner.some((other) => isBelow2(path10.join(real, image.shown), other)));
       counts.push(`${count(left.length)} in ${name}` + (left.length > 0 ? ` (${someOf(left.map((image) => image.shown))})` : ""));
       const gaps = [
         ...found.stopped ? [`it has more than ${count(entries)} entries`] : [],
@@ -35252,7 +35314,7 @@ function createImageDiffSetTool({
           `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${oneLine2(JSON.stringify(pairs[stop.first].key))}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`
         ] : []
       ];
-      const mark = createHash6("sha256").update(JSON.stringify([pairs, outcomes])).digest("hex").slice(0, 12);
+      const mark = createHash7("sha256").update(JSON.stringify([pairs, outcomes])).digest("hex").slice(0, 12);
       const reached = stop?.first ?? pairs.length;
       const start = Number(first);
       const exceptions = [...stray, ...unchecked];
@@ -35292,11 +35354,11 @@ function createImageDiffSetTool({
 
 // src/images/environment.ts
 import { execFile } from "node:child_process";
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 import { existsSync as existsSync3, readFileSync } from "node:fs";
 import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat8, writeFile as writeFile3 } from "node:fs/promises";
 import { homedir } from "node:os";
-import path10 from "node:path";
+import path11 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/web/container.ts
@@ -35313,13 +35375,13 @@ function untilAborted(promise, signal) {
 
 // src/images/environment.ts
 function usualFolders(platform, home) {
-  const own = [path10.join(home, ".local", "bin"), path10.join(home, ".cargo", "bin")];
+  const own = [path11.join(home, ".local", "bin"), path11.join(home, ".cargo", "bin")];
   return platform === "win32" ? own : [...own, "/opt/homebrew/bin", "/usr/local/bin"];
 }
 function findUv(environment = process.env, platform = process.platform, home = homedir()) {
   const name = platform === "win32" ? "uv.exe" : "uv";
-  const onPath = (environment.PATH ?? "").split(path10.delimiter);
-  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path10.join(folder, name)).find((file) => existsSync3(file));
+  const onPath = (environment.PATH ?? "").split(path11.delimiter);
+  return [...onPath, ...usualFolders(platform, home)].filter(Boolean).map((folder) => path11.join(folder, name)).find((file) => existsSync3(file));
 }
 var SYNC_ARGUMENTS = [
   ...["sync", "--frozen", "--no-build", "--no-dev", "--no-install-project"],
@@ -35335,24 +35397,24 @@ var runUv = (command, args, { cwd, env, seconds }) => new Promise((resolve) => {
   });
 });
 function dataFolder(environment = process.env) {
-  return environment.CLAUDE_PLUGIN_DATA || path10.join(homedir(), ".cache", "ltcook-pantry");
+  return environment.CLAUDE_PLUGIN_DATA || path11.join(homedir(), ".cache", "ltcook-pantry");
 }
 function projectFolder() {
   const candidates = ["../python", "../.."].map((relative) => fileURLToPath(new URL(relative, import.meta.url)));
-  return candidates.find((folder) => existsSync3(path10.join(folder, "uv.lock"))) ?? candidates[0];
+  return candidates.find((folder) => existsSync3(path11.join(folder, "uv.lock"))) ?? candidates[0];
 }
 async function removeOld(root) {
   try {
     const finished = await Promise.all((await readdir2(root)).map(async (name) => {
-      const folder = path10.join(root, name);
+      const folder = path11.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat8(path10.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat8(path11.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
     }));
     const old = finished.flat().sort((a, b) => b.finishedAt - a.finishedAt).slice(KEPT);
-    const remove = ({ folder }) => rm3(path10.join(folder, "ready"), { force: true }).then(() => rm3(folder, { recursive: true, force: true })).catch(() => {});
+    const remove = ({ folder }) => rm3(path11.join(folder, "ready"), { force: true }).then(() => rm3(folder, { recursive: true, force: true })).catch(() => {});
     await Promise.all(old.map(remove));
   } catch {}
 }
@@ -35370,16 +35432,16 @@ function createPythonEnvironment({
   run = runUv,
   seconds = 300
 }) {
-  const root = path10.join(data, "python");
+  const root = path11.join(data, "python");
   let folder;
   const where = () => {
     if (folder)
       return folder;
-    const lock = readFileSync(path10.join(project, "uv.lock"));
-    const hash = createHash7("sha256").update(lock).digest("hex");
-    return folder = path10.join(root, hash.slice(0, 16));
+    const lock = readFileSync(path11.join(project, "uv.lock"));
+    const hash = createHash8("sha256").update(lock).digest("hex");
+    return folder = path11.join(root, hash.slice(0, 16));
   };
-  const python = () => platform === "win32" ? path10.join(where(), "Scripts", "python.exe") : path10.join(where(), "bin", "python");
+  const python = () => platform === "win32" ? path11.join(where(), "Scripts", "python.exe") : path11.join(where(), "bin", "python");
   let installing;
   async function install() {
     const target = where();
@@ -35391,14 +35453,14 @@ function createPythonEnvironment({
       throw new Refusal(outcome.timedOut ? `uv took longer than ${seconds} seconds to install the Python packages for the image ` + "tools. The first use needs a working network connection. Try again." : "uv could not install the Python packages for the image tools. " + `Its last lines were:
 ${lastLines(outcome.stderr)}`);
     }
-    await writeFile3(path10.join(target, "ready"), "");
+    await writeFile3(path11.join(target, "ready"), "");
     await removeOld(root);
     return python();
   }
   return {
     async interpreter(signal) {
       signal.throwIfAborted();
-      if (existsSync3(path10.join(where(), "ready")))
+      if (existsSync3(path11.join(where(), "ready")))
         return python();
       installing ??= install().finally(() => installing = undefined);
       return untilAborted(installing, signal);
@@ -35420,7 +35482,7 @@ async function examine(worker, images, limits, signal) {
 
 // src/images/inventory-pairs.ts
 import { stat as stat9 } from "node:fs/promises";
-import path11 from "node:path";
+import path12 from "node:path";
 var AT_ONCE3 = 64;
 function grouped2(items, key) {
   const groups = new Map;
@@ -35455,7 +35517,7 @@ async function emptyOf(companions, signal) {
 function pairFolder(folder, suffix, suffixes) {
   const images = folder.images.map((file) => ({
     ...file,
-    stem: file.name.slice(0, file.name.length - path11.posix.extname(file.name).length),
+    stem: file.name.slice(0, file.name.length - path12.posix.extname(file.name).length),
     isImage: true
   }));
   const companions = folder.companions.filter(({ name }) => companionSuffix(name, suffixes) === suffix).map((file) => ({ ...file, stem: file.name.slice(0, -suffix.length), isImage: false }));
@@ -35540,7 +35602,7 @@ async function pair2(folders, suffixes, asked, orphans, signal) {
 }
 
 // src/images/inventory-report.ts
-import path13 from "node:path";
+import path14 from "node:path";
 
 // src/images/inventory-overview.ts
 var MOST_FOLDERS = 30;
@@ -35601,7 +35663,7 @@ function kindsOf(images) {
 
 // src/images/selection.ts
 import { realpath as realpath5 } from "node:fs/promises";
-import path12 from "node:path";
+import path13 from "node:path";
 var MOST_FILES2 = 500;
 var MOST_EXCLUDED = 50;
 var MOST_SUFFIXES = 5;
@@ -35634,10 +35696,10 @@ async function findSelected({ folder, files, recursive, exclude }, home, { suffi
 var below = (title, shown) => title === undefined || title === "." ? shown : `${title}${/[\\/]$/.test(title) ? "" : "/"}${shown}`;
 async function imagesBeside(own, { images }, request) {
   const target = await realpath5(own).catch(() => own);
-  const ownNames = [own, target].map((each) => path12.basename(each).toLowerCase());
+  const ownNames = [own, target].map((each) => path13.basename(each).toLowerCase());
   const isOwn = await Promise.all(images.map(async ({ key }) => {
-    const alike = request.files !== undefined || ownNames.includes(path12.basename(key).toLowerCase());
-    return alike && (path12.relative(key, own) === "" || await isSameFile(key, [own]));
+    const alike = request.files !== undefined || ownNames.includes(path13.basename(key).toLowerCase());
+    return alike && (path13.relative(key, own) === "" || await isSameFile(key, [own]));
   }));
   const title = titleOf(request);
   return images.filter((_, index) => !isOwn[index]).map(({ shown, key }) => ({ shown: oneLine2(below(title, shown)), key }));
@@ -35673,7 +35735,7 @@ function failuresOf(failed) {
 function othersOf(names) {
   const counts = new Map;
   for (const name of names) {
-    const suffix = path12.posix.extname(name).toLowerCase() || "without suffix";
+    const suffix = path13.posix.extname(name).toLowerCase() || "without suffix";
     counts.set(suffix, (counts.get(suffix) ?? 0) + 1);
   }
   const ranked = [...counts].sort(([a, m], [b, n]) => n - m || byName(a, b));
@@ -35749,7 +35811,7 @@ function summaryOf2({ title, found, pairs, suffixes, results }) {
   if (images.length === 0)
     lines.push(`${first}${subject}there is no image.`);
   else {
-    const folders = new Set(images.map(({ key }) => path13.dirname(key))).size;
+    const folders = new Set(images.map(({ key }) => path14.dirname(key))).size;
     const examined = results.length - skipped.length;
     const decoded = whole.length + inState("damaged").length;
     const all = first === "" && decoded === images.length;
@@ -35773,7 +35835,7 @@ function summaryOf2({ title, found, pairs, suffixes, results }) {
   if (aside.length > 0)
     lines.push(aside.join(" "));
   const misnamed = whole.filter(({ shown, result }) => {
-    const formats = FORMATS[path13.posix.extname(shown).toLowerCase()];
+    const formats = FORMATS[path14.posix.extname(shown).toLowerCase()];
     return formats !== undefined && !formats.includes(result.format);
   });
   const identical = alike(taken, ({ result }) => result.sha256);
@@ -36376,12 +36438,12 @@ function createImageMaskTool({
 }
 
 // src/images/montage.ts
-import path15 from "node:path";
+import path16 from "node:path";
 
 // src/images/page.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
 import { mkdir as mkdir4, readdir as readdir3, rm as rm5, stat as stat10, writeFile as writeFile4 } from "node:fs/promises";
-import path14 from "node:path";
+import path15 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
 var share = (offset, inside, whole) => whole === inside ? 0 : offset / (whole - inside) * 100;
@@ -36422,7 +36484,7 @@ async function removeOld2(folder) {
     const limit = Date.now() - KEPT_MILLISECONDS;
     const pages = (await readdir3(folder)).filter((name) => /^montage-.*\.html$/.test(name));
     await Promise.all(pages.map(async (name) => {
-      const file = path14.join(folder, name);
+      const file = path15.join(folder, name);
       try {
         if ((await stat10(file)).mtimeMs < limit)
           await rm5(file, { force: true });
@@ -36433,7 +36495,7 @@ async function removeOld2(folder) {
 async function writePage(folder, html) {
   await mkdir4(folder, { recursive: true });
   const time = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-  const file = path14.resolve(folder, `montage-${time}-${randomBytes3(4).toString("hex")}.html`);
+  const file = path15.resolve(folder, `montage-${time}-${randomBytes3(4).toString("hex")}.html`);
   await writeFile4(file, html, { flag: "wx", mode: 384 });
   await removeOld2(folder);
   return file;
@@ -36534,12 +36596,466 @@ ${text}`;
       if (!page || pages === undefined || result.panels.length < 2)
         return new ImageAnswer(text, [picture]);
       const html = pageOf(images[0].bytes, result.size, result.panels.map(({ label, output_box }, index) => ({
-        name: label || path15.basename(panels[index].file),
+        name: label || path16.basename(panels[index].file),
         box: output_box
       })));
       const note = await writePage(pages, html).then((file) => `Page: ${file}`, (error) => `No page: it could not be written (${error.code ?? "unknown error"}).`);
       return new ImageAnswer(`${text}
 ${note}`, [picture]);
+    }
+  };
+}
+
+// src/images/replace-set.ts
+import { lstat as lstat4, readdir as readdir4, realpath as realpath6, stat as stat11 } from "node:fs/promises";
+import path18 from "node:path";
+
+// src/place/paths.ts
+init_run();
+import path17 from "node:path";
+function rules(place) {
+  return place.distro ? path17.posix : path17;
+}
+function within(place, directory, folder) {
+  const { relative, isAbsolute, sep } = rules(place);
+  const way = relative(folder, directory);
+  return way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
+
+// src/images/replace-set.ts
+init_run();
+var MOST_FILES3 = 2000;
+var MOST_BYTES = 2 * 1024 * MEGABYTE;
+var MOST_REPLACEMENTS = 500;
+var MOST_LIST_BYTES2 = 8 * MEGABYTE;
+var MANIFEST2 = "manifest.json";
+var MOST_NAMED4 = 24;
+var MOST_UNLISTED = 5;
+var MOST_PROBLEMS = 20;
+var digest = string2().regex(/^[0-9a-fA-F]{64}$/, "A SHA-256 has 64 hexadecimal digits.").transform((value) => value.toLowerCase());
+var rowSchema = strictObject({
+  name: path_2.describe("Path of the file in the set, such as `south/a.png`."),
+  sha256: digest.describe("The SHA-256 that the file has in `base`.")
+});
+var input12 = strictObject({
+  base: path_2.describe("The folder with the approved set."),
+  expected: union([path_2, array(rowSchema).min(1).max(MOST_FILES3)], {
+    error: "Give `expected` as the path of a file, or as rows of `name` and `sha256` with 64 " + `hexadecimal digits, at most ${count(MOST_FILES3)}.`
+  }).describe("The files of the set with their SHA-256 in `base`: rows `{name, sha256}`, or the path of " + "a file that lists them, which is a list as `sha256sum` writes it, or the manifest.json " + "of `image_replace_set` or `image_crop_set`. The names in it start in `base`."),
+  replacements: array(strictObject({
+    name: path_2.describe("The file of the set that is replaced, as `expected` spells it."),
+    file: path_2.describe("Path of the replacement."),
+    sha256: digest.describe("The SHA-256 of the approved replacement.")
+  })).min(1).max(MOST_REPLACEMENTS).describe(`The approved replacements. 1 to ${MOST_REPLACEMENTS}.`),
+  output: path_2.describe("Path of the new folder, outside `base`. Missing folders above it are created."),
+  preview: boolean2().default(false).describe("Only checks. A refused call writes nothing either, so it needs no preview."),
+  checkout: checkoutField
+});
+var listRows = array(object({ file: string2().min(1).max(4096), sha256: digest }));
+var manifestSchema = union([
+  object({ version: literal(1), tool: literal("image_replace_set"), files: listRows }),
+  object({ version: literal(1), tool: literal("image_crop_set"), crops: listRows }).transform(({ crops }) => ({ files: crops }))
+]);
+var files_ = (number) => `${count(number)} ${number === 1 ? "file" : "files"}`;
+var gibibytes = (bytes) => `${bytes / (1024 * MEGABYTE)} GiB`;
+function listed3(names, most) {
+  const named = names.slice(0, most).map(oneLine2).join(", ");
+  const left = names.length - most;
+  return left > 0 ? `${named} and ${count(left)} more` : named;
+}
+var badList2 = (file, problem) => new Refusal(`Nothing was written. ${file} ${problem} \`expected\` takes rows of \`name\` and \`sha256\`, ` + "a list as sha256sum writes it, or the manifest.json of image_replace_set or image_crop_set.");
+function rowsOf(file, text) {
+  if (/^\s*[[{]/.test(text)) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw badList2(file, "is not valid JSON.");
+    }
+    const manifest = manifestSchema.safeParse(data);
+    if (!manifest.success)
+      throw badList2(file, "is JSON, but neither of the two manifests.");
+    return manifest.data.files.map(({ file: name, sha256 }) => ({ name, sha256 }));
+  }
+  return text.split(/\r?\n/).flatMap((line, index) => {
+    if (line.trim() === "")
+      return [];
+    const found = /^([0-9a-fA-F]{64}) [ *](?:\.\/)?(.+)$/.exec(line);
+    if (!found)
+      throw badList2(file, `has in line ${count(index + 1)} no SHA-256 and name.`);
+    return [{ name: found[2], sha256: found[1].toLowerCase() }];
+  });
+}
+async function readList(file, home) {
+  const source = new DiskFile(file, resolved(file, home));
+  if (await source.size() > MOST_LIST_BYTES2)
+    throw badList2(file, `is larger than ${MOST_LIST_BYTES2 / MEGABYTE} MiB.`);
+  const { bytes } = await source.bytes(MOST_LIST_BYTES2);
+  return rowsOf(file, asText(file, bytes).toString("utf8").replace(/^\uFEFF/, ""));
+}
+var notPortable = (name) => `${JSON.stringify(name)} is no path inside a folder that Linux, macOS and Windows can all write.`;
+function nameProblems(entries, replacements) {
+  const names = entries.map(({ name }) => name);
+  const problems = names.filter((name) => !isPortable(name)).map(notPortable);
+  for (const { kind, name, other } of clashesOf(names.filter(isPortable), [MANIFEST2]))
+    problems.push(kind === "folder" ? `expected: ${oneLine2(other)} would be both a file and the folder of ${oneLine2(name)}.` : name === other ? `expected lists ${oneLine2(name)} twice.` : `expected: ${oneLine2(name)} and ${oneLine2(other)} would be the same file.`);
+  const top = new Map;
+  for (const name of names.filter(isPortable)) {
+    const parts = name.split("/").slice(0, -1);
+    let folders = top;
+    for (const [level, part] of parts.entries()) {
+      const key = nameKey(part);
+      const found = folders.get(key) ?? { part, below: new Map };
+      if (found.part !== part) {
+        const above = parts.slice(0, level);
+        const [other, folder] = [found.part, part].map((last) => [...above, last].join("/"));
+        problems.push(`expected: the folders ${oneLine2(other)} and ${oneLine2(folder)} differ only in case or ` + "in how a letter is composed, so Windows and macOS would make one folder of them.");
+        break;
+      }
+      folders.set(key, found);
+      folders = found.below;
+    }
+  }
+  const known = new Map(names.map((name) => [nameKey(name), name]));
+  const set = new Set(names);
+  const seen = new Set;
+  for (const { name } of replacements) {
+    if (seen.has(name))
+      problems.push(`Two rows of replacements name ${oneLine2(name)}.`);
+    else if (!isPortable(name))
+      problems.push(notPortable(name));
+    else if (name === MANIFEST2)
+      problems.push(`${MANIFEST2} is the manifest of this tool and cannot be replaced.`);
+    else if (!set.has(name)) {
+      const like = known.get(nameKey(name));
+      problems.push(`${oneLine2(name)} is not in expected. This tool replaces files, and adds and removes none.` + (like === undefined ? "" : ` expected has ${oneLine2(like)}, and no spelling is corrected.`));
+    }
+    seen.add(name);
+  }
+  return problems;
+}
+async function walk(root, shown, signal) {
+  const tree = { kinds: new Map, spelled: new Map, unread: new Map };
+  const ahead = [""];
+  while (ahead.length > 0) {
+    signal.throwIfAborted();
+    const prefix = ahead.pop();
+    let list;
+    try {
+      list = await readdir4(path18.join(root, prefix), { withFileTypes: true });
+    } catch (error) {
+      if (prefix === "")
+        throw new Refusal(`${shown} cannot be read (${codeOf(error)}).`);
+      tree.unread.set(prefix.slice(0, -1), codeOf(error));
+      continue;
+    }
+    if (tree.kinds.size + list.length > MOST_ENTRIES)
+      throw new Refusal(`Nothing was written. ${shown} holds more than ${count(MOST_ENTRIES)} files and folders. ` + "Give the folder of the set alone.");
+    for (const entry of list) {
+      const name = prefix + entry.name;
+      tree.spelled.set(nameKey(name), name);
+      if (entry.isSymbolicLink())
+        tree.kinds.set(name, "link");
+      else if (entry.isDirectory()) {
+        tree.kinds.set(name, "folder");
+        ahead.push(`${name}/`);
+      } else
+        tree.kinds.set(name, entry.isFile() ? "file" : "other");
+    }
+  }
+  return tree;
+}
+function missingIn({ kinds, spelled, unread }, name) {
+  const shown = oneLine2(name);
+  const parts = name.split("/");
+  for (let length = 1;length <= parts.length; length++) {
+    const at = parts.slice(0, length).join("/");
+    const kind = kinds.get(at);
+    const isLast = length === parts.length;
+    if (kind === "link")
+      return isLast ? `${shown} in base is a link. Links are not followed.` : `${shown} in base lies behind the link ${oneLine2(at)}. Links are not followed.`;
+    if (isLast) {
+      if (kind === "file")
+        return;
+      if (kind !== undefined)
+        return `${shown} in base is not a file.`;
+    } else {
+      const code = unread.get(at);
+      if (code !== undefined)
+        return `${shown} in base cannot be read (${code}).`;
+      if (kind !== "folder")
+        break;
+    }
+  }
+  const like = spelled.get(nameKey(name));
+  return like === undefined || like === name ? `${shown} is missing in base.` : `${shown} is missing in base, which has ${oneLine2(like)}. No spelling is corrected.`;
+}
+var FORMATS2 = [
+  { format: "PNG", suffixes: [".png"], starts: /^89504e470d0a1a0a/ },
+  { format: "JPEG", suffixes: [".jpg", ".jpeg"], starts: /^ffd8ff/ },
+  { format: "GIF", suffixes: [".gif"], starts: /^47494638(?:37|39)61/ },
+  { format: "WebP", suffixes: [".webp"], starts: /^52494646.{8}57454250/ },
+  { format: "BMP", suffixes: [".bmp"], starts: /^424d/ },
+  { format: "TIFF", suffixes: [".tif", ".tiff"], starts: /^(?:49492[ab]00|4d4d002[ab])/ }
+];
+var COMPARED = `${FORMATS2.slice(0, -1).map(({ format }) => format).join(", ")} or ` + FORMATS2.at(-1).format;
+function wrongFormat(name, head) {
+  const suffix = path18.posix.extname(name).toLowerCase();
+  const wanted = FORMATS2.find(({ suffixes }) => suffixes.includes(suffix));
+  if (!wanted || wanted.starts.test(head))
+    return;
+  const found = FORMATS2.find(({ starts }) => starts.test(head));
+  return found ? `holds a ${found.format}, but the name ends in ${suffix}.` : `does not begin as a ${wanted.format} does, but the name ends in ${suffix}.`;
+}
+async function examine2(file, signal) {
+  let head;
+  try {
+    const sha256 = await hashOfFile(file, signal, (part) => {
+      head ??= part.toString("hex", 0, 16);
+    });
+    return { sha256, head: head ?? "" };
+  } catch (error) {
+    signal.throwIfAborted();
+    return { code: codeOf(error) };
+  }
+}
+async function sizeOfFile(file, shown) {
+  try {
+    const found = await lstat4(file);
+    if (found.isSymbolicLink())
+      return `${shown} is a link. Give the file itself.`;
+    return found.isFile() ? found.size : `${shown} is not a file.`;
+  } catch (error) {
+    const code = codeOf(error);
+    return code === "ENOENT" || code === "ENOTDIR" ? `There is no file at ${shown}.` : `${shown} cannot be read (${code}).`;
+  }
+}
+async function liesInside(target, folder) {
+  if (within({ directory: folder }, target, folder))
+    return true;
+  const real = (one) => realpath6(one).catch(() => {
+    return;
+  });
+  let found = await real(target);
+  for (let at = target;found === undefined; found = await real(at)) {
+    if (path18.dirname(at) === at)
+      return false;
+    at = path18.dirname(at);
+  }
+  const whole = await real(folder);
+  const own = await stat11(folder, { bigint: true });
+  for (let one = found;; one = path18.dirname(one)) {
+    const above = await stat11(one, { bigint: true }).catch(() => {
+      return;
+    });
+    if (one === whole || own.ino !== 0n && above?.ino === own.ino && above.dev === own.dev)
+      return true;
+    if (path18.dirname(one) === one)
+      return false;
+  }
+}
+async function plan({ base, folder, entries, replacements, home }, limits, signal) {
+  const problems = nameProblems(entries, replacements);
+  const tree = await walk(folder, base, signal);
+  const wanted = new Map(entries.filter(({ name }) => isPortable(name)).map((entry) => [entry.name, entry]));
+  const present = [];
+  const sizes = new Map;
+  for (const entry of wanted.values()) {
+    signal.throwIfAborted();
+    const problem = missingIn(tree, entry.name);
+    if (problem !== undefined) {
+      problems.push(problem);
+      continue;
+    }
+    const size = await sizeOfFile(path18.join(folder, entry.name), `${oneLine2(entry.name)} in base`);
+    if (typeof size === "string")
+      problems.push(size);
+    else {
+      sizes.set(entry.name, size);
+      present.push(entry);
+    }
+  }
+  const baseBytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  const sources = [];
+  for (const replacement of replacements) {
+    signal.throwIfAborted();
+    const file = path18.resolve(resolved(replacement.file, home));
+    const size = await sizeOfFile(file, oneLine2(replacement.file));
+    if (typeof size === "string")
+      problems.push(size);
+    else {
+      sources.push({ ...replacement, path: file, size });
+      if (wanted.has(replacement.name))
+        sizes.set(replacement.name, size);
+    }
+  }
+  const setBytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  const distinct = new Map(sources.map(({ path: source, size }) => [source, size]));
+  const sourceBytes = [...distinct.values()].reduce((sum, size) => sum + size, 0);
+  const tooLarge = [
+    { what: "The set has", bytes: Math.max(baseBytes, setBytes) },
+    { what: "The replacement files have", bytes: sourceBytes }
+  ].find(({ bytes }) => bytes > limits.bytes);
+  if (tooLarge)
+    throw new Refusal(`Nothing was written. ${tooLarge.what} ${count(tooLarge.bytes)} bytes. ` + `image_replace_set takes up to ${gibibytes(limits.bytes)} together.`);
+  for (const { name, sha256 } of present) {
+    const found = await examine2(path18.join(folder, name), signal);
+    if ("code" in found)
+      problems.push(`${oneLine2(name)} in base cannot be read (${found.code}).`);
+    else if (found.sha256 !== sha256)
+      problems.push(`${oneLine2(name)} in base has the SHA-256 ${found.sha256}, not ${sha256}.`);
+  }
+  const examined = new Map;
+  for (const { name, file, path: source, sha256 } of sources) {
+    const found = examined.get(source) ?? await examine2(source, signal);
+    examined.set(source, found);
+    const shown = `${oneLine2(file)}, the replacement of ${oneLine2(name)},`;
+    if ("code" in found) {
+      problems.push(`${shown} cannot be read (${found.code}).`);
+      continue;
+    }
+    if (found.sha256 !== sha256)
+      problems.push(`${shown} has the SHA-256 ${found.sha256}, not ${sha256}.`);
+    const format = wrongFormat(name, found.head);
+    if (format !== undefined)
+      problems.push(`${shown} ${format}`);
+  }
+  if (problems.length > 0) {
+    const all = [...new Set(problems)];
+    const left = all.length - MOST_PROBLEMS;
+    throw new Refusal([
+      "Nothing was written. Correct these and call again:",
+      ...all.slice(0, MOST_PROBLEMS).map((problem) => `- ${problem}`),
+      ...left > 0 ? [`and ${count(left)} more.`] : []
+    ].join(`
+`));
+  }
+  const replaced = new Map(sources.map((source) => [source.name, source]));
+  const set = [...wanted.values()].sort((a, b) => byName(a.name, b.name)).map(({ name, sha256 }) => {
+    const source = replaced.get(name);
+    return source ? {
+      ...{ name, from: source.path, shown: oneLine2(source.file), sha256: source.sha256 },
+      replaced: { base: sha256 }
+    } : { name, from: path18.join(folder, name), shown: `${oneLine2(name)} in base`, sha256 };
+  });
+  return { set, tree };
+}
+function manifestOf2(set, nameOf) {
+  const rows = set.map(({ name, from, sha256, replaced }) => JSON.stringify(replaced ? {
+    ...{ file: name, sha256, decision: "replaced" },
+    ...{ base_sha256: replaced.base, source: nameOf(from) }
+  } : { file: name, sha256, decision: "kept" }));
+  return Buffer.from(`{
+  "version": 1,
+  "tool": "image_replace_set",
+  "files": [
+` + `${rows.map((row) => `    ${row}`).join(`,
+`)}
+  ]
+}
+`);
+}
+var KINDS = [
+  ["file", "file", "files"],
+  ["link", "link", "links"],
+  ["other", "special file", "special files"]
+];
+function othersOf2(set, { kinds, unread }) {
+  const names = new Set(set.map(({ name }) => name));
+  const others = [...kinds].filter(([name, kind]) => kind !== "folder" && name !== MANIFEST2 && !names.has(name)).sort(([a], [b]) => byName(a, b));
+  const counted = KINDS.flatMap(([kind, one, many]) => {
+    const number = others.filter(([, each]) => each === kind).length;
+    return number > 0 ? [`${count(number)} ${number === 1 ? one : many}`] : [];
+  });
+  const lines = [];
+  if (others.length > 0)
+    lines.push(`Not copied, because \`expected\` does not list ${others.length === 1 ? "it" : "them"}: ` + `${counted.join(", ").replace(/, (?=[^,]*$)/, " and ")} of base ` + `(${listed3(others.map(([name]) => name), MOST_UNLISTED)}).`);
+  if (unread.size > 0)
+    lines.push("Could not be read, so base may hold more files: " + `${listed3([...unread.keys()].sort(byName), MOST_UNLISTED)}.`);
+  if (lines.length === 0)
+    lines.push(kinds.has(MANIFEST2) ? `base has no other files besides its ${MANIFEST2}.` : "base has no other files.");
+  return lines;
+}
+function detailsOf(set, tree, isManifestListed) {
+  const replaced = set.filter((file) => file.replaced);
+  const left = replaced.length - MOST_NAMED4;
+  const manifest = isManifestListed ? `The ${MANIFEST2} that \`expected\` lists was not checked and is not part of the set.` : tree.kinds.has(MANIFEST2) ? `The ${MANIFEST2} of base is not part of the set.` : undefined;
+  return [
+    "Replaced:",
+    ...replaced.slice(0, MOST_NAMED4).map(({ name, shown, sha256, replaced: old }) => {
+      const same = old.base === sha256 ? ", the same bytes as the approved file" : "";
+      return `- ${oneLine2(name)} from ${shown}${same}`;
+    }),
+    ...left > 0 ? [`and ${count(left)} more.`] : [],
+    ...othersOf2(set, tree),
+    ...manifest === undefined ? [] : [manifest]
+  ];
+}
+function createImageReplaceSetTool({
+  limits = { files: MOST_FILES3, bytes: MOST_BYTES },
+  checked
+} = {}) {
+  return {
+    name: "image_replace_set",
+    description: "Writes a new folder with a complete set of files in which only the listed ones are " + "replaced, such as the next delivery of a deck with two corrected cards. `base` is the " + "approved folder, `expected` names the files of the set with their SHA-256, and each row " + "of `replacements` gives the `name` in the set, the new `file` and its `sha256`. Every " + `other file is copied byte for byte, so no picture is encoded again. ${MANIFEST2} says for ` + "each file whether it was kept or replaced, with its SHA-256. The answer says what was " + `checked, so nothing needs to be verified afterwards.
+` + "Use it in place of copying a folder and overwriting names, or of a script: it refuses a " + "base file that has changed, a replacement that is not the approved one, names that " + `differ only in case and a ${COMPARED} suffix that the content does not fit, and it ` + "writes the whole set or nothing. A refused call writes nothing and names the problems, " + "so no `preview` is needed first. It adds and removes no file and corrects no spelling. " + "Files of `base` that `expected` does not list are not copied.\n" + "To look at two sets side by side, use `image_compare_set`. To check that pixels changed " + "only inside allowed regions, use `image_diff_set`. " + `Limits: ${count(limits.files)} files and ${gibibytes(limits.bytes)} together, ` + `${MOST_REPLACEMENTS} replacements. Relative paths start in the workspace, or in ` + "`checkout`.",
+    inputSchema: { ...toJSONSchema(input12, { io: "input" }), type: "object" },
+    readOnly: false,
+    async invoke(raw, { workspace, signal }) {
+      const { base, expected, replacements, output, preview, checkout } = input12.parse(raw);
+      const session = await sessionPlace(workspace, [
+        ...[checkout, base, output],
+        typeof expected === "string" ? expected : undefined,
+        ...replacements.map(({ file }) => file)
+      ], { writes: true });
+      const home = checkout === undefined ? session : placeOf(checkout, session);
+      const target = { name: output, folder: path18.resolve(resolved(output, home)) };
+      await checkNew(target);
+      const folder = path18.resolve(resolved(base, home));
+      const found = await stat11(folder).catch((error) => {
+        const code = codeOf(error);
+        throw new Refusal(code === "ENOENT" || code === "ENOTDIR" ? `There is no folder at ${base}. Nothing was written.` : `${base} cannot be read (${code}). Nothing was written.`);
+      });
+      if (!found.isDirectory())
+        throw new Refusal(`${base} is not a folder. Nothing was written.`);
+      if (await liesInside(target.folder, folder))
+        throw new Refusal(`${output} lies inside ${base}, which must stay as it is. Give a folder outside of it. ` + "Nothing was written.");
+      const rows = typeof expected === "string" ? await readList(expected, home) : expected;
+      const entries = rows.filter(({ name }) => name !== MANIFEST2);
+      if (entries.length > limits.files)
+        throw new Refusal(`Nothing was written. expected lists ${files_(entries.length)}. ` + `image_replace_set takes up to ${count(limits.files)}.`);
+      const { set, tree } = await plan({ base, folder, entries, replacements, home }, limits, signal);
+      const isManifestListed = entries.length < rows.length;
+      const replaced = set.filter((file) => file.replaced).length;
+      const counts = `${count(replaced)} replaced, ${count(set.length - replaced)} kept`;
+      const inBase = set.length === 1 ? "the one file of the set, which is replaced, was in base with the SHA-256 that " + "`expected` gives" : `all ${files_(set.length)} of the set were in base with the SHA-256 that ` + "`expected` gives, also those that are replaced";
+      const checks = `Checked: ${inBase}. Each replacement had its SHA-256, and each one for a name with a ${COMPARED} ` + "suffix begins as that format does.";
+      if (preview)
+        return [
+          `Preview: a set of ${files_(set.length)} can be written to ${output}: ${counts}. ` + "Nothing was written.",
+          checks,
+          ...detailsOf(set, tree, isManifestListed)
+        ].join(`
+`);
+      const root = path18.resolve(hostPath(home));
+      const manifest = manifestOf2(set, (file) => nameInManifest(file, target.folder, root));
+      await checked?.();
+      await writeNewFolder(target, [
+        ...set.map(({ name, from, shown, sha256 }) => {
+          return { name, copy: { path: from, shown, sha256 } };
+        }),
+        { name: MANIFEST2, bytes: manifest }
+      ], signal);
+      const where = output.startsWith("/") && target.folder.startsWith("\\\\") ? ` (on Windows ${target.folder})` : "";
+      const readBack = set.length === 1 ? "the file of the set" : `each of the ${files_(set.length)} of the set`;
+      return [
+        `Wrote ${files_(set.length)} and ${MANIFEST2} to the new folder ${output}${where}: ` + `${counts}. base and the replacements were only read.`,
+        checks,
+        `Read back after writing: ${readBack} has the SHA-256 in ${MANIFEST2}, so nothing needs ` + "to be verified again.",
+        `Each entry of \`files\` in ${MANIFEST2} has \`file\`, \`sha256\` and \`decision\` (kept or ` + "replaced), and a replaced one also `base_sha256` and `source`.",
+        ...detailsOf(set, tree, isManifestListed)
+      ].join(`
+`);
     }
   };
 }
@@ -36550,7 +37066,7 @@ var SHOWN = 10;
 var MOST_DRAWN2 = 11;
 var METHOD2 = "method 1, shapes at 32 × 32 and colors at 8 × 8";
 var ASPECT = 0.02;
-var input12 = strictObject({
+var input13 = strictObject({
   file: path_2.describe("Path of the reference, the image whose other versions are looked for."),
   ...selectionFields,
   mirror: boolean2().default(false).describe("Whether each image is also compared as its mirror image. Defaults to false. The answer " + "names the images that were closer that way."),
@@ -36619,10 +37135,10 @@ function createImageSimilarityTool({
   return {
     name: "image_similarity",
     description: "Finds the images that look most like one reference image, in a folder or a list of files, " + "in place of a script that computes hashes or thumbnails. It finds versions that were " + "resized, saved again in another format or quality, or stored turned, and with " + "`mirror: true` also mirrored ones. Files with the same bytes are named apart. The others " + "are ranked: `distance` grows from 0 as shapes and colors differ, " + "and `local` is the largest difference within one small field, with its place, so that a " + "changed word or corner shows although the rest is the same. Every image is compared as a " + "whole, so a crop, a turned copy or one in another frame ranks low. The numbers suggest " + "candidates and prove nothing, so the answer also has one picture with the reference and up " + `to ${MOST_DRAWN2} of the closest images. Judge by it, and you need not open the files one by one; ` + "`picture: false` leaves it out. To see a detail larger use `image_montage`. To " + "compare two images of one size pixel for pixel use `image_diff`, and to find copies " + "within a folder `image_inventory`. Give `file` and either `folder` or 1 to 500 `files`. " + "`exclude` names folders to leave out, `recursive: false` stays in the folder itself, and " + "links below it are not followed. It reads PNG, JPEG, WebP, GIF, BMP and TIFF, and changes " + `no file. Limits: ${mebibytes(limits.file)} per file, and ${count(limits.images)} images ` + `and ${mebibytes(limits.total)} per call; a partial result says so in its first line. ` + "Relative paths start in the workspace, or in `checkout`.",
-    inputSchema: { ...toJSONSchema(input12, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input13, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const request = input12.parse(raw);
+      const request = input13.parse(raw);
       const { file, folder, files, mirror, top, picture, checkout } = request;
       checkSelection(request);
       const session = await sessionPlace(workspace, [checkout, file, folder, ...files ?? []]);
@@ -36696,7 +37212,7 @@ function createImageSimilarityTool({
 var MOST_MOVES = 64;
 var MOST_ANCHORS = 256;
 var LARGE_ERROR = 0.5;
-var input13 = strictObject({
+var input14 = strictObject({
   file: path_2.describe("Path of the image to warp."),
   moves: array(strictObject({
     from: pointSchema.describe("Where the content is now, `[x, y]`."),
@@ -36750,10 +37266,10 @@ function createImageWarpTool({
   return {
     name: "image_warp",
     description: "Moves chosen points of an image to new places and writes the result as a new PNG: " + "each point in `moves` takes the content at `from` to `to`, while `anchors`, the edge " + "of `box` and `protect` regions stay fixed, and no pixel outside the box changes. It " + "answers with the changed pixels, the largest move and how exactly the points are met. " + "Use it to shift or reshape part of a picture, such as to center a knob, straighten a " + "bent line or nudge a shape, instead of a script: resizing a crop also moves and " + "stretches its lettering, and one affine transform cannot hold three corners and move " + "the center. Give a tight `box`, and anchor or protect what must not bend, such as " + "lettering. `method` is `smooth` (default) or `mesh`, and `show: true` shows before " + "and after with a grid. A warp that would fold the image over itself, and points that " + "conflict, are refused with their place. To place a patch from another image use " + "`image_composite`, and to look closely at a region use `image_montage`. Relative " + "paths start in the workspace, or in `checkout`. Limits: " + `${mebibytes(limits.file)} and 64 million pixels per image.`,
-    inputSchema: { ...toJSONSchema(input13, { io: "input" }), type: "object" },
+    inputSchema: { ...toJSONSchema(input14, { io: "input" }), type: "object" },
     readOnly: false,
     async invoke(raw, { workspace, signal }) {
-      const args = input13.parse(raw);
+      const args = input14.parse(raw);
       const { file, moves, anchors, box, protect, method, interpolation, show } = args;
       const session = await sessionPlace(workspace, [args.checkout, file, args.output], {
         writes: true
@@ -36786,7 +37302,7 @@ function createImageWarpTool({
 
 // src/images/worker.ts
 import { existsSync as existsSync4 } from "node:fs";
-import path16 from "node:path";
+import path19 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/files/program.ts
@@ -36885,7 +37401,7 @@ var MOST_OUTPUT_BYTES = 64 * 1024 * 1024;
 var WORKER_ARGUMENTS = ["-E", "-s", "-B", "-m", "pantry_images"];
 function modulesFolder() {
   const candidates = ["../python", ".."].map((relative) => fileURLToPath2(new URL(relative, import.meta.url)));
-  const holds = (folder) => existsSync4(path16.join(folder, "pantry_images", "__main__.py"));
+  const holds = (folder) => existsSync4(path19.join(folder, "pantry_images", "__main__.py"));
   return candidates.find(holds) ?? candidates[0];
 }
 var isCount = (value) => Number.isSafeInteger(value) && Number(value) >= 0;
@@ -36988,14 +37504,15 @@ var gitInstructions = [
 ].join(`
 `);
 var imageInstructions = [
-  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box, or to a mask whose path starts in `maskFolder`. It names every pair with changes elsewhere, and every one it could not check.',
-  '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats. Its first line says whether everything was examined. The size or checksum of a single image needs no call of it.',
+  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box, or to a mask whose path starts in `maskFolder`. It names every pair with changes elsewhere or that it could not check.',
+  '- To make the next version of a folder of images in which a few files are replaced, your first call is image_replace_set, before you hash a file or write a script: `{"base": "v1", "expected": "v1.sha256", "replacements": [{"name": "a.png", "file": "new/a.png", "sha256": "…"}], "output": "v2"}`. It checks every SHA-256, then writes the whole folder with a manifest.json, or nothing and names the wrong files.',
+  '- To check a folder of images, call image_inventory in place of a script, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats.',
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
-  "- To look closely at a region of an image, such as small text, to compare it in several images, or to save such a picture for a person, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script and no Read of each crop. With `output` it also saves that image as a new PNG file. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",
-  '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script that makes contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It needs no listing or check of the folders before it. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
-  '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes and shows the closest others beside the reference.',
-  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says whether one place fits, several or none, each with its box, scale and angle. Ask it once for each crop; only a mirrored or stretched one needs a script.',
-  '- To save regions of images as files of their own, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files without metadata and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check or to list.',
+  "- To look closely at a region of an image, such as small text, to compare it in several images, or to save such a picture, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged, so you need no script and no Read of each crop, and `output` saves the picture as a new PNG file. With two or more panels its text names a page that flips between them: send it to a person who wants to compare the images.",
+  '- To look through two versions of a set of images, such as drafts and finals, call image_compare_set first, in place of a script for contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
+  '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It ranks the files by how little they differ and shows the closest ones beside the reference.',
+  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says when several places fit, or none. Only a mirrored or stretched crop needs a script.',
+  '- To save regions of images as files of their own, call image_crop_set in place of a script: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check.',
   "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite, not a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, keeps pixels outside its region and in `protect` byte-identical, and reports how many changed. Then check the result with image_montage or image_diff.",
   "- To make a mask from boxes or polygons, also one that grows, fades in or leaves out an area, call image_mask in place of a script: it writes gray weights for the edit and, with `binaryOutput`, a black-and-white mask of exactly the pixels that may change."
 ].join(`
@@ -37944,12 +38461,12 @@ class StdioServerTransport {
 
 // src/mcp/serve.ts
 import { readFileSync as readFileSync2, realpathSync } from "node:fs";
-import path18 from "node:path";
+import path21 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.62.1",
+  version: "0.63.0",
   private: true,
   type: "module",
   license: "MIT",
@@ -39458,7 +39975,7 @@ class Server extends Protocol {
 }
 
 // src/mcp/server.ts
-import path17 from "node:path";
+import path20 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/tools/outcome.ts
@@ -39479,10 +39996,10 @@ function sessionFolder(meta) {
 }
 function awayFromHome(input, folder) {
   const { checkout } = input;
-  const isRelative = typeof checkout === "string" && !path17.win32.isAbsolute(checkout);
+  const isRelative = typeof checkout === "string" && !path20.win32.isAbsolute(checkout);
   if (!folder && (!checkout || isRelative))
     throw new Refusal("The pantry was not told in which folder this session works. Name it with `checkout`, as an absolute path.");
-  return folder && checkout && isRelative ? { ...input, checkout: path17.resolve(folder, checkout) } : input;
+  return folder && checkout && isRelative ? { ...input, checkout: path20.resolve(folder, checkout) } : input;
 }
 var failed = (text) => ({ isError: true, content: [{ type: "text", text }] });
 function createPantryServer({
@@ -39563,8 +40080,8 @@ function startedAtHome() {
     }
   };
   const home = real(fileURLToPath4(new URL("..", import.meta.url)));
-  const inside = path18.relative(home, real(workspace));
-  return !path18.isAbsolute(inside) && inside.split(path18.sep)[0] !== "..";
+  const inside = path21.relative(home, real(workspace));
+  return !path21.isAbsolute(inside) && inside.split(path21.sep)[0] !== "..";
 }
 async function serve2({
   name,
@@ -39605,12 +40122,13 @@ function imageTools(uv) {
   return [
     createImageDiffTool({ worker }),
     createImageDiffSetTool({ worker }),
-    createImageMontageTool({ worker, pages: path19.join(data, "pages") }),
+    createImageMontageTool({ worker, pages: path22.join(data, "pages") }),
     createImageCompositeTool({ worker }),
     createImageWarpTool({ worker }),
     createImageTransferDetailTool({ worker }),
     createImageInventoryTool({ worker }),
     createImageCropSetTool({ worker }),
+    createImageReplaceSetTool(),
     createImageCompareSetTool({ worker }),
     createImageSimilarityTool({ worker }),
     createImageLocateCropTool({ worker }),

@@ -2,6 +2,30 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_replace_set` for two decks of 120 cards, 2026-12-30
+
+**With `image_replace_set` on offer, Haiku 5.5 was as right as plain Claude Code and 3 % dearer over the deciding 8 runs each. The tool misses the
+rule for keeping a component, and stays as [an exception](../docs/Design.md#make-a-new-revision-of-a-set-from-a-list-and-copy-the-rest-byte-for-byte)
+([issue 194](https://github.com/markur4/ltcook-pantry/issues/194)).**
+
+| Case | Arm | Runs | All correct | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-replace-set`, last wording | Plain Claude Code | 8 | 8 | 1.00 | 7.3 | 70 s | 1.41 ct |
+| | With `image_replace_set`, which three runs called | 8 | 8 | 1.00 | 8.3 | 44 s | 1.46 ct |
+| `image-compare-set`, the control | Plain Claude Code | 4 | 4 | 1.00 | 28.2 | 52 s | 1.68 ct |
+| | With `image_replace_set` | 4 | 4 | 1.00 | 12.5 | 58 s | 1.64 ct |
+
+- **The rule was fixed beforehand:** These eight runs decide, whatever they show. The wording was not changed again after them.
+- **Most agents did not choose the tool:** Five of eight wrote a script with `sha256sum` and `cp`, although the instructions name the tool as the first
+  call. Every script was right.
+- **The runs that called it were cheap:** They cost 1.10, 1.13 and 1.37 ct. This does not count as a gain, because the agents chose for themselves, and
+  one plain run also cost only 1.15 ct.
+- **Two slow runs without the tool** took 195 and 104 s for the same work. They raise the average time, so the times say little.
+- **Earlier rounds, 4 runs each:** In the first one, the task was ambiguous, and both arms scored 0.75. With the wording "your first call is …, not `cp` or a script", three runs
+  called the tool, at 1.57 against 1.39 ct. With the softer "once you have read the lists", none did, at 1.56 against 1.47 ct.
+- **What the case does not show:** Nobody made a mistake here, so the safeguards of the tool (each file hashed twice, all or nothing, a manifest) earned nothing. A weaker script, a larger set or a
+  folder that changes meanwhile was not tried.
+
 ## Repeated image edits on other cards, 2026-12-30
 
 **With the image tools of the pantry, Haiku 5.5 repeated two approved edits on other cards right to the pixel in 8 of 8 runs, also on

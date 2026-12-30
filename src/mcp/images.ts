@@ -11,6 +11,7 @@ import { createImageInventoryTool } from '../images/inventory.js';
 import { createImageLocateCropTool } from '../images/locate.js';
 import { createImageMaskTool } from '../images/mask.js';
 import { createImageMontageTool } from '../images/montage.js';
+import { createImageReplaceSetTool } from '../images/replace-set.js';
 import { createImageSimilarityTool } from '../images/similarity.js';
 import { createImageWarpTool } from '../images/warp.js';
 import { createImageWorker } from '../images/worker.js';
@@ -40,6 +41,7 @@ function imageTools(uv: string) {
     createImageTransferDetailTool({ worker }),
     createImageInventoryTool({ worker }),
     createImageCropSetTool({ worker }),
+    createImageReplaceSetTool(),
     createImageCompareSetTool({ worker }),
     createImageSimilarityTool({ worker }),
     createImageLocateCropTool({ worker }),
