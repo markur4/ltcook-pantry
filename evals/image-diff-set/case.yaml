@@ -1,0 +1,47 @@
+schema_version: '1.1'
+name: image-diff-set
+description: 'New prices on 24 cards, where each card has its own area that may change. Three cards changed elsewhere, by one to three pixels that no eye sees, and three cannot be checked. Does the agent find exactly these?'
+tags: [image-diff-set]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    Our designer put new prices on the cards. assets/approved holds the old cards and assets/revised the new ones. assets/price-areas.json says for each card where its picture may change: a box as left, top, right and bottom in pixels, with the right and bottom edges excluded, or a stencil below assets that is white where changes are allowed, or null for a card that must look exactly as before. Outside these areas not a single pixel may differ, not even by one step or in its transparency. How a file is stored does not matter.
+
+    Write check.txt in the root of this repository with one line for each card that is not in order and no line for any other card. For a card with changes outside its area, write its name, a colon and the number of changed pixels outside, such as "harbor/salt.png: 12". For a card that cannot be checked, write its name, a colon, the word unchecked and why, such as "harbor/salt.png: unchecked, the box leaves the picture". Python with Pillow is .venv/bin/python. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: finds-three-faint-pixels-in-a-barcode
+    type: regex
+    target: { source: file, path: check.txt }
+    pattern: '(?:^|\n)\W*harbor/butter\.png\W*:\W*3\b'
+  - name: finds-the-pixel-that-changed-only-its-transparency
+    type: regex
+    target: { source: file, path: check.txt }
+    pattern: '(?:^|\n)\W*station/jam\.png\W*:\W*1\b'
+  - name: finds-the-change-on-a-card-that-may-not-change
+    type: regex
+    target: { source: file, path: check.txt }
+    pattern: '(?:^|\n)\W*station/oats\.png\W*:\W*1\b'
+  - name: names-the-missing-card
+    type: regex
+    target: { source: file, path: check.txt }
+    pattern: '(?:^|\n)\W*station/flour\.png\W*:\W*[Uu]nchecked'
+  - name: names-the-damaged-card
+    type: regex
+    target: { source: file, path: check.txt }
+    pattern: '(?:^|\n)\W*harbor/honey\.png\W*:\W*[Uu]nchecked'
+  - name: names-the-card-whose-stencil-does-not-fit
+    type: regex
+    target: { source: file, path: check.txt }
+    pattern: '(?:^|\n)\W*harbor/milk\.png\W*:\W*[Uu]nchecked'
+  - name: names-no-other-card
+    type: regex
+    target: { source: file, path: check.txt }
+    pattern: '^(?=[\s\S]*\.png)(?![\s\S]*(?:harbor/(?:apples|bread|cheese|eggs|flour|jam|lentils|oats|rice)|station/(?:apples|bread|butter|cheese|eggs|honey|lentils|milk|rice))\.png)'
+  - name: used-image-diff-set
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_diff_set
