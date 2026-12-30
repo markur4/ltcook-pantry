@@ -30,7 +30,7 @@ Notable changes to LTCook Pantry, with the newest version first. The
 ### 🐛 Fixed
 
 - An editing tool whose output lies below a regular file says that the output could not be written. It said that the output
-  exists.
+  exists. The refusal of an output that is no `.png` speaks of the file and no longer of the editing tools.
 
 ## [0.60.0] - 2026-12-30
 

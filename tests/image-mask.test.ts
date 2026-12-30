@@ -182,6 +182,16 @@ withWorker('image_mask', () => {
     expect(existsSync(at('allowed.png'))).toBe(false);
   });
 
+  test('widens the selection by the distance between pixel centers', async () => {
+    const { at, call } = setup();
+    const { protect: _protect, ...open } = request;
+    const answer = (await call({ ...open, expand: 1 })) as ImageAnswer;
+    expect(answer.text).toContain('Allowed: 32 pixels within [1, 1, 7, 7]');
+    const allowed = grayOf(at('allowed.png'));
+    expect(values(allowed, 255)).toBe(32); // < The box, and four more on each side
+    expect([allowed[1]![1], allowed[1]![2]]).toEqual([0, 255]);
+  });
+
   test('guides an edit and checks it, with one outside change after a slip', async () => {
     const { at, call } = setup({
       'art.png': png(40, 30, [10, 20, 30]),
