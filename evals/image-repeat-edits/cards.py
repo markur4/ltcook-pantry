@@ -61,8 +61,11 @@ cards = {
 
 # > Drawn apart, so that the grain below is the same for any number of cards.
 others = random.Random(24)
-more = """baker brewer butcher chandler cobbler cooper dyer glazier grocer jeweler joiner mason potter saddler
-tanner thatcher weaver wheelwright""".split()
+more = [
+    *("baker", "brewer", "butcher", "chandler", "cobbler", "cooper"),
+    *("dyer", "glazier", "grocer", "jeweler", "joiner", "mason"),
+    *("potter", "saddler", "tanner", "thatcher", "weaver", "wheelwright"),
+]
 numbers = others.sample(range(10, 100), len(more))
 for shop, number in list(zip(more, numbers, strict=True))[: int(sys.argv[1]) - 6 if sys.argv[1:] else 0]:
     top = tuple(others.randrange(80, 180) for _ in range(3))
