@@ -12,23 +12,40 @@ interface Hook {
   timeout: number;
 }
 
-const plugin = path.join(import.meta.dir, '../plugin');
+const root = path.join(import.meta.dir, '..');
+const plugin = path.join(root, 'plugin');
 const json = (file: string) => Bun.file(path.join(plugin, file)).json();
 
-test('both plugin manifests describe the same plugin', async () => {
-  const [portable, claude] = await Promise.all([
+/** The manifest that only Codex reads. Its paths start at the root of the repository. */
+const codexManifest = () => Bun.file(path.join(root, '.codex-plugin/plugin.json')).json();
+
+test('all plugin manifests describe the same plugin', async () => {
+  const [portable, claude, codex] = await Promise.all([
     json('plugin.json'),
     json('.claude-plugin/plugin.json'),
+    codexManifest(),
   ]);
+  const look = portable.extensions['com.openai'].interface;
+  expect(codex.interface).toEqual({
+    ...look,
+    composerIcon: look.composerIcon.replace('./', './plugin/'),
+    logo: look.logo.replace('./', './plugin/'),
+  });
   // > Each manifest also carries settings that only its own harness reads.
   delete portable.$schema;
   delete portable.extensions;
   delete claude.icon;
+  for (const key of ['skills', 'mcpServers', 'interface']) delete codex[key];
   expect(portable).toEqual(claude);
+  expect(codex).toEqual(claude);
 });
 
-test('both MCP files start the same servers, each from its own program', async () => {
-  const [portable, claude] = await Promise.all([json('mcp.json'), json('.mcp.json')]);
+test('every harness starts the same servers, each from its own program', async () => {
+  const [portable, claude, codex] = await Promise.all([
+    json('mcp.json'),
+    json('.mcp.json'),
+    codexManifest(),
+  ]);
   const servers = ['pantry', 'pantry-git', 'pantry-images', 'pantry-web'];
   const entry = (folder: string, name: string) => ({
     command: 'node',
@@ -42,17 +59,44 @@ test('both MCP files start the same servers, each from its own program', async (
       servers.map((name) => [name, { type: 'stdio', ...entry('PLUGIN_ROOT', name) }]),
     ),
   );
+  // > Codex fills in no folder in its own format, but it starts a server in `cwd`.
+  const started = (name: string) => ({
+    command: 'node',
+    args: [`server/${name}.mjs`],
+    cwd: './plugin',
+  });
+  expect(codex.mcpServers).toEqual(
+    Object.fromEntries(servers.map((name) => [name, started(name)])),
+  );
+});
+
+test('Codex finds its own manifest, and under the name of an earlier installation', async () => {
+  const read = (file: string) => Bun.file(path.join(root, file)).json();
+  const [codex, claude] = await Promise.all([
+    read('.agents/plugins/marketplace.json'),
+    read('.claude-plugin/marketplace.json'),
+  ]);
+  // > An installation is known as `pantry@ltcook-pantry`. Another name would leave the old one behind.
+  expect([codex.name, codex.plugins[0].name]).toEqual([claude.name, claude.plugins[0].name]);
+  expect(codex.plugins[0].source).toEqual({ source: 'local', path: './' });
+  // > Codex would prefer an open manifest in the same folder, and then hide tools. The others it
+  // > would load without being asked.
+  for (const name of ['plugin.json', 'hooks', 'commands', '.app.json'])
+    expect(existsSync(path.join(root, name)), name).toBe(false);
 });
 
 test('the manifests and the newest section of the changelog name the version of the package', async () => {
-  const root = path.join(import.meta.dir, '..');
   const { version } = await Bun.file(path.join(root, 'package.json')).json();
   const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   const newest = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/m.exec(changelog)?.[1];
-  const manifests = await Promise.all([json('plugin.json'), json('.claude-plugin/plugin.json')]);
+  const manifests = await Promise.all([
+    json('plugin.json'),
+    json('.claude-plugin/plugin.json'),
+    codexManifest(),
+  ]);
   const versions = manifests.map((manifest) => manifest.version);
   // > Without a raised version in the manifests, Claude Code keeps the installed copy.
-  expect([...versions, newest]).toEqual([version, version, version]);
+  expect([...versions, newest]).toEqual([version, version, version, version]);
 });
 
 test('every icon that a manifest names ships inside the plugin as a square PNG', async () => {
@@ -90,15 +134,16 @@ test('a hook ends its own work before Claude Code kills it', async () => {
 });
 
 test('Claude Code, Codex and Pi read the skills from the same folder', async () => {
-  const root = path.join(import.meta.dir, '..');
   const read = (file: string) => Bun.file(path.join(root, file)).json();
-  const [{ pi }, { plugins }] = await Promise.all([
+  const [{ pi }, { plugins }, codex] = await Promise.all([
     read('package.json'),
     read('.claude-plugin/marketplace.json'),
+    codexManifest(),
   ]);
-  // > Claude Code and Codex reach the plugin's skills/ folder through the marketplace. Pi reads
-  // > the `pi` key of package.json.
+  // > Claude Code reaches the plugin's skills/ folder through the marketplace, Codex through its
+  // > own manifest, and Pi through the `pi` key of package.json.
   const shared = path.join(plugins[0].source, 'skills');
+  expect(path.join(codex.skills, '.')).toEqual(path.join(shared, '.'));
   expect(pi.skills.map((folder: string) => path.normalize(folder))).toEqual([shared]);
   for (const skill of [
     ...['design', 'plan', 'goal', 'glossary'],
@@ -212,7 +257,6 @@ test('the search hook adds one line for names that the repository declares', asy
 }, 20_000);
 
 test('no tracked file names the home folder of a real person', async () => {
-  const root = path.join(import.meta.dir, '..');
   const listed = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' });
   const files = listed.stdout.split('\0').filter(Boolean);
   expect(files).toContain('package.json');

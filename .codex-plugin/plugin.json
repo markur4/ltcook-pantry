@@ -1,0 +1,26 @@
+{
+  "name": "pantry",
+  "version": "0.63.0",
+  "description": "Design, plan and goal methods, an overview of the repository at session start, and tools that commit, push and merge by fixed rules.",
+  "author": { "name": "markur4" },
+  "repository": "https://github.com/markur4/ltcook-pantry",
+  "license": "MIT",
+  "keywords": ["design", "planning", "goals", "dev-routines", "git"],
+  "skills": "./plugin/skills/",
+  "mcpServers": {
+    "pantry": { "command": "node", "args": ["server/pantry.mjs"], "cwd": "./plugin" },
+    "pantry-git": { "command": "node", "args": ["server/pantry-git.mjs"], "cwd": "./plugin" },
+    "pantry-images": { "command": "node", "args": ["server/pantry-images.mjs"], "cwd": "./plugin" },
+    "pantry-web": { "command": "node", "args": ["server/pantry-web.mjs"], "cwd": "./plugin" }
+  },
+  "interface": {
+    "displayName": "LTCook Pantry",
+    "shortDescription": "Ingredients for coding agents",
+    "longDescription": "Design, plan and goal methods, an overview of the repository at session start, and tools that commit, push and merge by fixed rules.",
+    "developerName": "markur4",
+    "websiteURL": "https://github.com/markur4/ltcook-pantry",
+    "brandColor": "#FCD902",
+    "composerIcon": "./plugin/assets/icon-128.png",
+    "logo": "./plugin/assets/icon.png"
+  }
+}

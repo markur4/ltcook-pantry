@@ -1188,8 +1188,8 @@ the `PATH` that Windows gives it.
 | --- | --- | --- | --- |
 | `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | `html-report` skill | Only when you type `/pantry:html-report`. The model does not see it | `pantry:html-report`, which the model also chooses itself | Only when you type `/skill:html-report` |
-| Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | All are registered, but a model without tool search [does not get all of them](How-To-User-Guides.md#find-a-tool-that-codex-does-not-offer). Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
-| Repository overview and state at session start | Yes | Not tested. Codex runs a plugin's hooks only after you trust them with `/hooks`. | No |
+| Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | Yes, [since 0.62.1](How-To-User-Guides.md#find-a-tool-that-codex-does-not-offer) also for a model without tool search. Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
+| Repository overview and state at session start | Yes | No. Codex [loads no hook](Design.md#give-codex-a-manifest-of-its-own) of the pantry | No |
 | A first line in the `pantry` server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |
 | `web-researcher` subagent | Yes | No | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. Each MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |
@@ -1281,7 +1281,7 @@ lists the servers by their plain names.
 | `CRAWL4AI_API_TOKEN` | Token of the Crawl4AI at that address. | Not set |
 | `PANTRY_WEB_ALLOW_RANGES` | Private address ranges that `web_fetch` may read, separated by commas, such as `127.0.0.0/8`. | None |
 | `PANTRY_PUBLIC_CODE_SEARCH` | `off` removes `web_code_search` and `web_code_fetch`. | On |
-| `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in |
+| `CLAUDE_PROJECT_DIR` | Project directory of the session. Claude Code sets it. | The directory the server was started in. When that is the plugin's own folder, as in Codex, [a call without a folder is refused](Design.md#work-in-the-folder-that-codex-names) |
 | `CLAUDE_PLUGIN_DATA` | Folder for the [Python environment](#image_diff-in-detail) of the image tools and for the [pages](#image_montage-in-detail) of `image_montage`. Claude Code sets it. | `~/.cache/ltcook-pantry` |
 
 ## Commands of the server

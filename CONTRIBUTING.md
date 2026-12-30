@@ -49,7 +49,7 @@ The Python checks that `just check` runs need [uv](https://docs.astral.sh/uv/) a
 run creates `.venv` from `uv.lock`.
 
 Commit the files that `bun run build` writes together with the source change. After
-changing anything under `plugin/` or `.claude-plugin/`, also
+changing anything under `plugin/`, `.claude-plugin/`, `.codex-plugin/` or `.agents/`, also
 [check the packaging](docs/Development.md#check-the-packaging).
 
 ---
@@ -80,8 +80,9 @@ changing anything under `plugin/` or `.claude-plugin/`, also
 - **Use invented paths.** The repository is public, so an example names
   `/home/cook` and never a real person's home folder. A test checks every tracked file
   for home folders. Check names, addresses and other private details yourself.
-- **Update both manifests together**: `plugin/plugin.json` and
-  `plugin/.claude-plugin/plugin.json`, and `plugin/mcp.json` and `plugin/.mcp.json`.
+- **Update all manifests together**: `plugin/plugin.json`, `plugin/.claude-plugin/plugin.json`
+  and `.codex-plugin/plugin.json`. The servers stand in `plugin/mcp.json`, in `plugin/.mcp.json`
+  and once more in `.codex-plugin/plugin.json`.
 
 ## Issues and backlog
 
@@ -123,7 +124,7 @@ missing fact, and `Deferred` work that is kept for later.
 
 ## Changelog and version
 
-**Raise the version when the plugin changes**, in `package.json` and in both plugin manifests.
+**Raise the version when the plugin changes**, in `package.json` and in all three plugin manifests.
 Claude Code keeps an installed copy while the version is the same, so `claude plugin update`
 does not pick up a change that has no new version.
 [Publish a version](docs/Development.md#publish-a-version) has the steps.

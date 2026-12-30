@@ -193,8 +193,12 @@ test('the plugin works in Codex', async (t) => {
     HTTPS_PROXY: 'http://127.0.0.1:9',
   };
   mkdirSync(env.CODEX_HOME);
-  for (const part of ['.claude-plugin', 'plugin'])
+  // > Codex installs a clone, so everything of the repository lies beside the plugin, also Git's
+  // > data. What Git ignores is left out, because a clone has none of it.
+  const ignored = /^(\.git|\.venv|\.env.*|node_modules|agents)$/;
+  for (const part of readdirSync(checkout).filter((name) => !ignored.test(name)))
     cpSync(path.join(checkout, part), path.join(base, 'pantry', part), { recursive: true });
+  execFileSync('git', ['init', '--quiet', path.join(base, 'pantry')]);
   // > A command that hangs would otherwise skip the cleanup above.
   const run = (...args: string[]) =>
     execFileSync(codex, args, { env, encoding: 'utf8', stdio: 'pipe', timeout: 120_000 }).trim();
@@ -246,7 +250,7 @@ test('the plugin works in Codex', async (t) => {
   });
 
   // -- The list above is what the servers register. A model can get fewer tools.
-  await t.test('it hides a tool from the model only beyond its limit', async (t) => {
+  await t.test('it gives the model every tool', async (t) => {
     const { data } = await app.ask('mcpServerStatus/list');
     const registered: string[] = data
       .filter(({ name }: { name: string }) => name.startsWith('pantry'))
@@ -257,16 +261,12 @@ test('the plugin works in Codex', async (t) => {
       names.length > 0,
       'Codex offers no tool of the pantry, so the comparison proves nothing.',
     );
-    // > Codex counts each tool together with the description of its server.
-    const bytes = offered
-      .flatMap((server) => server.tools!.map((tool) => ({ ...server, tools: [tool] })))
-      .reduce((sum, one) => sum + Buffer.byteLength(JSON.stringify(one)), 0);
+    const bytes = Buffer.byteLength(JSON.stringify(offered));
     const hidden = registered.filter((name) => !names.includes(name));
     t.diagnostic(`The model gets ${names.length} of ${registered.length} tools, ${bytes} bytes.`);
-    if (hidden.length > 0) t.diagnostic(`Hidden: ${hidden.join(', ')}`);
-    // > For a plugin with an open manifest, Codex stops at 64,000 bytes, and a single tool may have
-    // > 8,000. With more room than that, something else hides a tool.
-    assert(hidden.length === 0 || bytes > 64_000 - 8_000, `Codex hides ${hidden.join(', ')}.`);
+    // > Codex stops at 64,000 bytes for a plugin with an open manifest. The pantry has more, so a
+    // > hidden tool can mean that Codex took `plugin/plugin.json` for the manifest.
+    assert.deepEqual(hidden, [], `Codex hides ${hidden.join(', ')}.`);
   });
 
   // -- Call a tool without `checkout`, so that it has to take the folder that Codex names

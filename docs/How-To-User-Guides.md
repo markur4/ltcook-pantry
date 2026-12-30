@@ -9,6 +9,7 @@
   - [Run a session inside WSL](#run-a-session-inside-wsl)
   - [Install it in Codex](#install-it-in-codex)
     - [Find a tool that Codex does not offer](#find-a-tool-that-codex-does-not-offer)
+    - [Give Codex fewer tools](#give-codex-fewer-tools)
   - [Install it in Pi](#install-it-in-pi)
 - [Deliver changes](#deliver-changes)
   - [Let deliveries run without prompts](#let-deliveries-run-without-prompts)
@@ -158,7 +159,7 @@ names the command that reaches it.
 
 ## Install it in Codex
 
-Codex reads the same marketplace as Claude Code:
+Codex reads its own marketplace file in the same repository:
 
 ```shell
 codex plugin marketplace add markur4/ltcook-pantry
@@ -187,22 +188,25 @@ An agent in Codex may say that a tool such as `image_warp` does not exist, altho
 
 1. **Does the server start with it?** Run `codex mcp list`, and look for the four servers whose names begin with `pantry`.
    The image tools also need [uv](https://docs.astral.sh/uv/).
-2. **Does the model get it?** In a checkout of the pantry, run `just check-codex`. It prints the tools that Codex hides from a
-   model without tool search.
+2. **Is the pantry up to date?** Look at its version in `codex plugin list`. Before 0.62.1, Codex hid tools from a model without
+   tool search: `image_similarity`, `image_transfer_detail`, `image_warp` and all web tools. [Update it](#install-it-in-codex).
 3. **Does only your session miss it?** Then look in `~/.codex/config.toml` for `enabled_tools` or `disabled_tools`, and start a new session.
    A running session keeps the tools of the version with which it started.
 
-The second step is the usual cause. Codex gives a model at most 64,000 bytes of tool definitions from a plugin such as the pantry,
-in alphabetical order of servers and tools, and version 0.61.0 has more than that. In Codex 0.178, `image_similarity`,
-`image_transfer_detail`, `image_warp` and all web tools are left out. According to its source, a model with tool search can still find
-them. For another model, make room in `~/.codex/config.toml` and start a new session. Without the Git server, all image tools fit:
+The second step is the usual cause ([why](Design.md#name-the-tools-that-codex-hides-from-a-model)). In a checkout of the pantry,
+`just check-codex` prints the tools that Codex hides.
+
+### Give Codex fewer tools
+
+The list of all 30 tools takes 82 KB of the model's context. To shorten it, switch off a server in `~/.codex/config.toml`, and start
+a new session. This leaves out the Git tools:
 
 ```toml
 [plugins."pantry@ltcook-pantry".mcp_servers.pantry-git]
 enabled = false
 ```
 
-You can also choose single tools. With this, Codex offers `image_warp` as the only image tool, and all others of the pantry fit too:
+You can also choose single tools. With this, Codex offers `image_warp` as the only image tool:
 
 ```toml
 [plugins."pantry@ltcook-pantry".mcp_servers.pantry-images]
