@@ -12,6 +12,7 @@ from pantry_images._regions import (
     allowed_weights,
     blend,
     change_report,
+    expanded,
     feathered,
     region_flags,
     union_flags,
@@ -75,6 +76,42 @@ class RegionTests(unittest.TestCase):
 
     def test_no_limit_allows_the_whole_image(self) -> None:
         self.assertEqual(float(allowed_weights((4, 3)).min()), 1)
+
+
+class ExpandTests(unittest.TestCase):
+    def test_one_pixel_grows_to_a_round_patch(self) -> None:
+        flags = region_flags((9, 9), (4, 4, 5, 5))
+        for pixels, count in ((0, 1), (1, 5), (2, 13), (3, 29)):
+            with self.subTest(pixels):
+                self.assertEqual(int(expanded(flags, pixels).sum()), count)
+
+    def test_it_marks_what_lies_near_a_mark_up_to_the_border(self) -> None:
+        # > Marks near two borders, and far from the others, compared pixel by pixel.
+        flags = np.zeros((20, 30), dtype=np.bool_)
+        flags[0, 3] = flags[9, 11] = flags[10, 29] = True
+        rows, columns = np.nonzero(flags)
+        y, x = np.mgrid[0:20, 0:30]
+        nearest = np.min(
+            [
+                np.hypot(y - row, x - column)
+                for row, column in zip(rows, columns, strict=True)
+            ],
+            axis=0,
+        )
+        for pixels in (1, 5, 7, 256):
+            with self.subTest(pixels):
+                np.testing.assert_array_equal(
+                    expanded(flags, pixels), nearest <= pixels
+                )
+
+    def test_nothing_grows_from_no_mark(self) -> None:
+        self.assertFalse(expanded(np.zeros((5, 5), dtype=np.bool_), 3).any())
+
+    def test_the_marks_that_come_in_are_not_changed(self) -> None:
+        flags = region_flags((9, 9), (4, 4, 5, 5))
+        expanded(flags, 0)[0, 0] = True
+        expanded(flags, 2)
+        self.assertEqual(int(flags.sum()), 1)
 
 
 class FeatherTests(unittest.TestCase):

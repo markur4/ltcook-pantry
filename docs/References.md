@@ -52,6 +52,7 @@ work. Update this page in the same change that closes an issue.
 | `file_inspect` | Both. The pantry's is LTCook's `ltcook_explore_file`, adapted | Ready | Opens any file, also several at once, and shows what changed in Git. [All it does](#file_inspect-in-detail). | Mostly measured with Haiku 5.5, which began with it and needed fewer steps. Opus 5.5 saved little. [All results](#file_inspect-in-detail). |
 | `code_trace` | Pantry, after the rules and tests of LTCook's `ltcook_repo_locate`, which held Locate and Trace, and of `ltcook_repo_search` | Ready | Shows where a name is defined and used, and how functions are connected. [All it does](#code_trace-in-detail). | Opus 5.5 and Haiku 5.5 needed fewer turns with it. No gain when the name was unknown, and little for renames. [All results](#code_trace-in-detail). |
 | `image_diff` | Pantry. Pixels are compared in a Python worker with Pillow and NumPy | Ready | Compares two images pixel for pixel, inside and outside an allowed box or mask, and answers with a text report. [All it does](#image_diff-in-detail). | Haiku 5.5 found the same stray pixels as without it, in 38 % less time and with one turn fewer, at 4 % less cost. That misses the rule of 10 %, and the tool was kept, because the case holds only plain PNG files ([results](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21)). It needs uv. |
+| `image_diff_set` | Pantry. Images are decoded and compared in the same Python worker as in `image_diff`, with Pillow and NumPy | Ready | Compares up to 500 pairs of images, each with its own allowed box or mask, and names the pairs that changed outside it and those that could not be checked. [All it does](#image_diff_set-in-detail). | Not compared with plain Claude Code yet. It needs uv. |
 | `image_montage` | Pantry. Panels are placed in the same Python worker as `image_diff`, with Pillow | Ready | Shows labeled regions of one or more images as one PNG sheet, at one scale, and says where each region lies. [All it does](#image_montage-in-detail). | Haiku 5.5 read a label 7 pixels high in three revisions as often as without it, at 4 % more cost and in 15 % more time. That misses the rule of 10 %, and the tool was kept, because the difference is smaller than the spread between runs ([results](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21)). It needs uv. |
 | `image_inventory` | Pantry. Images are decoded in the same Python worker as in `image_diff`, with Pillow | Ready | Checks a folder of images in one call for damaged files, copies, wrong suffixes, unusual sizes, and images and companion files that do not match up. Lists formats, sizes and SHA-256 on request. [All it does](#image_inventory-in-detail). | Found every fault among 160 images in 8 of 8 runs on Haiku 5.5, at 40 % less cost than plain Claude Code with Pillow, which missed a damaged photo in 2 of 4 ([results](../evals/RESULTS.md#image_inventory-on-folders-of-picture-cards-2026-12-27)). It needs uv. |
 | `image_crop_set` | Pantry. Images are decoded and cut in the same Python worker as in `image_diff`, with Pillow | Ready | Exports regions of images as PNG files with their exact pixels and without metadata into a new folder, with a manifest of the boxes and SHA-256 values. [All it does](#image_crop_set-in-detail). | Haiku 5.5 exported 11 regions of three pictures as exactly as plain Claude Code with Pillow, at 23 % less cost over 8 runs each ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). It needs uv. |
@@ -62,6 +63,7 @@ work. Update this page in the same change that closes an issue.
 | `image_composite` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Places a patch image into a box of a base image and writes the result to a new PNG, with a report of the change. [All it does](#image_composite-in-detail). | [Haiku 5.5 placed a turned, resized sticker as exactly as without it, at 32 to 48 % less cost and in 53 to 64 % less time, against two batches without it](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). A crop of the same size cost the same, in 37 % less time. It needs uv. |
 | `image_warp` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves points of an image to new places, bends the pixels around them and writes the result to a new PNG. [All it does](#image_warp-in-detail). | [Haiku 5.5 moved a chart marker as exactly as without it, at 55 % less cost and in 71 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
 | `image_transfer_detail` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Moves fine texture from one image into a region of another and keeps the broad shading of the base. Writes a new PNG. [All it does](#image_transfer_detail-in-detail). | [Haiku 5.5 brought paper grain over without the shadow as often as without it, 2 of 3 runs each, at 51 % less cost and in 65 % less time](../evals/RESULTS.md#image_composite-image_warp-and-image_transfer_detail-2026-12-25). It needs uv. |
+| `image_mask` | Pantry. Same Python worker as `image_diff`, with Pillow, NumPy and SciPy | Ready | Draws boxes and polygons on the size of an image and writes the edit weights as a new gray PNG, and on request the allowed area in black and white. [All it does](#image_mask-in-detail). | Not measured. It needs uv. |
 | `web_search`, `web_fetch`, `web_content`, `web_verify` | Both, LTCook's code since 0.25.0: `ltcook_web_search`, `ltcook_web_fetch`, `ltcook_web_content`. `web_verify` is the pantry's | Ready | Search through SearXNG and read pages as Markdown, with Lightpanda where they need a browser. The server runs both in containers when no address is set. Read stored answers in parts or find words in them, and check quotes word for word. | Alone, not compared with Claude Code's WebSearch and WebFetch. Both test questions of issue 15 found pages that answer them ([decision](Design.md#search-the-web-through-a-searxng-container-that-the-server-starts)). |
 | `web_code_search`, `web_code_fetch` | Both, LTCook's `codesearch` and `codefetch` | Ready | Find code in public repositories through grep.app, and read a file from GitHub. | Not compared. LTCook offered them by default ([decision](Design.md#use-ltcooks-web-code-in-place-of-a-rewrite)). |
 | `web-lookup`, `web-explore` skills | Both, LTCook's `ltcook-lookup` and `ltcook-explore` | Ready | Say how to check one known source, and how to compare several when the question is open. | Not compared. |
@@ -209,6 +211,88 @@ Python environment:
 - **Variable:** `CLAUDE_PLUGIN_DATA`, as above.
 - **Worker environment:** The worker starts with an empty environment, except for `OPENBLAS_NUM_THREADS=1` and `DUCC0_NUM_THREADS=1`, which limit NumPy's math library and SciPy's Fourier transforms to one thread, and for `SystemRoot` on Windows.
 
+### `image_diff_set` in detail
+
+What it does:
+
+- **Many pairs at once:** It compares up to 500 before/after pairs pixel for pixel, each with its own allowed box or mask, and with the same comparison as [`image_diff`](#image_diff-in-detail).
+- **Every pair is accounted for:** The first line counts the pairs that were requested, checked, changed outside their region and left unchecked. A pair that could not be checked is never counted as fine.
+- **Only the exceptions:** It names the pairs with changes outside, with the number and the bounds of those pixels, and the unchecked ones with the reason. Pairs that are fine are only counted.
+- **One bad pair stops no other:** A missing or damaged file, another size, a wrong mask or a box outside the image leaves only its own pair unchecked.
+- **Forgotten images:** With folders, it also counts the images in them that no pair names.
+
+When to use it: after an edit of a whole set, such as a new price on every card, when nothing else on a card may change. For a single pair, a threshold, a heatmap or error measures, use [`image_diff`](#image_diff-in-detail). To look at the pictures, use [`image_compare_set`](#image_compare_set-in-detail).
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail).
+
+Inputs, where `*` marks a required one:
+
+- **`pairs`\*:** 1 to 500 pairs. Each has these inputs:
+  - **`key`\*:** The name of the pair in the answer, up to 300 characters. Each pair has its own.
+  - **`before`, `after`:** Paths of the two images. One may be left out when its folder is given, and is then `key`.
+  - **`allowedBox`:** `[left, top, right, bottom]` in pixels of the upright image, where right and bottom are exclusive.
+  - **`allowedMask`:** Path of a grayscale image of the same size, with 255 where changes are allowed and 0 elsewhere. A pair takes a box or a mask, not both. Without either, the pair must not have changed at all.
+- **`beforeFolder`, `afterFolder`, `maskFolder`:** Folders in which the paths of the pairs start. A whole path stays as it is.
+- **`cursor`:** The mark of the next part of a long answer. Repeat the other inputs with it.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+A call for four cards:
+
+```json
+{
+  "beforeFolder": "old",
+  "afterFolder": "new",
+  "maskFolder": "masks",
+  "pairs": [
+    { "key": "a.png", "allowedBox": [2, 2, 6, 6] },
+    { "key": "b.png", "allowedBox": [2, 2, 6, 6] },
+    { "key": "c.png", "allowedMask": "c.png" },
+    { "key": "d.png", "allowedBox": [2, 2, 6, 6] }
+  ]
+}
+```
+
+Its answer:
+
+```text
+4 pairs requested, 3 checked, 2 with changes outside the allowed region, 1 unchecked.
+Without a change outside: 1 changed only inside the allowed region, and 0 did not change at all.
+Changed outside the allowed region (2):
+- b.png: 1 pixel outside, within [6, 5, 7, 6]. 0 inside the box [2, 2, 6, 6].
+- c.png: 1 pixel outside, within [7, 7, 8, 8]. 1 inside the mask masks/c.png.
+Unchecked (1):
+- d.png: after (new/d.png): There is no file at this path.
+Images that no pair names: 0 in old, 0 in new, 0 in masks.
+```
+
+When everything is fine, the first line ends with "All pairs were checked, and none changed outside its allowed region." Both lists keep the order of `pairs`. Short notes at the end count the pairs that were compared in another mode, turned upright by their EXIF orientation, or compared by the first frame of an animation, and name up to ten of each.
+
+Long answers: the lines about single pairs take up to 16,000 characters. Then the answer ends with a `cursor` for the next part. The pantry stores nothing between two calls, so the next call checks all pairs again. When the files, the inputs or the result differ by then, it is refused: "The images, the inputs or the result have changed since the answer with this cursor. Call again without `cursor`."
+
+What leaves a pair unchecked:
+
+- **Its files:** One is missing, is too large, is no image, cannot be decoded or changed while it was read. A file that lost its end or has a wrong checksum counts as damaged too, also when a viewer still opens it. `image_diff` compares such a file.
+- **Its region:** The mask has another size or holds another value than 0 and 255, or the box is empty or leaves the image.
+- **The pair:** The images differ in size, or `before` and `after` are the same path.
+- **A limit:** The call reached its bytes or its time. The answer says how many pairs were not reached and why.
+- **The worker:** It ran out of time or memory for this pair. When it fails for the first five pairs in a row, the others are not tried.
+
+Refusals of the whole call, before any file is read:
+
+- **Two pairs with one key:** "Two pairs have the key {key}. Give each pair a key of its own."
+- **Two regions:** "{key} has an allowedBox and an allowedMask. Give at most one of them."
+- **An image that is not named:** "{key} names no after image. Give `after` or `afterFolder`."
+
+Limits:
+
+- **Pairs:** 500 per call.
+- **Bytes:** 64 MiB per file, 200 MiB for the files of one pair, and 2 GiB per call. Pairs are compared in batches of at most 200 MiB. A file that several pairs name counts once, and is read once for each batch.
+- **Pixels:** 64 million pixels per image.
+- **Time:** 60 seconds per batch. After 4 minutes no further batch starts.
+- **Folders:** The count of images that no pair names covers up to 50,000 entries per folder and follows no link. The answer says when it may be too low.
+- **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Of an animation, only the first frame is compared, and the answer says so.
+- **Calls:** As for `image_montage`, at most two workers at once across all image tools. Another image call can run between two batches.
+
 ### `image_montage` in detail
 
 What it does:
@@ -266,7 +350,7 @@ Limits:
 - **Pixels:** 64 million pixels per image, and 32 million pixels for the sheet.
 - **Answer image:** At most 1,568 pixels on the long side of the sheet. A larger one is refused, as above.
 - **Time:** 60 seconds per call.
-- **Calls:** At most two image calls at once across the ten image tools. A call waits for its turn as for `image_diff`.
+- **Calls:** At most two image calls at once across all image tools. A call waits for its turn as for `image_diff`.
 
 ### `image_inventory` in detail
 
@@ -364,7 +448,7 @@ Limits:
 - **Folders:** The walk opens no further folder after 50,000 entries.
 - **Partial result:** When a call stops at one of these limits, its first line begins with "Partial result" and says from which image on nothing was examined, or that folders are missing. It begins so too when a folder could not be read.
 - **Time:** 60 seconds per batch. 100 photos of 12 megapixels took 7 seconds on one computer.
-- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. Another image call can run between two batches.
+- **Calls:** As for `image_montage`, at most two workers at once across all image tools. Another image call can run between two batches.
 
 ### `image_crop_set` in detail
 
@@ -435,7 +519,7 @@ Limits:
 - **Pixels:** 64 million pixels per image.
 - **Formats and modes:** As for [`image_montage`](#image_montage-in-detail).
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools.
+- **Calls:** As for `image_montage`, at most two workers at once across all image tools.
 
 ### `image_replace_set` in detail
 
@@ -580,7 +664,7 @@ Limits:
 - **Answer image:** At most 1,568 pixels on the long side. Small images are enlarged to four times their size at most.
 - **Formats and modes:** As for [`image_montage`](#image_montage-in-detail). Transparent pixels are shown on white.
 - **Time:** 60 seconds per page.
-- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. Up to 32 calls wait for their turn.
+- **Calls:** As for `image_montage`, at most two workers at once across all image tools. Up to 32 calls wait for their turn.
 
 ### `image_similarity` in detail
 
@@ -667,7 +751,7 @@ Limits:
 - **Picture:** The reference and 11 images, or fewer when they have more than 200 MiB together. It has at most 1,568 pixels on the long side.
 - **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Of an animation, only the first frame is compared, and the answer says so.
 - **Time:** 60 seconds for each batch that the worker decodes, and for the picture.
-- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. Up to 32 calls wait for their turn.
+- **Calls:** As for `image_montage`, at most two workers at once across all image tools. Up to 32 calls wait for their turn.
 
 ### `image_locate_crop` in detail
 
@@ -756,7 +840,7 @@ Limits:
 - **Time:** After 4 minutes, no further images are taken. An image takes about one second, a large photograph one to three, and with a long strip three to five. When one place fits, the second search adds up to half a second for each. Two are searched at once.
 - **Places:** The five best of each image, and up to 100 with the same pixels.
 - **Formats and modes:** As for [`image_diff`](#image_diff-in-detail). Transparent parts of the crop are left out of the comparison, and those of a source are white. Of an animation, only the first frame counts, and the answer says so.
-- **Calls:** As for `image_montage`, at most two workers at once across the ten image tools. A search uses both, with up to 16 images each, and another image call can run in between.
+- **Calls:** As for `image_montage`, at most two workers at once across all image tools. A search uses both, with up to 16 images each, and another image call can run in between.
 
 ### Shared rules of the editing tools
 
@@ -821,7 +905,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the ten image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across all image tools.
 
 ### `image_warp` in detail
 
@@ -873,7 +957,7 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Without a `box`, or with one as large as the image, the worker's memory of 6 GB reaches about 16 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the ten image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across all image tools.
 
 ### `image_transfer_detail` in detail
 
@@ -929,7 +1013,64 @@ Limits:
 - **Bytes:** 64 MiB per file and 200 MiB per call.
 - **Pixels:** 64 million pixels per image. Over a region as large as the image, the worker's memory of 6 GB reaches about 8 million pixels.
 - **Time:** 60 seconds per call.
-- **Calls:** As for `image_montage`, at most two image calls at once across the ten image tools.
+- **Calls:** As for `image_montage`, at most two image calls at once across all image tools.
+
+### `image_mask` in detail
+
+What it does:
+
+- **Two masks from one selection:** It draws boxes and polygons on the upright size of `image` and writes the edit weights as a new gray PNG. With `binaryOutput` it also writes the allowed area in black and white.
+- **Order:** It unites `regions`, expands them, takes the pixels of `protect` out, then feathers inward.
+- **Saved weights:** Gray is the weight times 255, rounded half to even. The black-and-white mask is 255 exactly where the saved gray is above 0, and 0 elsewhere. A weight that rounds to 0 is therefore 0 in both.
+- **Use:** The gray PNG is a `mask` for `image_composite` or `image_transfer_detail`. The black-and-white one is an `allowedMask` for `image_diff`, which takes only 0 and 255.
+
+When it beats the built-in way: not measured. It is for a region that serves more than one step. A single edit that `box`, `polygon`, `protect` and `feather` already describe needs no mask file.
+
+Requirement: `uv`, as for [`image_diff`](#image_diff-in-detail). The first call also installs SciPy.
+
+Inputs, where `*` marks a required one:
+
+- **`image`\*:** Path of the reference image. Only its upright size counts.
+- **`regions`\*:** 1 to 64 boxes `[left, top, right, bottom]` or polygons `[[x, y], ...]`. They are united.
+- **`expand`:** Whole pixels, from 0 to 256. It defaults to 0. It adds every pixel of the image whose center is at most this far, in a straight line, from the center of a selected pixel.
+- **`protect`:** Up to 64 boxes or polygons that are 0 in both masks. `expand` never fills them.
+- **`feather`:** From 0 to 256, default 0. The weight rises over this many pixels from the edge of the selection inward, also from a protected pixel. The border of the image is no edge.
+- **`output`\*:** Path of the new PNG with the gray weights.
+- **`binaryOutput`:** Path of a second new PNG, in black and white.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+Coordinates are those of the [editing tools](#shared-rules-of-the-editing-tools). A box ends before its right and bottom, and a polygon covers its outline. So the box `[2, 2, 6, 6]` and the polygon `[[2, 2], [5, 2], [5, 5], [2, 5]]` both select 16 pixels. A polygon that ends at 6 selects 25.
+
+Answer, for that box on an image of 10 × 8 with `protect` `[[3, 3, 5, 5]]`:
+
+```text
+Wrote out/weights.png: 10 × 8, gray weights.
+Wrote out/allowed.png: 255 where the weight is above 0, 0 elsewhere.
+Allowed: 12 pixels within [2, 2, 6, 6], 12 with full weight and 0 with a part of it.
+`protect` took 4 pixels out of the selection.
+The picture is 10 × 8, at full size.
+```
+
+The picture shows the gray mask, shrunk to at most 1,568 pixels on its long side. A note follows when the image was turned upright or has several frames.
+
+Files:
+
+- **Only new files:** There is no `overwrite`. A name that is taken is refused, also by a link that leads nowhere. So is the input, and so are two outputs that are one file. Names that differ only in case count as one file.
+- **Both or neither:** When one of two files cannot be written, the other one is removed again. A file that appeared meanwhile is not overwritten.
+
+Refusals, which write nothing:
+
+- **Regions beyond the image:** "The regions lie outside the image, which is {width} × {height}."
+- **All protected:** "`protect` covers all of the selected pixels ({count}), so none is left to allow."
+- **Feather too wide:** "`feather` {value} is too wide for this region: every weight rounds to 0. Use a smaller value."
+- **Box outside the image:** "The regions[0] [...] must be a nonempty box inside the image, which is {width} × {height}. Right and bottom are exclusive." A box of `protect` is named in the same way. A polygon may reach beyond the image.
+
+Limits:
+
+- **Bytes:** 64 MiB for the image.
+- **Pixels:** 64 million pixels.
+- **Time:** 60 seconds per call.
+- **Calls:** As for `image_montage`, at most two image calls at once across all image tools.
 
 ## Planned
 
@@ -980,7 +1121,7 @@ _LTCook's tools as of its commit `60ea417`, the open issues as of 2026-12-15._
 | Git 2.38 or newer | Deliver and worktrees |
 | [GitHub CLI](https://cli.github.com), logged in | Pull requests, `via: "gh"`, and the fetch for the repository state |
 | [`just`](https://just.systems) | `just` recipes in the repository overview |
-| [uv](https://docs.astral.sh/uv/) | The ten image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
+| [uv](https://docs.astral.sh/uv/) | The image tools, which install their Python packages on the first call, SciPy among them. Their [requirement](#image_diff-in-detail) lists where uv is found. |
 | [direnv](https://direnv.net) | Nothing in the pantry. The overview tells an agent to run commands with it where a repository has an `.envrc`. |
 | [ColGREP](https://github.com/lightonai/next-plaid) 1.8 or newer, as `colgrep` | Optional: the search by meaning in `code_trace`. It runs on your computer and downloads its model once. For an NVIDIA card it also needs cuDNN and the CUDA libraries, as [its documentation](https://github.com/lightonai/next-plaid/blob/main/colgrep/README.md) says. Without them it uses the processor. Without it, a question is answered by the words it shares with the code. |
 | podman or Docker, or the address of a SearXNG instance | The six web tools. Without one of them, the `pantry-web` server offers no web tools. The browser for pages that need JavaScript needs podman or Docker, or the address of a Crawl4AI. |
@@ -1043,6 +1184,7 @@ defaults to `main`.
 | `web_code_search` | `query`\*, `regex`, `caseSensitive`, `wholeWords`, `repo`, `path`, `lang` | No. The query goes to grep.app. |
 | `web_code_fetch` | `url`, or `repo` and `path` with `ref`, then `startLine`, `endLine` | No |
 | `image_diff` | `before`\*, `after`\*, `allowedBox`, `allowedMask`, `threshold`, `heatmap`, `heatmapBox`, `checkout`. [Details](#image_diff-in-detail) | No |
+| `image_diff_set` | `pairs`\* with `key`\*, `before`, `after`, `allowedBox` and `allowedMask` for each, `beforeFolder`, `afterFolder`, `maskFolder`, `cursor`, `checkout`. [Details](#image_diff_set-in-detail) | No |
 | `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `checkout`. [Details](#image_montage-in-detail) | No file of the workspace. With two or more panels it writes a page to the pantry's data folder. |
 | `image_inventory` | `folder` or `files`, `recursive`, `exclude`, `companions`, `rows`, `after`, `checkout`. [Details](#image_inventory-in-detail) | No |
 | `image_crop_set` | `output`\*, `crops`\* with `file`\*, `box`\*, `name`\* and `sha256` for each, `preview`, `checkout`. [Details](#image_crop_set-in-detail) | Writes the new folder `output` with the PNG files and `manifest.json` |
@@ -1053,6 +1195,7 @@ defaults to `main`.
 | `image_composite` | `base`\*, `patch`\*, `box`\*, `output`\*, `patchBox`, `rotate`, `polygon`, `mask`, `opacity`, `stretch`, `blend`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_composite-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_warp` | `file`\*, `moves`\* with `from` and `to` for each, `anchors`, `box`, `protect`, `method`, `interpolation`, `output`\*, `overwrite`, `record`, `show`, `checkout`. [Details](#image_warp-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
 | `image_transfer_detail` | `base`\*, `source`\*, `output`\*, `offset`, `box`, `polygon`, `mask`, `radius`, `fineRadius`, `strength`, `mode`, `channels`, `protect`, `feather`, `overwrite`, `record`, `show`, `checkout`. [Details](#image_transfer_detail-in-detail) | Writes the new PNG `output`, and with `record` its `.json` |
+| `image_mask` | `image`\*, `regions`\*, `output`\*, `expand`, `protect`, `feather`, `binaryOutput`, `checkout`. [Details](#image_mask-in-detail) | Writes the new PNG `output`, and `binaryOutput` |
 
 A call that did not do what it was asked carries MCP's `isError`, so a harness can count it as failed. That holds for every
 refusal, and for every `status` below other than `success`. An answer that nothing was found is no error, and neither is one about
@@ -1074,7 +1217,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_<server>__<tool>`, w
 
 - `pantry`: the repository tools, `file_inspect`, `code_trace` and `repo_env_overview`.
 - `pantry-git`: the Deliver tools and the worktree tools.
-- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_replace_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`.
+- `pantry-images`: `image_diff`, `image_diff_set`, `image_montage`, `image_inventory`, `image_crop_set`, `image_replace_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp`, `image_transfer_detail` and `image_mask`.
 - `pantry-web`: the six web tools.
 
 For example, `mcp__plugin_pantry_pantry__file_inspect` and
@@ -1155,7 +1298,7 @@ lists the servers by their plain names.
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| The ten image tools that decode pictures | 64 MiB per file, 200 MiB per call (`image_inventory`, `image_similarity` and `image_locate_crop` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all ten tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
+| The image tools that decode pictures | 64 MiB per file, 200 MiB per call (`image_inventory`, `image_similarity` and `image_locate_crop` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp`, `image_transfer_detail` and `image_mask` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all of them, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_diff_set` checks up to 500 pairs, 2 GiB and 4 minutes per call, in batches of 200 MiB. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [pairs](#image_diff_set-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
 | `image_replace_set` | 2,000 files and 2 GiB together, 500 replacements, and a `base` with up to 50,000 files and folders. It reads in parts of 1 MiB, starts no worker and has no time limit of its own. [Details](#image_replace_set-in-detail) |
 
 <br>

@@ -1,10 +1,11 @@
 /**
  * What the image tools that edit share: the fields for regions, protected pixels and the output
  * file, the check of the output before the worker runs, the write of the new PNG with its record,
- * and the lines of the answer that report the change.
+ * and the lines of the answer that report the change. `image_mask` shares the fields, the check,
+ * the write and the picture.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as z from 'zod';
 import type { Place } from '../place/run.js';
@@ -110,9 +111,46 @@ async function identity(file: string): Promise<string | undefined> {
   }
 }
 
+/** Whether the name is taken, also by a link that leads nowhere. */
+const isTaken = (file: string) =>
+  lstat(file).then(
+    () => true,
+    () => false,
+  );
+
+/** What a refusal of an existing file says where the tool has `overwrite`, and where it has none. */
+const OR_OVERWRITE = 'Choose another name, or pass overwrite: true.';
+export const OTHER_NAME = 'Choose another name.';
+
+/**
+ * A key for a file that need not exist yet: the real path of the deepest folder that exists and
+ * the rest of the name, all without regard to case.
+ */
+async function newKey(file: string): Promise<string> {
+  let folder = path.resolve(file);
+  const rest: string[] = [];
+  while (path.dirname(folder) !== folder) {
+    rest.unshift(path.basename(folder));
+    folder = path.dirname(folder);
+    const real = await realpath(folder).catch(() => undefined);
+    if (real !== undefined) return path.join(real, ...rest).toLowerCase();
+  }
+  return path.join(folder, ...rest).toLowerCase();
+}
+
+/**
+ * Whether two new files would be one, also through a linked folder or a name in other letters.
+ * Names that differ only in case count as one everywhere, because they are one on macOS and Windows.
+ */
+export async function isOneNewFile(one: string, other: string): Promise<boolean> {
+  return (await newKey(one)) === (await newKey(other));
+}
+
 /**
  * Checks the output before any image is read, so that a call that cannot write costs nothing.
  * @param inputs The files that the call reads, as the agent named them.
+ * @param overwrite `'never'` for a tool without that field, which then also refuses a link that
+ * leads nowhere.
  * @param record Whether the call writes `<output>.json` too, which then must not exist either.
  * @throws A `Refusal` for a name without `.png`, for an input, and for an existing file without
  * `overwrite`.
@@ -121,11 +159,11 @@ export async function checkOutput(
   output: string,
   inputs: string[],
   home: Place,
-  overwrite: boolean,
+  overwrite: boolean | 'never',
   record = false,
 ): Promise<EditTarget> {
   if (!/\.png$/i.test(output))
-    throw new Refusal(`${output} must end in .png. The editing tools write lossless PNG files.`);
+    throw new Refusal(`${output} must end in .png. It is written as a lossless PNG file.`);
   const file = resolved(output, home);
   // > The same device and inode is the same file, also through a link, a hard link or a name
   // > in other letters on a folder that ignores case, such as a Windows drive in WSL.
@@ -135,10 +173,11 @@ export async function checkOutput(
     if (sameName(source, file) || (existing && existing === (await identity(source))))
       throw new Refusal(`${output} is an input. Write the result to a new file.`);
   }
-  if (existing && !overwrite)
-    throw new Refusal(`${output} exists. Choose another name, or pass overwrite: true.`);
-  if (record && !overwrite && (await identity(`${file}.json`)))
-    throw new Refusal(`${output}.json exists. Choose another name, or pass overwrite: true.`);
+  if (overwrite === 'never') {
+    if (await isTaken(file)) throw new Refusal(`${output} exists. ${OTHER_NAME}`);
+  } else if (existing && !overwrite) throw new Refusal(`${output} exists. ${OR_OVERWRITE}`);
+  if (record && overwrite !== true && (await identity(`${file}.json`)))
+    throw new Refusal(`${output}.json exists. ${OR_OVERWRITE}`);
   return { name: output, file };
 }
 
@@ -147,7 +186,7 @@ export async function checkOutput(
  * fails where a file appeared meanwhile, and a file that this call began is removed when the
  * write fails. With it, a temporary file is renamed over the old one.
  */
-async function writeNew(target: EditTarget, bytes: Uint8Array, overwrite: boolean) {
+export async function writeNew(target: EditTarget, bytes: Uint8Array, overwrite: boolean) {
   await mkdir(path.dirname(target.file), { recursive: true });
   if (!overwrite) {
     // > A failed open created nothing, so its error goes out as it is and no file is removed.
@@ -174,11 +213,30 @@ async function writeNew(target: EditTarget, bytes: Uint8Array, overwrite: boolea
 }
 
 /** A refusal that names why a file could not be written. */
-function writeRefusal(name: string, error: unknown): Refusal {
-  const code = (error as NodeJS.ErrnoException).code;
-  if (code === 'EEXIST')
-    return new Refusal(`${name} exists. Choose another name, or pass overwrite: true.`);
+export function writeRefusal(name: string, error: unknown, remedy = OR_OVERWRITE): Refusal {
+  const { code, syscall } = error as NodeJS.ErrnoException;
+  // > `mkdir` answers EEXIST for a file where a folder should be. The output does not exist then.
+  if (code === 'EEXIST' && syscall !== 'mkdir') return new Refusal(`${name} exists. ${remedy}`);
   return new Refusal(`${name} could not be written (${code ?? 'unknown error'}).`);
+}
+
+/** The name of a written file, with its Windows path where a session would not find it. */
+export function writtenName({ name, file }: EditTarget): string {
+  // > For `/tmp/new.png` in WSL, a session on Windows would look on its own drive.
+  return name.startsWith('/') && file.startsWith('\\\\') ? `${name} (on Windows ${file})` : name;
+}
+
+/** The text with a last line about the picture, and the picture itself. */
+export function withPicture(
+  text: string[],
+  { size, factor }: NonNullable<EditResult['picture']>,
+  picture: OutputImage,
+): ImageAnswer {
+  const scale = factor === 1 ? 'at full size' : `shrunk by ${factor}`;
+  const last = `The picture is ${count(size[0])} × ${count(size[1])}, ${scale}.`;
+  return new ImageAnswer([...text, last].join('\n'), [
+    { data: picture.bytes, mimeType: 'image/png' },
+  ]);
 }
 
 /**
@@ -222,11 +280,8 @@ export async function answerEdit(edit: EditAnswer): Promise<ImageAnswer | string
     throw writeRefusal(edit.target.name, error);
   }
   const [width, height] = edit.result.size;
-  const { name, file } = edit.target;
-  // > For `/tmp/new.png` in WSL, a session on Windows would look on its own drive.
-  const where = name.startsWith('/') && file.startsWith('\\\\') ? ` (on Windows ${file})` : '';
   const text = [
-    `Wrote ${name}${where}: ${count(width)} × ${count(height)}, ${edit.result.mode}.`,
+    `Wrote ${writtenName(edit.target)}: ${count(width)} × ${count(height)}, ${edit.result.mode}.`,
     ...edit.lines,
     changeLine(edit.result.change),
   ];
@@ -249,10 +304,7 @@ export async function answerEdit(edit: EditAnswer): Promise<ImageAnswer | string
   }
   if (edit.notes.length > 0) text.push('Notes:', ...edit.notes.map((note) => `- ${note}`));
   if (!picture || !edit.result.picture) return text.join('\n');
-  const { size, factor } = edit.result.picture;
-  const scale = factor === 1 ? 'at full size' : `shrunk by ${factor}`;
-  text.push(`The picture is ${count(size[0])} × ${count(size[1])}, ${scale}.`);
-  return new ImageAnswer(text.join('\n'), [{ data: picture.bytes, mimeType: 'image/png' }]);
+  return withPicture(text, edit.result.picture, picture);
 }
 
 /** The line that says what changed, and that nothing changed outside the region. */

@@ -17,6 +17,34 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.61.0] - 2026-12-30
+
+### ✨ Added
+
+- [`image_mask`](docs/References.md#image_mask-in-detail) writes a reusable edit mask from boxes and polygons: a gray PNG with the
+  weights of a soft edit and, on request, a black-and-white PNG of exactly the pixels that may change. The first fits
+  `image_composite`, the second the check with `image_diff`. A
+  [guide](docs/How-To-User-Guides.md#edit-one-area-and-check-it-with-the-same-mask) shows all three steps
+  ([#193](https://github.com/markur4/ltcook-pantry/issues/193)).
+
+### 🐛 Fixed
+
+- An editing tool whose output lies below a regular file says that the output could not be written. It said that the output
+  exists.
+
+## [0.60.0] - 2026-12-30
+
+### ✨ Added
+
+- [`image_diff_set`](docs/References.md#image_diff_set-in-detail) checks up to 500 before/after pairs of images in one call, each
+  with its own box or mask in which changes are allowed. It names every pair that changed elsewhere, with the number and the
+  bounds of these pixels, and every pair that it could not check, with the reason. It also counts the images of the folders that
+  no pair names ([#192](https://github.com/markur4/ltcook-pantry/issues/192)).
+
+### 🛠️ Changed
+
+- The instructions of the image tools say the same in fewer words, so that the new tool fits into them.
+
 ## [0.59.0] - 2026-12-28
 
 ### ✨ Added

@@ -5,9 +5,11 @@ import { createImageCompositeTool } from '../images/composite.js';
 import { createImageCropSetTool } from '../images/crops.js';
 import { createImageTransferDetailTool } from '../images/detail.js';
 import { createImageDiffTool } from '../images/diff.js';
+import { createImageDiffSetTool } from '../images/diff-set.js';
 import { createPythonEnvironment, dataFolder, findUv } from '../images/environment.js';
 import { createImageInventoryTool } from '../images/inventory.js';
 import { createImageLocateCropTool } from '../images/locate.js';
+import { createImageMaskTool } from '../images/mask.js';
 import { createImageMontageTool } from '../images/montage.js';
 import { createImageReplaceSetTool } from '../images/replace-set.js';
 import { createImageSimilarityTool } from '../images/similarity.js';
@@ -32,6 +34,7 @@ function imageTools(uv: string) {
   const worker = createImageWorker({ environment });
   return [
     createImageDiffTool({ worker }),
+    createImageDiffSetTool({ worker }),
     createImageMontageTool({ worker, pages: path.join(data, 'pages') }),
     createImageCompositeTool({ worker }),
     createImageWarpTool({ worker }),
@@ -42,5 +45,6 @@ function imageTools(uv: string) {
     createImageCompareSetTool({ worker }),
     createImageSimilarityTool({ worker }),
     createImageLocateCropTool({ worker }),
+    createImageMaskTool({ worker }),
   ];
 }

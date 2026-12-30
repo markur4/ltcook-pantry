@@ -39,12 +39,14 @@ claude plugin eval "$root" --case "$1" --model "$2" --runs "$3" --max-cost-usd "
   mcp__plugin_pantry_pantry__code_trace mcp__plugin_pantry_pantry__file_inspect \
   mcp__plugin_pantry_pantry-web__web_search mcp__plugin_pantry_pantry-web__web_fetch \
   mcp__plugin_pantry_pantry-web__web_content mcp__plugin_pantry_pantry-web__web_verify \
-  mcp__plugin_pantry_pantry-images__image_diff mcp__plugin_pantry_pantry-images__image_montage \
+  mcp__plugin_pantry_pantry-images__image_diff mcp__plugin_pantry_pantry-images__image_diff_set \
+  mcp__plugin_pantry_pantry-images__image_montage \
   mcp__plugin_pantry_pantry-images__image_composite mcp__plugin_pantry_pantry-images__image_warp \
   mcp__plugin_pantry_pantry-images__image_transfer_detail \
   mcp__plugin_pantry_pantry-images__image_inventory mcp__plugin_pantry_pantry-images__image_crop_set \
   mcp__plugin_pantry_pantry-images__image_compare_set \
   mcp__plugin_pantry_pantry-images__image_similarity \
   mcp__plugin_pantry_pantry-images__image_locate_crop \
+  mcp__plugin_pantry_pantry-images__image_mask \
   ${EVAL_KEEP:+--keep-temp} ${EVAL_ONLY_WITH:+--ablation none} --output-dir "$root/$out" < /dev/null
 echo "Results: $out"

@@ -153,7 +153,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_replace_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_diff_set`, `image_montage`, `image_inventory`, `image_crop_set`, `image_replace_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp`, `image_transfer_detail` and `image_mask`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -643,12 +643,17 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare, arrange, check, cut or edit them. There are eleven. `image_diff`
+The image tools decode images and compare, arrange, check, cut or edit them. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
 and the largest change. The [reference](References.md#image_diff-in-detail) lists its inputs and
 an example answer.
+
+`image_diff_set` does the same check for many pairs in one call, such as a set of cards that all got a new price. Each
+pair has its own allowed box or mask. The answer counts every requested pair and names those that changed outside their
+region and those that could not be checked, so that a missing card or a wrong mask never looks like a pair that is fine. The
+[reference](References.md#image_diff_set-in-detail) lists its inputs, an example and what leaves a pair unchecked.
 
 `image_montage` shows labeled regions of one or more images as one PNG sheet, at one scale. It is
 for reading small details of several images at the same scale. The [reference](References.md#image_montage-in-detail) lists its inputs and an example answer.
@@ -698,6 +703,12 @@ inside `protect` keep their exact bytes. With `record`, the tool also writes the
 SHA-256 values of the files beside its output, so that the same edit can be repeated. The
 references list each tool's inputs, answer and refusals.
 
+`image_mask` writes a region as files, for the case that one region serves more than one step. It draws boxes and
+polygons on the size of an image and saves the edit weights in gray, which an editing tool takes as its `mask`. On request
+it also saves the allowed area in black and white, which `image_diff` takes as its `allowedMask`. Both come from one
+selection, so they agree to the pixel. The [reference](References.md#image_mask-in-detail) lists its inputs and an example
+answer.
+
 The page is the HTML file that a montage of two or more panels also writes. It shows one panel at a time and steps to the next with a click or a tap, so that a person can flip between versions of an image, on a desktop or a phone. It is for the person, and only its path reaches the agent.
 
 A call runs in four steps:
@@ -707,7 +718,7 @@ A call runs in four steps:
 2. The server starts one [Python worker](#python-worker) for that call and sends it only the
    bytes of the images, never their paths.
 3. The worker decodes the images, compares their pixels or places them on a sheet, and writes the
-   numbers as one line of JSON. For a montage, a page of pairs, the closest images, the place of a crop, a heatmap, an edit or crops it may also write PNG files after that line.
+   numbers as one line of JSON. For a montage, a page of pairs, the closest images, the place of a crop, a heatmap, an edit, crops or a mask it may also write PNG files after that line.
    It exits when it has written its answer.
 4. The server answers with the text that the agent reads and, for a montage, a page of pairs, the closest images, the place of a crop or a heatmap, with the
    PNG as an image. For a montage of two or more panels, the server also writes the page.
@@ -717,6 +728,8 @@ gets more than 200 MiB. `image_similarity` repeats them once more to draw the cl
 same with batches of up to 16 images, two at a time, because it needs up to two seconds for each image. When one place fits, but not
 with exactly the pixels of the crop, it repeats them for the other images, at the size found. A file that is too large is named in the answer, and the others are still examined.
 `image_compare_set` treats a file that is too large in the same way, and keeps its place on the page.
+`image_diff_set` also repeats steps 2 and 3 in batches of up to 200 MiB, and always sends the files of a pair together. When
+a worker fails, it tries smaller batches until it knows which pair is the cause.
 
 An answer image has at most 1,568 pixels on its long side. A larger one is refused with a scale or
 a box that fits.
@@ -737,7 +750,7 @@ protocol is written in the docstring of [`_worker.py`](../src/pantry_images/_wor
 
 ### Python environment
 
-The worker needs Pillow and NumPy, and the editing tools also SciPy. The first image call finds [uv](https://docs.astral.sh/uv/)
+The worker needs Pillow and NumPy, and the editing tools and `image_mask` also SciPy. The first image call finds [uv](https://docs.astral.sh/uv/)
 and installs the locked packages with it into the plugin's data folder, which the
 `CLAUDE_PLUGIN_DATA` variable names. Later calls reuse that installation. The image tools appear
 only where uv is found, so a computer without uv offers no image tool. The

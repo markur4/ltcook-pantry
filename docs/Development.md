@@ -222,7 +222,8 @@ src/
 │   ├── crops.ts             The `image_crop_set` tool, its manifest and its text
 │   ├── detail.ts            The `image_transfer_detail` tool and its text
 │   ├── diff.ts              The `image_diff` tool and its text report
-│   ├── edits.ts             What the editing tools share: output, overwrite, protect, record and the answer
+│   ├── diff-set.ts          The `image_diff_set` tool: its pairs, its batches and its text
+│   ├── edits.ts             What the tools that write images share: output, overwrite, protect, record and the answer
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
 │   ├── files.ts             File checks, limits and notes shared by the image tools
 │   ├── folder.ts            Finds the images and companion files of a folder by their names
@@ -233,6 +234,7 @@ src/
 │   ├── inventory-report.ts  The text and the CSV rows of `image_inventory`
 │   ├── locate.ts            The `image_locate_crop` tool: shares the images out to two workers
 │   ├── locate-verdict.ts    Decides whether a place is the origin of a crop, and words it
+│   ├── mask.ts              The `image_mask` tool, its write of one or two masks and its text
 │   ├── montage.ts           The `image_montage` tool and its text
 │   ├── names.ts             Which names a new folder takes, and how a manifest names a file
 │   ├── new-folder.ts        Writes a new folder of files completely or not at all
@@ -252,10 +254,12 @@ src/
 │   ├── _composite_request.py  Reads the options of `composite` and answers with its picture
 │   ├── _crops_request.py    Cuts the boxes of `crops` out of their images as PNG files
 │   ├── _detail_request.py   Reads the options of `transfer_detail` and answers with its picture
+│   ├── _diff_set_request.py  Compares each pair of `diff_set`, with the same preparation as `diff`
 │   ├── _fit.py              Finds the scale or box that fits the answer limit
 │   ├── _identical.py        Finds every place with exactly the pixels of a crop
 │   ├── _inventory_request.py  Decodes each image of `inventory` and answers with its facts
 │   ├── _locate_request.py   Looks for the crop of `locate` in each image, and draws the found places
+│   ├── _mask_request.py     Reads the options of `mask` and draws the gray and the black-and-white mask
 │   ├── _pixels.py           Validates image modes and pixel boxes
 │   ├── _placement.py        A crop, a place for it in an image, and a match, with their geometry
 │   ├── _protocol.py         Parses the options that the operations share, and builds their answers
