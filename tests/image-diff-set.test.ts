@@ -679,21 +679,60 @@ describe('pairs from a file', () => {
   test('name the folder for masks that lie beside the list, and never use them unasked', async () => {
     const { call } = setup(
       {
-        ...cards(['a.png', 'b.png', 'c.png']),
+        ...cards(['a.png', 'b.png', 'c.png', 'd.png']),
         'cards/areas.json':
-          '{"a.png": "stencils/a.png", "b.png": "stencils/none.png", "c.png": null}',
+          '{"a.png": "stencils/a.png", "b.png": "stencils/none.png", "c.png": null, "d.png": "stencils/a.png"}',
         'cards/stencils/a.png': 'mask',
       },
       recorder(),
     );
     const first = await call({ pairs: 'cards/areas.json', ...SIDES });
     expect(first).toContain('mask (stencils/a.png): There is no file at this path.');
+    // > Two pairs share the mask, which counts once.
     expect(first).toContain(
-      '1 mask was not found, but lies below the folder of the list. Add `maskFolder: "cards"`.',
+      '1 mask is missing, but there is a file when the path starts in the folder of the list. ' +
+        'If that is meant, add `maskFolder: "cards"`.',
+    );
+    expect(await call({ pairs: 'cards/areas.json', ...SIDES, from: 'c.png' })).toContain(
+      '1 mask is missing',
     );
     const second = await call({ pairs: 'cards/areas.json', ...SIDES, maskFolder: 'cards' });
-    expect(lineOf(second, 'a.png')).not.toContain('There is no file');
-    expect(second).not.toContain('Add `maskFolder');
+    expect(lineOf(second, 'a.png') ?? '').not.toContain('There is no file');
+    expect(second).not.toContain('is missing, but');
+  });
+
+  test('never advise a folder that would replace a mask that was found', async () => {
+    const { call } = setup(
+      {
+        ...cards(['a.png', 'b.png']),
+        'cards/areas.json': '{"a.png": "m/a.png", "b.png": "m/b.png"}',
+        'm/a.png': 'strict',
+        'cards/m/a.png': 'loose',
+        'cards/m/b.png': 'loose',
+      },
+      recorder(),
+    );
+    for (const from of [undefined, 'b.png']) {
+      const answer = await call({ pairs: 'cards/areas.json', ...SIDES, from });
+      expect(answer).toContain(
+        '`maskFolder` applies to every mask, and 1 other mask would then change too. ' +
+          'So correct only the paths of the missing masks in the list.',
+      );
+      expect(answer).not.toContain('add `maskFolder');
+    }
+  });
+
+  test('say nothing about a folder in the place of a mask', async () => {
+    const { call } = setup(
+      {
+        ...cards(['a.png']),
+        'cards/areas.json': '{"a.png": "m"}',
+        'm/other.png': 'mask',
+        'cards/m': 'mask',
+      },
+      recorder(),
+    );
+    expect(await call({ pairs: 'cards/areas.json', ...SIDES })).not.toContain('is missing, but');
   });
 
   test('keep the order of keys that are numbers', async () => {

@@ -568,40 +568,49 @@ async function compared(
 }
 
 /**
- * Says when masks that were not found lie below the folder of the list, because lists often write
- * them from there. The tool never looks there by itself: a wrong mask could allow a change.
+ * Says when masks that are missing would be found from the folder of the list, because lists often
+ * write them from there. The tool never looks there by itself: a wrong mask could allow a change.
+ * @param all The pairs of the whole list, because `maskFolder` applies to all of them.
  */
 async function maskFolderHint(
   list: string,
-  pairs: Pair[],
-  outcomes: (Outcome | undefined)[],
+  all: Pair[],
   home: Place,
   signal: AbortSignal,
 ): Promise<string[]> {
+  const folder = path.dirname(list);
   const below = path.dirname(resolved(list, home));
-  const isFile = (file: string) =>
+  const kindOf = (file: string) =>
     stat(file).then(
-      (found) => found.isFile(),
-      () => false,
+      (found) => (found.isFile() ? 'file' : 'other'),
+      ({ code }: NodeJS.ErrnoException) =>
+        code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'other',
     );
-  const masks = pairs.flatMap(({ files }, index) =>
-    files.filter(
-      ({ role, shown }) =>
-        role === 'mask' && !isAbsolute(shown) && outcomes[index]?.problem !== undefined,
-    ),
+  const masks = new Map(
+    all
+      .flatMap(({ files }) => files)
+      .filter(({ role, shown }) => role === 'mask' && !isAbsolute(shown))
+      .map((mask) => [mask.path, mask.shown]),
   );
   let found = 0;
+  let present = 0;
   await each(
-    masks,
-    async (mask) => {
-      if (!(await isFile(mask.path)) && (await isFile(path.join(below, mask.shown)))) found++;
+    [...masks],
+    async ([file, shown]) => {
+      if ((await kindOf(file)) !== 'missing') present++;
+      else if ((await kindOf(path.join(below, shown))) === 'file') found++;
     },
     signal,
   );
   if (found === 0) return [];
   return [
-    `${plural(found, 'mask was', 'masks were')} not found, but ${found === 1 ? 'lies' : 'lie'} below ` +
-      `the folder of the list. Add \`maskFolder: ${JSON.stringify(path.dirname(list))}\`.`,
+    `${plural(found, 'mask is', 'masks are')} missing, but there is a file when the path starts ` +
+      `in the folder of the list. ` +
+      // > The folder would also replace the masks that were found, and could hide a change.
+      (present === 0
+        ? `If that is meant, add \`maskFolder: ${oneLine(JSON.stringify(folder))}\`.`
+        : `\`maskFolder\` applies to every mask, and ${plural(present, 'other mask', 'other masks')} ` +
+          'would then change too. So correct only the paths of the missing masks in the list.'),
   ];
 }
 
@@ -858,9 +867,9 @@ export function createImageDiffSetTool({
         ...(list === undefined
           ? []
           : [`The pairs come from ${shortened(list)}, which lists ${count(all.length)}.`]),
-        ...(list === undefined || maskFolder !== undefined
+        ...(list === undefined || maskFolder !== undefined || unchecked.length === 0
           ? []
-          : await maskFolderHint(list, pairs, outcomes, home, signal)),
+          : await maskFolderHint(list, all, home, signal)),
         ...(inside + unchanged > 0
           ? [
               `Without a change outside: ${count(inside)} changed only inside the allowed region, ` +
@@ -871,7 +880,7 @@ export function createImageDiffSetTool({
           ? [
               `${plural(stop.pairs, 'pair was', 'pairs were')} not reached and ${stop.pairs === 1 ? 'counts' : 'count'} as unchecked, ` +
                 `because ${stop.reason} Call again with the same inputs and ` +
-                `\`from: ${JSON.stringify(pairs[stop.first]!.key)}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`,
+                `\`from: ${oneLine(JSON.stringify(pairs[stop.first]!.key))}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`,
             ]
           : []),
       ];
