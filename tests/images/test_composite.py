@@ -383,6 +383,88 @@ class RefusalTests(unittest.TestCase):
                 composite(base, patch, box=(0, 0, 4, 4), **arguments)
 
 
+def lifted(
+    image: Image.Image, levels: int, box: tuple[int, int, int, int]
+) -> tuple[Image.Image, int]:
+    """Add levels to the colors of all visible pixels, as the how-to guide does.
+
+    :param levels: Added to each color channel, in the stored values.
+    :param box: Where cut off pixels count.
+    :return: The brighter copy and the number of pixels that were cut off at 255.
+    """
+    left, top, right, bottom = box
+    values = np.array(image.convert("RGBA"), dtype=np.int64)
+    values[..., :3][values[..., 3] > 0] += levels
+    copy = Image.fromarray(values.clip(0, 255).astype(np.uint8)).convert(image.mode)
+    return copy, int((values > 255).any(axis=2)[top:bottom, left:right].sum())
+
+
+class LiftedShadowTests(unittest.TestCase):
+    """A brighter copy of the same image, put back softly, lifts a shadow with its grain."""
+
+    box = (20, 0, 80, 60)
+    line = (20, 28, 80, 32)
+
+    def scan(self) -> Image.Image:
+        """Return paper with two equal patches of grain, a line and transparent pixels."""
+        values = np.full((60, 160, 4), 255, dtype=np.uint8)
+        grain = np.where(np.indices((60, 60)).sum(axis=0) % 2, 72, 56)[..., None]
+        values[:, 20:80, :3] = grain
+        values[:, 90:150, :3] = grain
+        values[28:32, 20:80, :3] = 20
+        values[40:44, 40:60, :3] = 240
+        # > One strip has a hidden color, the other one is half transparent.
+        values[:4, 20:80] = (90, 80, 70, 0)
+        values[4:8, 20:80, 3] = 128
+        return Image.fromarray(values)
+
+    def test_the_lift_keeps_the_contrast_of_the_grain(self) -> None:
+        base = self.scan()
+        patch, _ = lifted(base, 32, self.box)
+
+        done = composite(
+            base,
+            patch,
+            box=self.box,
+            patch_box=self.box,
+            protect=(self.line,),
+            feather=6,
+            blend_mode="replace",
+        )
+
+        before, after = pixels(base), pixels(done.image)
+        full = after[12:20, 40:60, 0]
+        self.assertEqual((full.mean(), full.max() - full.min()), (96, 16))
+        # > On the soft edge, pixels one above the other have the same weight.
+        edge = np.diff(after[12:20, 20:26, 0], axis=0)
+        self.assertLessEqual(np.abs(np.abs(edge) - 16).max(), 1)
+        self.assertLessEqual(changed(base, done.image), inside(*self.box))
+        np.testing.assert_array_equal(after[28:32], before[28:32])
+        np.testing.assert_array_equal(after[..., 3], before[..., 3])
+        np.testing.assert_array_equal(after[:4], before[:4])
+        self.assertLessEqual(
+            np.abs(after[4:8, 40:60, :3] - before[4:8, 40:60, :3] - 32).max(), 1
+        )
+
+    def test_the_cut_off_pixels_are_counted_before_the_copy_is_placed(self) -> None:
+        # > The label of 20 × 4 pixels has the value 240.
+        self.assertEqual(lifted(self.scan(), 10, self.box)[1], 0)
+        self.assertEqual(lifted(self.scan(), 32, self.box)[1], 80)
+
+    def test_a_lift_of_zero_changes_nothing(self) -> None:
+        base = self.scan()
+        patch, clipped = lifted(base, 0, self.box)
+        done = composite(
+            base,
+            patch,
+            box=self.box,
+            patch_box=self.box,
+            feather=6,
+            blend_mode="replace",
+        )
+        self.assertEqual((changed(base, done.image), clipped), (set(), 0))
+
+
 class OperationTests(unittest.TestCase):
     def request(self) -> list[bytes]:
         """Return the base and the patch of the 16 × 10 case."""

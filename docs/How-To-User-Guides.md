@@ -30,6 +30,7 @@
   - [Read an HTML report on your phone](#read-an-html-report-on-your-phone)
 - [Work with images](#work-with-images)
   - [Edit one area and check it with the same mask](#edit-one-area-and-check-it-with-the-same-mask)
+  - [Lighten a shadow and keep the grain](#lighten-a-shadow-and-keep-the-grain)
 - [Work with the methods](#work-with-the-methods)
   - [Design, plan or pursue a goal](#design-plan-or-pursue-a-goal)
   - [Use the work terms in your own instructions](#use-the-work-terms-in-your-own-instructions)
@@ -921,6 +922,54 @@ whole picture, 400 × 300 like `art.png`. Ask the agent for the three steps, or 
    ```
 
    The report says `Outside it: nothing changed.` when the edit stayed inside the area and left the label alone.
+
+## Lighten a shadow and keep the grain
+
+Use this when a fold or a shadow darkens a part of a scan and the texture must stay as strong as it is. A lighter color
+laid over the area at half strength also halves the contrast of the grain. A brighter copy of the same picture does not:
+where the edit is only partly applied, both layers carry the same grain. There is no tool of its own for this
+([why](Design.md#leave-the-lift-of-a-shadow-to-a-script-and-image_composite)).
+
+The steps below lighten the box 150, 0, 270, 320 of `letter.png` by 32 of 255 levels and keep a stamp in it.
+
+1. Let the agent write the brighter copy with Pillow and NumPy. It adds the levels to the stored values, leaves fully
+   transparent pixels alone, also their hidden color, and counts the pixels of the box that would pass 255:
+
+   ```python
+   import numpy as np
+   from PIL import Image
+
+   scan = Image.open("letter.png")  # an image in mode L, RGB or RGBA
+   values = np.array(scan.convert("RGBA"), dtype=int)
+   values[..., :3][values[..., 3] > 0] += 32
+   print((values[0:320, 150:270] > 255).any(axis=2).sum(), "pixels are cut off")
+   lighter = Image.fromarray(values.clip(0, 255).astype("uint8")).convert(scan.mode)
+   lighter.save("letter-lighter.png")
+   ```
+
+   A pixel that is cut off loses its texture. When there are many, take fewer levels or protect the bright part.
+
+2. Put the box of the brighter copy back with `image_composite`. `feather` softens the edge, and `replace` keeps the
+   transparency of the scan:
+
+   ```json
+   {
+     "base": "letter.png",
+     "patch": "letter-lighter.png",
+     "box": [150, 0, 270, 320],
+     "patchBox": [150, 0, 270, 320],
+     "protect": [[190, 250, 230, 290]],
+     "feather": 6,
+     "blend": "replace",
+     "output": "letter-even.png"
+   }
+   ```
+
+3. Compare both files with `image_diff` and the box as `allowedBox`. Nothing outside may have changed.
+
+To bring in the grain of another picture instead, use
+[`image_transfer_detail`](References.md#image_transfer_detail-in-detail). It keeps the shading, so it cannot lighten
+anything.
 
 <br>
 

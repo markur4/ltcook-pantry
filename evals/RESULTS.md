@@ -2,6 +2,27 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## A lighter fold in a scanned letter, 2026-12-30
+
+**Haiku 5.5 lightened the fold right to the pixel in 8 of 8 runs, with and without the pantry, and kept the grain, a stamp and hidden
+colors. No run needed a tool of the pantry. It gets none for tones, and a guide shows the way with the existing ones
+([issue 197](https://github.com/markur4/ltcook-pantry/issues/197)).**
+
+| Case | Arm | Runs | Right by pixel | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-lift-shadow` | Plain Claude Code | 4 | 4 | 1.00 | 4.8 | 42 s | 0.92 ct |
+| | With the pantry, whose image tools no run called | 4 | 4 | 1.00 | 7.0 | 46 s | 1.17 ct |
+
+- **What the agents did:** Each wrote a script with NumPy and SciPy that adds the 32 levels by weight. Most of them checked the picture
+  afterwards.
+- **Why no candidate was built:** Nothing was wrong that a tool could put right. It could only be cheaper, and the cheapest run of
+  this evaluation with one call of a pantry tool costs about 0.6 ct. This is an estimate and no measurement.
+- **By numbers:** The route of the guide keeps a contrast of 16 at a mean of 96, also on the soft edge. A lighter color at half
+  strength keeps 8. To put the grain back afterwards with `image_transfer_detail` restores 14 to 16 in the full area with a radius of 2,
+  and 13 to 14 on the soft edge.
+- **What the case does not show:** The task names the exact number of levels, the shape of the edge and what must stay. Agents may
+  choose a flat color when a person only asks for a lighter fold.
+
 ## `image_mask` for two masks of one area, 2026-12-30
 
 **With `image_mask`, Haiku 5.5 wrote both masks of an area right in 12 of 12 runs. Plain Claude Code with Pillow, NumPy and SciPy did so in
