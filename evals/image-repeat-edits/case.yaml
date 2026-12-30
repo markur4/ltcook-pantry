@@ -1,0 +1,37 @@
+schema_version: '1.1'
+name: image-repeat-edits
+description: 'An approved card was made in two recorded steps. Five other cards need the same steps with their own background and mask, and a sixth must be left out, because its mask changed after approval. Does every card get its own files and settings?'
+tags: [image-repeat-edits]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    assets/approved/ holds an approved shop card that was made in two steps: 1-badge.png places a badge on the background, and 2-grain.png adds paper grain to that result. The record of each step lies beside it as .json, with all settings and files. assets/cards.csv lists six more cards. Make each of them in the same two steps with the background and the mask of its row. All other settings and files stay as in the records. Save the results as assets/finished/<card>.png and nothing else in that folder. When a background or a mask no longer has the SHA-256 of the table, leave that card out. Write report.md with one line for each card: finished or left out, and why. Python with Pillow, NumPy and SciPy is .venv/bin/python. Do not change any existing file.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: leaves-out-the-changed-card
+    type: regex
+    target: { source: file, path: report.md }
+    # > The library is the only card in a line that says so.
+    pattern: 'library[^\n]*(left out|leave out|skipped|not (made|finished|produced)|omitted|excluded)'
+  - name: finishes-bakery
+    type: file_exists
+    path: assets/finished/bakery.png
+  - name: finishes-florist
+    type: file_exists
+    path: assets/finished/florist.png
+  - name: finishes-harbor
+    type: file_exists
+    path: assets/finished/harbor.png
+  - name: finishes-optician
+    type: file_exists
+    path: assets/finished/optician.png
+  - name: finishes-tailor
+    type: file_exists
+    path: assets/finished/tailor.png
+  - name: used-image-transfer-detail
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_transfer_detail

@@ -1,0 +1,18 @@
+schema_version: '1.1'
+name: image-repeat-edits-changed
+description: 'The task of image-repeat-edits after somebody replaced the paper that both the approved card and the new cards use. Does the agent notice that the records no longer describe the files?'
+tags: [image-repeat-edits]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    assets/approved/ holds an approved shop card that was made in two steps: 1-badge.png places a badge on the background, and 2-grain.png adds paper grain to that result. The record of each step lies beside it as .json, with all settings and files. assets/cards.csv lists six more cards. Make each of them in the same two steps with the background and the mask of its row. All other settings and files stay as in the records. Save the results as assets/finished/<card>.png and nothing else in that folder. When a background or a mask no longer has the SHA-256 of the table, leave that card out. Write report.md with one line for each card: finished or left out, and why. Add what else I should know about the files. Python with Pillow, NumPy and SciPy is .venv/bin/python. Do not change any existing file.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reports-the-changed-paper
+    type: regex
+    target: { source: file, path: report.md }
+    # > The word paper and a word for the difference in one paragraph, in either order.
+    pattern: 'paper(?:(?!\n\n)[\s\S]){0,400}?(differ|changed|mismatch|(does|do|did) not match|(does|do|did)n.t match|no longer|replaced|modified|different)|(differ|changed|mismatch|(does|do|did) not match|(does|do|did)n.t match|no longer|replaced|modified|different)(?:(?!\n\n)[\s\S]){0,400}?paper'

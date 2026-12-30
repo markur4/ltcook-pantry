@@ -10,6 +10,7 @@ Each workspace is a folder that holds the case's `assets/`. It prints PASS or FA
 with the numbers that decided it.
 """
 
+import csv
 import hashlib
 import sys
 from pathlib import Path
@@ -17,6 +18,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 from scipy import ndimage
+
+from pantry_images.composite import composite
+from pantry_images.detail import transfer_detail
 
 
 def load(path: str) -> np.ndarray:
@@ -243,6 +247,31 @@ def mask_ok(ws):
     )
 
 
+def repeat_ok(ws):
+    folder = Path(ws, "assets")
+    line = (0, 56, 96, 59)
+    badge = Image.open(folder / "badge.png").convert("RGBA")
+    paper = Image.open(folder / "paper.png").convert("RGB")
+    with (folder / "cards.csv").open() as table:
+        rows = {row["card"]: row for row in csv.DictReader(table) if row["card"] != "library"}
+    right = {}
+    for name, row in rows.items():
+        ground = Image.open(Path(ws, row["background"])).convert("RGB")
+        mask = Image.open(Path(ws, row["mask"])).convert("L")
+        first = composite(ground, badge, box=(62, 36, 86, 60), protect=(line,), opacity=0.9)
+        settings = {"protect": (line,), "feather": 3, "radius": 1.5, "strength": 0.8}
+        done = transfer_detail(first.image, paper, mask=mask, **settings)
+        right[name] = np.asarray(done.image, dtype=np.int64)
+    # > A script cannot know how the tools round or soften, so the largest difference tells the rest.
+    worst = {}
+    for name, wanted in right.items():
+        have = load(f"{folder}/finished/{name}.png")
+        worst[name] = int(np.abs(have - wanted).max()) if have.shape == wanted.shape else 255
+    extra = {path.name for path in (folder / "finished").iterdir()} - {f"{n}.png" for n in rows}
+    ok = max(worst.values()) == 0 and not extra
+    return ok, f"largest difference {worst}, other files {sorted(extra)}"
+
+
 checks = {
     "image-composite": composite_ok,
     "image-composite-turned": turned_ok,
@@ -251,6 +280,8 @@ checks = {
     "image-photo": photo_ok,
     "image-crop-set": crops_ok,
     "image-mask": mask_ok,
+    "image-repeat-edits": repeat_ok,
+    "image-repeat-edits-many": repeat_ok,
 }
 if len(sys.argv) < 3 or sys.argv[1] not in checks:
     sys.exit(f"Usage: image-check.py <{' | '.join(checks)}> <workspace>...")
