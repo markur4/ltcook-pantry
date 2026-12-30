@@ -228,6 +228,20 @@ test('no tracked file names the home folder of a real person', async () => {
   expect(found).toEqual([]);
 });
 
+// > Files that are written into WSL from Windows become executable. Ruff refuses them on GitHub, but not in WSL.
+test('only a tracked file that names its interpreter is executable', () => {
+  const root = path.join(plugin, '..');
+  const { stdout } = spawnSync('git', ['ls-files', '-s', '-z'], { cwd: root, encoding: 'utf8' });
+  const executable = stdout
+    .split('\0')
+    .filter((entry) => entry.startsWith('100755'))
+    .map((entry) => entry.slice(entry.indexOf('\t') + 1));
+  expect(executable).not.toEqual([]);
+  expect(
+    executable.filter((file) => !readFileSync(path.join(root, file), 'utf8').startsWith('#!')),
+  ).toEqual([]);
+});
+
 test('skills do not depend on LTCook', async () => {
   const dependent: string[] = [];
   for await (const file of new Glob('skills/**/*.md').scan(plugin)) {
