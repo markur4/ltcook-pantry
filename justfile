@@ -22,7 +22,7 @@ check-python:
     uv run --frozen --extra dev ruff check
     uv run --frozen --extra dev ruff format --check
     uv run --frozen --extra dev pyright
-    uv run --frozen --extra dev pytest
+    uv run --frozen --extra dev pytest -n auto
 
 # Run the tests, or only those in the files you name
 [positional-arguments]
