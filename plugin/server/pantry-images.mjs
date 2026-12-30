@@ -35111,19 +35111,23 @@ async function compared(worker, pairs, limits, { seconds, reach }, signal) {
   const [first] = left;
   return { outcomes, ...first !== undefined && { stop: { first, pairs: left.length, reason } } };
 }
-async function maskFolderHint(list, pairs, outcomes, home, signal) {
+async function maskFolderHint(list, all, home, signal) {
+  const folder = path10.dirname(list);
   const below = path10.dirname(resolved(list, home));
-  const isFile = (file) => stat7(file).then((found) => found.isFile(), () => false);
-  const masks = pairs.flatMap(({ files }, index) => files.filter(({ role, shown }) => role === "mask" && !isAbsolute(shown) && outcomes[index]?.problem !== undefined));
+  const kindOf = (file) => stat7(file).then((found) => found.isFile() ? "file" : "other", ({ code }) => code === "ENOENT" || code === "ENOTDIR" ? "missing" : "other");
+  const masks = new Map(all.flatMap(({ files }) => files).filter(({ role, shown }) => role === "mask" && !isAbsolute(shown)).map((mask) => [mask.path, mask.shown]));
   let found = 0;
-  await each(masks, async (mask) => {
-    if (!await isFile(mask.path) && await isFile(path10.join(below, mask.shown)))
+  let present = 0;
+  await each([...masks], async ([file, shown]) => {
+    if (await kindOf(file) !== "missing")
+      present++;
+    else if (await kindOf(path10.join(below, shown)) === "file")
       found++;
   }, signal);
   if (found === 0)
     return [];
   return [
-    `${plural2(found, "mask was", "masks were")} not found, but ${found === 1 ? "lies" : "lie"} below ` + `the folder of the list. Add \`maskFolder: ${JSON.stringify(path10.dirname(list))}\`.`
+    `${plural2(found, "mask is", "masks are")} missing, but there is a file when the path starts ` + `in the folder of the list. ` + (present === 0 ? `If that is meant, add \`maskFolder: ${oneLine2(JSON.stringify(folder))}\`.` : `\`maskFolder\` applies to every mask, and ${plural2(present, "other mask", "other masks")} ` + "would then change too. So correct only the paths of the missing masks in the list.")
   ];
 }
 var strayOf = ({ summary }) => summary.outside_changed_pixels ?? summary.changed_pixels;
@@ -35299,12 +35303,12 @@ function createImageDiffSetTool({
           ...{ partial, earlier }
         }),
         ...list === undefined ? [] : [`The pairs come from ${shortened2(list)}, which lists ${count(all.length)}.`],
-        ...list === undefined || maskFolder !== undefined ? [] : await maskFolderHint(list, pairs, outcomes, home, signal),
+        ...list === undefined || maskFolder !== undefined || unchecked.length === 0 ? [] : await maskFolderHint(list, all, home, signal),
         ...inside + unchanged > 0 ? [
           `Without a change outside: ${count(inside)} changed only inside the allowed region, ` + `and ${count(unchanged)} did not change at all.`
         ] : [],
         ...stop ? [
-          `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${JSON.stringify(pairs[stop.first].key)}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`
+          `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${oneLine2(JSON.stringify(pairs[stop.first].key))}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`
         ] : []
       ];
       const mark = createHash7("sha256").update(JSON.stringify([pairs, outcomes])).digest("hex").slice(0, 12);
@@ -37482,17 +37486,16 @@ var gitInstructions = [
 ].join(`
 `);
 var imageInstructions = [
-  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box or mask. It names every pair with changes elsewhere or that it could not check.',
-  '- To make the next version of a folder of images in which a few files are replaced, such as a deck with new cards, your first call is image_replace_set, not cp or a script: `{"base": "v1", "expected": "v1.sha256", "replacements": [{"name": "a.png", "file": "new/a.png", "sha256": "…"}], "output": "v2"}`. It checks every SHA-256, then writes the whole folder with a manifest.json, or nothing and names every wrong file.',
-  '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats.',
+  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box, or to a mask whose path starts in `maskFolder`. It names every pair with changes elsewhere, and every one it could not check.',
+  '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats. Its first line says whether everything was examined. The size or checksum of a single image needs no call of it.',
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
-  "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",
-  '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script for contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
-  '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It ranks the files by how little they differ and shows the closest ones beside the reference.',
-  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. Only a mirrored or stretched crop needs a script.',
-  '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check.',
+  "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",
+  '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script that makes contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It needs no listing or check of the folders before it. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
+  '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes, ranks the others by how little they differ, and shows the closest ones beside the reference.',
+  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says whether one place fits, several or none, each with its box, scale and angle. Ask it once for each crop; only a mirrored or stretched one needs a script.',
+  '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files without metadata and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check or to list.',
   "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, keeps pixels outside its region and in `protect` byte-identical, and reports how many changed. Then check the result with image_montage or image_diff.",
-  "- To make a mask from boxes or polygons, also one that grows, fades in or leaves out an area, call image_mask in place of a script with PIL: one call writes gray weights for the edit and a black-and-white mask of exactly the pixels that may change."
+  "- To make a mask from boxes or polygons, also one that grows, fades in or leaves out an area, call image_mask in place of a script: it writes gray weights for the edit and, with `binaryOutput`, a black-and-white mask of exactly the pixels that may change."
 ].join(`
 `);
 
