@@ -153,7 +153,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_replace_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -643,7 +643,7 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare, arrange, check, cut or edit them. There are ten. `image_diff`
+The image tools decode images and compare, arrange, check, cut or edit them. There are eleven. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
@@ -664,6 +664,12 @@ answer.
 box in the upright image and no metadata, and a manifest beside them says which image, which box and which
 SHA-256 each one came from. The set goes into a new folder, which appears complete or not at all. The
 [reference](References.md#image_crop_set-in-detail) lists its inputs and the manifest.
+
+`image_replace_set` makes the next revision of an approved set of files, such as a deck of which two cards
+were corrected. It writes a new folder with the complete set, takes the listed files from their replacements
+and copies all others byte for byte. The caller names every file of the set with its SHA-256, so an outdated
+folder or an unapproved draft stops the call. It decodes no picture and needs no Python worker. The
+[reference](References.md#image_replace_set-in-detail) lists its inputs and the manifest.
 
 `image_compare_set` shows two versions of a set of images side by side, page by page. It pairs the images
 of two folders by their names and never by what they show, and a missing image leaves an empty place, so that no later

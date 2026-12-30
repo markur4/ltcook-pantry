@@ -27,6 +27,8 @@
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
   - [Add a language server for common names](#add-a-language-server-for-common-names)
   - [Read an HTML report on your phone](#read-an-html-report-on-your-phone)
+- [Work with images](#work-with-images)
+  - [Make a new revision of an approved set](#make-a-new-revision-of-an-approved-set)
 - [Work with the methods](#work-with-the-methods)
   - [Design, plan or pursue a goal](#design-plan-or-pursue-a-goal)
   - [Use the work terms in your own instructions](#use-the-work-terms-in-your-own-instructions)
@@ -843,6 +845,39 @@ publishes nothing. On an iPhone you can also open the file, tap Share and pass i
 > Some versions of the ChatGPT app show a line with `visualize` and a file path in place of the preview
 > ([Codex issue 37913](https://github.com/openai/codex/issues/37913)). Update the app then. The sentences above the preview and the
 > link still tell you the main result.
+
+<br>
+
+# Work with images
+
+## Make a new revision of an approved set
+
+Use this when a few files of a delivered folder were corrected, and the next delivery must hold the
+whole set with all other files exactly as approved.
+
+1. **Keep a list of checksums when you approve a set.** Inside the folder, run
+   `find . -type f -exec sha256sum {} + > ../deck.sha256`. A folder that
+   [`image_replace_set`](References.md#image_replace_set-in-detail) or `image_crop_set` wrote needs no
+   list, because its `manifest.json` serves.
+2. **Ask for the new revision,** and name for each corrected file its replacement. For example:
+   "Make a new delivery from `deck` in which `south/a.png` is replaced by `proofs/green.png`."
+
+The agent calls the tool like this:
+
+```json
+{
+  "base": "deck",
+  "expected": "deck.sha256",
+  "replacements": [
+    { "name": "south/a.png", "file": "proofs/green.png", "sha256": "53670de7204b93d1fbff91994924dd17f2f70c86c39e750fe1118c76ca7b2099" }
+  ],
+  "output": "deliveries/deck-2"
+}
+```
+
+`deliveries/deck-2` holds the complete set and a `manifest.json`, which is `expected` for the revision
+after this one. A file of `deck` that changed since the list was made stops the call, and nothing is
+written. To add, remove or rename files, do that in a folder of your own and approve it as a new set.
 
 <br>
 

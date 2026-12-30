@@ -24,6 +24,7 @@ import {
   type ImageLimits,
   type InputFacts,
 } from './files.js';
+import { clashesOf, isPortable, nameInManifest } from './names.js';
 import { checkNew, writeNewFolder } from './new-folder.js';
 import type { ImageWorker, InputImage, OutputImage } from './worker.js';
 
@@ -87,20 +88,11 @@ const images_ = (number: number) => `${count(number)} ${number === 1 ? 'image' :
 const sizeOf = ([left, top, right, bottom]: readonly number[]) =>
   [right! - left!, bottom! - top!] as const;
 
-/** The names that Windows keeps for devices, with any suffix. */
-const DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
-
-/** Whether a name is a path inside a folder that Linux, macOS and Windows can all write. */
+/** Whether a name can be a crop: a PNG inside the folder, which every system can write. */
 const isInside = (name: string) =>
   /\.png$/i.test(name) &&
-  name
-    .split('/')
-    .every(
-      (part) =>
-        /^[^<>:"\\|?*\u0000-\u001f]+$/.test(part) &&
-        !/^\.png$|[. ]$/i.test(part) &&
-        !DEVICE.test(part),
-    );
+  isPortable(name) &&
+  !name.split('/').some((part) => /^\.png$/i.test(part));
 
 /**
  * @throws A `Refusal` for a name that leaves the folder, and for two names of one file. Names that
@@ -114,22 +106,13 @@ function checkNames(names: string[]): void {
         'ends in .png, such as coast.png or map/coast.png, without .. and < > : " \\ | ? *, and ' +
         'without a name that Windows reserves, such as con.png.',
     );
-  const keys = new Map([[MANIFEST, MANIFEST]]);
-  for (const name of names) {
-    const key = name.normalize('NFC').toLowerCase();
-    const other = keys.get(key);
-    if (other !== undefined)
-      throw new Refusal(
-        `${name} and ${other} would be the same file. Give each crop its own name.`,
-      );
-    keys.set(key, name);
-  }
-  for (const [key, name] of keys)
-    for (let end = key.indexOf('/'); end >= 0; end = key.indexOf('/', end + 1)) {
-      const other = keys.get(key.slice(0, end));
-      if (other !== undefined)
-        throw new Refusal(`${other} would be both a file and the folder of ${name}.`);
-    }
+  const [clash] = clashesOf(names, [MANIFEST]);
+  if (clash)
+    throw new Refusal(
+      clash.kind === 'file'
+        ? `${clash.name} and ${clash.other} would be the same file. Give each crop its own name.`
+        : `${clash.other} would be both a file and the folder of ${clash.name}.`,
+    );
 }
 
 /** @throws A `Refusal` that names every file whose bytes are not the expected ones. */
@@ -187,20 +170,6 @@ function notesOf({ mode, oriented, frames, profile }: SourceFacts): string[] {
     ...(frames > 1 ? [`only the first of ${count(frames)} frames`] : []),
     ...(profile ? ['its color profile is left out, so colors may look different'] : []),
   ];
-}
-
-/**
- * How the manifest names an image: from its own folder, so that both can move together. A path that
- * leads out of the workspace could name a private folder, so only the file name remains of it.
- */
-function nameInManifest(file: string, folder: string, workspace: string): string {
-  const isBelow = (one: string) => {
-    const way = path.relative(workspace, one);
-    return !path.isAbsolute(way) && way.split(path.sep)[0] !== '..';
-  };
-  return isBelow(file) && isBelow(folder)
-    ? path.relative(folder, file).split(path.sep).join('/')
-    : path.basename(file);
 }
 
 /** The manifest as JSON, with one line for each image and each crop. */

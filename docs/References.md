@@ -55,6 +55,7 @@ work. Update this page in the same change that closes an issue.
 | `image_montage` | Pantry. Panels are placed in the same Python worker as `image_diff`, with Pillow | Ready | Shows labeled regions of one or more images as one PNG sheet, at one scale, and says where each region lies. [All it does](#image_montage-in-detail). | Haiku 5.5 read a label 7 pixels high in three revisions as often as without it, at 4 % more cost and in 15 % more time. That misses the rule of 10 %, and the tool was kept, because the difference is smaller than the spread between runs ([results](../evals/RESULTS.md#image_montage-for-a-small-label-in-three-revisions-2026-12-21)). It needs uv. |
 | `image_inventory` | Pantry. Images are decoded in the same Python worker as in `image_diff`, with Pillow | Ready | Checks a folder of images in one call for damaged files, copies, wrong suffixes, unusual sizes, and images and companion files that do not match up. Lists formats, sizes and SHA-256 on request. [All it does](#image_inventory-in-detail). | Found every fault among 160 images in 8 of 8 runs on Haiku 5.5, at 40 % less cost than plain Claude Code with Pillow, which missed a damaged photo in 2 of 4 ([results](../evals/RESULTS.md#image_inventory-on-folders-of-picture-cards-2026-12-27)). It needs uv. |
 | `image_crop_set` | Pantry. Images are decoded and cut in the same Python worker as in `image_diff`, with Pillow | Ready | Exports regions of images as PNG files with their exact pixels and without metadata into a new folder, with a manifest of the boxes and SHA-256 values. [All it does](#image_crop_set-in-detail). | Haiku 5.5 exported 11 regions of three pictures as exactly as plain Claude Code with Pillow, at 23 % less cost over 8 runs each ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)). It needs uv. |
+| `image_replace_set` | Pantry. Copies bytes in the server and needs no Python worker | Ready | Writes the next revision of a set of files into a new folder, in which only the listed files are replaced, with a manifest. [All it does](#image_replace_set-in-detail). | Not compared with plain Claude Code yet. It is offered only where uv is found, as the other tools of `pantry-images`. |
 | `image_compare_set` | Pantry. Images are decoded and drawn in the same Python worker as in `image_diff`, with Pillow | Ready | Shows the images of two folders side by side, paired by their names, page by page, with an empty place where one is missing. [All it does](#image_compare_set-in-detail). | Haiku 5.5 found every difference between two versions of 26 picture cards, as plain Claude Code with Pillow did, at 15 % less cost over 20 and 15 runs ([results](../evals/RESULTS.md#image_compare_set-for-two-versions-of-26-cards-2026-12-27)). It needs uv. |
 | `image_similarity` | Pantry. Images are decoded and measured in the same Python worker as in `image_diff`, with Pillow and NumPy | Ready | Finds the images that look most like one reference among up to 2,000: resized, saved again, stored turned or mirrored versions, ranked, with the place of the largest difference and one picture of the closest. [All it does](#image_similarity-in-detail). | Haiku 5.5 found exactly the six versions of a sign among 84 pictures in 8 of 8 runs, and plain Claude Code with Pillow in 7 of 8, at 40 % less cost ([results](../evals/RESULTS.md#image_similarity-for-the-versions-of-one-sign-2026-12-27)). It needs uv. |
 | `image_locate_crop` | Pantry. Images are decoded and searched in the same Python worker as in `image_diff`, with Pillow, NumPy and SciPy | Ready | Finds which image a crop was taken from and where, also when it was resized, saved again or turned by a few degrees. Says when several places fit, or none. [All it does](#image_locate_crop-in-detail). | Haiku 5.5 named the origin of five pieces of 20 sheets in 12 of 12 runs, in a minute for 0.9 ct. Plain Claude Code with Pillow, NumPy and SciPy finished 1 of 4 within 15 minutes, at 1.5 ct ([results](../evals/RESULTS.md#image_locate_crop-for-five-pieces-of-20-sheets-2026-12-28)). It needs uv. |
@@ -435,6 +436,86 @@ Limits:
 - **Formats and modes:** As for [`image_montage`](#image_montage-in-detail).
 - **Time:** 60 seconds per call.
 - **Calls:** As for `image_montage`, at most two workers at once across the ten image tools.
+
+### `image_replace_set` in detail
+
+What it does:
+
+- **A complete set:** It writes a new folder with every file that `expected` lists. The files that `replacements` names come from their replacement, and all others from `base`.
+- **Byte for byte:** Every file is copied as it is, so no picture is encoded again. The copies are new files and never links.
+- **Checked before it writes:** Every file of `expected` must be in `base` with its SHA-256, also one that is replaced, because an outdated `base` is the risk. Every replacement must have its SHA-256. A replacement whose name ends like an image must begin as a file of that format does.
+- **Checked while it writes:** Each file is hashed while it is copied, and each copy is read back once before the folder gets its name. So a file that changed after the check stops the call.
+- **A manifest:** `manifest.json` in the new folder says for each file whether it was kept or replaced, with its SHA-256. It can be `expected` for the next revision.
+- **All or nothing:** The folder appears only when every file is written. With any problem nothing is written, and one answer names all problems of the names and files. A missing `base`, a list of another form and a limit are found before that. When the server itself is ended while it writes, a folder beside `output` with a name such as `.deck.1a2b3c4d.tmp` can remain.
+
+It only replaces and keeps. It adds no file, removes none and renames none, and it corrects no spelling. To look at two sets side by side, use [`image_compare_set`](#image_compare_set-in-detail). To check that pixels changed only inside allowed regions, use `image_diff_set`.
+
+Requirement: none of its own. It is a tool of `pantry-images`, which offers its tools only where [`uv`](#image_diff-in-detail) is found.
+
+Inputs:
+
+- **`base`\*:** The folder with the approved set.
+- **`expected`\*:** The files of the set with their SHA-256 in `base`. The names start in `base` and use `/`. It takes one of two forms:
+  - Rows of `name` and `sha256`, 1 to 2,000.
+  - The path of a file that lists them. It is a list as `sha256sum` writes it, or the `manifest.json` of `image_replace_set` or of [`image_crop_set`](#image_crop_set-in-detail). A `./` before a name of the list is left out. Of a crop set, the crops count and not their sources.
+- **`replacements`\*:** 1 to 500 rows. Each has these inputs:
+  - **`name`\*:** The file of the set that is replaced, spelled as in `expected`.
+  - **`file`\*:** Path of the replacement. It may have another name and lie anywhere.
+  - **`sha256`\*:** The SHA-256 of the approved replacement.
+- **`output`\*:** Path of the new folder, outside `base`. Missing folders above it are created. Nothing may have this name yet.
+- **`preview`:** `true` runs the checks, gives the same answer and writes nothing. It does not check whether the folder can be written. It defaults to `false`. Because a refused call writes nothing either, a set needs no preview first.
+- **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
+
+The list of `sha256sum` for a whole folder comes, for example, from this command inside it. Run it when the set is approved, not when it is about to be revised:
+
+```shell
+find . -type f -exec sha256sum {} + > ../deck.sha256
+```
+
+Answer, for a deck of four cards of which one is corrected:
+
+```text
+Wrote 4 files and manifest.json to the new folder out/deck: 1 replaced, 3 kept. base and the replacements were not changed.
+Checked: all 4 files of `expected` were in base with their SHA-256, also those that are replaced. Each replacement had its SHA-256, and each image among them begins as its suffix says.
+Each new file was read back from the disk and has the SHA-256 in manifest.json, so nothing needs to be verified again.
+Replaced:
+- south/a.png from proofs/green.png
+base has no other files.
+```
+
+It names up to 24 replacements and counts the rest. A replacement that equals the approved file is marked as such. Files of `base` that `expected` does not list are not copied, and the answer counts them and names the first five. Empty folders are not made.
+
+The manifest has one line for each file, in the order of the names:
+
+```json
+{
+  "version": 1,
+  "tool": "image_replace_set",
+  "files": [
+    {"file":"north/a.png","sha256":"1ce5…5704","decision":"kept"},
+    {"file":"south/a.png","sha256":"9138…d746","decision":"replaced","base_sha256":"40aa…07f2","source":"../../proofs/green.png"}
+  ]
+}
+```
+
+`source` starts at the folder of the manifest. When the replacement or the folder lies outside the workspace, only the file name is given, as in the manifest of `image_crop_set`.
+
+Names:
+
+- A name of the set must work on Linux, macOS and Windows, so `..`, a leading `/`, the characters `< > : " \ | ? *` and names that Windows reserves, such as `con.png`, are refused.
+- Two names that differ only in case are one file on Windows and macOS, and are refused.
+- `manifest.json` in the root of the set belongs to the tool. One in `base` or in `expected` is not part of the set.
+
+Refusals for wrong files or names start with "Nothing was written. Correct these and call again:", followed by one line for each problem, such as "- north/a.png in base has the SHA-256 {found}, not {expected}.". A folder that exists is refused with "{output} exists. Give the path of a new folder. Nothing was written." Links are refused: a file of `base` that is one or lies behind one, and a replacement that is one. `base` itself may be a link.
+
+Limits:
+
+- **Files:** 2,000 in the set.
+- **Bytes:** 2 GiB together, both for the files of `base` that `expected` lists and for the new set.
+- **Replacements:** 500 per call.
+- **Folder:** `base` may hold up to 50,000 files and folders.
+- **Expected file:** 8 MiB.
+- **Problems:** An answer names up to 20 and counts the rest.
 
 ### `image_compare_set` in detail
 
@@ -965,6 +1046,7 @@ defaults to `main`.
 | `image_montage` | `panels`\* with `file`\*, `label` and `box` for each, `layout`, `columns`, `box`, `scale`, `page`, `checkout`. [Details](#image_montage-in-detail) | No file of the workspace. With two or more panels it writes a page to the pantry's data folder. |
 | `image_inventory` | `folder` or `files`, `recursive`, `exclude`, `companions`, `rows`, `after`, `checkout`. [Details](#image_inventory-in-detail) | No |
 | `image_crop_set` | `output`\*, `crops`\* with `file`\*, `box`\*, `name`\* and `sha256` for each, `preview`, `checkout`. [Details](#image_crop_set-in-detail) | Writes the new folder `output` with the PNG files and `manifest.json` |
+| `image_replace_set` | `base`\*, `expected`\*, `replacements`\* with `name`\*, `file`\* and `sha256`\* for each, `output`\*, `preview`, `checkout`. [Details](#image_replace_set-in-detail) | Writes the new folder `output` with the complete set and `manifest.json` |
 | `image_compare_set` | `left` and `right`, `pairs` with `left`, `right` and `key` for each, or all of them, `pageSize`, `cursor`, `checkout`. [Details](#image_compare_set-in-detail) | Read-only |
 | `image_similarity` | `file`\*, `folder` or `files`, `recursive`, `exclude`, `mirror`, `top`, `picture`, `checkout`. [Details](#image_similarity-in-detail) | Read-only |
 | `image_locate_crop` | `file`\*, `folder` or `files`, `recursive`, `exclude`, `scale`, `angle`, `picture`, `checkout`. [Details](#image_locate_crop-in-detail) | Read-only |
@@ -992,7 +1074,7 @@ Claude Code names a tool of this plugin `mcp__plugin_pantry_<server>__<tool>`, w
 
 - `pantry`: the repository tools, `file_inspect`, `code_trace` and `repo_env_overview`.
 - `pantry-git`: the Deliver tools and the worktree tools.
-- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`.
+- `pantry-images`: `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_replace_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`.
 - `pantry-web`: the six web tools.
 
 For example, `mcp__plugin_pantry_pantry__file_inspect` and
@@ -1073,7 +1155,8 @@ lists the servers by their plain names.
 | Time to turn a page into text | When the web program does not answer for 30 seconds, it is ended, and the page returns an error. Other pages of the call are read again. A call ends after 120 seconds. |
 | Lightpanda | Version 1.0.9, pinned by digest, one container named `pantry-lightpanda-` and eight characters for each page. Four pages are read at once, with at most 512 MB of memory each. A page waits up to 30 seconds for the download of the image and up to 25 for its own text. A page with fewer than 500 characters gets a second read of up to 12 seconds, when its first read took under 10 seconds. Fewer than 20 words count as not read. |
 | File for `web_code_fetch` | 2 MiB, text only |
-| The ten image tools | 64 MiB per file, 200 MiB per call (`image_inventory`, `image_similarity` and `image_locate_crop` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all ten tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
+| The ten image tools that decode pictures | 64 MiB per file, 200 MiB per call (`image_inventory`, `image_similarity` and `image_locate_crop` read up to 2,000 images and 2 GiB, in batches of 200 MiB), 64 million pixels per image (for `image_warp` and `image_transfer_detail` over a whole image, 16 and 8 million), 60 seconds per call or batch, two image calls at once across all ten tools, and on Linux 6 GB or half of the memory for the worker, whichever is smaller. An answer image has at most 1,568 pixels on its long side, and the sheet of `image_montage` at most 32 million pixels. `image_crop_set` writes up to 200 crops with 100 million pixels and 60 MiB together. `image_compare_set` compares up to 5,000 rows and shows 12 on a page. [Details](#image_diff-in-detail), [montage](#image_montage-in-detail), [inventory](#image_inventory-in-detail), [crops](#image_crop_set-in-detail), [sets](#image_compare_set-in-detail) and [search](#image_similarity-in-detail) |
+| `image_replace_set` | 2,000 files and 2 GiB together, 500 replacements, and a `base` with up to 50,000 files and folders. It reads in parts of 1 MiB, starts no worker and has no time limit of its own. [Details](#image_replace_set-in-detail) |
 
 <br>
 

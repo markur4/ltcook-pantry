@@ -234,8 +234,10 @@ src/
 │   ├── locate.ts            The `image_locate_crop` tool: shares the images out to two workers
 │   ├── locate-verdict.ts    Decides whether a place is the origin of a crop, and words it
 │   ├── montage.ts           The `image_montage` tool and its text
+│   ├── names.ts             Which names a new folder takes, and how a manifest names a file
 │   ├── new-folder.ts        Writes a new folder of files completely or not at all
 │   ├── page.ts              The page of a montage, one HTML file that flips between its panels
+│   ├── replace-set.ts       The `image_replace_set` tool, its manifest and its text
 │   ├── selection.ts         The fields that choose many images, and what a call did not look at
 │   ├── similarity.ts        The `image_similarity` tool, its ranking and its text
 │   ├── warp.ts              The `image_warp` tool and its text
