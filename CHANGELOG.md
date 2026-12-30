@@ -7,6 +7,12 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
+- [`image_replace_set`](docs/References.md#image_replace_set-in-detail) makes the next revision of an approved set of files: a new
+  folder in which only the listed files are replaced and all others are copied byte for byte, with a manifest. It checks the
+  SHA-256 of every file, reads each copy back, and writes the whole set or nothing. A
+  [guide](docs/How-To-User-Guides.md#make-a-new-revision-of-an-approved-set) shows how to keep the list of checksums
+  ([#194](https://github.com/markur4/ltcook-pantry/issues/194)).
+
 ### 🛠️ Changed
 
 ### 🗑️ Deprecated
@@ -21,11 +27,19 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### ✨ Added
 
-- [`image_replace_set`](docs/References.md#image_replace_set-in-detail) makes the next revision of an approved set of files: a new
-  folder in which only the listed files are replaced and all others are copied byte for byte, with a manifest. It checks the
-  SHA-256 of every file, reads each copy back, and writes the whole set or nothing. A
-  [guide](docs/How-To-User-Guides.md#make-a-new-revision-of-an-approved-set) shows how to keep the list of checksums
-  ([#194](https://github.com/markur4/ltcook-pantry/issues/194)).
+- [`image_montage`](docs/References.md#image_montage-in-detail) takes `output`, the path of a new PNG file for the picture of its
+  answer. The file gets the same bytes and never replaces another one. A picture for a person without access to the repository no
+  longer needs a script ([#198](https://github.com/markur4/ltcook-pantry/issues/198)).
+
+### 🛠️ Changed
+
+- `image_montage` is no longer marked as read-only, because it can write that file. It says that it only adds files. Claude Code
+  therefore runs its calls one after the other, and Codex now also asks for each of them in the approval mode `writes`.
+
+### 🐛 Fixed
+
+- On Windows, the image tools that write a file refuse an output such as `a.png:b.png`. Windows takes it for a second stream of
+  data inside `a.png`, so the call wrote into a file that exists.
 
 ## [0.61.0] - 2026-12-30
 

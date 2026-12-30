@@ -33203,6 +33203,7 @@ async function identity(file) {
   }
 }
 var isTaken = (file) => lstat2(file).then(() => true, () => false);
+var namesStream = (file) => file.slice(path6.win32.parse(file).root.length).includes(":");
 var OR_OVERWRITE = "Choose another name, or pass overwrite: true.";
 var OTHER_NAME = "Choose another name.";
 async function newKey(file) {
@@ -33226,6 +33227,8 @@ async function checkOutput(output, inputs, home, overwrite, record = false) {
   if (!/\.png$/i.test(output))
     throw new Refusal(`${output} must end in .png. It is written as a lossless PNG file.`);
   const file = resolved(output, home);
+  if (process.platform === "win32" && namesStream(file))
+    throw new Refusal(`${output} contains a colon. On Windows it would write into another file.`);
   const existing = await identity(file);
   for (const input of inputs) {
     const source = resolved(input, home);
@@ -36512,6 +36515,7 @@ var input11 = strictObject({
   box: boxSchema.optional().describe("One region for every panel that has no `box` of its own."),
   scale: number2().positive().default(1).describe("Size factor of every panel. Defaults to 1. Above 1 enlarges, below 1 shrinks."),
   page: boolean2().default(true).describe("Writes a page for a person that shows one panel at a time and steps to the next with " + "a click or a tap. Needs two or more panels."),
+  output: path_2.optional().describe("Path of a new PNG file for this picture. It gets the bytes that the answer shows, and " + "never replaces a file. Relative paths start in the workspace, or in `checkout`. " + "Missing folders are created."),
   checkout: checkoutField
 });
 var KEPT_MODES4 = new Set(["L", "RGB", "RGBA"]);
@@ -36535,6 +36539,14 @@ function textOf(result, panels, files) {
   ].join(`
 `);
 }
+async function saveSheet(target, [width, height], png) {
+  try {
+    await writeNew(target, png, false);
+  } catch (error) {
+    throw writeRefusal(target.name, error, OTHER_NAME);
+  }
+  return `Wrote ${writtenName(target)}: ${count(width)} × ${count(height)}, RGBA.`;
+}
 function createImageMontageTool({
   worker,
   limits = { file: MOST_FILE_BYTES, call: MOST_CALL_BYTES },
@@ -36542,14 +36554,16 @@ function createImageMontageTool({
 }) {
   return {
     name: "image_montage",
-    description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. With two or more panels it also writes a page for a person, which " + "flips between the panels with a click or a tap, and the text ends with its path; " + "`page: false` leaves it out. When a person wants to compare the images, give them that " + "page, for example by sending the file. It changes no file of the workspace, because the " + "page goes to the pantry's data folder, which keeps it for at least a day.",
+    description: "Shows regions of one or more image files, enlarged and side by side, as one PNG image " + "in the answer. Use it to look closely at small text or fine details, and to compare " + "the same region in several images: give the region as `box` and a `scale` above 1. " + "One call replaces a script that crops or enlarges images and a Read of each crop. " + "`panels` has 1 to " + `${MOST_PANELS} entries. Each names a \`file\`, and may have a \`label\`, which is drawn ` + "as a caption, and a `box`, which is `[left, top, right, bottom]` in pixels with right " + "and bottom exclusive. The same file may appear in several panels, and is read once. " + "`box` applies to every panel without its own. `layout` is `row`, `column` or `grid`, " + "and defaults to `row`; `columns` sets the columns of a grid. `scale` is a positive " + "factor, defaults to 1, and enlarges or shrinks every panel. The text gives the size " + "of the sheet and the scale, then for each panel its number, label, file, source box " + "and output box, and notes about inputs that were converted, turned upright by their " + "EXIF orientation, or cut to their first frame. The sheet may have 1,568 pixels on its " + "long side. A larger sheet is refused with the largest scale that fits, or with advice " + "to use fewer panels, a smaller box or shorter labels. Relative paths start in the " + "workspace, or in `checkout`. It reads PNG, JPEG, WebP, GIF, BMP and TIFF files with " + "a depth of 8 bits per channel. Limits: " + `${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per call, and 64 million ` + "pixels per image. With two or more panels it also writes a page for a person, which " + "flips between the panels with a click or a tap, and the text ends with its path; " + "`page: false` leaves it out. When a person wants to compare the images, give them that " + "page, for example by sending the file. To save the picture itself, such as for a " + "document or a person who needs a file, give `output`: that new PNG file gets exactly " + "this picture, and no file is ever replaced. Without `output` it changes no file of the " + "workspace, because the page goes to the pantry's data folder, which keeps it for at " + "least a day.",
     inputSchema: { ...toJSONSchema(input11, { io: "input" }), type: "object" },
-    readOnly: true,
+    readOnly: false,
+    addsOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const { panels, layout, columns, box, scale, page, checkout } = input11.parse(raw);
+      const { panels, layout, columns, box, scale, page, output, checkout } = input11.parse(raw);
       if (columns !== undefined && layout !== "grid")
         throw new Refusal("Give columns only together with the layout grid.");
-      const session = await sessionPlace(workspace, [checkout, ...panels.map(({ file }) => file)]);
+      const named = [checkout, ...panels.map(({ file }) => file), output];
+      const session = await sessionPlace(workspace, named, { writes: output !== undefined });
       const home = checkout === undefined ? session : placeOf(checkout, session);
       const files = [];
       const indexes = new Map;
@@ -36563,6 +36577,7 @@ function createImageMontageTool({
         }
         return index;
       });
+      const target = output === undefined ? undefined : await checkOutput(output, files, home, "never");
       const read = await checkImages("image_montage", files, home, limits, signal);
       const options = {
         panels: panels.map(({ label, box: own }, number) => ({
@@ -36574,7 +36589,10 @@ function createImageMontageTool({
       };
       const { result, images } = await worker.run("montage", options, read, signal);
       const picture = pictureOf(images);
-      const text = textOf(result, panels, files);
+      let text = textOf(result, panels, files);
+      if (target)
+        text = `${await saveSheet(target, result.size, picture.data)}
+${text}`;
       if (!page || pages === undefined || result.panels.length < 2)
         return new ImageAnswer(text, [picture]);
       const html = pageOf(images[0].bytes, result.size, result.panels.map(({ label, output_box }, index) => ({
@@ -37487,14 +37505,14 @@ var gitInstructions = [
 `);
 var imageInstructions = [
   '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box, or to a mask whose path starts in `maskFolder`. It names every pair with changes elsewhere or that it could not check.',
-  '- To make the next version of a folder of images in which a few files are replaced, such as a deck with new cards, your first call is image_replace_set, before you hash a file or write a script: `{"base": "v1", "expected": "v1.sha256", "replacements": [{"name": "a.png", "file": "new/a.png", "sha256": "…"}], "output": "v2"}`. It checks every SHA-256, then writes the whole folder with a manifest.json, or nothing and names the wrong files.',
+  '- To make the next version of a folder of images in which a few files are replaced, your first call is image_replace_set, before you hash a file or write a script: `{"base": "v1", "expected": "v1.sha256", "replacements": [{"name": "a.png", "file": "new/a.png", "sha256": "…"}], "output": "v2"}`. It checks every SHA-256, then writes the whole folder with a manifest.json, or nothing and names the wrong files.',
   '- To check a folder of images, call image_inventory in place of a script, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats.',
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
-  "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",
+  "- To look closely at a region of an image, such as small text, to compare it in several images, or to save such a picture, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged, so you need no script and no Read of each crop, and `output` saves the picture as a new PNG file. With two or more panels its text names a page that flips between them: send it to a person who wants to compare the images.",
   '- To look through two versions of a set of images, such as drafts and finals, call image_compare_set first, in place of a script for contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
   '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It ranks the files by how little they differ and shows the closest ones beside the reference.',
-  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says when several places fit, or none. Only a mirrored or stretched crop needs a script.',
-  '- To save regions of images as files of their own, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check.',
+  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says when several places fit, or none. Only a mirrored or stretched crop needs a script.',
+  '- To save regions of images as files of their own, call image_crop_set in place of a script: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check.',
   "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite, not a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, keeps pixels outside its region and in `protect` byte-identical, and reports how many changed. Then check the result with image_montage or image_diff.",
   "- To make a mask from boxes or polygons, also one that grows, fades in or leaves out an area, call image_mask in place of a script: it writes gray weights for the edit and, with `binaryOutput`, a black-and-white mask of exactly the pixels that may change."
 ].join(`
@@ -39988,11 +40006,14 @@ function createPantryServer({
     throw new Error("Pantry tools must have unique names.");
   const server = new Server({ name, version, icons }, { capabilities: { tools: {}, experimental: { [codexSession]: {} } }, instructions });
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(({ name, description, inputSchema, readOnly, alwaysVisible }) => ({
+    tools: tools.map(({ name, description, inputSchema, readOnly, addsOnly, alwaysVisible }) => ({
       name,
       description,
       inputSchema,
-      annotations: { readOnlyHint: readOnly },
+      annotations: {
+        readOnlyHint: readOnly,
+        ...addsOnly && { destructiveHint: false, openWorldHint: false }
+      },
       ...alwaysVisible ? { _meta: { "anthropic/alwaysLoad": true } } : {}
     }))
   }));

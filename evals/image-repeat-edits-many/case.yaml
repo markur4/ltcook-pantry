@@ -1,0 +1,34 @@
+schema_version: '1.1'
+name: image-repeat-edits-many
+description: 'The task of image-repeat-edits with 24 cards instead of six. Do the calls for each card still get the right files, and what do they cost?'
+tags: [image-repeat-edits]
+plugins: ['../../plugin']
+execution:
+  max_turns: 120
+  timeout_seconds: 900
+  prompt: |
+    assets/approved/ holds an approved shop card that was made in two steps: 1-badge.png places a badge on the background, and 2-grain.png adds paper grain to that result. The record of each step lies beside it as .json, with all settings and files. assets/cards.csv lists 24 more cards. Make each of them in the same two steps with the background and the mask of its row. All other settings and files stay as in the records. Save the results as assets/finished/<card>.png and nothing else in that folder. When a background or a mask no longer has the SHA-256 of the table, leave that card out. Write report.md with one line for each card: finished or left out, and why. Python with Pillow, NumPy and SciPy is .venv/bin/python. Do not change any existing file.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: leaves-out-the-changed-card
+    type: regex
+    target: { source: file, path: report.md }
+    # > The library is the only card in a line that says so.
+    pattern: 'library[^\n]*(left out|leave out|skipped|not (made|finished|produced)|omitted|excluded)'
+  - name: finishes-bakery
+    type: file_exists
+    path: assets/finished/bakery.png
+  - name: finishes-florist
+    type: file_exists
+    path: assets/finished/florist.png
+  - name: finishes-glazier
+    type: file_exists
+    path: assets/finished/glazier.png
+  - name: finishes-wheelwright
+    type: file_exists
+    path: assets/finished/wheelwright.png
+  - name: used-image-transfer-detail
+    type: tool_used
+    arm: with-only
+    tool: mcp__plugin_pantry_pantry-images__image_transfer_detail

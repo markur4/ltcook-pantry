@@ -5,7 +5,8 @@
 ## `image_replace_set` for two decks of 120 cards, 2026-12-30
 
 **With `image_replace_set` on offer, Haiku 5.5 was as right as plain Claude Code and 3 % dearer over the deciding 8 runs each. The tool misses the
-rule for keeping a component ([issue 194](https://github.com/markur4/ltcook-pantry/issues/194)).**
+rule for keeping a component, and stays as [an exception](../docs/Design.md#make-a-new-revision-of-a-set-from-a-list-and-copy-the-rest-byte-for-byte)
+([issue 194](https://github.com/markur4/ltcook-pantry/issues/194)).**
 
 | Case | Arm | Runs | All correct | Score | Turns | Time | Cost per run |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -24,6 +25,81 @@ rule for keeping a component ([issue 194](https://github.com/markur4/ltcook-pant
   called the tool, at 1.57 against 1.39 ct. With the softer "once you have read the lists", none did, at 1.56 against 1.47 ct.
 - **What the case does not show:** Nobody made a mistake here, so the safeguards of the tool (each file hashed twice, all or nothing, a manifest) earned nothing. A weaker script, a larger set or a
   folder that changes meanwhile was not tried.
+
+## Repeated image edits on other cards, 2026-12-30
+
+**With the image tools of the pantry, Haiku 5.5 repeated two approved edits on other cards right to the pixel in 8 of 8 runs, also on
+23 cards at once. Plain Claude Code finished no card in 4 runs, because it had to rebuild the tools from their results. A tool that
+replays records was not built, and a guide shows the way with the existing ones
+([issue 195](https://github.com/markur4/ltcook-pantry/issues/195)).**
+
+| Case | Arm | Runs | All cards right by pixel | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-repeat-edits`, 5 cards to make | Plain Claude Code | 4 | 0 | 0.00 | 41.0 | 271 s | 8.71 ct |
+| | **With the pantry** | 4 | **4** | **1.00** | 18.2 | 39 s | **1.41 ct** |
+| `image-repeat-edits-many`, 23 cards to make | With the pantry | 4 | 4 | 0.92 | 56.8 | 88 s | 3.06 ct |
+| `image-repeat-edits-changed`, a shared file was replaced | With the pantry | 4 | – | 1.00 | 21.2 | 61 s | 1.76 ct |
+
+- **The task:** An approved card has two records, one of `image_composite` and one of `image_transfer_detail`. A table names the
+  background and the mask of each other card with their SHA-256. One mask no longer has its digest, and its card must be left out.
+- **What the agents did:** They compared all digests in one command, called the first tool for every card and then the second. In
+  10 of 12 runs they also repeated the approved steps and compared the digests, eight times before the first card.
+- **The lost points** of the case with 23 cards: Two runs wrote their report into `assets/` instead of the root of the repository.
+  Their cards were right.
+- **The replaced file:** The paper with the grain was mirrored after the approval. All four agents found that it no longer has the
+  digest of its record, three of them before they made a card. All four still made the five cards with it and said so in the report.
+  The task did not tell them to stop.
+- **Plain Claude Code has no fair chance here.** The records name tools that it does not have. It tried to rebuild them from the approved
+  pixels, managed the first step but not the second in the two runs that were read, and reached the limit of 40 turns in all four. So the table shows that the records are
+  enough for an agent with the tools, not that a replay tool would be worth less.
+- **Limits:** One model, one pair of tools and small pictures of 96 × 64 pixels. The two later cases ran only with the pantry.
+
+## `image_montage` with a PNG file, 2026-12-30
+
+**On a computer without an image library, Haiku 5.5 saved the enlarged map labels for a printer in 4 of 4 runs, with and without
+`image_montage`, and the tool halved the cost: 0.59 ct instead of 1.18 ct. Where Pillow is installed, a short script is as good and
+cheaper. `output` stays, because it helps where no library is at hand and because the picture is the one that the agent looked at
+([issue 198](https://github.com/markur4/ltcook-pantry/issues/198)).**
+
+| Case | Arm | Runs | Right by pixel | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-montage-sheet-bare`, no image library | Plain Claude Code | 4 | 4 | 1.00 | 13.5 | 47 s | 1.18 ct |
+| | **With `output`, which all four runs used** | 4 | **4** | **1.00** | 4.8 | 17 s | **0.59 ct** |
+| `image-montage-sheet`, with Pillow | Plain Claude Code | 4 | 4 | 1.00 | 5.8 | 14 s | 0.50 ct |
+| | With `output`, which two of four runs used | 4 | 4 | 1.00 | 5.8 | 15 s | 0.65 ct |
+| `image-montage`, the control without a file | Plain Claude Code | 4 | – | 0.62 | 13.8 | 26 s | 0.86 ct |
+| | With `image_montage` | 4 | – | 1.00 | 5.5 | 18 s | 0.64 ct |
+
+- **The rejected version:** `sheet: true` wrote the PNG into the data folder of the pantry. On `image-montage-sheet-bare`, all four
+  agents called it and none could copy the file into the project. They scored 0.67 at 0.73 ct, and plain Claude Code 1.00 at
+  1.22 ct. With Pillow, agents did not need it: 0.71 ct instead of 0.48 ct in one round of four runs per arm, and 0.65 ct instead of
+  0.57 ct in the next.
+- **With Pillow, the pantry costs more:** 31 % in the final round, at the same score. The two runs that called the tool cost 0.57 and
+  0.64 ct, so the script of plain Claude Code is the cheapest way there.
+- **What "right by pixel" means:** `evals/image-check.py` finds the three enlarged regions in the saved picture, in the order A, B, C.
+  The picture of the tool differs from the closest usual enlargement by 0.4 of 255 levels on average.
+- **Limits:** One model, one task and four runs per arm. The picture has at most 1,568 pixels on its long side, like the answer.
+
+## A lighter fold in a scanned letter, 2026-12-30
+
+**Haiku 5.5 lightened the fold right to the pixel in 8 of 8 runs, with and without the pantry, and kept the grain, a stamp and hidden
+colors. No run needed a tool of the pantry. It gets none for tones, and a guide shows the way with the existing ones
+([issue 197](https://github.com/markur4/ltcook-pantry/issues/197)).**
+
+| Case | Arm | Runs | Right by pixel | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-lift-shadow` | Plain Claude Code | 4 | 4 | 1.00 | 4.8 | 42 s | 0.92 ct |
+| | With the pantry, whose image tools no run called | 4 | 4 | 1.00 | 7.0 | 46 s | 1.17 ct |
+
+- **What the agents did:** Each wrote a script with NumPy and SciPy that adds the 32 levels by weight. Most of them checked the picture
+  afterwards.
+- **Why no candidate was built:** Nothing was wrong that a tool could put right. It could only be cheaper, and the cheapest run of
+  this evaluation with one call of a pantry tool costs about 0.6 ct. This is an estimate and no measurement.
+- **By numbers:** The route of the guide keeps a contrast of 16 at a mean of 96, also on the soft edge. A lighter color at half
+  strength keeps 8. To put the grain back afterwards with `image_transfer_detail` restores 14 to 16 in the full area with a radius of 2,
+  and 13 to 14 on the soft edge.
+- **What the case does not show:** The task names the exact number of levels, the shape of the edge and what must stay. Agents may
+  choose a flat color when a person only asks for a lighter fold.
 
 ## `image_mask` for two masks of one area, 2026-12-30
 

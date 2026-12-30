@@ -72,6 +72,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Check many pairs in one call, and count every pair that could not be checked](#check-many-pairs-in-one-call-and-count-every-pair-that-could-not-be-checked)
      - [Answer a montage or a heatmap with one image and its coordinates](#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates)
      - [Write a page for a person that flips between the montage panels](#write-a-page-for-a-person-that-flips-between-the-montage-panels)
+     - [Keep the sheet of a montage as a PNG file on request](#keep-the-sheet-of-a-montage-as-a-png-file-on-request)
      - [Refuse an answer image above 1,568 pixels and name a size that fits](#refuse-an-answer-image-above-1568-pixels-and-name-a-size-that-fits)
      - [Show every change in the heatmap](#show-every-change-in-the-heatmap)
      - [Pass on only the image functions' own sentences](#pass-on-only-the-image-functions-own-sentences)
@@ -81,6 +82,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Copy a patch of the box's size without resampling](#copy-a-patch-of-the-boxs-size-without-resampling)
      - [Warp backward with a thin-plate spline or a triangle mesh](#warp-backward-with-a-thin-plate-spline-or-a-triangle-mesh)
      - [Move detail as a band of brightness, and replace the base's own](#move-detail-as-a-band-of-brightness-and-replace-the-bases-own)
+     - [Leave the lift of a shadow to a script and `image_composite`](#leave-the-lift-of-a-shadow-to-a-script-and-image_composite)
      - [Write the edit weights and the allowed area from one selection](#write-the-edit-weights-and-the-allowed-area-from-one-selection)
      - [Examine a folder of images in batches, and report what does not match up](#examine-a-folder-of-images-in-batches-and-report-what-does-not-match-up)
    - [The web](#the-web)
@@ -1591,9 +1593,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **Built from the sheet:** The page holds the sheet once and cuts each panel out of it by its
   output box. Neither the worker nor its protocol had to change. A PNG of each panel from the
   worker, or an image element for each panel, would hold the same pixels several times.
-- **Marked as read-only:** As with
-  [the state of the repository](#show-the-state-of-the-repository-at-session-start), the tool
-  changes no file of the checkout. An approval for each montage would keep agents from looking.
+- **No approval for a look:** An approval for each montage would keep agents from looking. The
+  page changes no file of the checkout, so the tool was marked as read-only. Since `output`, it is
+  [marked as only adding files](#keep-the-sheet-of-a-montage-as-a-png-file-on-request) instead.
 - **A failed page is no refusal:** The sheet is for the agent, and the page is an extra for the
   person. When the page cannot be written, the answer says so after the sheet's text.
 - **Alternatives:** Off by default, which agents would rarely turn on. A page in the workspace,
@@ -1604,6 +1606,44 @@ The decisions are grouped by what they are about, and not by their date.
   that called the tool turned the page off
   ([results](../evals/RESULTS.md#image_montage-with-its-page-on-the-same-case-2026-12-21)). Whether agents
   hand it over when a person wants to compare is not measured.
+
+#### Keep the sheet of a montage as a PNG file on request
+
+- **Context:** A still picture suits a ticket, a document or a review without a network better than
+  the page does. The answer held the PNG, but an agent could not make a file of it and drew the
+  sheet again in a script ([issue 198](https://github.com/markur4/ltcook-pantry/issues/198)).
+- **Decision:** `image_montage` takes an optional `output`, the path of a new PNG file, which gets
+  the bytes of the picture in the answer. The path is checked as for the
+  [editing tools](#write-every-edit-to-a-new-png-and-keep-the-rest-byte-identical), before any
+  image is read: a name without `.png`, an input, also through a link, and a taken name are
+  refused. There is no `overwrite`.
+- **It only adds:** The tool is no longer marked as read-only. Its `readOnlyHint`,
+  `destructiveHint` and `openWorldHint` are all `false`: it can write, it only adds a file of the
+  user's, and it reaches nothing outside the computer. Hosts must still not ask before every look.
+  Codex asks for no approval of such a tool in its default approval mode
+  (`requires_mcp_tool_approval` in `codex-rs/core/src/mcp_tool_call.rs`). The page of Claude
+  Code's documentation about MCP names `readOnlyHint` only for running calls in parallel and for
+  repeating a call after a lost connection, not for approval.
+- **What is lost:** Claude Code no longer runs montage calls in parallel with other read-only
+  calls, also those without `output`. In the approval mode `writes` of Codex, which asks for every
+  tool that is not read-only, each montage call now asks.
+- **A failed file refuses the call:** The answer is then marked as an error and has no picture, as
+  for the editing tools ([decision](#mark-a-call-that-did-not-do-its-work-as-an-error)). With the
+  picture it would look like a success, and an agent could go on as if the file were there. One
+  more call, with another path or without `output`, shows the sheet. No page is written then. The
+  file is saved before the page, so a failed page never affects it.
+- **Rejected, `sheet: true`:** A first version wrote the PNG beside the page, in the pantry's data
+  folder, so that the tool could stay read-only. On a computer without an image library, all four
+  agents called the tool, and all four failed to copy the file, because the host refused to reach
+  outside the working directory. They scored 0.67, and plain Claude Code 1.00
+  ([case](../evals/image-montage-sheet-bare/case.yaml)). Claude Code also saves every answer
+  picture itself, so a file outside the project adds nothing.
+- **Alternatives:** A file with every call, which would leave files that nobody asked for. A second
+  rendering, which could differ from what the agent saw.
+- **Evidence:** Without an image library, agents made the picture with `output` in 4 of 4 runs at half
+  the cost of plain Claude Code, at the same score. With Pillow at hand, a script is as good and
+  the pantry costs 31 % more
+  ([results](../evals/RESULTS.md#image_montage-with-a-png-file-2026-12-30)).
 
 #### Refuse an answer image above 1,568 pixels and name a size that fits
 
@@ -1715,6 +1755,44 @@ The decisions are grouped by what they are about, and not by their date.
   runs were all correct, but none set `fineRadius`, so no run has measured the note ([results](../evals/RESULTS.md#image_transfer_detail-again-with-the-pantry-only-2026-12-25)).
 - **Hard edges:** The default leaves the edge of the region hard, because a feathered edge would change an exact edit
   unasked. The answer names `feather` when the new texture ends inside the image.
+
+#### Leave the lift of a shadow to a script and `image_composite`
+
+- **Context:** A fold or a shadow across textured paper should become lighter while the grain keeps its contrast
+  ([issue 197](https://github.com/markur4/ltcook-pantry/issues/197)). A lighter color laid over the area at half strength
+  halves the grain as well, and `image_transfer_detail` keeps the shading, so neither does it.
+- **Decision:** The pantry gets no tool for tones. A guide shows
+  [the way with a brighter copy](How-To-User-Guides.md#lighten-a-shadow-and-keep-the-grain): a short script adds the levels
+  to the whole picture, and `image_composite` puts the area of that copy back with a soft edge. Both layers carry the same
+  grain, so any mixture of them keeps it.
+- **Rationale:** Plain Claude Code already did the whole task right to the pixel in every run, so a tool could only save a
+  part of 0.9 ct. Every tool costs text in every session, and Codex already leaves out the last ones
+  ([limit](#name-the-tools-that-codex-hides-from-a-model)).
+- **Evidence:** In two patches with alternating values of 56 and 72, a lift by 32 gave a mean of 96 and a contrast of 16, also
+  on the soft edge. The second patch, a protected line, the transparency and hidden colors stayed as they were, and a lift of 0
+  changed nothing. `tests/images/test_composite.py` holds these checks. The lighter color gave the same mean and a contrast
+  of 8. The runs are in [the results](../evals/RESULTS.md#a-lighter-fold-in-a-scanned-letter-2026-12-30).
+- **Limit:** No candidate tool was built and measured, so its saving is an estimate. The levels are added to the stored
+  values, without a conversion to linear light.
+
+#### Repeat recorded edits with the tools that made them
+
+- **Context:** An approved card was made in two steps, and the same steps are needed on other cards. Calls written by hand
+  can take the first card's mask, the wrong base or a file that changed since the approval
+  ([issue 195](https://github.com/markur4/ltcook-pantry/issues/195)).
+- **Decision:** The pantry gets no tool that replays records. The records of the editing tools are the recipe, and the agent
+  calls the same tools with them. A [guide](How-To-User-Guides.md#repeat-approved-edits-on-other-files) says what to ask
+  for: a plan before the first call, the digests of all files, a repetition of the approved steps as a test, and new names.
+- **Rationale:** With the existing tools, every card was right to the pixel, also 23 cards in 46 calls. Every agent left out
+  the card whose mask had changed. A replay tool could therefore only make the work cheaper. It would add its text to every
+  session and a second way to write files, which has to distrust each record that it reads. A repeated call goes through the
+  checks of the tool itself, so a record can name no other tool and overwrite nothing by itself.
+- **Evidence:** [Results](../evals/RESULTS.md#repeated-image-edits-on-other-cards-2026-12-30), from cases with 6 and 24 rows, and one in which
+  a shared file was replaced after the approval. All four agents noticed that file. They made the cards nevertheless and
+  reported it at the end, so the guide asks them to stop.
+- **Limits:** No replay tool was built and measured. 23 cards cost 3.1 ct, about 0.13 ct for each, so a tool may pay off for
+  hundreds of cards. An intermediate file that does not fit the next record and two swapped masks were not tried. A table
+  with digests finds a swapped mask, because its digest is then the wrong one.
 
 #### Rank images by two simple measures, and show where the largest difference lies
 
@@ -1877,9 +1955,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **Never a link:** A link would let the delivery change with the file that it points to. So copies are new
   files, and a source that is a link is refused.
 - **Limits:** A file is not checked for damage, and a set of more than 2,000 files or 2 GiB is refused.
-- **Evidence:** The tool misses the rule for keeping a component. Haiku 5.5 was as right without it and cost 1.41 instead of 1.46 ct, and only three of
-  eight agents called it ([results](../evals/RESULTS.md#image_replace_set-for-two-decks-of-120-cards-2026-12-30)). Whether its safeguards are worth a tool without a measured gain is the
-  owner's decision.
+- **Kept as an exception:** The tool misses the rule for keeping a component. Haiku 5.5 was as right without it and cost 1.41 instead of 1.46 ct, and
+  only three of eight agents called it ([results](../evals/RESULTS.md#image_replace_set-for-two-decks-of-120-cards-2026-12-30)). The owner keeps it, because a tool saves the
+  throwaway script that an agent would write for each new set.
 
 #### Write the edit weights and the allowed area from one selection
 
