@@ -1536,6 +1536,9 @@ The decisions are grouped by what they are about, and not by their date.
   every row typed again. So `pairs` also takes the path of a JSON file, as a list of pairs or as an object that maps each key to its region.
   Anything else in it refuses the call, also a key that stands twice, of which `JSON.parse` silently keeps the last one. The rows keep the
   order of the text, while `JSON.parse` puts keys that are numbers first.
+- **First in the instructions:** With the file alone, three of four agents still went from a look at the files straight to a script. Its line
+  now stands first and says that the tool is the first call. After that, all eight runs used it, 15 % cheaper
+  than plain Claude Code ([results](../evals/RESULTS.md#image_diff_set-for-24-cards-with-new-prices-2026-12-30)).
 - **Going on after a limit:** Pairs that were not reached are counted, and only the first one is named. `from` takes its key, because
   an agent cannot shorten a list that lies in a file. Each call settles at least one pair, so that the calls come to an end. A
   cursor holds the number of reached pairs, because the time never ends at the same pair twice.

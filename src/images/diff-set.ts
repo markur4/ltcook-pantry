@@ -610,7 +610,7 @@ async function maskFolderHint(
       (present === 0
         ? `If that is meant, add \`maskFolder: ${oneLine(JSON.stringify(folder))}\`.`
         : `\`maskFolder\` applies to every mask, and ${plural(present, 'other mask', 'other masks')} ` +
-          'would then change too. So correct the paths in the list.'),
+          'would then change too. So correct only the paths of the missing masks in the list.'),
   ];
 }
 

@@ -716,7 +716,7 @@ describe('pairs from a file', () => {
       const answer = await call({ pairs: 'cards/areas.json', ...SIDES, from });
       expect(answer).toContain(
         '`maskFolder` applies to every mask, and 1 other mask would then change too. ' +
-          'So correct the paths in the list.',
+          'So correct only the paths of the missing masks in the list.',
       );
       expect(answer).not.toContain('add `maskFolder');
     }

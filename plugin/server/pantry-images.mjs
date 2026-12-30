@@ -35037,7 +35037,7 @@ async function maskFolderHint(list, all, home, signal) {
   if (found === 0)
     return [];
   return [
-    `${plural2(found, "mask is", "masks are")} missing, but there is a file when the path starts ` + `in the folder of the list. ` + (present === 0 ? `If that is meant, add \`maskFolder: ${oneLine2(JSON.stringify(folder))}\`.` : `\`maskFolder\` applies to every mask, and ${plural2(present, "other mask", "other masks")} ` + "would then change too. So correct the paths in the list.")
+    `${plural2(found, "mask is", "masks are")} missing, but there is a file when the path starts ` + `in the folder of the list. ` + (present === 0 ? `If that is meant, add \`maskFolder: ${oneLine2(JSON.stringify(folder))}\`.` : `\`maskFolder\` applies to every mask, and ${plural2(present, "other mask", "other masks")} ` + "would then change too. So correct only the paths of the missing masks in the list.")
   ];
 }
 var strayOf = ({ summary }) => summary.outside_changed_pixels ?? summary.changed_pixels;
