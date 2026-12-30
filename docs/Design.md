@@ -69,6 +69,7 @@ everything reusable follows a standard that other harnesses read too.
      - [List the image tools only where uv is found](#list-the-image-tools-only-where-uv-is-found)
      - [Decode only six formats within a pixel budget](#decode-only-six-formats-within-a-pixel-budget)
      - [Answer `image_diff` with text that says where stray changes lie](#answer-image_diff-with-text-that-says-where-stray-changes-lie)
+     - [Check many pairs in one call, and count every pair that could not be checked](#check-many-pairs-in-one-call-and-count-every-pair-that-could-not-be-checked)
      - [Answer a montage or a heatmap with one image and its coordinates](#answer-a-montage-or-a-heatmap-with-one-image-and-its-coordinates)
      - [Write a page for a person that flips between the montage panels](#write-a-page-for-a-person-that-flips-between-the-montage-panels)
      - [Refuse an answer image above 1,568 pixels and name a size that fits](#refuse-an-answer-image-above-1568-pixels-and-name-a-size-that-fits)
@@ -1512,6 +1513,29 @@ The decisions are grouped by what they are about, and not by their date.
   without it, in 38 % less time, at 4 % less cost. That misses the rule of 10 %. The tool stays,
   because the case holds only plain PNG files, which a short script handles too
   ([results](../evals/RESULTS.md#image_diff-for-stray-changes-2026-12-21)).
+
+#### Check many pairs in one call, and count every pair that could not be checked
+
+- **Context:** After an edit of a whole set, such as a new price on every card, each card has its own region that may change. With
+  `image_diff`, an agent has to call once for each card, match the masks, collect the failures and notice the cards that it
+  skipped. One changed pixel over a barcode makes a card useless.
+- **Decision:** `image_diff_set` compares up to 500 pairs in one call, each with its own box or mask. The first line counts the
+  requested, the checked, the changed and the unchecked pairs. Only the last two are named, in the order of the call.
+- **Never a looser check:** A wrong mask, a box outside the image, another size or a damaged file leaves its pair unchecked,
+  with the reason. The tool never compares without the region instead. A pair without a region must be equal, and a pair that names one
+  path twice is unchecked, because a file always equals itself. There is no threshold.
+- **Stricter than `image_diff` for damaged files:** Pillow opens some files that lost their end. In a report about one pair the
+  agent sees the numbers, but here a pair that is fine is only counted. So the check of `image_inventory` runs on each
+  file first.
+- **One comparison:** The worker prepares and compares a pair with the same functions for both tools, so their numbers cannot
+  drift apart.
+- **A failure stays with its pair:** The worker reports a pair that it cannot compare and goes on. When the whole worker ends, the batch is
+  halved until one pair is left, and only that one stays unchecked. What was found before is always in the answer.
+- **Short rows:** With folders, `key` stands for both paths, so a row of a large set needs only its name and its region. The answer then also
+  counts the images that no pair names, because a forgotten card is no failed one.
+- **A cursor that checks again:** The pantry stores nothing between two calls, so a further part of a long answer needs the whole check once more. The
+  cursor holds a mark of the inputs, the bytes of every compared file and the results, and another mark is refused. That is
+  stricter than the size and the times of the files, and a new list of exceptions can never be joined to an old one. Few answers are so long.
 
 #### Answer a montage or a heatmap with one image and its coordinates
 

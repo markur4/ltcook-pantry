@@ -29,11 +29,12 @@ from typing import IO, Any, NamedTuple
 
 from PIL import Image
 
-from ._codec import encode_png, to_common_mode
+from ._codec import encode_png
 from ._compare_request import compare_operation
 from ._composite_request import composite_operation
 from ._crops_request import crops_operation
 from ._detail_request import transfer_detail_operation
+from ._diff_set_request import comparable, diff_set_operation
 from ._fit import box_that_fits, largest_scale
 from ._inventory_request import inventory_operation
 from ._locate_request import locate_operation, place_operation
@@ -241,24 +242,7 @@ def _diff(payloads: list[bytes], options: dict[str, Any]) -> Outcome:
         raise Problem("Give an allowed box or a mask image, not both.")
 
     decoded = [decode_input(data, index) for index, data in enumerate(payloads)]
-    before, after = decoded[0].image, decoded[1].image
-    if before.size != after.size:
-        raise Problem(
-            "The images differ in size: "
-            f"{before.width} × {before.height} and {after.width} × {after.height}."
-        )
-    before, after = to_common_mode(before, after)
-    mask = None
-    if len(decoded) == 3:
-        mask = decoded[2].image
-        if mask.size != before.size:
-            raise Problem(
-                f"The mask is {mask.width} × {mask.height}"
-                f" but the images are {before.width} × {before.height}.",
-                image=2,
-            )
-        # > A mask in color becomes gray; only 0 and 255 are allowed in it.
-        mask = mask.convert("L") if mask.mode != "L" else mask
+    before, after, mask = comparable(decoded)
 
     shown = _heatmap_region(heatmap_box, before.size) if heatmap else None
     # > Measure the heatmap before drawing it, so that an oversized one costs nothing.
@@ -447,6 +431,7 @@ def _panel_box(
 
 _OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], Outcome]] = {
     "diff": _diff,
+    "diff_set": diff_set_operation,
     "montage": _montage,
     "composite": composite_operation,
     "warp": warp_operation,
