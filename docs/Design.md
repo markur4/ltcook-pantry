@@ -100,6 +100,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Build the license notices with the server](#build-the-license-notices-with-the-server)
      - [Work in the folder that Codex names](#work-in-the-folder-that-codex-names)
      - [Check the plugin in a real Codex, without a model](#check-the-plugin-in-a-real-codex-without-a-model)
+     - [Name the tools that Codex hides from a model](#name-the-tools-that-codex-hides-from-a-model)
      - [Show an HTML report in the conversation in Codex](#show-an-html-report-in-the-conversation-in-codex)
      - [Measure components with `claude plugin eval`](#measure-components-with-claude-plugin-eval)
      - [Count tool choices in session logs](#count-tool-choices-in-session-logs)
@@ -2378,6 +2379,26 @@ The decisions are grouped by what they are about, and not by their date.
 - **Evidence:** With the reading of Windows drives taken out again, only the project on the
   Windows drive failed. Without the capability that asks Codex for its folder, every project
   failed. The runs used Codex 0.171.0 on Linux and 0.178.0-alpha.5 on Windows.
+
+#### Name the tools that Codex hides from a model
+
+- **Context:** In one Codex session, an agent had nine of ten image tools, and exactly `image_warp` was missing
+  ([issue 196](https://github.com/markur4/ltcook-pantry/issues/196)). The server registered all ten, and `just check-codex` passed, because it
+  compared only what the servers register.
+- **Cause:** Codex gives a model at most 64,000 bytes of tool definitions from plugins with an open manifest, which is `plugin/plugin.json` here, and
+  8,000 bytes for one tool ([source](https://github.com/openai/codex/blob/main/codex-rs/core/src/mcp_tool_exposure.rs)). It counts the
+  description of the server again with every tool. Servers and tools come in alphabetical order. What does not fit is hidden, or, for a
+  model with tool search, found only by a search. Codex also cuts each description at 1,000 characters.
+- **Decision:** `just check-codex` starts one turn against an endpoint of its own and compares the tools in the request with those that
+  the servers register. It names the hidden ones, and it fails when Codex hides a tool although there was room for it. A
+  [guide](How-To-User-Guides.md#find-a-tool-that-codex-does-not-offer) says where to look.
+- **Evidence:** With version 0.61.0 and Codex 0.178.0-alpha.5 on Windows, a model without tool search gets 20 of 29 tools, with 62,784 bytes. The next
+  one would need 3,497. The same servers without the open manifest had no such limit. With the image server alone, all twelve image tools
+  arrived. That the first session met the same limit fits its nine names, but nobody could look into it.
+- **Not solved by this:** Every new tool can push another one out. A manifest in Codex's own format, `.codex-plugin/plugin.json`, gave a model
+  all 29 tools with full descriptions, but only without `plugin/plugin.json`, because Codex prefers that one. Hosts that read only
+  the open format could then no longer install the pantry. Shorter descriptions would delay the problem, and Claude Code uses
+  their full length. The owner decides.
 
 #### Show an HTML report in the conversation in Codex
 

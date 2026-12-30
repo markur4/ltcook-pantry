@@ -6,8 +6,10 @@
  * it. Node.js runs this file, so that Windows needs no Bun.
  */
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -100,6 +102,66 @@ function smallPng(): Buffer {
   ]);
 }
 
+interface OfferedTool {
+  name?: string;
+  tools?: { name: string }[];
+}
+
+/**
+ * Starts one turn against an endpoint on this computer that answers "ok", and returns the tools of
+ * the plugin's servers as Codex offers them to a model. No model runs. Codex does not know the
+ * name of the model, so it takes one without tool search.
+ */
+async function offeredToModel(codex: string, env: NodeJS.ProcessEnv, cwd: string) {
+  let tools: OfferedTool[] | undefined;
+  const endpoint = createServer((request, response) => {
+    let body = '';
+    request.on('data', (part) => (body += part));
+    request.on('end', () => {
+      if (request.method !== 'POST') return response.writeHead(404).end();
+      tools ??= JSON.parse(body).tools;
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      const content = [{ type: 'output_text', text: 'ok' }];
+      const events = {
+        'response.created': { response: { id: 'r' } },
+        'response.output_item.done': {
+          item: { type: 'message', role: 'assistant', id: 'm', content },
+        },
+        'response.completed': {
+          response: { id: 'r', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } },
+        },
+      };
+      for (const [type, more] of Object.entries(events))
+        response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`);
+      response.end();
+    });
+  });
+  await new Promise<void>((ready) => endpoint.listen(0, '127.0.0.1', ready));
+  const { port } = endpoint.address() as AddressInfo;
+  const settings = {
+    model: 'pantry-check',
+    model_provider: 'here',
+    'model_providers.here.name': 'here',
+    'model_providers.here.base_url': `http://127.0.0.1:${port}/v1`,
+    'model_providers.here.wire_api': 'responses',
+  };
+  const options = Object.entries(settings).flatMap(([key, value]) => ['-c', `${key}="${value}"`]);
+  try {
+    // > The endpoint runs in this process, so nothing here may wait synchronously.
+    const said = await new Promise<string>((resolve) => {
+      const args = ['exec', '--skip-git-repo-check', '-C', cwd, ...options, 'Say ok'];
+      const child = execFile(codex, args, { env, timeout: 90_000 }, (_error, out, errors) =>
+        resolve(`${out}${errors}`),
+      );
+      child.stdin?.end();
+    });
+    assert(tools, `Codex sent no request.\n${said.slice(-2_000)}`);
+  } finally {
+    endpoint.close();
+  }
+  return tools.filter(({ name }) => name?.startsWith('mcp__pantry'));
+}
+
 // == Check
 test('the plugin works in Codex', async (t) => {
   const places: string[] = [];
@@ -181,6 +243,30 @@ test('the plugin works in Codex', async (t) => {
         name,
       );
     }
+  });
+
+  // -- The list above is what the servers register. A model can get fewer tools.
+  await t.test('it hides a tool from the model only beyond its limit', async (t) => {
+    const { data } = await app.ask('mcpServerStatus/list');
+    const registered: string[] = data
+      .filter(({ name }: { name: string }) => name.startsWith('pantry'))
+      .flatMap(({ tools }: { tools: object }) => Object.keys(tools));
+    const offered = await offeredToModel(codex, env, local);
+    const names = offered.flatMap(({ tools = [] }) => tools.map(({ name }) => name));
+    assert(
+      names.length > 0,
+      'Codex offers no tool of the pantry, so the comparison proves nothing.',
+    );
+    // > Codex counts each tool together with the description of its server.
+    const bytes = offered
+      .flatMap((server) => server.tools!.map((tool) => ({ ...server, tools: [tool] })))
+      .reduce((sum, one) => sum + Buffer.byteLength(JSON.stringify(one)), 0);
+    const hidden = registered.filter((name) => !names.includes(name));
+    t.diagnostic(`The model gets ${names.length} of ${registered.length} tools, ${bytes} bytes.`);
+    if (hidden.length > 0) t.diagnostic(`Hidden: ${hidden.join(', ')}`);
+    // > For a plugin with an open manifest, Codex stops at 64,000 bytes, and a single tool may have
+    // > 8,000. With more room than that, something else hides a tool.
+    assert(hidden.length === 0 || bytes > 64_000 - 8_000, `Codex hides ${hidden.join(', ')}.`);
   });
 
   // -- Call a tool without `checkout`, so that it has to take the folder that Codex names
