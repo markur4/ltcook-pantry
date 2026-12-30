@@ -65,6 +65,25 @@ def union_flags(size: tuple[int, int], shapes: tuple[Region, ...]) -> Flags:
     return flags
 
 
+def expanded(flags: Flags, pixels: int) -> Flags:
+    """Widen the marked pixels by a round margin.
+
+    A pixel is marked when its center is at most ``pixels`` pixels, in a straight
+    line, from the center of a marked pixel. The image border ends the margin.
+
+    :param pixels: The width of the margin. 0 keeps the marks as they are.
+    """
+    # > No pixel farther than this from the marks along an axis can be marked.
+    window = _bounds(flags, margin=pixels)
+    if pixels <= 0 or window is None:
+        return flags.copy()
+    result = np.zeros(flags.shape, dtype=np.bool_)
+    # > The distance from each pixel to the nearest marked one, 0 on a mark.
+    distance = ndimage.distance_transform_edt(~flags[window])
+    result[window] = np.asarray(distance, dtype=np.float64) <= pixels
+    return result
+
+
 def allowed_weights(
     size: tuple[int, int],
     *,

@@ -38,6 +38,7 @@ from ._diff_set_request import comparable, diff_set_operation
 from ._fit import box_that_fits, largest_scale
 from ._inventory_request import inventory_operation
 from ._locate_request import locate_operation, place_operation
+from ._mask_request import mask_operation
 from ._pixels import Box, ImageRefusal, region
 from ._protocol import (
     MAX_ANSWER_SIDE,
@@ -434,6 +435,7 @@ _OPERATIONS: dict[str, Callable[[list[bytes], dict[str, Any]], Outcome]] = {
     "diff_set": diff_set_operation,
     "montage": _montage,
     "composite": composite_operation,
+    "mask": mask_operation,
     "warp": warp_operation,
     "transfer_detail": transfer_detail_operation,
     "inventory": inventory_operation,
