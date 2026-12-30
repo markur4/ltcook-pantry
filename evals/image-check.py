@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
-from scipy import ndimage
+from scipy import ndimage, signal
 
 from pantry_images.composite import composite
 from pantry_images.detail import transfer_detail
@@ -273,6 +273,42 @@ def repeat_ok(ws):
     return ok, f"largest difference {worst}, other files {sorted(extra)}"
 
 
+def sheet_ok(ws):
+    sheet = np.asarray(Image.open(f"{ws}/assets/ash-review.png").convert("L"), dtype=float)
+    box, size = (2380, 1510, 2450, 1545), (420, 210)
+    lefts, misses, start = [], [], 0
+    for name in "abc":
+        whole = Image.open(f"{ws}/assets/map-rev-{name}.png").convert("L")
+        # > Any usual way to enlarge is right, so the closest of these counts.
+        ways = (Image.Resampling[way] for way in ("NEAREST", "BILINEAR", "BICUBIC", "LANCZOS"))
+        parts = [np.asarray(whole.crop(box).resize(size, way)) for way in ways]
+        # > Each region must lie right of the one before. A and C show the same pixels, so a search
+        # > of the whole sheet would find A again where C is missing.
+        miss, left = min(closest(sheet[:, start:], part) for part in parts)
+        lefts.append(start + left)
+        misses.append(round(miss, 1))
+        start = lefts[-1] + size[0]
+    ok = max(misses) < 4
+    return ok, f"mean distance of A, B and C {misses}, left edges {lefts}, sheet {sheet.shape[::-1]}"
+
+
+def closest(sheet: np.ndarray, part: np.ndarray) -> tuple[float, int]:
+    """The smallest mean distance (root of the squares) of a part in a sheet, and its left edge."""
+    part = part.astype(float)
+    if any(have < want for have, want in zip(sheet.shape, part.shape, strict=True)):
+        raise ValueError(f"only {sheet.shape[::-1]} pixels are left for a region")
+    ones = np.ones_like(part)
+    squares = (
+        signal.fftconvolve(sheet**2, ones, "valid")
+        - 2 * signal.fftconvolve(sheet, part[::-1, ::-1], "valid")
+        + (part**2).sum()
+    )
+    means = np.sqrt(np.maximum(squares, 0) / part.size)
+    best = float(means.min())
+    # < The first place that is as good, because two panels can look the same.
+    return best, int(np.argwhere(means < best + 0.5)[:, 1].min())
+
+
 def lift_ok(ws):
     before = np.asarray(Image.open(f"{ws}/assets/letter.png"), dtype=np.int64)
     result = Image.open(f"{ws}/assets/letter-even.png")
@@ -308,6 +344,8 @@ checks = {
     "image-mask": mask_ok,
     "image-repeat-edits": repeat_ok,
     "image-repeat-edits-many": repeat_ok,
+    "image-montage-sheet": sheet_ok,
+    "image-montage-sheet-bare": sheet_ok,
     "image-lift-shadow": lift_ok,
 }
 if len(sys.argv) < 3 or sys.argv[1] not in checks:

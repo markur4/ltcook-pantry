@@ -29,6 +29,31 @@ replays records was not built, and a guide shows the way with the existing ones
   pixels, managed the first step but not the second in the two runs that were read, and reached the limit of 40 turns in all four. So the table shows that the records are
   enough for an agent with the tools, not that a replay tool would be worth less.
 - **Limits:** One model, one pair of tools and small pictures of 96 × 64 pixels. The two later cases ran only with the pantry.
+## `image_montage` with a PNG file, 2026-12-30
+
+**On a computer without an image library, Haiku 5.5 saved the enlarged map labels for a printer in 4 of 4 runs, with and without
+`image_montage`, and the tool halved the cost: 0.59 ct instead of 1.18 ct. Where Pillow is installed, a short script is as good and
+cheaper. `output` stays, because it helps where no library is at hand and because the picture is the one that the agent looked at
+([issue 198](https://github.com/markur4/ltcook-pantry/issues/198)).**
+
+| Case | Arm | Runs | Right by pixel | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-montage-sheet-bare`, no image library | Plain Claude Code | 4 | 4 | 1.00 | 13.5 | 47 s | 1.18 ct |
+| | **With `output`, which all four runs used** | 4 | **4** | **1.00** | 4.8 | 17 s | **0.59 ct** |
+| `image-montage-sheet`, with Pillow | Plain Claude Code | 4 | 4 | 1.00 | 5.8 | 14 s | 0.50 ct |
+| | With `output`, which two of four runs used | 4 | 4 | 1.00 | 5.8 | 15 s | 0.65 ct |
+| `image-montage`, the control without a file | Plain Claude Code | 4 | – | 0.62 | 13.8 | 26 s | 0.86 ct |
+| | With `image_montage` | 4 | – | 1.00 | 5.5 | 18 s | 0.64 ct |
+
+- **The rejected version:** `sheet: true` wrote the PNG into the data folder of the pantry. On `image-montage-sheet-bare`, all four
+  agents called it and none could copy the file into the project. They scored 0.67 at 0.73 ct, and plain Claude Code 1.00 at
+  1.22 ct. With Pillow, agents did not need it: 0.71 ct instead of 0.48 ct in one round of four runs per arm, and 0.65 ct instead of
+  0.57 ct in the next.
+- **With Pillow, the pantry costs more:** 31 % in the final round, at the same score. The two runs that called the tool cost 0.57 and
+  0.64 ct, so the script of plain Claude Code is the cheapest way there.
+- **What "right by pixel" means:** `evals/image-check.py` finds the three enlarged regions in the saved picture, in the order A, B, C.
+  The picture of the tool differs from the closest usual enlargement by 0.4 of 255 levels on average.
+- **Limits:** One model, one task and four runs per arm. The picture has at most 1,568 pixels on its long side, like the answer.
 
 ## A lighter fold in a scanned letter, 2026-12-30
 

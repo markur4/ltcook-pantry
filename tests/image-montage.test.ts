@@ -1,20 +1,26 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, describe, expect, test } from 'bun:test';
 import {
   existsSync,
+  linkSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { crc32, deflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { MEGABYTE } from '../src/files/source.js';
 import { createImageMontageTool } from '../src/images/montage.js';
 import { createImageWorker, type ImageWorker, type InputImage } from '../src/images/worker.js';
-import { ImageAnswer, type Tool } from '../src/tools/tool.js';
+import { createPantryServer } from '../src/mcp/server.js';
+import { ImageAnswer, Refusal, type Tool } from '../src/tools/tool.js';
 
 // > These tests run the real Python worker, with the environment that `just check-python` creates.
 const root = path.join(import.meta.dir, '..');
@@ -332,12 +338,328 @@ withWorker('the page', () => {
     );
   });
 
-  test('is an input of the tool that defaults to true, and the tool stays read-only', () => {
+  test('is an input of the tool that defaults to true, beside the optional `output`', () => {
     expect(tool.inputSchema).toMatchObject({
-      properties: { page: { type: 'boolean', default: true } },
+      properties: { page: { type: 'boolean', default: true }, output: { type: 'string' } },
     });
-    expect(tool.readOnly).toBe(true);
   });
+});
+
+/** The size of an 8-bit RGBA PNG and its bytes, four for each pixel, row by row. */
+function decoded(bytes: Buffer): { size: [number, number]; pixels: Buffer } {
+  const [width, height] = sizeOf(bytes);
+  expect([bytes[24], bytes[25], bytes[28]]).toEqual([8, 6, 0]); // < 8 bits, RGBA, not interlaced
+  const data: Buffer[] = [];
+  for (let at = 8; at < bytes.length; at += bytes.readUInt32BE(at) + 12)
+    if (bytes.toString('ascii', at + 4, at + 8) === 'IDAT')
+      data.push(bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)));
+  const raw = inflateSync(Buffer.concat(data));
+  const row = width * 4;
+  const pixels = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (row + 1)]!;
+    for (let x = 0; x < row; x++) {
+      const at = y * row + x;
+      const left = x < 4 ? 0 : pixels[at - 4]!;
+      const up = y === 0 ? 0 : pixels[at - row]!;
+      const corner = x < 4 || y === 0 ? 0 : pixels[at - row - 4]!;
+      const guess = left + up - corner;
+      const [a, b, c] = [left, up, corner].map((value) => Math.abs(guess - value));
+      const paeth = a! <= b! && a! <= c! ? left : b! <= c! ? up : corner;
+      const predicted = [0, left, up, (left + up) >> 1, paeth][filter]!;
+      pixels[at] = (raw[y * (row + 1) + 1 + x]! + predicted) & 255;
+    }
+  }
+  return { size: [width, height], pixels };
+}
+
+/** The pixels of one box of a decoded sheet. */
+function region(sheet: ReturnType<typeof decoded>, [left, top, right, bottom]: number[]): Buffer {
+  const row = sheet.size[0] * 4;
+  return Buffer.concat(
+    Array.from({ length: bottom! - top! }, (_, y) =>
+      sheet.pixels.subarray((top! + y) * row + left! * 4, (top! + y) * row + right! * 4),
+    ),
+  );
+}
+
+/** The names in a folder, in order. */
+const listed = (place: string) => readdirSync(place).sort();
+
+/** Two coordinate grids of 30 × 25 pixels. Only the blue value tells them apart. */
+const grid =
+  (blue: number): Pixel =>
+  (x, y) => [8 * x, 9 * y, blue];
+const grids = () =>
+  setup({ 'before.png': png(30, 25, grid(40)), 'after.png': png(30, 25, grid(200)) });
+const boxed = (before: string, after: string) => [
+  { file: 'before.png', label: before, box: [5, 7, 21, 19] },
+  { file: 'after.png', label: after, box: [5, 7, 21, 19] },
+];
+
+withWorker('a saved sheet', () => {
+  /** The region that the sheet must show, cut and enlarged by Pillow without the tool. */
+  function enlarged(file: string): Buffer {
+    const script =
+      'import sys; from PIL import Image; ' +
+      'crop = Image.open(sys.argv[1]).crop((5, 7, 21, 19)).convert("RGBA"); ' +
+      'sys.stdout.buffer.write(crop.resize((32, 24), Image.Resampling.LANCZOS).tobytes())';
+    const run = Bun.spawnSync([python, '-c', script, file]);
+    expect(run.exitCode).toBe(0);
+    return Buffer.from(run.stdout);
+  }
+
+  /** The regions of both grids, as the sheet must show them. */
+  const expected = (workspace: string) =>
+    ['before.png', 'after.png'].map((name) => enlarged(path.join(workspace, name)));
+
+  /** Checks the two panels of a saved sheet against the text of its answer and against Pillow. */
+  function expectPanels(file: string, text: string, [before, after]: Buffer[]) {
+    const sheet = decoded(readFileSync(file));
+    const outputs = [...text.matchAll(/source \[5, 7, 21, 19\], output \[(.*)\]/g)].map((found) =>
+      found[1]!.split(', ').map(Number),
+    );
+    expect(outputs).toHaveLength(2);
+    const [first, second] = outputs as [number[], number[]];
+    // < Before stands left of After, and each region is 32 × 24 pixels without its caption.
+    expect(first).toEqual([0, 0, 32, 24]);
+    expect(second[0]).toBeGreaterThanOrEqual(32);
+    expect([second[1], second[2]! - second[0]!, second[3]]).toEqual([0, 32, 24]);
+    expect(region(sheet, first).equals(before!)).toBe(true);
+    expect(region(sheet, second).equals(after!)).toBe(true);
+  }
+
+  test('has the bytes of the picture in the answer, with the panels in their order', async () => {
+    const { call, workspace } = grids();
+    const request = { panels: boxed('Before', 'After'), scale: 2, page: false };
+    const plain = (await call(request)) as ImageAnswer;
+    // < The folder `review` does not exist yet.
+    const answer = (await call({ ...request, output: 'review/sheet.png' })) as ImageAnswer;
+    const [width, height] = sizeOf(answer.images[0]!.data);
+    expect(answer.text).toBe(`Wrote review/sheet.png: ${width} × ${height}, RGBA.\n${plain.text}`);
+    expect(answer.images).toEqual(plain.images);
+    const file = path.join(workspace, 'review', 'sheet.png');
+    expect(readFileSync(file)).toEqual(Buffer.from(answer.images[0]!.data));
+    expectPanels(file, answer.text, expected(workspace));
+  });
+
+  test('of a grid with other labels than ASCII stands alone, beside the page', async () => {
+    const pages = folder();
+    const { call, workspace } = grids();
+    const writing = createImageMontageTool({ worker, pages });
+    const request = {
+      panels: boxed('Vorher – Käse', 'Après – crème'),
+      ...{ layout: 'grid', scale: 2 },
+    };
+    const output = path.join(workspace, 'sheet.png');
+    const answer = (await call({ ...request, output }, writing)) as ImageAnswer;
+    const lines = answer.text.split('\n');
+    expect(lines[0]).toStartWith(`Wrote ${output}: `);
+    expect(lines.at(-2)).toStartWith('2. "Après – crème" (after.png): source');
+    const page = lines.at(-1)!.slice('Page: '.length);
+    expect(listed(pages)).toEqual([path.basename(page)]);
+    expect(listed(workspace)).toEqual(['after.png', 'before.png', 'sheet.png']);
+    expect(readFileSync(output)).toEqual(Buffer.from(answer.images[0]!.data));
+
+    // < The sheet is moved away, and then the page and the inputs are gone.
+    const regions = expected(workspace);
+    const moved = path.join(folder(), 'moved.png');
+    writeFileSync(moved, readFileSync(output));
+    for (const gone of [page, output]) rmSync(gone);
+    for (const name of ['before.png', 'after.png']) rmSync(path.join(workspace, name));
+    expectPanels(moved, answer.text, regions);
+  });
+
+  test('is not written without `output`, and the text stays as it was', async () => {
+    const pages = folder();
+    const { call, workspace } = pair();
+    const writing = createImageMontageTool({ worker, pages });
+    const request = { panels: [{ file: 'a.png' }, { file: 'b.png' }] };
+    const answer = (await call(request, writing)) as ImageAnswer;
+    const [page] = listed(pages);
+    expect(answer.text).toBe(
+      [
+        'The sheet is 17 × 9 pixels, at scale 1.',
+        BOXES,
+        '1. a.png: source [0, 0, 10, 5], output [0, 0, 10, 5]',
+        '2. b.png: source [0, 0, 7, 9], output [10, 0, 17, 9]',
+        `Page: ${path.join(pages, page!)}`,
+      ].join('\n'),
+    );
+    expect(page).toEndWith('.html');
+    expect(listed(pages)).toHaveLength(1);
+    expect(listed(workspace)).toEqual(['a.png', 'b.png']);
+  });
+
+  test('stays as it is when the page fails', async () => {
+    const blocker = path.join(folder(), 'file');
+    writeFileSync(blocker, '');
+    const { call, workspace } = pair();
+    const failing = createImageMontageTool({ worker, pages: path.join(blocker, 'pages') });
+    const request = { panels: [{ file: 'a.png' }, { file: 'b.png' }], output: 'sheet.png' };
+    const answer = (await call(request, failing)) as ImageAnswer;
+    expect(answer.text.split('\n')[0]).toBe('Wrote sheet.png: 17 × 9, RGBA.');
+    expect(answer.text.split('\n').at(-1)).toMatch(
+      /^No page: it could not be written \([A-Z]+\)\.$/,
+    );
+    const file = path.join(workspace, 'sheet.png');
+    expect(readFileSync(file)).toEqual(Buffer.from(answer.images[0]!.data));
+  });
+});
+
+describe('an output that cannot be saved', () => {
+  const panels = [{ file: 'before.png' }, { file: 'after.png' }];
+  /** The sources of a workspace of `grids`, to see that they keep every byte. */
+  const sources = (workspace: string) =>
+    ['before.png', 'after.png'].map((name) => readFileSync(path.join(workspace, name)));
+  /**
+   * A stand-in for the worker, which notes that it ran and answers with a few bytes. It names two
+   * panels, because a page is only written for two or more.
+   */
+  function standIn(meanwhile: () => void = () => {}) {
+    let runs = 0;
+    const panel = { label: '', source_box: [0, 0, 1, 1], output_box: [0, 0, 1, 1] };
+    const result = { size: [1, 1], scale: 1, panels: [panel, panel], inputs: [] };
+    const worker: Pick<ImageWorker, 'run'> = {
+      run: async () => {
+        runs += 1;
+        meanwhile();
+        const images = [{ mimeType: 'image/png', bytes: Buffer.from('a picture') }];
+        return { images, result } as never;
+      },
+    };
+    const pages = folder();
+    return { pages, tool: createImageMontageTool({ worker, pages }), runs: () => runs };
+  }
+
+  test('is refused before anything is rendered: not a PNG, taken, or an input', async () => {
+    const { call, workspace } = grids();
+    const at = (name: string) => path.join(workspace, name);
+    const { tool: using, runs, pages } = standIn();
+    writeFileSync(at('taken.png'), 'mine');
+    linkSync(at('before.png'), at('hard.png'));
+    const inputs = ['before.png', './after.png', 'hard.png'];
+    const taken = ['taken.png'];
+    // > Windows needs a special right for a link.
+    if (process.platform !== 'win32') {
+      symlinkSync(at('before.png'), at('alias.png'));
+      symlinkSync(at('nowhere'), at('dead.png'));
+      inputs.push('alias.png');
+      taken.push('dead.png');
+    }
+    // > Other letters name the same file only on a file system that ignores case.
+    if (existsSync(at('BEFORE.png'))) inputs.push('BEFORE.png');
+    const before = sources(workspace);
+    const names = listed(workspace);
+
+    const refused = async (output: string, message: string) =>
+      expect(call({ panels, output }, using)).rejects.toThrow(new Refusal(message));
+    for (const output of ['sheet.jpg', 'sheet'])
+      await refused(output, `${output} must end in .png. It is written as a lossless PNG file.`);
+    for (const output of inputs)
+      await refused(output, `${output} is an input. Write the result to a new file.`);
+    for (const output of taken) await refused(output, `${output} exists. Choose another name.`);
+
+    expect(runs()).toBe(0);
+    expect(sources(workspace)).toEqual(before);
+    expect(readFileSync(at('taken.png'), 'utf8')).toBe('mine');
+    expect(listed(workspace)).toEqual(names);
+    expect(listed(pages)).toEqual([]);
+  });
+
+  test('is refused where its folder cannot be written, without a file or a page', async () => {
+    const { call, workspace } = grids();
+    const { tool: using, pages } = standIn();
+    writeFileSync(path.join(workspace, 'file'), '');
+    const before = sources(workspace);
+    await expect(call({ panels, output: 'file/sheet.png' }, using)).rejects.toThrow(
+      /^file\/sheet\.png could not be written \([A-Z]+\)\.$/,
+    );
+    // > Root may write everywhere, and Windows has no such bits.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      const locked = path.join(workspace, 'locked');
+      mkdirSync(locked, { mode: 0o500 });
+      await expect(call({ panels, output: 'locked/sheet.png' }, using)).rejects.toThrow(
+        new Refusal('locked/sheet.png could not be written (EACCES).'),
+      );
+      expect(listed(locked)).toEqual([]);
+    }
+    expect(sources(workspace)).toEqual(before);
+    expect(listed(pages)).toEqual([]);
+  });
+
+  test('is refused when a file appeared meanwhile, which stays as it is', async () => {
+    const { call, workspace } = grids();
+    const file = path.join(workspace, 'sheet.png');
+    const { tool: using, pages } = standIn(() => writeFileSync(file, 'theirs'));
+    await expect(call({ panels, output: 'sheet.png' }, using)).rejects.toThrow(
+      new Refusal('sheet.png exists. Choose another name.'),
+    );
+    expect(readFileSync(file, 'utf8')).toBe('theirs');
+    expect(listed(pages)).toEqual([]);
+  });
+
+  // > A limit on the size of files makes a real write stop half-way. Windows has no such limit.
+  test.skipIf(process.platform === 'win32')('leaves no part of a half-written file', () => {
+    const source = png(4, 3, cake);
+    const { workspace } = setup({ 'a.png': source });
+    const pages = folder();
+    const script = path.join(folder(), 'call.ts');
+    const montage = path.join(root, 'src', 'images', 'montage.ts');
+    // < The process may write files of 8,192 bytes, and the picture has 20,000.
+    writeFileSync(
+      script,
+      `import { createImageMontageTool } from ${JSON.stringify(montage)};
+const images = [{ mimeType: 'image/png', bytes: Buffer.alloc(20000) }];
+const result = { size: [1, 1], scale: 1, panels: [], inputs: [] };
+const worker = { run: async () => ({ images, result }) };
+const tool = createImageMontageTool({ worker, pages: ${JSON.stringify(pages)} });
+const context = { workspace: ${JSON.stringify(workspace)}, signal: new AbortController().signal };
+await tool.invoke({ panels: [{ file: 'a.png' }], output: 'sheet.png' }, context).then(
+  () => console.log('saved'),
+  (error) => console.log(error.message),
+);
+`,
+    );
+    // > The ignored signal turns the limit into the error `EFBIG`, in place of ending the process.
+    const shell = `trap '' XFSZ; ulimit -f 8; exec "$0" "$@"`;
+    const run = Bun.spawnSync(['bash', '-c', shell, process.execPath, script], {
+      env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0' },
+    });
+    expect(run.stderr.toString()).toBe('');
+    expect(run.stdout.toString()).toBe('sheet.png could not be written (EFBIG).\n');
+    expect(listed(workspace)).toEqual(['a.png']);
+    expect(readFileSync(path.join(workspace, 'a.png')).equals(source)).toBe(true);
+    expect(listed(pages)).toEqual([]);
+  });
+});
+
+test('a host reads that the tool writes and only adds, and nothing new about other tools', async () => {
+  const other = (name: string, readOnly: boolean): Tool => ({
+    name,
+    readOnly,
+    description: name,
+    inputSchema: { type: 'object' },
+    invoke: async () => name,
+  });
+  const server = createPantryServer({
+    tools: [tool, other('reads', true), other('writes', false)],
+    workspace: folder(),
+    version: '0.0.0',
+  });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  try {
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name, annotations }) => [name, annotations])).toStrictEqual([
+      ['image_montage', { readOnlyHint: false, destructiveHint: false, openWorldHint: false }],
+      ['reads', { readOnlyHint: true }],
+      ['writes', { readOnlyHint: false }],
+    ]);
+  } finally {
+    await client.close();
+  }
 });
 
 withWorker('refusals', () => {
@@ -478,7 +800,7 @@ describe('refusals before the worker', () => {
     expect(tool.name).toBe('image_montage');
     expect(tool.description.length).toBeLessThan(4_096);
     expect(tool.inputSchema).toMatchObject({ required: ['panels'] });
-    expect(tool.readOnly).toBe(true);
+    expect([tool.readOnly, tool.addsOnly]).toEqual([false, true]);
     expect(tool.alwaysVisible).toBeUndefined();
   });
 });
