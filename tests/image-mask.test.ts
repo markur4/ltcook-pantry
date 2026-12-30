@@ -335,7 +335,9 @@ withWorker('image_mask', () => {
     writeFileSync(at('blocker'), 'a file, not a folder');
     for (const binaryOutput of ['blocker/allowed.png', 'blocker/deeper/allowed.png']) {
       await expect(call({ ...request, binaryOutput })).rejects.toThrow(
-        new RegExp(`^${binaryOutput} could not be written \\(E[A-Z]+\\)\\. No mask was written\\.$`),
+        new RegExp(
+          `^${binaryOutput} could not be written \\(E[A-Z]+\\)\\. No mask was written\\.$`,
+        ),
       );
       expect(existsSync(at('gray.png'))).toBe(false);
     }

@@ -15558,7 +15558,8 @@ var imageInstructions = [
   '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes, ranks the others by how little they differ, and shows the closest ones beside the reference.',
   '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says whether one place fits, several or none, each with its box, scale and angle. Ask it once for each crop; only a mirrored or stretched one needs a script.',
   '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files without metadata and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check or to list. When a box leaves its image, it writes nothing and says so.',
-  "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff."
+  "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff.",
+  "- When one area serves an edit and its check, call image_mask in place of a script with PIL: it writes the gray weights for the edit and a black-and-white mask of exactly the pixels that may change."
 ].join(`
 `);
 
@@ -16508,7 +16509,7 @@ import { readFileSync } from "node:fs";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
-  version: "0.60.0",
+  version: "0.61.0",
   private: true,
   type: "module",
   license: "MIT",

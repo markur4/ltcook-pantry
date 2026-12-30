@@ -92,7 +92,10 @@ class ExpandTests(unittest.TestCase):
         rows, columns = np.nonzero(flags)
         y, x = np.mgrid[0:20, 0:30]
         nearest = np.min(
-            [np.hypot(y - row, x - column) for row, column in zip(rows, columns, strict=True)],
+            [
+                np.hypot(y - row, x - column)
+                for row, column in zip(rows, columns, strict=True)
+            ],
             axis=0,
         )
         for pixels in (1, 5, 7, 256):

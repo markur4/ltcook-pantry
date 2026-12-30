@@ -27,7 +27,7 @@
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
   - [Add a language server for common names](#add-a-language-server-for-common-names)
   - [Read an HTML report on your phone](#read-an-html-report-on-your-phone)
-- [Edit images](#edit-images)
+- [Work with images](#work-with-images)
   - [Edit one area and check it with the same mask](#edit-one-area-and-check-it-with-the-same-mask)
 - [Work with the methods](#work-with-the-methods)
   - [Design, plan or pursue a goal](#design-plan-or-pursue-a-goal)
@@ -848,7 +848,7 @@ publishes nothing. On an iPhone you can also open the file, tap Share and pass i
 
 <br>
 
-# Edit images
+# Work with images
 
 ## Edit one area and check it with the same mask
 

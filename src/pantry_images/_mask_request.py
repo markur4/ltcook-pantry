@@ -101,9 +101,7 @@ def mask_operation(payloads: list[bytes], options: dict[str, Any]) -> Outcome:
     return Outcome(result, tuple(images))
 
 
-def _check_boxes(
-    shapes: tuple[Region, ...], name: str, size: tuple[int, int]
-) -> None:
+def _check_boxes(shapes: tuple[Region, ...], name: str, size: tuple[int, int]) -> None:
     """Refuse a box that leaves the image, and name it. A polygon may leave it."""
     for index, shape in enumerate(shapes):
         if not is_box(shape):

@@ -127,18 +127,14 @@ class MaskTests(unittest.TestCase):
         np.testing.assert_array_equal(
             pixels(outcome.images[0]), pixels(outcome.images[1])
         )
-        self.assertEqual(
-            outcome.result["picture"], {"size": [10, 8], "factor": 1.0}
-        )
+        self.assertEqual(outcome.result["picture"], {"size": [10, 8], "factor": 1.0})
 
     def test_a_large_picture_is_shrunk_and_the_masks_are_not(self) -> None:
         outcome = draw((3136, 100), regions=[[0, 0, 100, 100]])
         self.assertEqual(masks(outcome)[0].shape, (100, 3136))
         self.assertEqual(masks(outcome)[1].shape, (100, 3136))
         self.assertEqual(pixels(outcome.images[2]).shape, (50, 1568))
-        self.assertEqual(
-            outcome.result["picture"], {"size": [1568, 50], "factor": 0.5}
-        )
+        self.assertEqual(outcome.result["picture"], {"size": [1568, 50], "factor": 0.5})
 
     def test_the_size_is_that_of_the_upright_image(self) -> None:
         buffer = BytesIO()
