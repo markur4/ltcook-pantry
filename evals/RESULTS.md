@@ -2,6 +2,34 @@
 
 [README.md](README.md) explains the cases and the rule for keeping a component.
 
+## `image_mask` for two masks of one area, 2026-12-30
+
+**With `image_mask`, Haiku 5.5 wrote both masks of an area right in 12 of 12 runs. Plain Claude Code with Pillow, NumPy and SciPy did so in
+9 of 12. The final version was 18 % cheaper and 34 % faster over 8 runs each. The tool stays
+([issue 193](https://github.com/markur4/ltcook-pantry/issues/193)).**
+
+| Case | Arm | Runs | Right by pixel | Score | Turns | Time | Cost per run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `image-mask`, answer without the curve | Plain Claude Code | 4 | 4 | 1.00 | 4.8 | 41 s | 0.91 ct |
+| | With the tool, which three runs called | 4 | 4 | 1.00 | 6.5 | 40 s | 0.99 ct |
+| `image-mask`, final answer | Plain Claude Code | 8 | 5 | 1.00 | 5.7 | 46 s | 1.01 ct |
+| | **With `image_mask`, which seven runs called** | 8 | **8** | **1.00** | 6.3 | 31 s | **0.83 ct** |
+| `image-composite`, the control | Plain Claude Code | 8 | 8 | 1.00 | 8.8 | 30 s | 0.78 ct |
+| | With `image_mask` | 8 | 7 | 1.00 | 9.5 | 34 s | 0.95 ct |
+
+- **What went wrong without the tool:** The poster is stored turned. Three plain runs saved the masks as the file is stored, 300 × 420
+  instead of 420 × 300, and one of them added the tag that turns them. The graders read the number and the box of the allowed pixels, which
+  were right, so the score does not show it. `evals/image-check.py` does.
+- **Why the answer changed:** In the first round of the final task, agents did not know how the weights rise and measured the file
+  again. The answer now names the curve.
+- **An earlier round had an unfair task:** It did not say that a pixel is measured from center to center, and that the border of the
+  poster is no edge. Plain Claude Code scored 0.75 in it, and the runs with the tool 0.88, at 1.02 and 0.94 ct.
+- **The control costs more, but not because of the mask tool:** No run called it. With the pantry, seven of eight agents checked the result
+  once more with `image_diff`, some of them twice. In one run the agent used no image tool and wrote its own PNG encoder, whose file Pillow cannot open. That is
+  the run that is wrong by pixel.
+- **What the case does not show:** It has one model, one task and one drawn poster. The gain comes from a task that names every rule for the
+  edge. For a single edit, the regions of the editing tools need no mask file.
+
 ## `image_diff_set` for 24 cards with new prices, 2026-12-30
 
 **With `image_diff_set`, Haiku 5.5 found every card that had changed outside its area, as plain Claude Code with Pillow did, and cost

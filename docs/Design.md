@@ -1865,6 +1865,9 @@ The decisions are grouped by what they are about, and not by their date.
 - **Not for a single edit:** `image_composite` takes `polygon`, `protect` and `feather` itself. A mask file is for a
   region that serves several steps.
 - **An empty selection is refused:** A mask that allows nothing would let an edit do nothing and a check pass.
+- **Evidence:** In 12 runs with the tool, Haiku 5.5 got both masks right each time, against 9 of 12 without it, and the final version cost
+  18 % less. The answer names the curve of the soft edge, because agents measured the file again without that
+  ([results](../evals/RESULTS.md#image_mask-for-two-masks-of-one-area-2026-12-30)).
 
 #### Examine a folder of images in batches, and report what does not match up
 
