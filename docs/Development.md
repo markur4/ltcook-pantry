@@ -73,7 +73,8 @@ function reads a path or changes its inputs. The image functions refuse with `Im
 Run `just check-python` from the repository root. It runs `ruff check`, `ruff format --check`,
 `pyright` and `pytest` through `uv run --frozen --extra dev`, with the packages of `uv.lock`.
 `pytest -n auto` spreads the tests over all processor cores with pytest-xdist, so no test may rely
-on another one or on a shared file. The plugin needs Python only when it runs an image call, and uv installs the packages for that call, as
+on another one or on a shared file. The [justfile](../justfile) names the version of pytest-xdist, because the plugin
+ships `uv.lock` and a changed lock makes every installation build its environment again. The plugin needs Python only when it runs an image call, and uv installs the packages for that call, as
 [Python environment](Explanations.md#python-environment) describes.
 
 The worker's modules in `src/pantry_images/` are `__main__.py`, which starts it as
