@@ -68,7 +68,7 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | [`code_trace`](Explanations.md#code-tracing) | `src/code-trace/` | Shows where a name is defined and used, and how functions are connected. |
 | [Web tools](Explanations.md#web-tools-and-research) | The six `web_*` tools in `src/web/` | Search, read pages, read on, check quotes, and find public code. |
 | [HTML report skill](Explanations.md#html-reports-in-codex) | `plugin/skills/html-report/` | The skill that makes Codex show an HTML report in the conversation, beside the file. |
-| [Image tools](Explanations.md#image-tools) | `src/images/` | The tools that decode images in the Python worker. Today these are `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`. |
+| [Image tools](Explanations.md#image-tools) | `src/images/` | The tools that decode images in the Python worker. Today these are `image_diff`, `image_diff_set`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`. |
 | [Python worker](Explanations.md#python-worker) | `src/pantry_images/`, started as `python -m pantry_images` | The short-lived Python process that runs one image operation per call. |
 | [Python environment](Explanations.md#python-environment) | `src/images/environment.ts` | The packages (Pillow, NumPy, SciPy) that uv installs for the worker in the plugin's data folder. |
 | [`web-researcher`](Explanations.md#web-tools-and-research) | `plugin/agents/web-researcher.md` | The Claude Code subagent that answers with checked quotes. |

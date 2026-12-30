@@ -16,13 +16,13 @@ export const MOST_IMAGES = 2_000;
 export const MOST_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 
 /** So many files are read at once. macOS allows few open files. */
-const AT_ONCE = 16;
+export const AT_ONCE = 16;
 
 /**
  * So many images in a row may fail alone before the first answer. Then the worker itself is broken,
  * and each further image would only start it once more in vain.
  */
-const MOST_FAILURES = 5;
+export const MOST_FAILURES = 5;
 
 /** `file` and `call` bound one image and one batch, `images` and `total` one call of the tool. */
 export interface BatchLimits extends ImageLimits {
@@ -45,6 +45,8 @@ export interface Failure {
   state: 'damaged' | 'undecoded' | 'unreadable' | 'skipped';
   problem: string;
   bytes?: number;
+  /** There is no file at the path. */
+  isMissing?: true;
 }
 
 /** What the worker says about an image that it refused, with the keys that it sends. */
@@ -89,7 +91,10 @@ class NothingRead extends Error {}
 export const hashOf = (content: Buffer) => createHash('sha256').update(content).digest('hex');
 
 const unreadable = (problem: string): Failure => ({ state: 'unreadable', problem });
-const cannotRead = (error: unknown) => unreadable(`It cannot be read (${codeOf(error)}).`);
+const cannotRead = (error: unknown): Failure => ({
+  ...unreadable(`It cannot be read (${codeOf(error)}).`),
+  ...(['ENOENT', 'ENOTDIR'].includes(codeOf(error)) && { isMissing: true }),
+});
 
 /** The size of a file that may be examined, or what is wrong with it. */
 export async function sizeOf({ key }: Image, largest: number): Promise<number | Failure> {

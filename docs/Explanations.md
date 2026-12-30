@@ -153,7 +153,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_diff_set`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -643,12 +643,17 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare, arrange, check, cut or edit them. There are ten. `image_diff`
+The image tools decode images and compare, arrange, check, cut or edit them. There are eleven. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
 and the largest change. The [reference](References.md#image_diff-in-detail) lists its inputs and
 an example answer.
+
+`image_diff_set` does the same check for many pairs in one call, such as a set of cards that all got a new price. Each
+pair has its own allowed box or mask. The answer counts every requested pair and names those that changed outside their
+region and those that could not be checked, so that a missing card or a wrong mask never looks like a pair that is fine. The
+[reference](References.md#image_diff_set-in-detail) lists its inputs, an example and what leaves a pair unchecked.
 
 `image_montage` shows labeled regions of one or more images as one PNG sheet, at one scale. It is
 for reading small details of several images at the same scale. The [reference](References.md#image_montage-in-detail) lists its inputs and an example answer.
@@ -711,6 +716,8 @@ gets more than 200 MiB. `image_similarity` repeats them once more to draw the cl
 same with batches of up to 16 images, two at a time, because it needs up to two seconds for each image. When one place fits, but not
 with exactly the pixels of the crop, it repeats them for the other images, at the size found. A file that is too large is named in the answer, and the others are still examined.
 `image_compare_set` treats a file that is too large in the same way, and keeps its place on the page.
+`image_diff_set` also repeats steps 2 and 3 in batches of up to 200 MiB, and always sends the files of a pair together. When
+a worker fails, it tries smaller batches until it knows which pair is the cause.
 
 An answer image has at most 1,568 pixels on its long side. A larger one is refused with a scale or
 a box that fits.
