@@ -31,6 +31,7 @@
 - [Work with images](#work-with-images)
   - [Edit one area and check it with the same mask](#edit-one-area-and-check-it-with-the-same-mask)
   - [Lighten a shadow and keep the grain](#lighten-a-shadow-and-keep-the-grain)
+  - [Repeat approved edits on other files](#repeat-approved-edits-on-other-files)
 - [Work with the methods](#work-with-the-methods)
   - [Design, plan or pursue a goal](#design-plan-or-pursue-a-goal)
   - [Use the work terms in your own instructions](#use-the-work-terms-in-your-own-instructions)
@@ -974,6 +975,44 @@ The steps below lighten the box 150, 0, 270, 320 of `letter.png` by 32 of 255 le
 To bring in the grain of another picture instead, use
 [`image_transfer_detail`](References.md#image_transfer_detail-in-detail). It keeps the shading, so it cannot lighten
 anything.
+
+## Repeat approved edits on other files
+
+Use this when an edit is approved and the same steps are needed on more pictures, such as a badge and then paper grain on
+six other cards. The records of the approved calls are the recipe, and there is no tool of its own for this
+([why](Design.md#repeat-recorded-edits-with-the-tools-that-made-them)). Every editing tool writes a
+[record](References.md#shared-rules-of-the-editing-tools) beside its output when you ask for `record: true`.
+
+1. List the new files in a table, one row for each picture, with the SHA-256 that you approved:
+
+   ```csv
+   card,background,background_sha256,mask,mask_sha256
+   bakery,backgrounds/bakery.png,3f1c…,masks/mask-k.png,9ab2…
+   ```
+
+   The digests find a mask that was swapped or drawn again. `sha256sum backgrounds/*.png masks/*.png` prints them.
+
+2. Ask the agent to repeat the approved steps, and name what changes. All other files and settings stay as in the records:
+
+   > Repeat the steps of `approved/1-badge.png.json` and `approved/2-grain.png.json` for each row of `cards.csv`, with its
+   > background and its mask. First show me the plan: each step with the files that stay, the files that change and the new
+   > output. Make nothing and tell me when a file that stays no longer has the SHA-256 of its record, or when the second
+   > step did not start from the output of the first. Leave out a row whose files differ from the table.
+
+3. Compare the plan with your intention, then let the agent go on. It should first repeat the approved steps with their own
+   files, into a new folder. The new file then has the SHA-256 of the record, or something differs from the day of the
+   approval: a file, a setting or the version of the pantry.
+
+4. Let it call the same tools for each row, with the output of one step as the `base` of the next. Give every output a new
+   name and leave `overwrite` out, also when a record has it. The tools then refuse a name that is taken. With
+   `record: true`, each new file gets a record of its own, which names the files that were really used.
+
+5. Look at the results with [`image_compare_set`](References.md#image_compare_set-in-detail) or `image_montage`. To check
+   that each edit stayed in its area, use [`image_diff_set`](References.md#image_diff_set-in-detail) with one pair and one
+   mask for each picture.
+
+A repeated call gives the same bytes only for the same files. For other files, the settings are the same and the picture is
+new, so it needs its own look.
 
 <br>
 

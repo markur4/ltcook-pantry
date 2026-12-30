@@ -1775,6 +1775,25 @@ The decisions are grouped by what they are about, and not by their date.
 - **Limit:** No candidate tool was built and measured, so its saving is an estimate. The levels are added to the stored
   values, without a conversion to linear light.
 
+#### Repeat recorded edits with the tools that made them
+
+- **Context:** An approved card was made in two steps, and the same steps are needed on other cards. Calls written by hand
+  can take the first card's mask, the wrong base or a file that changed since the approval
+  ([issue 195](https://github.com/markur4/ltcook-pantry/issues/195)).
+- **Decision:** The pantry gets no tool that replays records. The records of the editing tools are the recipe, and the agent
+  calls the same tools with them. A [guide](How-To-User-Guides.md#repeat-approved-edits-on-other-files) says what to ask
+  for: a plan before the first call, the digests of all files, a repetition of the approved steps as a test, and new names.
+- **Rationale:** With the existing tools, every card was right to the pixel, also 23 cards in 46 calls. Every agent left out
+  the card whose mask had changed. A replay tool could therefore only make the work cheaper. It would add its text to every
+  session and a second way to write files, which has to distrust each record that it reads. A repeated call goes through the
+  checks of the tool itself, so a record can name no other tool and overwrite nothing by itself.
+- **Evidence:** [Results](../evals/RESULTS.md#repeated-image-edits-on-other-cards-2026-12-30), from cases with 6 and 24 rows, and one in which
+  a shared file was replaced after the approval. All four agents noticed that file. They made the cards nevertheless and
+  reported it at the end, so the guide asks them to stop.
+- **Limits:** No replay tool was built and measured. 23 cards cost 3.1 ct, about 0.13 ct for each, so a tool may pay off for
+  hundreds of cards. An intermediate file that does not fit the next record and two swapped masks were not tried. A table
+  with digests finds a swapped mask, because its digest is then the wrong one.
+
 #### Rank images by two simple measures, and show where the largest difference lies
 
 - **Context:** To find the exported versions of an illustration, an agent has to invent a fingerprint, its preprocessing and a
