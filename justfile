@@ -17,12 +17,16 @@ check: check-python
     bun run check
     bun test --timeout 30000
 
+# > The plugin ships pyproject.toml and uv.lock, and a changed lock makes every installation build its
+# > environment again. So the runner that spreads the tests over the processor cores is named here.
+parallel := "--with pytest-xdist==3.9.0 --with execnet==2.1.2"
+
 # Check the Python side. The first run creates .venv, which the image tests use too.
 check-python:
     uv run --frozen --extra dev ruff check
     uv run --frozen --extra dev ruff format --check
     uv run --frozen --extra dev pyright
-    uv run --frozen --extra dev pytest
+    uv run --frozen --extra dev {{ parallel }} pytest -n auto
 
 # Run the tests, or only those in the files you name
 [positional-arguments]
