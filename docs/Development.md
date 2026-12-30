@@ -222,7 +222,7 @@ src/
 │   ├── crops.ts             The `image_crop_set` tool, its manifest and its text
 │   ├── detail.ts            The `image_transfer_detail` tool and its text
 │   ├── diff.ts              The `image_diff` tool and its text report
-│   ├── edits.ts             What the editing tools share: output, overwrite, protect, record and the answer
+│   ├── edits.ts             What the tools that write images share: output, overwrite, protect, record and the answer
 │   ├── environment.ts       Installs the Python packages with uv, once for each lock file
 │   ├── files.ts             File checks, limits and notes shared by the image tools
 │   ├── folder.ts            Finds the images and companion files of a folder by their names
@@ -233,6 +233,7 @@ src/
 │   ├── inventory-report.ts  The text and the CSV rows of `image_inventory`
 │   ├── locate.ts            The `image_locate_crop` tool: shares the images out to two workers
 │   ├── locate-verdict.ts    Decides whether a place is the origin of a crop, and words it
+│   ├── mask.ts              The `image_mask` tool, its write of one or two masks and its text
 │   ├── montage.ts           The `image_montage` tool and its text
 │   ├── new-folder.ts        Writes a new folder of files completely or not at all
 │   ├── page.ts              The page of a montage, one HTML file that flips between its panels
@@ -254,6 +255,7 @@ src/
 │   ├── _identical.py        Finds every place with exactly the pixels of a crop
 │   ├── _inventory_request.py  Decodes each image of `inventory` and answers with its facts
 │   ├── _locate_request.py   Looks for the crop of `locate` in each image, and draws the found places
+│   ├── _mask_request.py     Reads the options of `mask` and draws the gray and the black-and-white mask
 │   ├── _pixels.py           Validates image modes and pixel boxes
 │   ├── _placement.py        A crop, a place for it in an image, and a match, with their geometry
 │   ├── _protocol.py         Parses the options that the operations share, and builds their answers

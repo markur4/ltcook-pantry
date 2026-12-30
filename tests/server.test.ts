@@ -109,6 +109,7 @@ test('the packaged servers merge a branch and describe the project directory', a
               'image_compare_set',
               'image_similarity',
               'image_locate_crop',
+              'image_mask',
             ],
           ]
         : [],

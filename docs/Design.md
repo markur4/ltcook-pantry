@@ -80,6 +80,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Copy a patch of the box's size without resampling](#copy-a-patch-of-the-boxs-size-without-resampling)
      - [Warp backward with a thin-plate spline or a triangle mesh](#warp-backward-with-a-thin-plate-spline-or-a-triangle-mesh)
      - [Move detail as a band of brightness, and replace the base's own](#move-detail-as-a-band-of-brightness-and-replace-the-bases-own)
+     - [Write the edit weights and the allowed area from one selection](#write-the-edit-weights-and-the-allowed-area-from-one-selection)
      - [Examine a folder of images in batches, and report what does not match up](#examine-a-folder-of-images-in-batches-and-report-what-does-not-match-up)
    - [The web](#the-web)
      - [Search the web through a SearXNG container that the server starts](#search-the-web-through-a-searxng-container-that-the-server-starts)
@@ -1811,6 +1812,23 @@ The decisions are grouped by what they are about, and not by their date.
   gain of this change alone is not proven.
 - **Evidence:** Haiku 5.5 exported 11 regions as exactly as plain Claude Code with Pillow, for 0.69 instead of 0.90 ct
   over 8 runs each. Looking at a region with `image_montage` cost the same with and without the new tool ([results](../evals/RESULTS.md#image_crop_set-for-twelve-regions-of-three-pictures-2026-12-27)).
+
+#### Write the edit weights and the allowed area from one selection
+
+- **Context:** A soft edit needs gray weights, and its check needs a mask of 0 and 255, because `image_diff` takes no other
+  values. An agent that draws the region twice risks a difference of one pixel along the outline, or a leak through a
+  protected label. A box and a polygon also count differently: `[2,2,6,6]` and the polygon through 2 and 5 select 16
+  pixels, and a polygon through 6 selects 25.
+- **Decision:** `image_mask` draws boxes and polygons once, with the functions of the editing tools, and writes both
+  masks. The order is fixed: unite the regions, expand them, take `protect` out, feather inward. The black-and-white mask
+  is 255 exactly where the saved gray is above 0. It writes only new files, and with two outputs both appear or neither.
+- **From the saved levels:** At the edge of a wide feather a weight rounds to 0. An area taken from the weights before
+  rounding would allow pixels that the gray mask never changes.
+- **A round margin:** `expand` measures the straight distance between pixel centers, and `protect` is taken out
+  afterwards, so the margin never fills a protected hole.
+- **Not for a single edit:** `image_composite` takes `polygon`, `protect` and `feather` itself. A mask file is for a
+  region that serves several steps.
+- **An empty selection is refused:** A mask that allows nothing would let an edit do nothing and a check pass.
 
 #### Examine a folder of images in batches, and report what does not match up
 

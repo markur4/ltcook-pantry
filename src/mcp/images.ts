@@ -8,6 +8,7 @@ import { createImageDiffTool } from '../images/diff.js';
 import { createPythonEnvironment, dataFolder, findUv } from '../images/environment.js';
 import { createImageInventoryTool } from '../images/inventory.js';
 import { createImageLocateCropTool } from '../images/locate.js';
+import { createImageMaskTool } from '../images/mask.js';
 import { createImageMontageTool } from '../images/montage.js';
 import { createImageSimilarityTool } from '../images/similarity.js';
 import { createImageWarpTool } from '../images/warp.js';
@@ -40,5 +41,6 @@ function imageTools(uv: string) {
     createImageCompareSetTool({ worker }),
     createImageSimilarityTool({ worker }),
     createImageLocateCropTool({ worker }),
+    createImageMaskTool({ worker }),
   ];
 }

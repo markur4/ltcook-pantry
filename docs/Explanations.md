@@ -153,7 +153,7 @@ and each runs as its own process:
 
 - **`pantry`** (`pantry.mjs`): offers `repo_env_overview`, `file_inspect` and `code_trace`.
 - **`pantry-git`** (`pantry-git.mjs`): offers the Deliver tools and the worktree tools.
-- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp` and `image_transfer_detail`, only when uv is found.
+- **`pantry-images`** (`pantry-images.mjs`): offers `image_diff`, `image_montage`, `image_inventory`, `image_crop_set`, `image_compare_set`, `image_similarity`, `image_locate_crop`, `image_composite`, `image_warp`, `image_transfer_detail` and `image_mask`, only when uv is found.
 - **`pantry-web`** (`pantry-web.mjs`): offers the six web tools, only with a SearXNG address or a container engine.
 
 A server without its prerequisite still starts, and it offers no tools. Each server
@@ -643,7 +643,7 @@ not find ([decision](Design.md#answer-research-questions-with-a-subagent-that-ch
 
 ## Image tools
 
-The image tools decode images and compare, arrange, check, cut or edit them. There are ten. `image_diff`
+The image tools decode images and compare, arrange, check, cut or edit them. There are eleven. `image_diff`
 checks that an edit changed only the pixels that it should have, without a script. Give it the
 image before the edit, the image after it, and an allowed box or an allowed mask. It answers with
 the number of changed pixels, where they lie, how many lie inside and outside the allowed region,
@@ -692,6 +692,12 @@ inside `protect` keep their exact bytes. With `record`, the tool also writes the
 SHA-256 values of the files beside its output, so that the same edit can be repeated. The
 references list each tool's inputs, answer and refusals.
 
+`image_mask` writes a region as files, for the case that one region serves more than one step. It draws boxes and
+polygons on the size of an image and saves the edit weights in gray, which an editing tool takes as its `mask`. On request
+it also saves the allowed area in black and white, which `image_diff` takes as its `allowedMask`. Both come from one
+selection, so they agree to the pixel. The [reference](References.md#image_mask-in-detail) lists its inputs and an example
+answer.
+
 The page is the HTML file that a montage of two or more panels also writes. It shows one panel at a time and steps to the next with a click or a tap, so that a person can flip between versions of an image, on a desktop or a phone. It is for the person, and only its path reaches the agent.
 
 A call runs in four steps:
@@ -701,7 +707,7 @@ A call runs in four steps:
 2. The server starts one [Python worker](#python-worker) for that call and sends it only the
    bytes of the images, never their paths.
 3. The worker decodes the images, compares their pixels or places them on a sheet, and writes the
-   numbers as one line of JSON. For a montage, a page of pairs, the closest images, the place of a crop, a heatmap, an edit or crops it may also write PNG files after that line.
+   numbers as one line of JSON. For a montage, a page of pairs, the closest images, the place of a crop, a heatmap, an edit, crops or a mask it may also write PNG files after that line.
    It exits when it has written its answer.
 4. The server answers with the text that the agent reads and, for a montage, a page of pairs, the closest images, the place of a crop or a heatmap, with the
    PNG as an image. For a montage of two or more panels, the server also writes the page.
@@ -731,7 +737,7 @@ protocol is written in the docstring of [`_worker.py`](../src/pantry_images/_wor
 
 ### Python environment
 
-The worker needs Pillow and NumPy, and the editing tools also SciPy. The first image call finds [uv](https://docs.astral.sh/uv/)
+The worker needs Pillow and NumPy, and the editing tools and `image_mask` also SciPy. The first image call finds [uv](https://docs.astral.sh/uv/)
 and installs the locked packages with it into the plugin's data folder, which the
 `CLAUDE_PLUGIN_DATA` variable names. Later calls reuse that installation. The image tools appear
 only where uv is found, so a computer without uv offers no image tool. The

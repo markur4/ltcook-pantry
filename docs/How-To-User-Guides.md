@@ -27,6 +27,8 @@
   - [Research a question with checked quotes](#research-a-question-with-checked-quotes)
   - [Add a language server for common names](#add-a-language-server-for-common-names)
   - [Read an HTML report on your phone](#read-an-html-report-on-your-phone)
+- [Edit images](#edit-images)
+  - [Edit one area and check it with the same mask](#edit-one-area-and-check-it-with-the-same-mask)
 - [Work with the methods](#work-with-the-methods)
   - [Design, plan or pursue a goal](#design-plan-or-pursue-a-goal)
   - [Use the work terms in your own instructions](#use-the-work-terms-in-your-own-instructions)
@@ -843,6 +845,53 @@ publishes nothing. On an iPhone you can also open the file, tap Share and pass i
 > Some versions of the ChatGPT app show a line with `visualize` and a file path in place of the preview
 > ([Codex issue 37913](https://github.com/openai/codex/issues/37913)). Update the app then. The sentences above the preview and the
 > link still tell you the main result.
+
+<br>
+
+# Edit images
+
+## Edit one area and check it with the same mask
+
+Use this when one area serves two steps: an edit that fades in softly, and a check that nothing else changed. A single
+edit needs no mask file, because [`image_composite`](References.md#image_composite-in-detail) takes `polygon`, `protect`
+and `feather` itself.
+
+The steps below change the area of a polygon in `art.png` and keep a label in it. `art-soft.png` is a changed copy of the
+whole picture, 400 × 300 like `art.png`. Ask the agent for the three steps, or name the calls:
+
+1. Make both masks with [`image_mask`](References.md#image_mask-in-detail). Look at the picture in the answer: white takes
+   the edit fully, black keeps the pixel.
+
+   ```json
+   {
+     "image": "art.png",
+     "regions": [[[40, 30], [350, 50], [300, 260], [60, 240]]],
+     "protect": [[120, 100, 200, 150]],
+     "feather": 8,
+     "output": "masks/weights.png",
+     "binaryOutput": "masks/allowed.png"
+   }
+   ```
+
+2. Blend the edit through the gray mask with `image_composite`:
+
+   ```json
+   {
+     "base": "art.png",
+     "patch": "art-soft.png",
+     "box": [0, 0, 400, 300],
+     "mask": "masks/weights.png",
+     "output": "art-edited.png"
+   }
+   ```
+
+3. Check the result with `image_diff` and the black-and-white mask:
+
+   ```json
+   { "before": "art.png", "after": "art-edited.png", "allowedMask": "masks/allowed.png" }
+   ```
+
+   The report says `Outside it: nothing changed.` when the edit stayed inside the area and left the label alone.
 
 <br>
 
