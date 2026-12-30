@@ -35762,6 +35762,20 @@ function nameProblems(entries, replacements) {
   const problems = names.filter((name) => !isPortable(name)).map(notPortable);
   for (const { kind, name, other } of clashesOf(names.filter(isPortable), [MANIFEST2]))
     problems.push(kind === "folder" ? `expected: ${oneLine2(other)} would be both a file and the folder of ${oneLine2(name)}.` : name === other ? `expected lists ${oneLine2(name)} twice.` : `expected: ${oneLine2(name)} and ${oneLine2(other)} would be the same file.`);
+  const folders = new Map;
+  for (const name of names.filter(isPortable)) {
+    const parts = name.split("/");
+    for (let length = 1;length < parts.length; length++) {
+      const folder = parts.slice(0, length).join("/");
+      const other = folders.get(nameKey(folder));
+      if (other === undefined)
+        folders.set(nameKey(folder), folder);
+      else if (other !== folder) {
+        problems.push(`expected: the folders ${oneLine2(other)} and ${oneLine2(folder)} differ only in case or ` + "in how a letter is composed, so Windows and macOS would make one folder of them.");
+        break;
+      }
+    }
+  }
   const known = new Map(names.map((name) => [nameKey(name), name]));
   const set = new Set(names);
   const seen = new Set;
@@ -35844,6 +35858,7 @@ var FORMATS2 = [
   { format: "BMP", suffixes: [".bmp"], starts: /^424d/ },
   { format: "TIFF", suffixes: [".tif", ".tiff"], starts: /^(?:49492[ab]00|4d4d002[ab])/ }
 ];
+var COMPARED = `${FORMATS2.slice(0, -1).map(({ format }) => format).join(", ")} or ` + FORMATS2.at(-1).format;
 function wrongFormat(name, head) {
   const suffix = path18.posix.extname(name).toLowerCase();
   const wanted = FORMATS2.find(({ suffixes }) => suffixes.includes(suffix));
@@ -35929,14 +35944,20 @@ async function plan({ base, folder, entries, replacements, home }, limits, signa
     if (typeof size === "string")
       problems.push(size);
     else {
-      sources.push({ ...replacement, path: file });
+      sources.push({ ...replacement, path: file, size });
       if (wanted.has(replacement.name))
         sizes.set(replacement.name, size);
     }
   }
   const setBytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
-  if (Math.max(baseBytes, setBytes) > limits.bytes)
-    throw new Refusal(`Nothing was written. The set has ${count(Math.max(baseBytes, setBytes))} bytes. ` + `image_replace_set takes up to ${gibibytes(limits.bytes)} together.`);
+  const distinct = new Map(sources.map(({ path: source, size }) => [source, size]));
+  const sourceBytes = [...distinct.values()].reduce((sum, size) => sum + size, 0);
+  const tooLarge = [
+    { what: "The set has", bytes: Math.max(baseBytes, setBytes) },
+    { what: "The replacement files have", bytes: sourceBytes }
+  ].find(({ bytes }) => bytes > limits.bytes);
+  if (tooLarge)
+    throw new Refusal(`Nothing was written. ${tooLarge.what} ${count(tooLarge.bytes)} bytes. ` + `image_replace_set takes up to ${gibibytes(limits.bytes)} together.`);
   for (const { name, sha256 } of present) {
     const found = await examine2(path18.join(folder, name), signal);
     if ("code" in found)
@@ -35994,11 +36015,31 @@ function manifestOf2(set, nameOf) {
 }
 `);
 }
-function detailsOf(set, { kinds, unread }) {
-  const replaced = set.filter((file) => file.replaced);
+var KINDS = [
+  ["file", "file", "files"],
+  ["link", "link", "links"],
+  ["other", "special file", "special files"]
+];
+function othersOf2(set, { kinds, unread }) {
   const names = new Set(set.map(({ name }) => name));
-  const others = [...kinds].filter(([name, kind]) => kind !== "folder" && name !== MANIFEST2 && !names.has(name)).map(([name]) => name).sort(byName);
+  const others = [...kinds].filter(([name, kind]) => kind !== "folder" && name !== MANIFEST2 && !names.has(name)).sort(([a], [b]) => byName(a, b));
+  const counted = KINDS.flatMap(([kind, one, many]) => {
+    const number = others.filter(([, each]) => each === kind).length;
+    return number > 0 ? [`${count(number)} ${number === 1 ? one : many}`] : [];
+  });
+  const lines = [];
+  if (others.length > 0)
+    lines.push(`Not copied, because \`expected\` does not list ${others.length === 1 ? "it" : "them"}: ` + `${counted.join(" and ")} of base ` + `(${listed3(others.map(([name]) => name), MOST_UNLISTED)}).`);
+  if (unread.size > 0)
+    lines.push("Could not be read, so base may hold more files: " + `${listed3([...unread.keys()].sort(byName), MOST_UNLISTED)}.`);
+  if (lines.length === 0)
+    lines.push(kinds.has(MANIFEST2) ? `base has no other files besides its ${MANIFEST2}.` : "base has no other files.");
+  return lines;
+}
+function detailsOf(set, tree, isManifestListed) {
+  const replaced = set.filter((file) => file.replaced);
   const left = replaced.length - MOST_NAMED4;
+  const manifest = isManifestListed ? `The ${MANIFEST2} that \`expected\` lists was not checked and is not part of the set.` : tree.kinds.has(MANIFEST2) ? `The ${MANIFEST2} of base is not part of the set.` : undefined;
   return [
     "Replaced:",
     ...replaced.slice(0, MOST_NAMED4).map(({ name, shown, sha256, replaced: old }) => {
@@ -36006,9 +36047,8 @@ function detailsOf(set, { kinds, unread }) {
       return `- ${oneLine2(name)} from ${shown}${same}`;
     }),
     ...left > 0 ? [`and ${count(left)} more.`] : [],
-    others.length > 0 ? `Not copied, because \`expected\` does not list them: ${files_(others.length)} of base ` + `(${listed3(others, MOST_UNLISTED)}).` : "base has no other files.",
-    ...unread.size > 0 ? [`Not looked into: ${listed3([...unread.keys()].sort(byName), MOST_UNLISTED)} of base.`] : [],
-    ...kinds.has(MANIFEST2) ? [`The ${MANIFEST2} of base is not part of the set.`] : []
+    ...othersOf2(set, tree),
+    ...manifest === undefined ? [] : [manifest]
   ];
 }
 function createImageReplaceSetTool({
@@ -36017,8 +36057,8 @@ function createImageReplaceSetTool({
 } = {}) {
   return {
     name: "image_replace_set",
-    description: "Writes a new folder with a complete set of files in which only the listed ones are " + "replaced, such as the next delivery of a deck with two corrected cards. `base` is the " + "approved folder, `expected` names the files of the set with their SHA-256, and each row " + "of `replacements` gives the `name` in the set, the new `file` and its `sha256`. Every " + `other file is copied byte for byte, so no picture is encoded again. ${MANIFEST2} says for ` + "each file whether it was kept or replaced, with its SHA-256. The answer names the " + `replacements and says what was checked, so nothing needs to be verified afterwards.
-` + "Use it in place of copying a folder and overwriting names, or of a script: it refuses a " + "base file that has changed, a replacement that is not the approved one, names that " + "differ only in case and an image whose format does not fit its suffix, and it writes " + "the whole set or nothing. A refused call writes nothing and names every problem, so no " + "`preview` is needed first. It adds and removes no file and corrects no spelling. Files " + "of `base` that `expected` does not list are not copied.\n" + "To look at two sets side by side, use `image_compare_set`. To check that pixels changed " + "only inside allowed regions, use `image_diff_set`. " + `Limits: ${count(limits.files)} files and ${gibibytes(limits.bytes)} together, ` + `${MOST_REPLACEMENTS} replacements. Relative paths start in the workspace, or in ` + "`checkout`.",
+    description: "Writes a new folder with a complete set of files in which only the listed ones are " + "replaced, such as the next delivery of a deck with two corrected cards. `base` is the " + "approved folder, `expected` names the files of the set with their SHA-256, and each row " + "of `replacements` gives the `name` in the set, the new `file` and its `sha256`. Every " + `other file is copied byte for byte, so no picture is encoded again. ${MANIFEST2} says for ` + "each file whether it was kept or replaced, with its SHA-256. The answer says what was " + `checked, so nothing needs to be verified afterwards.
+` + "Use it in place of copying a folder and overwriting names, or of a script: it refuses a " + "base file that has changed, a replacement that is not the approved one, names that " + `differ only in case and a ${COMPARED} suffix that the content does not fit, and it ` + "writes the whole set or nothing. A refused call writes nothing and names the problems, " + "so no `preview` is needed first. It adds and removes no file and corrects no spelling. " + "Files of `base` that `expected` does not list are not copied.\n" + "To look at two sets side by side, use `image_compare_set`. To check that pixels changed " + "only inside allowed regions, use `image_diff_set`. " + `Limits: ${count(limits.files)} files and ${gibibytes(limits.bytes)} together, ` + `${MOST_REPLACEMENTS} replacements. Relative paths start in the workspace, or in ` + "`checkout`.",
     inputSchema: { ...toJSONSchema(input12, { io: "input" }), type: "object" },
     readOnly: false,
     async invoke(raw, { workspace, signal }) {
@@ -36045,14 +36085,16 @@ function createImageReplaceSetTool({
       if (entries.length > limits.files)
         throw new Refusal(`Nothing was written. expected lists ${files_(entries.length)}. ` + `image_replace_set takes up to ${count(limits.files)}.`);
       const { set, tree } = await plan({ base, folder, entries, replacements, home }, limits, signal);
+      const isManifestListed = entries.length < rows.length;
       const replaced = set.filter((file) => file.replaced).length;
       const counts = `${count(replaced)} replaced, ${count(set.length - replaced)} kept`;
-      const checks = `Checked: all ${files_(set.length)} of \`expected\` were in base with their SHA-256, ` + "also those that are replaced. Each replacement had its SHA-256, and each image among " + "them begins as its suffix says.";
+      const inBase = set.length === 1 ? "the one file of the set, which is replaced, was in base with the SHA-256 that " + "`expected` gives" : `all ${files_(set.length)} of the set were in base with the SHA-256 that ` + "`expected` gives, also those that are replaced";
+      const checks = `Checked: ${inBase}. Each replacement had its SHA-256, and each one with a ${COMPARED} ` + "suffix begins as that format does.";
       if (preview)
         return [
           `Preview: a set of ${files_(set.length)} can be written to ${output}: ${counts}. ` + "Nothing was written.",
           checks,
-          ...detailsOf(set, tree)
+          ...detailsOf(set, tree, isManifestListed)
         ].join(`
 `);
       const root = path18.resolve(hostPath(home));
@@ -36065,11 +36107,12 @@ function createImageReplaceSetTool({
         { name: MANIFEST2, bytes: manifest }
       ], signal);
       const where = output.startsWith("/") && target.folder.startsWith("\\\\") ? ` (on Windows ${target.folder})` : "";
+      const readBack = set.length === 1 ? "the file of the set" : `each of the ${files_(set.length)} of the set`;
       return [
-        `Wrote ${files_(set.length)} and ${MANIFEST2} to the new folder ${output}${where}: ` + `${counts}. base and the replacements were not changed.`,
+        `Wrote ${files_(set.length)} and ${MANIFEST2} to the new folder ${output}${where}: ` + `${counts}. base and the replacements were only read.`,
         checks,
-        `Each new file was read back from the disk and has the SHA-256 in ${MANIFEST2}, so ` + "nothing needs to be verified again.",
-        ...detailsOf(set, tree)
+        `Read back after writing: ${readBack} has the SHA-256 in ${MANIFEST2}, so nothing needs ` + "to be verified again.",
+        ...detailsOf(set, tree, isManifestListed)
       ].join(`
 `);
     }
@@ -36520,16 +36563,17 @@ var gitInstructions = [
 ].join(`
 `);
 var imageInstructions = [
-  '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats. Its first line says whether everything was examined. The size or checksum of a single image needs no call of it.',
-  "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR. For many before/after pairs, each with its own area that may change, call image_diff_set once: it names every pair with changes elsewhere and every pair that it could not check.",
-  "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
-  '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script that makes contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It needs no listing or check of the folders before it. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
-  '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes, ranks the others by how little they differ, and shows the closest ones beside the reference.',
-  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says whether one place fits, several or none, each with its box, scale and angle. Ask it once for each crop; only a mirrored or stretched one needs a script.',
-  '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files without metadata and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check or to list. When a box leaves its image, it writes nothing and says so.',
-  "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff.",
-  "- When one area serves an edit and its check, call image_mask in place of a script with PIL: it writes the gray weights for the edit and a black-and-white mask of exactly the pixels that may change.",
-  "- To replace files in an approved set, call image_replace_set in place of copying the folder: it checks every SHA-256 and writes a complete new folder with a manifest, or nothing."
+  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box or mask. It names every pair with changes elsewhere or that it could not check.',
+  '- To make the next version of a folder of images in which a few files are replaced, such as a deck with new cards, your first call is image_replace_set, not cp or a script: `{"base": "v1", "expected": "v1.sha256", "replacements": [{"name": "a.png", "file": "new/a.png", "sha256": "…"}], "output": "v2"}`. It checks every SHA-256, then writes the whole folder with a manifest.json, or nothing and names every wrong file.',
+  '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats.',
+  "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
+  "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",
+  '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script for contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
+  '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It ranks the files by how little they differ and shows the closest ones beside the reference.',
+  '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. Only a mirrored or stretched crop needs a script.',
+  '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check.',
+  "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, keeps pixels outside its region and in `protect` byte-identical, and reports how many changed. Then check the result with image_montage or image_diff.",
+  "- To make a mask from boxes or polygons, also one that grows, fades in or leaves out an area, call image_mask in place of a script with PIL: one call writes gray weights for the edit and a black-and-white mask of exactly the pixels that may change."
 ].join(`
 `);
 

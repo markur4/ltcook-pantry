@@ -306,7 +306,8 @@ describe('a new revision of a set', () => {
     writeFileSync(at('deck/manifest.json'), 'changed since');
     const expected = [...rowsOf(DECK), { name: 'manifest.json', sha256: 'a'.repeat(64) }];
     const before = state();
-    const note = 'The manifest.json that `expected` lists was not checked and is not part of the set.';
+    const note =
+      'The manifest.json that `expected` lists was not checked and is not part of the set.';
     const preview = await call({ expected, preview: true });
     expect(preview).toContain(CHECKED);
     expect(preview).toContain('base has no other files besides its manifest.json.');
