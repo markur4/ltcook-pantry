@@ -29,6 +29,7 @@ replays records was not built, and a guide shows the way with the existing ones
   pixels, managed the first step but not the second in the two runs that were read, and reached the limit of 40 turns in all four. So the table shows that the records are
   enough for an agent with the tools, not that a replay tool would be worth less.
 - **Limits:** One model, one pair of tools and small pictures of 96 × 64 pixels. The two later cases ran only with the pantry.
+
 ## `image_montage` with a PNG file, 2026-12-30
 
 **On a computer without an image library, Haiku 5.5 saved the enlarged map labels for a printer in 4 of 4 runs, with and without
