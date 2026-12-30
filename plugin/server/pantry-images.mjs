@@ -35411,7 +35411,7 @@ function createImageMaskTool({
 }) {
   return {
     name: "image_mask",
-    description: "Writes an edit mask of boxes and polygons as a new gray PNG of the size of `image`: 255 " + "takes an edit fully, 0 keeps the pixel, and values between lie in a feathered edge. " + "With `binaryOutput` it also writes the allowed area, 255 exactly where the gray mask " + "is above 0. The answer counts the allowed pixels, gives their bounds and shows the " + "gray mask. Use it instead of a PIL script when one region serves both an edit, as " + "`mask` of `image_composite`, and its check, as `allowedMask` of `image_diff`, so that " + "both agree to the pixel. It unites `regions`, widens them by `expand`, takes `protect` " + "out, then feathers inward. The box [2,2,6,6] and the polygon " + "[[2,2],[5,2],[5,5],[2,5]] both select 16 pixels, because a box ends before its right " + "and bottom and a polygon covers its outline. A single edit that the `box`, `polygon`, " + "`protect` and `feather` of an editing tool already describe needs no mask file. It " + "only writes new files. Relative paths start in the workspace, or in `checkout`. " + `Limits: ${mebibytes(limits.file)} and 64 million pixels for the image.`,
+    description: "Writes an edit mask of boxes and polygons as a new gray PNG of the size of `image`: 255 " + "takes an edit fully, 0 keeps the pixel, and values between lie in a feathered edge. " + "With `binaryOutput` it also writes the allowed area, 255 exactly where the gray mask " + "is above 0. The answer counts the allowed pixels of the saved masks, gives their bounds " + "and shows the gray mask, so no script needs to count or check them. Use it instead of a PIL script when one region serves both an edit, as " + "`mask` of `image_composite`, and its check, as `allowedMask` of `image_diff`, so that " + "both agree to the pixel. It unites `regions`, widens them by `expand`, takes `protect` " + "out, then feathers inward. The box [2,2,6,6] and the polygon " + "[[2,2],[5,2],[5,5],[2,5]] both select 16 pixels, because a box ends before its right " + "and bottom and a polygon covers its outline. A single edit that the `box`, `polygon`, " + "`protect` and `feather` of an editing tool already describe needs no mask file. It " + "only writes new files. Relative paths start in the workspace, or in `checkout`. " + `Limits: ${mebibytes(limits.file)} and 64 million pixels for the image.`,
     inputSchema: { ...toJSONSchema(input10, { io: "input" }), type: "object" },
     readOnly: false,
     async invoke(raw, { workspace, signal }) {
@@ -35445,6 +35445,9 @@ function createImageMaskTool({
         `Wrote ${writtenName(target)}: ${count(width)} × ${count(height)}, gray weights.`,
         ...second ? [`Wrote ${writtenName(second)}: 255 where the weight is above 0, 0 elsewhere.`] : [],
         `Allowed: ${pixels(result.allowed_pixels)} within ${bounds(result.bounds)}, ` + `${count(result.full_pixels)} with full weight and ` + `${count(result.partial_pixels)} with a part of it.`,
+        ...result.partial_pixels > 0 ? [
+          `The weight rises over ${feather} pixels from the edge inward in a smooth S-curve, as ` + `image_composite blends: half of it ${feather / 2} pixels inside, all of it beyond ` + `${feather}.`
+        ] : [],
         ...protect?.length ? [`\`protect\` took ${pixels(result.protected_pixels)} out of the selection.`] : [],
         ...noteLines(notesOf([{ path: image, facts: result.inputs[0], converted: undefined }]))
       ];

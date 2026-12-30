@@ -219,6 +219,7 @@ withWorker('image_mask', () => {
       gray.map((row) => row.map((value) => (value > 0 ? 255 : 0))),
     );
     expect(drawn.text).toContain(`Allowed: ${allowed.toLocaleString('en-US')} pixels`);
+    expect(drawn.text).toContain('half of it 2 pixels inside, all of it beyond 4.');
     expect(values(gray, 255)).toBeGreaterThan(0);
     expect(values(gray, 255)).toBeLessThan(allowed);
 

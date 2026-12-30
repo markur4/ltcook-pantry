@@ -953,7 +953,7 @@ Inputs, where `*` marks a required one:
 - **`regions`\*:** 1 to 64 boxes `[left, top, right, bottom]` or polygons `[[x, y], ...]`. They are united.
 - **`expand`:** Whole pixels, from 0 to 256. It defaults to 0. It adds every pixel of the image whose center is at most this far, in a straight line, from the center of a selected pixel.
 - **`protect`:** Up to 64 boxes or polygons that are 0 in both masks. `expand` never fills them.
-- **`feather`:** From 0 to 256, default 0. The weight rises over this many pixels from the edge of the selection inward, also from a protected pixel. The border of the image is no edge.
+- **`feather`:** From 0 to 256, default 0. The weight rises over this many pixels from the edge of the selection inward, also from a protected pixel, in the smooth S-curve of the editing tools. The border of the image is no edge.
 - **`output`\*:** Path of the new PNG with the gray weights.
 - **`binaryOutput`:** Path of a second new PNG, in black and white.
 - **`checkout`:** Absolute path of another checkout or worktree, as in `file_inspect`.
@@ -970,7 +970,7 @@ Allowed: 12 pixels within [2, 2, 6, 6], 12 with full weight and 0 with a part of
 The picture is 10 × 8, at full size.
 ```
 
-The picture shows the gray mask, shrunk to at most 1,568 pixels on its long side. A note follows when the image was turned upright or has several frames.
+With `feather`, one line says how the weight rises: "The weight rises over 8 pixels from the edge inward in a smooth S-curve, as image_composite blends: half of it 4 pixels inside, all of it beyond 8." The picture shows the gray mask, shrunk to at most 1,568 pixels on its long side. A note follows when the image was turned upright or has several frames.
 
 Files:
 
