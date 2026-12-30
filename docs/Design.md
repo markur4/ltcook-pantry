@@ -98,6 +98,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Give each tool family an MCP server of its own](#give-each-tool-family-an-mcp-server-of-its-own)
      - [Mark a call that did not do its work as an error](#mark-a-call-that-did-not-do-its-work-as-an-error)
      - [Let each harness install the pantry with its own command](#let-each-harness-install-the-pantry-with-its-own-command)
+     - [Give Codex a manifest of its own](#give-codex-a-manifest-of-its-own)
      - [Keep the plugin in a subdirectory](#keep-the-plugin-in-a-subdirectory)
      - [Build the license notices with the server](#build-the-license-notices-with-the-server)
      - [Work in the folder that Codex names](#work-in-the-folder-that-codex-names)
@@ -1766,7 +1767,7 @@ The decisions are grouped by what they are about, and not by their date.
   to the whole picture, and `image_composite` puts the area of that copy back with a soft edge. Both layers carry the same
   grain, so any mixture of them keeps it.
 - **Rationale:** Plain Claude Code already did the whole task right to the pixel in every run, so a tool could only save a
-  part of 0.9 ct. Every tool costs text in every session, and Codex already leaves out the last ones
+  part of 0.9 ct. Every tool costs text in every session, and Codex left out the last ones at that time
   ([limit](#name-the-tools-that-codex-hides-from-a-model)).
 - **Evidence:** In two patches with alternating values of 56 and 72, a lift by 32 gave a mean of 96 and a contrast of 16, also
   on the soft edge. The second patch, a protected line, the transparency and hidden colors stayed as they were, and a lift of 0
@@ -2375,10 +2376,11 @@ The decisions are grouped by what they are about, and not by their date.
 
 - **Context:** The pantry is meant for any harness, but only Claude Code was
   documented and checked.
-- **Decision:** Claude Code and Codex install the plugin from
-  `.claude-plugin/marketplace.json`. Pi installs the repository as a package, and the
-  `pi` entry in `package.json` points it at `plugin/skills`. All three read the same
-  skill files, and a test keeps the two routes on one folder.
+- **Decision:** Claude Code installs the plugin from `.claude-plugin/marketplace.json`, and
+  Codex from [a file of its own](#give-codex-a-manifest-of-its-own). Pi installs the
+  repository as a package, and the `pi` entry in `package.json` points it at
+  `plugin/skills`. All three read the same skill files, and a test keeps the routes on one
+  folder.
 - **Rationale:** Each harness keeps its own install and update commands, and no copy
   is made for any of them.
 - **Trade-offs:** Pi gets the skills only. A Pi extension could start the server,
@@ -2390,12 +2392,34 @@ The decisions are grouped by what they are about, and not by their date.
   three skills in its rendered prompt and configured the server. Pi 1.3.0 installed
   a checkout and loaded exactly the three skills.
 
+#### Give Codex a manifest of its own
+
+- **Context:** Codex [hid nine of the 29 tools](#name-the-tools-that-codex-hides-from-a-model) from a model without tool search, because
+  it limits plugins with an open manifest. A manifest in its own format has no such limit, but in one folder Codex prefers the open one.
+- **Decision:** Codex gets its manifest in another folder. `.agents/plugins/marketplace.json` names the repository root as the plugin,
+  and `.codex-plugin/plugin.json` there points at the skills, servers and icons in `plugin/`. Codex reads this marketplace file before
+  `.claude-plugin/marketplace.json` ([source](https://github.com/openai/codex/blob/main/codex-rs/core-plugins/src/marketplace.rs)).
+- **Alternatives:**
+  1. Remove `plugin/plugin.json`. Hosts that read only the open format could then no longer install the pantry.
+  2. Leave out its `$schema`, so that Codex ignores it. The open format requires that field.
+  3. Build a second plugin folder for Codex. Everything in `plugin/` would exist twice.
+- **Trade-offs:** Codex copies the whole repository with its `.git` folder into its cache and not only `plugin/`, about 28 MB in
+  place of 14 MB. From a checkout on the same computer it also copies `node_modules` and `.venv`. The model gets a longer list of tools:
+  78,360 bytes for 29 tools in place of 47,231 bytes for 20. Codex's own count is higher, because it repeats the description of the
+  server with every tool. The version and the description now stand in three manifests, which a
+  test compares. The servers start below the repository's `.node-version`, so a version manager that searches parent folders for it
+  may look for that Node.js.
+- **Evidence:** Codex 0.171.0 on Linux and 0.178.0-alpha.5 on Windows gave a model all 29 tools and all skills. The same check with
+  the earlier files failed and named nine hidden tools. On Linux, Codex
+  loaded no hook of the pantry, neither before nor after. In both versions, the two update commands replaced 0.62.0 by 0.62.1. On Linux, a
+  server that the user had switched off stayed off.
+
 #### Keep the plugin in a subdirectory
 
 - **Decision:** The plugin is `plugin/`, and the repository root is its marketplace.
-- **Rationale:** Installing copies only what agents need. It also keeps the
-  plugin MCP configuration from loading as this repository's own project
-  configuration.
+- **Rationale:** Installing copies only what agents need, except in
+  [Codex](#give-codex-a-manifest-of-its-own). It also keeps the plugin MCP configuration
+  from loading as this repository's own project configuration.
 
 #### Build the license notices with the server
 
@@ -2426,6 +2450,12 @@ The decisions are grouped by what they are about, and not by their date.
 - **Trade-offs:** The capability belongs to Codex and not to MCP, so it may change. The tools
   would then ask for `checkout` again. Codex 0.167 on Windows names no folder at all. When
   Codex names a folder that the server cannot place, the server works as without the capability.
+- **Never its own folder:** Since 0.62.1, Codex keeps the plugin in
+  [a clone of the pantry](#give-codex-a-manifest-of-its-own). A server that started there and
+  knows no other folder refuses each call without an absolute `checkout`. A relative one starts
+  from the folder that Codex names. Otherwise the tools would answer for that clone, and
+  `git_worktree_create` would make a branch of the pantry. The refusal also meets a call that
+  only has absolute paths and would not need the folder.
 - **Alternatives:**
   1. MCP roots, the standard's own way. Codex answered with an empty list.
   2. The list of repositories that Codex sends without being asked. It can name several.
@@ -2468,15 +2498,12 @@ The decisions are grouped by what they are about, and not by their date.
   description of the server again with every tool. Servers and tools come in alphabetical order. What does not fit is hidden, or, for a
   model with tool search, found only by a search. Codex also cuts each description at 1,000 characters.
 - **Decision:** `just check-codex` starts one turn against an endpoint of its own and compares the tools in the request with those that
-  the servers register. It names the hidden ones, and it fails when Codex hides a tool although there was room for it. A
+  the servers register. It names the hidden ones and fails when there are any. A
   [guide](How-To-User-Guides.md#find-a-tool-that-codex-does-not-offer) says where to look.
 - **Evidence:** With version 0.61.0 and Codex 0.178.0-alpha.5 on Windows, a model without tool search gets 20 of 29 tools, with 62,784 bytes. The next
   one would need 3,497. The same servers without the open manifest had no such limit. With the image server alone, all twelve image tools
   arrived. That the first session met the same limit fits its nine names, but nobody could look into it.
-- **Not solved by this:** Every new tool can push another one out. A manifest in Codex's own format, `.codex-plugin/plugin.json`, gave a model
-  all 29 tools with full descriptions, but only without `plugin/plugin.json`, because Codex prefers that one. Hosts that read only
-  the open format could then no longer install the pantry. Shorter descriptions would delay the problem, and Claude Code uses
-  their full length. The owner decides.
+- **Solved since 0.62.1:** Codex now reads [a manifest of its own](#give-codex-a-manifest-of-its-own), which has no such limit.
 
 #### Show an HTML report in the conversation in Codex
 
@@ -2668,8 +2695,8 @@ The decisions are grouped by what they are about, and not by their date.
 - **Context:** Pass and Task were defined in the plan skill, in LTCook and in the
   author's personal instructions. The wording had drifted: only the plan skill left
   out that a Pass is authorized and autonomous. People look for terms in `docs/`, but
-  Claude Code and Codex install only `plugin/`, so an agent in another repository never
-  sees `docs/`.
+  Claude Code installs only `plugin/`, and Codex offers an agent nothing else of the
+  repository, so an agent in another repository never sees `docs/`.
 - **Decision:** [Domain terminology](Explanations.md#domain-terminology) in
   `docs/Explanations.md` is the only definition of the work terms, from Design to
   Action. The build writes the skill `glossary` from that section, and a test fails while

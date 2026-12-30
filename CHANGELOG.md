@@ -17,6 +17,15 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.62.1] - 2026-12-30
+
+### 🐛 Fixed
+
+- Codex gives every model all 29 tools. Before, a model without tool search missed nine, among them `image_warp` and all web tools.
+  Codex now reads [a manifest of its own](docs/Design.md#give-codex-a-manifest-of-its-own), and other programs keep the open one. To
+  get it, [update the pantry in Codex](docs/How-To-User-Guides.md#install-it-in-codex)
+  ([#196](https://github.com/markur4/ltcook-pantry/issues/196)).
+
 ## [0.62.0] - 2026-12-30
 
 ### ✨ Added

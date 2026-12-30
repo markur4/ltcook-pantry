@@ -1,0 +1,5 @@
+{
+  "name": "ltcook-pantry",
+  "interface": { "displayName": "LTCook Pantry" },
+  "plugins": [{ "name": "pantry", "source": { "source": "local", "path": "./" } }]
+}
