@@ -35021,19 +35021,23 @@ async function compared(worker, pairs, limits, { seconds, reach }, signal) {
   const [first] = left;
   return { outcomes, ...first !== undefined && { stop: { first, pairs: left.length, reason } } };
 }
-async function maskFolderHint(list, pairs, outcomes, home, signal) {
+async function maskFolderHint(list, all, home, signal) {
+  const folder = path9.dirname(list);
   const below = path9.dirname(resolved(list, home));
-  const isFile = (file) => stat7(file).then((found) => found.isFile(), () => false);
-  const masks = pairs.flatMap(({ files }, index) => files.filter(({ role, shown }) => role === "mask" && !isAbsolute(shown) && outcomes[index]?.problem !== undefined));
+  const kindOf = (file) => stat7(file).then((found) => found.isFile() ? "file" : "other", ({ code }) => code === "ENOENT" || code === "ENOTDIR" ? "missing" : "other");
+  const masks = new Map(all.flatMap(({ files }) => files).filter(({ role, shown }) => role === "mask" && !isAbsolute(shown)).map((mask) => [mask.path, mask.shown]));
   let found = 0;
-  await each(masks, async (mask) => {
-    if (!await isFile(mask.path) && await isFile(path9.join(below, mask.shown)))
+  let present = 0;
+  await each([...masks], async ([file, shown]) => {
+    if (await kindOf(file) !== "missing")
+      present++;
+    else if (await kindOf(path9.join(below, shown)) === "file")
       found++;
   }, signal);
   if (found === 0)
     return [];
   return [
-    `${plural2(found, "mask was", "masks were")} not found, but ${found === 1 ? "lies" : "lie"} below ` + `the folder of the list. Add \`maskFolder: ${JSON.stringify(path9.dirname(list))}\`.`
+    `${plural2(found, "mask is", "masks are")} missing, but there is a file when the path starts ` + `in the folder of the list. ` + (present === 0 ? `If that is meant, add \`maskFolder: ${oneLine2(JSON.stringify(folder))}\`.` : `\`maskFolder\` applies to every mask, and ${plural2(present, "other mask", "other masks")} ` + "would then change too. So correct the paths in the list.")
   ];
 }
 var strayOf = ({ summary }) => summary.outside_changed_pixels ?? summary.changed_pixels;
@@ -35209,12 +35213,12 @@ function createImageDiffSetTool({
           ...{ partial, earlier }
         }),
         ...list === undefined ? [] : [`The pairs come from ${shortened2(list)}, which lists ${count(all.length)}.`],
-        ...list === undefined || maskFolder !== undefined ? [] : await maskFolderHint(list, pairs, outcomes, home, signal),
+        ...list === undefined || maskFolder !== undefined || unchecked.length === 0 ? [] : await maskFolderHint(list, all, home, signal),
         ...inside + unchanged > 0 ? [
           `Without a change outside: ${count(inside)} changed only inside the allowed region, ` + `and ${count(unchanged)} did not change at all.`
         ] : [],
         ...stop ? [
-          `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${JSON.stringify(pairs[stop.first].key)}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`
+          `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${oneLine2(JSON.stringify(pairs[stop.first].key))}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`
         ] : []
       ];
       const mark = createHash6("sha256").update(JSON.stringify([pairs, outcomes])).digest("hex").slice(0, 12);
@@ -36860,7 +36864,7 @@ var gitInstructions = [
 ].join(`
 `);
 var imageInstructions = [
-  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box or mask. It names every pair with changes elsewhere, and every one it could not check.',
+  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box, or to a mask whose path starts in `maskFolder`. It names every pair with changes elsewhere, and every one it could not check.',
   '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats. Its first line says whether everything was examined. The size or checksum of a single image needs no call of it.',
   "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
   "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",

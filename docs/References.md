@@ -288,7 +288,7 @@ The file is up to 8 MiB large and has one of two forms. It holds a list of pairs
 - **A list of four numbers** is the allowed box, and **a text** is the path of the mask.
 - **`null`** says that the pair must not have changed at all.
 - **An object** has the fields of a pair without `key`. An empty one is refused.
-- **Paths** in the file start where those of a typed pair do: in the three folders, or in the workspace. They do not start at the folder of the file. When masks are missing but lie below that folder, the answer names the `maskFolder` to add. The tool never uses them unasked.
+- **Paths** in the file start where those of a typed pair do: in the three folders, or in the workspace. They do not start at the folder of the file. When a mask is missing but would be found from there, the answer says so. It names the `maskFolder` to add only when no other mask of the list would change with it. The tool never uses such a mask unasked.
 - **The order** of the file is the order of the answer, whose second line names the file and says how many pairs it lists.
 
 When everything is fine, the first line ends with "All pairs were checked, and none changed outside its allowed region." When only the first frame of some pairs was compared, the first line says in how many, and limits that sentence. Both lists keep the order of `pairs`. Short notes at the end count the pairs that were compared in another mode, turned upright by their EXIF orientation, or compared by the first frame of an animation, and name up to ten of each.
