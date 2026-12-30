@@ -17,6 +17,24 @@ Notable changes to LTCook Pantry, with the newest version first. The
 
 ### 🔒 Security
 
+## [0.62.0] - 2026-12-30
+
+### ✨ Added
+
+- [`image_montage`](docs/References.md#image_montage-in-detail) takes `output`, the path of a new PNG file for the picture of its
+  answer. The file gets the same bytes and never replaces another one. A picture for a person without access to the repository no
+  longer needs a script ([#198](https://github.com/markur4/ltcook-pantry/issues/198)).
+
+### 🛠️ Changed
+
+- `image_montage` is no longer marked as read-only, because it can write that file. It says that it only adds files. Claude Code
+  therefore runs its calls one after the other, and Codex now also asks for each of them in the approval mode `writes`.
+
+### 🐛 Fixed
+
+- On Windows, the image tools that write a file refuse an output such as `a.png:b.png`. Windows takes it for a second stream of
+  data inside `a.png`, so the call wrote into a file that exists.
+
 ## [0.61.0] - 2026-12-30
 
 ### ✨ Added

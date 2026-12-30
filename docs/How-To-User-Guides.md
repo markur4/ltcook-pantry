@@ -923,6 +923,10 @@ whole picture, 400 × 300 like `art.png`. Ask the agent for the three steps, or 
 
    The report says `Outside it: nothing changed.` when the edit stayed inside the area and left the label alone.
 
+To hand a person a before-and-after picture of the edit, ask for both files in
+[`image_montage`](References.md#image_montage-in-detail) with `output`, the path of a new PNG file. It gets exactly the
+picture that the agent sees.
+
 ## Lighten a shadow and keep the grain
 
 Use this when a fold or a shadow darkens a part of a scan and the texture must stay as strong as it is. A lighter color

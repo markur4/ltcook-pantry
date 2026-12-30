@@ -2,13 +2,22 @@
  * The `image_montage` tool. It reads image files on the server's side, sends their bytes to the
  * Python worker with the panels that name them by index, and answers with one sheet as a PNG and
  * a short text that says where each panel lies. With two or more panels it also writes a page for
- * a person, and the text ends with the page's path.
+ * a person, and the text ends with the page's path. With `output` it also saves the sheet as a new
+ * PNG file.
  */
 import path from 'node:path';
 import * as z from 'zod';
 import { placeOf } from '../files/parts.js';
 import { sessionPlace } from '../place/session.js';
 import { ImageAnswer, Refusal, type Tool } from '../tools/tool.js';
+import {
+  checkOutput,
+  OTHER_NAME,
+  writeNew,
+  writeRefusal,
+  writtenName,
+  type EditTarget,
+} from './edits.js';
 import {
   bounds,
   boxSchema,
@@ -75,6 +84,13 @@ const input = z.strictObject({
       'Writes a page for a person that shows one panel at a time and steps to the next with ' +
         'a click or a tap. Needs two or more panels.',
     ),
+  output: path_
+    .optional()
+    .describe(
+      'Path of a new PNG file for this picture. It gets the bytes that the answer shows, and ' +
+        'never replaces a file. Relative paths start in the workspace, or in `checkout`. ' +
+        'Missing folders are created.',
+    ),
   checkout: checkoutField,
 });
 
@@ -121,6 +137,24 @@ function textOf(result: MontageResult, panels: { file: string }[], files: string
 }
 
 /**
+ * Saves the picture of the answer as the new file of `output`.
+ * @returns The line that names the file, as the other image tools write it.
+ * @throws A `Refusal` when it cannot be written, so that no answer looks as if the file were there.
+ */
+async function saveSheet(
+  target: EditTarget,
+  [width, height]: MontageResult['size'],
+  png: Uint8Array,
+): Promise<string> {
+  try {
+    await writeNew(target, png, false);
+  } catch (error) {
+    throw writeRefusal(target.name, error, OTHER_NAME);
+  }
+  return `Wrote ${writtenName(target)}: ${count(width)} × ${count(height)}, RGBA.`;
+}
+
+/**
  * The option `pages` is the folder of the pages. Without it no page is written. The other option
  * is for tests: `limits` shortens the bytes that a call may read.
  */
@@ -158,16 +192,22 @@ export function createImageMontageTool({
       'pixels per image. With two or more panels it also writes a page for a person, which ' +
       'flips between the panels with a click or a tap, and the text ends with its path; ' +
       '`page: false` leaves it out. When a person wants to compare the images, give them that ' +
-      'page, for example by sending the file. It changes no file of the workspace, because the ' +
-      "page goes to the pantry's data folder, which keeps it for at least a day.",
+      'page, for example by sending the file. To save the picture itself, such as for a ' +
+      'document or a person who needs a file, give `output`: that new PNG file gets exactly ' +
+      'this picture, and no file is ever replaced. Without `output` it changes no file of the ' +
+      "workspace, because the page goes to the pantry's data folder, which keeps it for at " +
+      'least a day.',
     inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
-    readOnly: true,
+    readOnly: false,
+    // > With `output` it writes a new file, and nothing else of the user's. So no host need ask.
+    addsOnly: true,
 
     async invoke(raw, { workspace, signal }) {
-      const { panels, layout, columns, box, scale, page, checkout } = input.parse(raw);
+      const { panels, layout, columns, box, scale, page, output, checkout } = input.parse(raw);
       if (columns !== undefined && layout !== 'grid')
         throw new Refusal('Give columns only together with the layout grid.');
-      const session = await sessionPlace(workspace, [checkout, ...panels.map(({ file }) => file)]);
+      const named = [checkout, ...panels.map(({ file }) => file), output];
+      const session = await sessionPlace(workspace, named, { writes: output !== undefined });
       const home = checkout === undefined ? session : placeOf(checkout, session);
       // > A file is distinct by its resolved path, so that two spellings of one path read once.
       const files: string[] = [];
@@ -182,6 +222,9 @@ export function createImageMontageTool({
         }
         return index;
       });
+      // > Checked before any image is read, so that a file that cannot be written costs nothing.
+      const target =
+        output === undefined ? undefined : await checkOutput(output, files, home, 'never');
       const read = await checkImages('image_montage', files, home, limits, signal);
       // > Only the bytes go to the worker. It never sees a path, and it reads them in its turn.
       const options = {
@@ -194,7 +237,9 @@ export function createImageMontageTool({
       };
       const { result, images } = await worker.run<MontageResult>('montage', options, read, signal);
       const picture = pictureOf(images);
-      const text = textOf(result, panels, files);
+      let text = textOf(result, panels, files);
+      // > Saved before the page is written, so that a page that fails never affects the file.
+      if (target) text = `${await saveSheet(target, result.size, picture.data)}\n${text}`;
       if (!page || pages === undefined || result.panels.length < 2)
         return new ImageAnswer(text, [picture]);
       // > A page is an extra for the person. When it fails, the sheet is answered all the same.

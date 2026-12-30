@@ -118,6 +118,13 @@ const isTaken = (file: string) =>
     () => false,
   );
 
+/**
+ * Whether a path has a colon after its root. On a Windows drive `a.png:b.png` is no file of its own.
+ * It names a second stream of data inside `a.png`, so a write would change that file.
+ */
+export const namesStream = (file: string) =>
+  file.slice(path.win32.parse(file).root.length).includes(':');
+
 /** What a refusal of an existing file says where the tool has `overwrite`, and where it has none. */
 const OR_OVERWRITE = 'Choose another name, or pass overwrite: true.';
 export const OTHER_NAME = 'Choose another name.';
@@ -152,8 +159,8 @@ export async function isOneNewFile(one: string, other: string): Promise<boolean>
  * @param overwrite `'never'` for a tool without that field, which then also refuses a link that
  * leads nowhere.
  * @param record Whether the call writes `<output>.json` too, which then must not exist either.
- * @throws A `Refusal` for a name without `.png`, for an input, and for an existing file without
- * `overwrite`.
+ * @throws A `Refusal` for a name without `.png`, on Windows for one with a colon, for an input, and for
+ * an existing file without `overwrite`.
  */
 export async function checkOutput(
   output: string,
@@ -165,6 +172,8 @@ export async function checkOutput(
   if (!/\.png$/i.test(output))
     throw new Refusal(`${output} must end in .png. It is written as a lossless PNG file.`);
   const file = resolved(output, home);
+  if (process.platform === 'win32' && namesStream(file))
+    throw new Refusal(`${output} contains a colon. On Windows it would write into another file.`);
   // > The same device and inode is the same file, also through a link, a hard link or a name
   // > in other letters on a folder that ignores case, such as a Windows drive in WSL.
   const existing = await identity(file);
