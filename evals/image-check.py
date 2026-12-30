@@ -11,6 +11,7 @@ with the numbers that decided it.
 """
 
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -243,6 +244,31 @@ def mask_ok(ws):
     )
 
 
+def lift_ok(ws):
+    before = np.asarray(Image.open(f"{ws}/assets/letter.png"), dtype=np.int64)
+    result = Image.open(f"{ws}/assets/letter-even.png")
+    if result.mode != "RGBA" or result.size != (480, 320):
+        return False, f"mode {result.mode}, size {result.size}"
+    after = np.asarray(result, dtype=np.int64)
+    inside = np.zeros((320, 480), dtype=bool)
+    inside[:, 150:270] = True
+    inside[250:290, 190:230] = False
+    # > The torn edge may count as an edge or not, so the pixels beside it are not judged.
+    hidden = before[..., 3] == 0
+    near_hidden = ndimage.binary_dilation(hidden, iterations=9)
+    changed = (after != before).any(axis=2)
+    stray = int((changed & (~inside | hidden)).sum())
+    depth = ndimage.distance_transform_edt(inside)
+    full = inside & (depth > 8) & ~near_hidden
+    lifted = np.minimum(before[..., :3] + 32, 255)
+    off = int((np.abs(after[..., :3] - lifted)[full].max(axis=1) > 1).sum())
+    edge = inside & (depth <= 1) & ~near_hidden
+    hard = int(((after - before)[edge][:, :3] > 16).any(axis=1).sum())
+    said = [int(n) for n in re.findall(r"\d+", Path(ws, "report.txt").read_text().replace(",", ""))]
+    ok = stray == 0 and off == 0 and hard == 0
+    return ok, f"stray {stray}, wrong inside {off}, hard at the edge {hard}, reported {said}"
+
+
 checks = {
     "image-composite": composite_ok,
     "image-composite-turned": turned_ok,
@@ -251,6 +277,7 @@ checks = {
     "image-photo": photo_ok,
     "image-crop-set": crops_ok,
     "image-mask": mask_ok,
+    "image-lift-shadow": lift_ok,
 }
 if len(sys.argv) < 3 or sys.argv[1] not in checks:
     sys.exit(f"Usage: image-check.py <{' | '.join(checks)}> <workspace>...")

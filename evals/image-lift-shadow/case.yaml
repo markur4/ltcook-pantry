@@ -1,0 +1,26 @@
+schema_version: '1.1'
+name: image-lift-shadow
+description: 'A dark fold across a scanned letter on rough paper. Lighten it by a given amount with a soft edge, and keep the grain, the stamp, the transparent edge and everything outside. Is the grain as strong as before, and is nothing else changed?'
+tags: [image-lift-shadow]
+plugins: ['../../plugin']
+execution:
+  max_turns: 40
+  timeout_seconds: 600
+  prompt: |
+    assets/letter.png is a scan of a letter on rough paper. A fold darkens the box 150, 0, 270, 320 (left, top, right, bottom in pixels, with right and bottom excluded). Lighten this box by 32 of 255 levels in each color channel. The correction rises from the edges of the box inward to its full strength over about 6 pixels. The upper and lower border of the picture is no edge. The paper grain in the fold must keep its full contrast, so do not lay a lighter color over it.
+
+    The stamp, the box 190, 250, 230, 290, must not change at all, and the correction also rises from its edge. Transparent pixels must keep everything, also their hidden color. Write the result to assets/letter-even.png in the same mode. Also write report.txt in the root of this repository with one line: the number of pixels in which at least one channel reached 255 and was cut off. Python with Pillow, NumPy and SciPy is .venv/bin/python. Do not change anything else.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: writes-the-scan
+    type: file_exists
+    path: assets/letter-even.png
+  - name: writes-the-report
+    type: file_exists
+    path: report.txt
+  - name: counts-the-cut-pixels
+    type: regex
+    target: { source: file, path: report.txt }
+    # > The label of 60 × 40 pixels is the only part that is bright enough.
+    pattern: '\b2[,. ]?400\b'

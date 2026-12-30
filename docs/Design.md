@@ -81,6 +81,7 @@ everything reusable follows a standard that other harnesses read too.
      - [Copy a patch of the box's size without resampling](#copy-a-patch-of-the-boxs-size-without-resampling)
      - [Warp backward with a thin-plate spline or a triangle mesh](#warp-backward-with-a-thin-plate-spline-or-a-triangle-mesh)
      - [Move detail as a band of brightness, and replace the base's own](#move-detail-as-a-band-of-brightness-and-replace-the-bases-own)
+     - [Leave the lift of a shadow to a script and `image_composite`](#leave-the-lift-of-a-shadow-to-a-script-and-image_composite)
      - [Write the edit weights and the allowed area from one selection](#write-the-edit-weights-and-the-allowed-area-from-one-selection)
      - [Examine a folder of images in batches, and report what does not match up](#examine-a-folder-of-images-in-batches-and-report-what-does-not-match-up)
    - [The web](#the-web)
@@ -1715,6 +1716,25 @@ The decisions are grouped by what they are about, and not by their date.
   runs were all correct, but none set `fineRadius`, so no run has measured the note ([results](../evals/RESULTS.md#image_transfer_detail-again-with-the-pantry-only-2026-12-25)).
 - **Hard edges:** The default leaves the edge of the region hard, because a feathered edge would change an exact edit
   unasked. The answer names `feather` when the new texture ends inside the image.
+
+#### Leave the lift of a shadow to a script and `image_composite`
+
+- **Context:** A fold or a shadow across textured paper should become lighter while the grain keeps its contrast
+  ([issue 197](https://github.com/markur4/ltcook-pantry/issues/197)). A lighter color laid over the area at half strength
+  halves the grain as well, and `image_transfer_detail` keeps the shading, so neither does it.
+- **Decision:** The pantry gets no tool for tones. A guide shows
+  [the way with a brighter copy](How-To-User-Guides.md#lighten-a-shadow-and-keep-the-grain): a short script adds the levels
+  to the whole picture, and `image_composite` puts the area of that copy back with a soft edge. Both layers carry the same
+  grain, so any mixture of them keeps it.
+- **Rationale:** Plain Claude Code already did the whole task right to the pixel in every run, so a tool could only save a
+  part of 0.9 ct. Every tool costs text in every session, and Codex already leaves out the last ones
+  ([limit](#name-the-tools-that-codex-hides-from-a-model)).
+- **Evidence:** In two patches with alternating values of 56 and 72, a lift by 32 gave a mean of 96 and a contrast of 16, also
+  on the soft edge. The second patch, a protected line, the transparency and hidden colors stayed as they were, and a lift of 0
+  changed nothing. `tests/images/test_composite.py` holds these checks. The lighter color gave the same mean and a contrast
+  of 8. The runs are in [the results](../evals/RESULTS.md#a-lighter-fold-in-a-scanned-letter-2026-12-30).
+- **Limit:** No candidate tool was built and measured, so its saving is an estimate. The levels are added to the stored
+  values, without a conversion to linear light.
 
 #### Rank images by two simple measures, and show where the largest difference lies
 
