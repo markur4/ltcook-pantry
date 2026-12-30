@@ -91,10 +91,16 @@ test('a server in a clone of the pantry never takes that clone for the project',
       expect(await pantry!.callTool({ ...overview, ...call })).toMatchObject(refused);
       const soup = { name: 'git_worktree_create', arguments: { branch: 'feat/soup' } };
       expect(await git!.callTool({ ...soup, ...call })).toMatchObject(refused);
+      const here = { ...soup.arguments, checkout: '.' };
+      expect(await git!.callTool({ ...soup, arguments: here, ...call })).toMatchObject(refused);
     }
+    const _meta = sent(pathToFileURL(menu).href);
+    const status = { name: 'git_deliver_status', arguments: { checkout: '.' }, _meta };
+    expect(JSON.stringify(await git!.callTool(status))).not.toContain('clone');
     // > The clone is a project like any other once somebody names it.
     const told = [
-      ['simmer', { ...overview, _meta: sent(pathToFileURL(menu).href) }],
+      ['simmer', { ...overview, _meta }],
+      ['simmer', { ...overview, arguments: { ...overview.arguments, checkout: '.' }, _meta }],
       ['simmer', { ...overview, arguments: { ...overview.arguments, checkout: menu } }],
       ['burn', { ...overview, _meta: sent(pathToFileURL(clone).href) }],
     ] as const;

@@ -16507,7 +16507,7 @@ class StdioServerTransport {
 
 // src/mcp/serve.ts
 import { readFileSync, realpathSync } from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 // package.json
 var package_default = {
@@ -18000,6 +18000,7 @@ class Server extends Protocol {
 }
 
 // src/mcp/server.ts
+import path6 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/tools/tool.ts
@@ -18031,6 +18032,13 @@ function sessionFolder(meta) {
   } catch {
     return;
   }
+}
+function awayFromHome(input, folder) {
+  const { checkout } = input;
+  const isRelative = typeof checkout === "string" && !path6.win32.isAbsolute(checkout);
+  if (!folder && (!checkout || isRelative))
+    throw new Refusal("The pantry was not told in which folder this session works. Name it with `checkout`, as an absolute path.");
+  return folder && checkout && isRelative ? { ...input, checkout: path6.resolve(folder, checkout) } : input;
 }
 var failed = (text) => ({ isError: true, content: [{ type: "text", text }] });
 function createPantryServer({
@@ -18065,10 +18073,10 @@ function createPantryServer({
       throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
       const folder = sessionFolder(params._meta);
+      const input = params.arguments ?? {};
       const takesCheckout = "checkout" in (tool.inputSchema.properties ?? {});
-      if (!folder && workspaceIsOwn && takesCheckout && !params.arguments?.checkout)
-        throw new Refusal("The pantry was not told in which folder this session works. Name it with `checkout`, as an absolute path.");
-      const result = await tool.invoke(params.arguments ?? {}, {
+      const sent = workspaceIsOwn && takesCheckout ? awayFromHome(input, folder) : input;
+      const result = await tool.invoke(sent, {
         workspace: folder ?? workspace,
         signal
       });
@@ -18103,9 +18111,16 @@ function createPantryServer({
 function startedAtHome() {
   if (process.env.CLAUDE_PROJECT_DIR)
     return false;
-  const home = realpathSync(fileURLToPath2(new URL("..", import.meta.url)));
-  const inside = path6.relative(home, realpathSync(workspace));
-  return !path6.isAbsolute(inside) && inside.split(path6.sep)[0] !== "..";
+  const real = (folder) => {
+    try {
+      return realpathSync(folder);
+    } catch {
+      return folder;
+    }
+  };
+  const home = real(fileURLToPath2(new URL("..", import.meta.url)));
+  const inside = path7.relative(home, real(workspace));
+  return !path7.isAbsolute(inside) && inside.split(path7.sep)[0] !== "..";
 }
 async function serve2({
   name,

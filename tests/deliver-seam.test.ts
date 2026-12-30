@@ -352,7 +352,8 @@ test('in its own folder, only a tool that takes a checkout asks for one', async 
   const tool = (name: string, properties: object) => ({
     ...{ name, description: 'Says where it works.', readOnly: true },
     inputSchema: { type: 'object' as const, properties },
-    invoke: async (_: unknown, { workspace }: { workspace: string }) => workspace,
+    invoke: async (input: unknown, { workspace }: { workspace: string }) =>
+      (input as { checkout?: string }).checkout ?? workspace,
   });
   const tools = [tool('look', { checkout: {} }), tool('search', { query: {} })];
   const own = { workspace: '/plugin', workspaceIsOwn: true };
@@ -361,7 +362,14 @@ test('in its own folder, only a tool that takes a checkout asks for one', async 
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   try {
-    expect(await client.callTool({ name: 'look' })).toMatchObject({ isError: true });
+    for (const input of [{}, { checkout: '.' }, { checkout: '../menu' }])
+      expect(await client.callTool({ name: 'look', arguments: input })).toMatchObject({
+        isError: true,
+      });
+    for (const checkout of ['/home/cook', 'C:\\menu', '\\\\wsl.localhost\\Kitchen\\menu'])
+      expect(await client.callTool({ name: 'look', arguments: { checkout } })).toMatchObject({
+        content: [{ text: checkout }],
+      });
     expect(await client.callTool({ name: 'search' })).toMatchObject({
       content: [{ text: '/plugin' }],
     });

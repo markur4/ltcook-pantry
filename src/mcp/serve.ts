@@ -14,9 +14,16 @@ import { createPantryServer } from './server.js';
  */
 function startedAtHome(): boolean {
   if (process.env.CLAUDE_PROJECT_DIR) return false;
+  const real = (folder: string) => {
+    try {
+      return realpathSync(folder);
+    } catch {
+      return folder; // < A folder that cannot be resolved must not stop the server.
+    }
+  };
   // > The packaged server runs from plugin/server/.
-  const home = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
-  const inside = path.relative(home, realpathSync(workspace));
+  const home = real(fileURLToPath(new URL('..', import.meta.url)));
+  const inside = path.relative(home, real(workspace));
   return !path.isAbsolute(inside) && inside.split(path.sep)[0] !== '..';
 }
 

@@ -2452,8 +2452,10 @@ The decisions are grouped by what they are about, and not by their date.
   Codex names a folder that the server cannot place, the server works as without the capability.
 - **Never its own folder:** Since 0.62.1, Codex keeps the plugin in
   [a clone of the pantry](#give-codex-a-manifest-of-its-own). A server that started there and
-  knows no other folder refuses each call without `checkout`. Otherwise the tools would answer
-  for that clone, and `git_worktree_create` would make a branch of the pantry.
+  knows no other folder refuses each call without an absolute `checkout`. A relative one starts
+  from the folder that Codex names. Otherwise the tools would answer for that clone, and
+  `git_worktree_create` would make a branch of the pantry. The refusal also meets a call that
+  only has absolute paths and would not need the folder.
 - **Alternatives:**
   1. MCP roots, the standard's own way. Codex answered with an empty list.
   2. The list of repositories that Codex sends without being asked. It can name several.

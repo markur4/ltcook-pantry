@@ -6,6 +6,7 @@ import {
   McpError,
   type Implementation,
 } from '@modelcontextprotocol/sdk/types.js';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod';
 import { UNEXPECTED } from '../tools/outcome.js';
@@ -26,6 +27,23 @@ function sessionFolder(meta: unknown): string | undefined {
   } catch {
     return undefined; // < Such as a Linux folder that Codex names on Windows.
   }
+}
+
+/**
+ * The input of a call to a server that runs in its own folder. A relative `checkout` there would
+ * name a folder of the pantry, so it starts from the folder of the session.
+ */
+function awayFromHome(input: Record<string, unknown>, folder: string | undefined) {
+  const { checkout } = input;
+  // > The rules of Windows also know `/home/cook`, so both kinds of paths count on every system.
+  const isRelative = typeof checkout === 'string' && !path.win32.isAbsolute(checkout);
+  if (!folder && (!checkout || isRelative))
+    throw new Refusal(
+      'The pantry was not told in which folder this session works. Name it with `checkout`, as an absolute path.',
+    );
+  return folder && checkout && isRelative
+    ? { ...input, checkout: path.resolve(folder, checkout) }
+    : input;
 }
 
 /** With the mark, a harness can count the call as failed without reading the text. */
@@ -83,12 +101,10 @@ export function createPantryServer({
     if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
       const folder = sessionFolder(params._meta);
+      const input = params.arguments ?? {};
       const takesCheckout = 'checkout' in ((tool.inputSchema.properties as object) ?? {});
-      if (!folder && workspaceIsOwn && takesCheckout && !params.arguments?.checkout)
-        throw new Refusal(
-          'The pantry was not told in which folder this session works. Name it with `checkout`, as an absolute path.',
-        );
-      const result = await tool.invoke(params.arguments ?? {}, {
+      const sent = workspaceIsOwn && takesCheckout ? awayFromHome(input, folder) : input;
+      const result = await tool.invoke(sent, {
         workspace: folder ?? workspace,
         signal,
       });
