@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The cards of cards.py, with a paper that changed after the records. The .venv also gets NumPy and SciPy, which the drawing needs, and which an
-# agent without the pantry can use for its script.
+# The cards of cards.py, with a paper that changed after the records were written. The .venv also gets
+# NumPy and SciPy, which the drawing needs, and which an agent without the pantry can use for its script.
 set -eu
 evals="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$evals/fixture.sh"
