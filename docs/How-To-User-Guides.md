@@ -8,6 +8,7 @@
   - [Update it](#update-it)
   - [Run a session inside WSL](#run-a-session-inside-wsl)
   - [Install it in Codex](#install-it-in-codex)
+    - [Find a tool that Codex does not offer](#find-a-tool-that-codex-does-not-offer)
   - [Install it in Pi](#install-it-in-pi)
 - [Deliver changes](#deliver-changes)
   - [Let deliveries run without prompts](#let-deliveries-run-without-prompts)
@@ -29,6 +30,7 @@
   - [Read an HTML report on your phone](#read-an-html-report-on-your-phone)
 - [Work with images](#work-with-images)
   - [Edit one area and check it with the same mask](#edit-one-area-and-check-it-with-the-same-mask)
+  - [Lighten a shadow and keep the grain](#lighten-a-shadow-and-keep-the-grain)
 - [Work with the methods](#work-with-the-methods)
   - [Design, plan or pursue a goal](#design-plan-or-pursue-a-goal)
   - [Use the work terms in your own instructions](#use-the-work-terms-in-your-own-instructions)
@@ -176,6 +178,34 @@ codex plugin add pantry@ltcook-pantry
 These commands were tested with Codex 0.171 on Linux, including an update from 0.13.0 to
 0.14.0. The tools work on the project that the Codex session has open. This was tried with
 `git_deliver_status` and `repo_env_overview`, and on Windows with `git_worktree_remove`.
+
+### Find a tool that Codex does not offer
+
+An agent in Codex may say that a tool such as `image_warp` does not exist, although the pantry has it. Find out where it is lost:
+
+1. **Does the server start with it?** Run `codex mcp list`, and look for the four servers whose names begin with `pantry`.
+   The image tools also need [uv](https://docs.astral.sh/uv/).
+2. **Does the model get it?** In a checkout of the pantry, run `just check-codex`. It prints the tools that Codex hides from a
+   model without tool search.
+3. **Does only your session miss it?** Then look in `~/.codex/config.toml` for `enabled_tools` or `disabled_tools`, and start a new session.
+   A running session keeps the tools of the version with which it started.
+
+The second step is the usual cause. Codex gives a model at most 64,000 bytes of tool definitions from a plugin such as the pantry,
+in alphabetical order of servers and tools, and version 0.61.0 has more than that. In Codex 0.178, `image_similarity`,
+`image_transfer_detail`, `image_warp` and all web tools are left out. According to its source, a model with tool search can still find
+them. For another model, make room in `~/.codex/config.toml` and start a new session. Without the Git server, all image tools fit:
+
+```toml
+[plugins."pantry@ltcook-pantry".mcp_servers.pantry-git]
+enabled = false
+```
+
+You can also choose single tools. With this, Codex offers `image_warp` as the only image tool, and all others of the pantry fit too:
+
+```toml
+[plugins."pantry@ltcook-pantry".mcp_servers.pantry-images]
+enabled_tools = ["image_warp"]
+```
 
 ## Install it in Pi
 
@@ -896,6 +926,54 @@ whole picture, 400 × 300 like `art.png`. Ask the agent for the three steps, or 
 To hand a person a before-and-after picture of the edit, ask for both files in
 [`image_montage`](References.md#image_montage-in-detail) with `output`, the path of a new PNG file. It gets exactly the
 picture that the agent sees.
+
+## Lighten a shadow and keep the grain
+
+Use this when a fold or a shadow darkens a part of a scan and the texture must stay as strong as it is. A lighter color
+laid over the area at half strength also halves the contrast of the grain. A brighter copy of the same picture does not:
+where the edit is only partly applied, both layers carry the same grain. There is no tool of its own for this
+([why](Design.md#leave-the-lift-of-a-shadow-to-a-script-and-image_composite)).
+
+The steps below lighten the box 150, 0, 270, 320 of `letter.png` by 32 of 255 levels and keep a stamp in it.
+
+1. Let the agent write the brighter copy with Pillow and NumPy. It adds the levels to the stored values, leaves fully
+   transparent pixels alone, also their hidden color, and counts the pixels of the box that would pass 255:
+
+   ```python
+   import numpy as np
+   from PIL import Image
+
+   scan = Image.open("letter.png")  # an image in mode L, RGB or RGBA
+   values = np.array(scan.convert("RGBA"), dtype=int)
+   values[..., :3][values[..., 3] > 0] += 32
+   print((values[0:320, 150:270] > 255).any(axis=2).sum(), "pixels are cut off")
+   lighter = Image.fromarray(values.clip(0, 255).astype("uint8")).convert(scan.mode)
+   lighter.save("letter-lighter.png")
+   ```
+
+   A pixel that is cut off loses its texture. When there are many, take fewer levels or protect the bright part.
+
+2. Put the box of the brighter copy back with `image_composite`. `feather` softens the edge, and `replace` keeps the
+   transparency of the scan:
+
+   ```json
+   {
+     "base": "letter.png",
+     "patch": "letter-lighter.png",
+     "box": [150, 0, 270, 320],
+     "patchBox": [150, 0, 270, 320],
+     "protect": [[190, 250, 230, 290]],
+     "feather": 6,
+     "blend": "replace",
+     "output": "letter-even.png"
+   }
+   ```
+
+3. Compare both files with `image_diff` and the box as `allowedBox`. Nothing outside may have changed.
+
+To bring in the grain of another picture instead, use
+[`image_transfer_detail`](References.md#image_transfer_detail-in-detail). It keeps the shading, so it cannot lighten
+anything.
 
 <br>
 
