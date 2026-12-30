@@ -16506,7 +16506,9 @@ class StdioServerTransport {
 }
 
 // src/mcp/serve.ts
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import path6 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 // package.json
 var package_default = {
   name: "ltcook-pantry",
@@ -18035,6 +18037,7 @@ function createPantryServer({
   name = "pantry",
   tools,
   workspace,
+  workspaceIsOwn = false,
   version,
   icons,
   instructions,
@@ -18061,8 +18064,12 @@ function createPantryServer({
     if (!tool)
       throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
+      const folder = sessionFolder(params._meta);
+      const takesCheckout = "checkout" in (tool.inputSchema.properties ?? {});
+      if (!folder && workspaceIsOwn && takesCheckout && !params.arguments?.checkout)
+        throw new Refusal("The pantry was not told in which folder this session works. Name it with `checkout`, as an absolute path.");
       const result = await tool.invoke(params.arguments ?? {}, {
-        workspace: sessionFolder(params._meta) ?? workspace,
+        workspace: folder ?? workspace,
         signal
       });
       if (result instanceof ImageAnswer) {
@@ -18093,6 +18100,13 @@ function createPantryServer({
 }
 
 // src/mcp/serve.ts
+function startedAtHome() {
+  if (process.env.CLAUDE_PROJECT_DIR)
+    return false;
+  const home = realpathSync(fileURLToPath2(new URL("..", import.meta.url)));
+  const inside = path6.relative(home, realpathSync(workspace));
+  return !path6.isAbsolute(inside) && inside.split(path6.sep)[0] !== "..";
+}
 async function serve2({
   name,
   tools,
@@ -18103,6 +18117,7 @@ async function serve2({
     name,
     tools,
     workspace,
+    workspaceIsOwn: startedAtHome(),
     version: package_default.version,
     icons: [
       {

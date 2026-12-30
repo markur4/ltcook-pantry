@@ -127,8 +127,9 @@ worker from `.venv`, so `just check-python` must have run once in the checkout b
 
 ## Check the packaging
 
-Check the packaging after changing anything under `plugin/` or `.claude-plugin/`. Start in
-the repository root. The two `claude` checks run from an empty folder:
+Check the packaging after changing anything under `plugin/` or `.claude-plugin/`. After a change
+in `plugin/`, `.codex-plugin/` or `.agents/`, also [check the plugin in Codex](#check-the-plugin-in-codex).
+Start in the repository root. The two `claude` checks run from an empty folder:
 
 ```shell
 checkout=$PWD

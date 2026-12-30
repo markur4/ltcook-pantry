@@ -79,8 +79,10 @@ test('Codex finds its own manifest, and under the name of an earlier installatio
   // > An installation is known as `pantry@ltcook-pantry`. Another name would leave the old one behind.
   expect([codex.name, codex.plugins[0].name]).toEqual([claude.name, claude.plugins[0].name]);
   expect(codex.plugins[0].source).toEqual({ source: 'local', path: './' });
-  // > Codex would prefer an open manifest in the same folder, and then hide tools.
-  expect(existsSync(path.join(root, 'plugin.json'))).toBe(false);
+  // > Codex would prefer an open manifest in the same folder, and then hide tools. The others it
+  // > would load without being asked.
+  for (const name of ['plugin.json', 'hooks', 'commands', '.app.json'])
+    expect(existsSync(path.join(root, name)), name).toBe(false);
 });
 
 test('the manifests and the newest section of the changelog name the version of the package', async () => {

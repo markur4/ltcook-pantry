@@ -2403,12 +2403,16 @@ The decisions are grouped by what they are about, and not by their date.
   1. Remove `plugin/plugin.json`. Hosts that read only the open format could then no longer install the pantry.
   2. Leave out its `$schema`, so that Codex ignores it. The open format requires that field.
   3. Build a second plugin folder for Codex. Everything in `plugin/` would exist twice.
-- **Trade-offs:** Codex copies the whole repository into its cache and not only `plugin/`. The model gets a longer list of tools:
-  78,360 bytes for 29 tools in place of 47,231 bytes for 20. The version and the description now stand in three manifests, which a
-  test compares.
+- **Trade-offs:** Codex copies the whole repository with its `.git` folder into its cache and not only `plugin/`, about 28 MB in
+  place of 14 MB. From a checkout on the same computer it also copies `node_modules` and `.venv`. The model gets a longer list of tools:
+  78,360 bytes for 29 tools in place of 47,231 bytes for 20. Codex's own count is higher, because it repeats the description of the
+  server with every tool. The version and the description now stand in three manifests, which a
+  test compares. The servers start below the repository's `.node-version`, so a version manager that searches parent folders for it
+  may look for that Node.js.
 - **Evidence:** Codex 0.171.0 on Linux and 0.178.0-alpha.5 on Windows gave a model all 29 tools and all skills. The same check with
   the earlier files failed and named nine hidden tools. On Linux, Codex
-  loaded no hook of the pantry, neither before nor after.
+  loaded no hook of the pantry, neither before nor after. In both versions, the two update commands replaced 0.62.0 by 0.62.1. On Linux, a
+  server that the user had switched off stayed off.
 
 #### Keep the plugin in a subdirectory
 
@@ -2446,6 +2450,10 @@ The decisions are grouped by what they are about, and not by their date.
 - **Trade-offs:** The capability belongs to Codex and not to MCP, so it may change. The tools
   would then ask for `checkout` again. Codex 0.167 on Windows names no folder at all. When
   Codex names a folder that the server cannot place, the server works as without the capability.
+- **Never its own folder:** Since 0.62.1, Codex keeps the plugin in
+  [a clone of the pantry](#give-codex-a-manifest-of-its-own). A server that started there and
+  knows no other folder refuses each call without `checkout`. Otherwise the tools would answer
+  for that clone, and `git_worktree_create` would make a branch of the pantry.
 - **Alternatives:**
   1. MCP roots, the standard's own way. Codex answered with an empty list.
   2. The list of repositories that Codex sends without being asked. It can name several.
@@ -2685,8 +2693,8 @@ The decisions are grouped by what they are about, and not by their date.
 - **Context:** Pass and Task were defined in the plan skill, in LTCook and in the
   author's personal instructions. The wording had drifted: only the plan skill left
   out that a Pass is authorized and autonomous. People look for terms in `docs/`, but
-  Claude Code and Codex install only `plugin/`, so an agent in another repository never
-  sees `docs/`.
+  Claude Code installs only `plugin/`, and Codex offers an agent nothing else of the
+  repository, so an agent in another repository never sees `docs/`.
 - **Decision:** [Domain terminology](Explanations.md#domain-terminology) in
   `docs/Explanations.md` is the only definition of the work terms, from Design to
   Action. The build writes the skill `glossary` from that section, and a test fails while

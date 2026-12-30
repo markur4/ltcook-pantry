@@ -193,9 +193,12 @@ test('the plugin works in Codex', async (t) => {
     HTTPS_PROXY: 'http://127.0.0.1:9',
   };
   mkdirSync(env.CODEX_HOME);
-  // > With both marketplace files present, as in the repository, Codex has to choose its own.
-  for (const part of ['.agents', '.claude-plugin', '.codex-plugin', 'plugin'])
+  // > Codex installs a clone, so everything of the repository lies beside the plugin, also Git's
+  // > data. What Git ignores is left out, because a clone has none of it.
+  const ignored = /^(\.git|\.venv|\.env.*|node_modules|agents)$/;
+  for (const part of readdirSync(checkout).filter((name) => !ignored.test(name)))
     cpSync(path.join(checkout, part), path.join(base, 'pantry', part), { recursive: true });
+  execFileSync('git', ['init', '--quiet', path.join(base, 'pantry')]);
   // > A command that hangs would otherwise skip the cleanup above.
   const run = (...args: string[]) =>
     execFileSync(codex, args, { env, encoding: 'utf8', stdio: 'pipe', timeout: 120_000 }).trim();

@@ -1107,7 +1107,7 @@ the `PATH` that Windows gives it.
 | `design`, `plan`, `goal`, `glossary`, `web-lookup` and `web-explore` skills | `/pantry:design` and so on | `pantry:design` and so on | `/skill:design` and so on |
 | `html-report` skill | Only when you type `/pantry:html-report`. The model does not see it | `pantry:html-report`, which the model also chooses itself | Only when you type `/skill:html-report` |
 | Deliver, worktree and web tools, `repo_env_overview`, `file_inspect` and `code_trace` | Yes | Yes, [since 0.62.1](How-To-User-Guides.md#find-a-tool-that-codex-does-not-offer) also for a model without tool search. Tried with `git_deliver_status`, `git_worktree_remove` and `repo_env_overview` | No |
-| Repository overview and state at session start | Yes | Not tested. Codex runs a plugin's hooks only after you trust them with `/hooks`. | No |
+| Repository overview and state at session start | Yes | No. Codex [loads no hook](Design.md#give-codex-a-manifest-of-its-own) of the pantry | No |
 | A first line in the `pantry` server's instructions that names WSL | Yes | Passed on as instructions. Its effect is not tested | No |
 | `web-researcher` subagent | Yes | No | No |
 | LTCook icon | Named in the manifest for Anthropic's plugin directory, documented as its only reader. Each MCP server also announces the small icon. Display is not tested | Logo, composer icon and brand color, read by the Codex 0.171 app server. UI display not checked | No |

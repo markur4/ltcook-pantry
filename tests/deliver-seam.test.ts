@@ -348,6 +348,28 @@ test('takes the folder that Codex names with a call, and else its own', async ()
   }
 });
 
+test('in its own folder, only a tool that takes a checkout asks for one', async () => {
+  const tool = (name: string, properties: object) => ({
+    ...{ name, description: 'Says where it works.', readOnly: true },
+    inputSchema: { type: 'object' as const, properties },
+    invoke: async (_: unknown, { workspace }: { workspace: string }) => workspace,
+  });
+  const tools = [tool('look', { checkout: {} }), tool('search', { query: {} })];
+  const own = { workspace: '/plugin', workspaceIsOwn: true };
+  const server = createPantryServer({ tools, ...own, version: '0.0.0' });
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  try {
+    expect(await client.callTool({ name: 'look' })).toMatchObject({ isError: true });
+    expect(await client.callTool({ name: 'search' })).toMatchObject({
+      content: [{ text: '/plugin' }],
+    });
+  } finally {
+    await client.close();
+  }
+});
+
 test('an MCP client does not see unexpected error text', async () => {
   const errors: unknown[] = [];
   const server = createPantryServer({

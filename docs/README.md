@@ -50,7 +50,7 @@ Keep these names fixed in every document. Work terms such as Pass and Task have
 | Name | Implementation | Definition |
 | --- | --- | --- |
 | [Pantry](Explanations.md#how-the-pantry-is-put-together) | This repository | The skills, tools, hook and subagent together. In a harness its plugin is called `pantry`. |
-| [Plugin](Explanations.md#the-plugin) | `plugin/` | What Claude Code and Codex install. |
+| [Plugin](Explanations.md#the-plugin) | `plugin/` | What Claude Code installs, and what Codex uses from its copy of the repository. |
 | [Servers](Explanations.md#the-servers) | `plugin/server/pantry.mjs`, `pantry-git.mjs`, `pantry-images.mjs` and `pantry-web.mjs`, built from `src/` | The four Node.js programs that offer the tools. `pantry.mjs` also answers the hooks. |
 | [Harness](Explanations.md#standards-and-harnesses) | Claude Code, Codex, Pi | The program that runs the agent. |
 | [Method](Explanations.md#the-three-methods) | `design`, `plan` and `goal` in `plugin/skills/` | A skill that guides an agent through one kind of work. |

@@ -3,9 +3,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { build, notices, SHIPPED_MODULES } from '../build.js';
 import { findUv } from '../src/images/environment.js';
 import {
@@ -60,6 +61,51 @@ test('no server sends more instructions than Claude Code keeps', () => {
   for (const [server, text] of Object.entries(longest))
     expect(text.length, server).toBeLessThan(4_096);
 });
+
+test('a server in a clone of the pantry never takes that clone for the project', async () => {
+  // > Codex copies the whole repository, with its Git data, and starts each server in plugin/.
+  place = mkdtempSync(path.join(tmpdir(), 'pantry-'));
+  const [clone, menu] = [path.join(place, 'clone'), path.join(place, 'menu')];
+  cpSync(path.join(root, 'plugin'), path.join(clone, 'plugin'), { recursive: true });
+  mkdirSync(menu);
+  for (const folder of [clone, menu]) execFileSync('git', ['init', '--quiet', folder]);
+  writeFileSync(path.join(clone, 'package.json'), '{ "scripts": { "burn": "x" } }');
+  writeFileSync(path.join(menu, 'package.json'), '{ "scripts": { "simmer": "x" } }');
+  const start = async (name: string) => {
+    const client = new Client({ name: 'test', version: '0.0.0' });
+    const cwd = path.join(clone, 'plugin');
+    const env = { PATH: process.env.PATH!, AGENT_WORKTREES: path.join(place!, 'worktrees') };
+    await client.connect(
+      new StdioClientTransport({ command: 'node', args: [`server/${name}.mjs`], cwd, env }),
+    );
+    return client;
+  };
+  const clients = await Promise.all([start('pantry'), start('pantry-git')]);
+  const [pantry, git] = clients;
+  const sent = (folder: string) => ({ 'codex/sandbox-state-meta': { sandboxCwd: folder } });
+  try {
+    const overview = { name: 'repo_env_overview', arguments: { parts: ['routines'] } };
+    const refused = { isError: true, content: [{ text: expect.stringContaining('`checkout`') }] };
+    for (const call of [{}, { _meta: sent('file://otherhost/C:/menu') }]) {
+      if (process.platform === 'win32' && call._meta) continue; // < Windows can place that folder.
+      expect(await pantry!.callTool({ ...overview, ...call })).toMatchObject(refused);
+      const soup = { name: 'git_worktree_create', arguments: { branch: 'feat/soup' } };
+      expect(await git!.callTool({ ...soup, ...call })).toMatchObject(refused);
+    }
+    // > The clone is a project like any other once somebody names it.
+    const told = [
+      ['simmer', { ...overview, _meta: sent(pathToFileURL(menu).href) }],
+      ['simmer', { ...overview, arguments: { ...overview.arguments, checkout: menu } }],
+      ['burn', { ...overview, _meta: sent(pathToFileURL(clone).href) }],
+    ] as const;
+    for (const [script, call] of told)
+      expect(await pantry!.callTool(call)).toMatchObject({
+        content: [{ text: expect.stringContaining(script) }],
+      });
+  } finally {
+    await Promise.all(clients.map((client) => client.close()));
+  }
+}, 30_000);
 
 test('the packaged servers merge a branch and describe the project directory', async () => {
   place = mkdtempSync(path.join(tmpdir(), 'pantry-'));

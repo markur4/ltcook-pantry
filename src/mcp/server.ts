@@ -36,6 +36,7 @@ export function createPantryServer({
   name = 'pantry',
   tools,
   workspace,
+  workspaceIsOwn = false,
   version,
   icons,
   instructions,
@@ -46,6 +47,8 @@ export function createPantryServer({
   tools: readonly Tool[];
   /** The checkout for calls with which the harness names no folder. */
   workspace: string;
+  /** `workspace` belongs to the pantry and is no project, so such a call has to name its checkout. */
+  workspaceIsOwn?: boolean;
   version: string;
   /** Images that a harness may show for the server. */
   icons?: Implementation['icons'];
@@ -79,8 +82,14 @@ export function createPantryServer({
     const tool = byName.get(params.name);
     if (!tool) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
     try {
+      const folder = sessionFolder(params._meta);
+      const takesCheckout = 'checkout' in ((tool.inputSchema.properties as object) ?? {});
+      if (!folder && workspaceIsOwn && takesCheckout && !params.arguments?.checkout)
+        throw new Refusal(
+          'The pantry was not told in which folder this session works. Name it with `checkout`, as an absolute path.',
+        );
       const result = await tool.invoke(params.arguments ?? {}, {
-        workspace: sessionFolder(params._meta) ?? workspace,
+        workspace: folder ?? workspace,
         signal,
       });
       if (result instanceof ImageAnswer) {
