@@ -33946,28 +33946,796 @@ ${heatmapLine(result)}`, [pictureOf(images)]);
 
 // src/images/diff-set.ts
 import { createHash as createHash6 } from "node:crypto";
-import { realpath as realpath4 } from "node:fs/promises";
+import { realpath as realpath4, stat as stat7 } from "node:fs/promises";
 import path9 from "node:path";
+
+// node_modules/jsonc-parser/lib/esm/impl/scanner.js
+function createScanner(text, ignoreTrivia = false) {
+  const len = text.length;
+  let pos = 0, value = "", tokenOffset = 0, token = 16, lineNumber = 0, lineStartOffset = 0, tokenLineStartOffset = 0, prevTokenLineStartOffset = 0, scanError = 0;
+  function scanHexDigits(count, exact) {
+    let digits = 0;
+    let value = 0;
+    while (digits < count || !exact) {
+      let ch = text.charCodeAt(pos);
+      if (ch >= 48 && ch <= 57) {
+        value = value * 16 + ch - 48;
+      } else if (ch >= 65 && ch <= 70) {
+        value = value * 16 + ch - 65 + 10;
+      } else if (ch >= 97 && ch <= 102) {
+        value = value * 16 + ch - 97 + 10;
+      } else {
+        break;
+      }
+      pos++;
+      digits++;
+    }
+    if (digits < count) {
+      value = -1;
+    }
+    return value;
+  }
+  function setPosition(newPosition) {
+    pos = newPosition;
+    value = "";
+    tokenOffset = 0;
+    token = 16;
+    scanError = 0;
+  }
+  function scanNumber() {
+    let start = pos;
+    if (text.charCodeAt(pos) === 48) {
+      pos++;
+    } else {
+      pos++;
+      while (pos < text.length && isDigit(text.charCodeAt(pos))) {
+        pos++;
+      }
+    }
+    if (pos < text.length && text.charCodeAt(pos) === 46) {
+      pos++;
+      if (pos < text.length && isDigit(text.charCodeAt(pos))) {
+        pos++;
+        while (pos < text.length && isDigit(text.charCodeAt(pos))) {
+          pos++;
+        }
+      } else {
+        scanError = 3;
+        return text.substring(start, pos);
+      }
+    }
+    let end = pos;
+    if (pos < text.length && (text.charCodeAt(pos) === 69 || text.charCodeAt(pos) === 101)) {
+      pos++;
+      if (pos < text.length && text.charCodeAt(pos) === 43 || text.charCodeAt(pos) === 45) {
+        pos++;
+      }
+      if (pos < text.length && isDigit(text.charCodeAt(pos))) {
+        pos++;
+        while (pos < text.length && isDigit(text.charCodeAt(pos))) {
+          pos++;
+        }
+        end = pos;
+      } else {
+        scanError = 3;
+      }
+    }
+    return text.substring(start, end);
+  }
+  function scanString() {
+    let result = "", start = pos;
+    while (true) {
+      if (pos >= len) {
+        result += text.substring(start, pos);
+        scanError = 2;
+        break;
+      }
+      const ch = text.charCodeAt(pos);
+      if (ch === 34) {
+        result += text.substring(start, pos);
+        pos++;
+        break;
+      }
+      if (ch === 92) {
+        result += text.substring(start, pos);
+        pos++;
+        if (pos >= len) {
+          scanError = 2;
+          break;
+        }
+        const ch2 = text.charCodeAt(pos++);
+        switch (ch2) {
+          case 34:
+            result += '"';
+            break;
+          case 92:
+            result += "\\";
+            break;
+          case 47:
+            result += "/";
+            break;
+          case 98:
+            result += "\b";
+            break;
+          case 102:
+            result += "\f";
+            break;
+          case 110:
+            result += `
+`;
+            break;
+          case 114:
+            result += "\r";
+            break;
+          case 116:
+            result += "\t";
+            break;
+          case 117:
+            const ch3 = scanHexDigits(4, true);
+            if (ch3 >= 0) {
+              result += String.fromCharCode(ch3);
+            } else {
+              scanError = 4;
+            }
+            break;
+          default:
+            scanError = 5;
+        }
+        start = pos;
+        continue;
+      }
+      if (ch >= 0 && ch <= 31) {
+        if (isLineBreak2(ch)) {
+          result += text.substring(start, pos);
+          scanError = 2;
+          break;
+        } else {
+          scanError = 6;
+        }
+      }
+      pos++;
+    }
+    return result;
+  }
+  function scanNext() {
+    value = "";
+    scanError = 0;
+    tokenOffset = pos;
+    lineStartOffset = lineNumber;
+    prevTokenLineStartOffset = tokenLineStartOffset;
+    if (pos >= len) {
+      tokenOffset = len;
+      return token = 17;
+    }
+    let code = text.charCodeAt(pos);
+    if (isWhiteSpace(code)) {
+      do {
+        pos++;
+        value += String.fromCharCode(code);
+        code = text.charCodeAt(pos);
+      } while (isWhiteSpace(code));
+      return token = 15;
+    }
+    if (isLineBreak2(code)) {
+      pos++;
+      value += String.fromCharCode(code);
+      if (code === 13 && text.charCodeAt(pos) === 10) {
+        pos++;
+        value += `
+`;
+      }
+      lineNumber++;
+      tokenLineStartOffset = pos;
+      return token = 14;
+    }
+    switch (code) {
+      case 123:
+        pos++;
+        return token = 1;
+      case 125:
+        pos++;
+        return token = 2;
+      case 91:
+        pos++;
+        return token = 3;
+      case 93:
+        pos++;
+        return token = 4;
+      case 58:
+        pos++;
+        return token = 6;
+      case 44:
+        pos++;
+        return token = 5;
+      case 34:
+        pos++;
+        value = scanString();
+        return token = 10;
+      case 47:
+        const start = pos - 1;
+        if (text.charCodeAt(pos + 1) === 47) {
+          pos += 2;
+          while (pos < len) {
+            if (isLineBreak2(text.charCodeAt(pos))) {
+              break;
+            }
+            pos++;
+          }
+          value = text.substring(start, pos);
+          return token = 12;
+        }
+        if (text.charCodeAt(pos + 1) === 42) {
+          pos += 2;
+          const safeLength = len - 1;
+          let commentClosed = false;
+          while (pos < safeLength) {
+            const ch = text.charCodeAt(pos);
+            if (ch === 42 && text.charCodeAt(pos + 1) === 47) {
+              pos += 2;
+              commentClosed = true;
+              break;
+            }
+            pos++;
+            if (isLineBreak2(ch)) {
+              if (ch === 13 && text.charCodeAt(pos) === 10) {
+                pos++;
+              }
+              lineNumber++;
+              tokenLineStartOffset = pos;
+            }
+          }
+          if (!commentClosed) {
+            pos++;
+            scanError = 1;
+          }
+          value = text.substring(start, pos);
+          return token = 13;
+        }
+        value += String.fromCharCode(code);
+        pos++;
+        return token = 16;
+      case 45:
+        value += String.fromCharCode(code);
+        pos++;
+        if (pos === len || !isDigit(text.charCodeAt(pos))) {
+          return token = 16;
+        }
+      case 48:
+      case 49:
+      case 50:
+      case 51:
+      case 52:
+      case 53:
+      case 54:
+      case 55:
+      case 56:
+      case 57:
+        value += scanNumber();
+        return token = 11;
+      default:
+        while (pos < len && isUnknownContentCharacter(code)) {
+          pos++;
+          code = text.charCodeAt(pos);
+        }
+        if (tokenOffset !== pos) {
+          value = text.substring(tokenOffset, pos);
+          switch (value) {
+            case "true":
+              return token = 8;
+            case "false":
+              return token = 9;
+            case "null":
+              return token = 7;
+          }
+          return token = 16;
+        }
+        value += String.fromCharCode(code);
+        pos++;
+        return token = 16;
+    }
+  }
+  function isUnknownContentCharacter(code) {
+    if (isWhiteSpace(code) || isLineBreak2(code)) {
+      return false;
+    }
+    switch (code) {
+      case 125:
+      case 93:
+      case 123:
+      case 91:
+      case 34:
+      case 58:
+      case 44:
+      case 47:
+        return false;
+    }
+    return true;
+  }
+  function scanNextNonTrivia() {
+    let result;
+    do {
+      result = scanNext();
+    } while (result >= 12 && result <= 15);
+    return result;
+  }
+  return {
+    setPosition,
+    getPosition: () => pos,
+    scan: ignoreTrivia ? scanNextNonTrivia : scanNext,
+    getToken: () => token,
+    getTokenValue: () => value,
+    getTokenOffset: () => tokenOffset,
+    getTokenLength: () => pos - tokenOffset,
+    getTokenStartLine: () => lineStartOffset,
+    getTokenStartCharacter: () => tokenOffset - prevTokenLineStartOffset,
+    getTokenError: () => scanError
+  };
+}
+function isWhiteSpace(ch) {
+  return ch === 32 || ch === 9;
+}
+function isLineBreak2(ch) {
+  return ch === 10 || ch === 13;
+}
+function isDigit(ch) {
+  return ch >= 48 && ch <= 57;
+}
+var CharacterCodes;
+(function(CharacterCodes) {
+  CharacterCodes[CharacterCodes["lineFeed"] = 10] = "lineFeed";
+  CharacterCodes[CharacterCodes["carriageReturn"] = 13] = "carriageReturn";
+  CharacterCodes[CharacterCodes["space"] = 32] = "space";
+  CharacterCodes[CharacterCodes["_0"] = 48] = "_0";
+  CharacterCodes[CharacterCodes["_1"] = 49] = "_1";
+  CharacterCodes[CharacterCodes["_2"] = 50] = "_2";
+  CharacterCodes[CharacterCodes["_3"] = 51] = "_3";
+  CharacterCodes[CharacterCodes["_4"] = 52] = "_4";
+  CharacterCodes[CharacterCodes["_5"] = 53] = "_5";
+  CharacterCodes[CharacterCodes["_6"] = 54] = "_6";
+  CharacterCodes[CharacterCodes["_7"] = 55] = "_7";
+  CharacterCodes[CharacterCodes["_8"] = 56] = "_8";
+  CharacterCodes[CharacterCodes["_9"] = 57] = "_9";
+  CharacterCodes[CharacterCodes["a"] = 97] = "a";
+  CharacterCodes[CharacterCodes["b"] = 98] = "b";
+  CharacterCodes[CharacterCodes["c"] = 99] = "c";
+  CharacterCodes[CharacterCodes["d"] = 100] = "d";
+  CharacterCodes[CharacterCodes["e"] = 101] = "e";
+  CharacterCodes[CharacterCodes["f"] = 102] = "f";
+  CharacterCodes[CharacterCodes["g"] = 103] = "g";
+  CharacterCodes[CharacterCodes["h"] = 104] = "h";
+  CharacterCodes[CharacterCodes["i"] = 105] = "i";
+  CharacterCodes[CharacterCodes["j"] = 106] = "j";
+  CharacterCodes[CharacterCodes["k"] = 107] = "k";
+  CharacterCodes[CharacterCodes["l"] = 108] = "l";
+  CharacterCodes[CharacterCodes["m"] = 109] = "m";
+  CharacterCodes[CharacterCodes["n"] = 110] = "n";
+  CharacterCodes[CharacterCodes["o"] = 111] = "o";
+  CharacterCodes[CharacterCodes["p"] = 112] = "p";
+  CharacterCodes[CharacterCodes["q"] = 113] = "q";
+  CharacterCodes[CharacterCodes["r"] = 114] = "r";
+  CharacterCodes[CharacterCodes["s"] = 115] = "s";
+  CharacterCodes[CharacterCodes["t"] = 116] = "t";
+  CharacterCodes[CharacterCodes["u"] = 117] = "u";
+  CharacterCodes[CharacterCodes["v"] = 118] = "v";
+  CharacterCodes[CharacterCodes["w"] = 119] = "w";
+  CharacterCodes[CharacterCodes["x"] = 120] = "x";
+  CharacterCodes[CharacterCodes["y"] = 121] = "y";
+  CharacterCodes[CharacterCodes["z"] = 122] = "z";
+  CharacterCodes[CharacterCodes["A"] = 65] = "A";
+  CharacterCodes[CharacterCodes["B"] = 66] = "B";
+  CharacterCodes[CharacterCodes["C"] = 67] = "C";
+  CharacterCodes[CharacterCodes["D"] = 68] = "D";
+  CharacterCodes[CharacterCodes["E"] = 69] = "E";
+  CharacterCodes[CharacterCodes["F"] = 70] = "F";
+  CharacterCodes[CharacterCodes["G"] = 71] = "G";
+  CharacterCodes[CharacterCodes["H"] = 72] = "H";
+  CharacterCodes[CharacterCodes["I"] = 73] = "I";
+  CharacterCodes[CharacterCodes["J"] = 74] = "J";
+  CharacterCodes[CharacterCodes["K"] = 75] = "K";
+  CharacterCodes[CharacterCodes["L"] = 76] = "L";
+  CharacterCodes[CharacterCodes["M"] = 77] = "M";
+  CharacterCodes[CharacterCodes["N"] = 78] = "N";
+  CharacterCodes[CharacterCodes["O"] = 79] = "O";
+  CharacterCodes[CharacterCodes["P"] = 80] = "P";
+  CharacterCodes[CharacterCodes["Q"] = 81] = "Q";
+  CharacterCodes[CharacterCodes["R"] = 82] = "R";
+  CharacterCodes[CharacterCodes["S"] = 83] = "S";
+  CharacterCodes[CharacterCodes["T"] = 84] = "T";
+  CharacterCodes[CharacterCodes["U"] = 85] = "U";
+  CharacterCodes[CharacterCodes["V"] = 86] = "V";
+  CharacterCodes[CharacterCodes["W"] = 87] = "W";
+  CharacterCodes[CharacterCodes["X"] = 88] = "X";
+  CharacterCodes[CharacterCodes["Y"] = 89] = "Y";
+  CharacterCodes[CharacterCodes["Z"] = 90] = "Z";
+  CharacterCodes[CharacterCodes["asterisk"] = 42] = "asterisk";
+  CharacterCodes[CharacterCodes["backslash"] = 92] = "backslash";
+  CharacterCodes[CharacterCodes["closeBrace"] = 125] = "closeBrace";
+  CharacterCodes[CharacterCodes["closeBracket"] = 93] = "closeBracket";
+  CharacterCodes[CharacterCodes["colon"] = 58] = "colon";
+  CharacterCodes[CharacterCodes["comma"] = 44] = "comma";
+  CharacterCodes[CharacterCodes["dot"] = 46] = "dot";
+  CharacterCodes[CharacterCodes["doubleQuote"] = 34] = "doubleQuote";
+  CharacterCodes[CharacterCodes["minus"] = 45] = "minus";
+  CharacterCodes[CharacterCodes["openBrace"] = 123] = "openBrace";
+  CharacterCodes[CharacterCodes["openBracket"] = 91] = "openBracket";
+  CharacterCodes[CharacterCodes["plus"] = 43] = "plus";
+  CharacterCodes[CharacterCodes["slash"] = 47] = "slash";
+  CharacterCodes[CharacterCodes["formFeed"] = 12] = "formFeed";
+  CharacterCodes[CharacterCodes["tab"] = 9] = "tab";
+})(CharacterCodes || (CharacterCodes = {}));
+
+// node_modules/jsonc-parser/lib/esm/impl/string-intern.js
+var cachedSpaces = new Array(20).fill(0).map((_, index) => {
+  return " ".repeat(index);
+});
+var maxCachedValues = 200;
+var cachedBreakLinesWithSpaces = {
+  " ": {
+    "\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `
+` + " ".repeat(index);
+    }),
+    "\r": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return "\r" + " ".repeat(index);
+    }),
+    "\r\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `\r
+` + " ".repeat(index);
+    })
+  },
+  "\t": {
+    "\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `
+` + "\t".repeat(index);
+    }),
+    "\r": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return "\r" + "\t".repeat(index);
+    }),
+    "\r\n": new Array(maxCachedValues).fill(0).map((_, index) => {
+      return `\r
+` + "\t".repeat(index);
+    })
+  }
+};
+
+// node_modules/jsonc-parser/lib/esm/impl/parser.js
+var ParseOptions;
+(function(ParseOptions) {
+  ParseOptions.DEFAULT = {
+    allowTrailingComma: false
+  };
+})(ParseOptions || (ParseOptions = {}));
+function visit(text, visitor, options = ParseOptions.DEFAULT) {
+  const _scanner = createScanner(text, false);
+  const _jsonPath = [];
+  let suppressedCallbacks = 0;
+  function toNoArgVisit(visitFunction) {
+    return visitFunction ? () => suppressedCallbacks === 0 && visitFunction(_scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter()) : () => true;
+  }
+  function toOneArgVisit(visitFunction) {
+    return visitFunction ? (arg) => suppressedCallbacks === 0 && visitFunction(arg, _scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter()) : () => true;
+  }
+  function toOneArgVisitWithPath(visitFunction) {
+    return visitFunction ? (arg) => suppressedCallbacks === 0 && visitFunction(arg, _scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter(), () => _jsonPath.slice()) : () => true;
+  }
+  function toBeginVisit(visitFunction) {
+    return visitFunction ? () => {
+      if (suppressedCallbacks > 0) {
+        suppressedCallbacks++;
+      } else {
+        let cbReturn = visitFunction(_scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter(), () => _jsonPath.slice());
+        if (cbReturn === false) {
+          suppressedCallbacks = 1;
+        }
+      }
+    } : () => true;
+  }
+  function toEndVisit(visitFunction) {
+    return visitFunction ? () => {
+      if (suppressedCallbacks > 0) {
+        suppressedCallbacks--;
+      }
+      if (suppressedCallbacks === 0) {
+        visitFunction(_scanner.getTokenOffset(), _scanner.getTokenLength(), _scanner.getTokenStartLine(), _scanner.getTokenStartCharacter());
+      }
+    } : () => true;
+  }
+  const onObjectBegin = toBeginVisit(visitor.onObjectBegin), onObjectProperty = toOneArgVisitWithPath(visitor.onObjectProperty), onObjectEnd = toEndVisit(visitor.onObjectEnd), onArrayBegin = toBeginVisit(visitor.onArrayBegin), onArrayEnd = toEndVisit(visitor.onArrayEnd), onLiteralValue = toOneArgVisitWithPath(visitor.onLiteralValue), onSeparator = toOneArgVisit(visitor.onSeparator), onComment = toNoArgVisit(visitor.onComment), onError = toOneArgVisit(visitor.onError);
+  const disallowComments = options && options.disallowComments;
+  const allowTrailingComma = options && options.allowTrailingComma;
+  function scanNext() {
+    while (true) {
+      const token = _scanner.scan();
+      switch (_scanner.getTokenError()) {
+        case 4:
+          handleError(14);
+          break;
+        case 5:
+          handleError(15);
+          break;
+        case 3:
+          handleError(13);
+          break;
+        case 1:
+          if (!disallowComments) {
+            handleError(11);
+          }
+          break;
+        case 2:
+          handleError(12);
+          break;
+        case 6:
+          handleError(16);
+          break;
+      }
+      switch (token) {
+        case 12:
+        case 13:
+          if (disallowComments) {
+            handleError(10);
+          } else {
+            onComment();
+          }
+          break;
+        case 16:
+          handleError(1);
+          break;
+        case 15:
+        case 14:
+          break;
+        default:
+          return token;
+      }
+    }
+  }
+  function handleError(error, skipUntilAfter = [], skipUntil = []) {
+    onError(error);
+    if (skipUntilAfter.length + skipUntil.length > 0) {
+      let token = _scanner.getToken();
+      while (token !== 17) {
+        if (skipUntilAfter.indexOf(token) !== -1) {
+          scanNext();
+          break;
+        } else if (skipUntil.indexOf(token) !== -1) {
+          break;
+        }
+        token = scanNext();
+      }
+    }
+  }
+  function parseString(isValue) {
+    const value = _scanner.getTokenValue();
+    if (isValue) {
+      onLiteralValue(value);
+    } else {
+      onObjectProperty(value);
+      _jsonPath.push(value);
+    }
+    scanNext();
+    return true;
+  }
+  function parseLiteral() {
+    switch (_scanner.getToken()) {
+      case 11:
+        const tokenValue = _scanner.getTokenValue();
+        let value = Number(tokenValue);
+        if (isNaN(value)) {
+          handleError(2);
+          value = 0;
+        }
+        onLiteralValue(value);
+        break;
+      case 7:
+        onLiteralValue(null);
+        break;
+      case 8:
+        onLiteralValue(true);
+        break;
+      case 9:
+        onLiteralValue(false);
+        break;
+      default:
+        return false;
+    }
+    scanNext();
+    return true;
+  }
+  function parseProperty() {
+    if (_scanner.getToken() !== 10) {
+      handleError(3, [], [2, 5]);
+      return false;
+    }
+    parseString(false);
+    if (_scanner.getToken() === 6) {
+      onSeparator(":");
+      scanNext();
+      if (!parseValue()) {
+        handleError(4, [], [2, 5]);
+      }
+    } else {
+      handleError(5, [], [2, 5]);
+    }
+    _jsonPath.pop();
+    return true;
+  }
+  function parseObject() {
+    onObjectBegin();
+    scanNext();
+    let needsComma = false;
+    while (_scanner.getToken() !== 2 && _scanner.getToken() !== 17) {
+      if (_scanner.getToken() === 5) {
+        if (!needsComma) {
+          handleError(4, [], []);
+        }
+        onSeparator(",");
+        scanNext();
+        if (_scanner.getToken() === 2 && allowTrailingComma) {
+          break;
+        }
+      } else if (needsComma) {
+        handleError(6, [], []);
+      }
+      if (!parseProperty()) {
+        handleError(4, [], [2, 5]);
+      }
+      needsComma = true;
+    }
+    onObjectEnd();
+    if (_scanner.getToken() !== 2) {
+      handleError(7, [2], []);
+    } else {
+      scanNext();
+    }
+    return true;
+  }
+  function parseArray() {
+    onArrayBegin();
+    scanNext();
+    let isFirstElement = true;
+    let needsComma = false;
+    while (_scanner.getToken() !== 4 && _scanner.getToken() !== 17) {
+      if (_scanner.getToken() === 5) {
+        if (!needsComma) {
+          handleError(4, [], []);
+        }
+        onSeparator(",");
+        scanNext();
+        if (_scanner.getToken() === 4 && allowTrailingComma) {
+          break;
+        }
+      } else if (needsComma) {
+        handleError(6, [], []);
+      }
+      if (isFirstElement) {
+        _jsonPath.push(0);
+        isFirstElement = false;
+      } else {
+        _jsonPath[_jsonPath.length - 1]++;
+      }
+      if (!parseValue()) {
+        handleError(4, [], [4, 5]);
+      }
+      needsComma = true;
+    }
+    onArrayEnd();
+    if (!isFirstElement) {
+      _jsonPath.pop();
+    }
+    if (_scanner.getToken() !== 4) {
+      handleError(8, [4], []);
+    } else {
+      scanNext();
+    }
+    return true;
+  }
+  function parseValue() {
+    switch (_scanner.getToken()) {
+      case 3:
+        return parseArray();
+      case 1:
+        return parseObject();
+      case 10:
+        return parseString(true);
+      default:
+        return parseLiteral();
+    }
+  }
+  scanNext();
+  if (_scanner.getToken() === 17) {
+    if (options.allowEmptyContent) {
+      return true;
+    }
+    handleError(4, [], []);
+    return false;
+  }
+  if (!parseValue()) {
+    handleError(4, [], []);
+    return false;
+  }
+  if (_scanner.getToken() !== 17) {
+    handleError(9, [], []);
+  }
+  return true;
+}
+
+// node_modules/jsonc-parser/lib/esm/main.js
+var ScanError;
+(function(ScanError) {
+  ScanError[ScanError["None"] = 0] = "None";
+  ScanError[ScanError["UnexpectedEndOfComment"] = 1] = "UnexpectedEndOfComment";
+  ScanError[ScanError["UnexpectedEndOfString"] = 2] = "UnexpectedEndOfString";
+  ScanError[ScanError["UnexpectedEndOfNumber"] = 3] = "UnexpectedEndOfNumber";
+  ScanError[ScanError["InvalidUnicode"] = 4] = "InvalidUnicode";
+  ScanError[ScanError["InvalidEscapeCharacter"] = 5] = "InvalidEscapeCharacter";
+  ScanError[ScanError["InvalidCharacter"] = 6] = "InvalidCharacter";
+})(ScanError || (ScanError = {}));
+var SyntaxKind;
+(function(SyntaxKind) {
+  SyntaxKind[SyntaxKind["OpenBraceToken"] = 1] = "OpenBraceToken";
+  SyntaxKind[SyntaxKind["CloseBraceToken"] = 2] = "CloseBraceToken";
+  SyntaxKind[SyntaxKind["OpenBracketToken"] = 3] = "OpenBracketToken";
+  SyntaxKind[SyntaxKind["CloseBracketToken"] = 4] = "CloseBracketToken";
+  SyntaxKind[SyntaxKind["CommaToken"] = 5] = "CommaToken";
+  SyntaxKind[SyntaxKind["ColonToken"] = 6] = "ColonToken";
+  SyntaxKind[SyntaxKind["NullKeyword"] = 7] = "NullKeyword";
+  SyntaxKind[SyntaxKind["TrueKeyword"] = 8] = "TrueKeyword";
+  SyntaxKind[SyntaxKind["FalseKeyword"] = 9] = "FalseKeyword";
+  SyntaxKind[SyntaxKind["StringLiteral"] = 10] = "StringLiteral";
+  SyntaxKind[SyntaxKind["NumericLiteral"] = 11] = "NumericLiteral";
+  SyntaxKind[SyntaxKind["LineCommentTrivia"] = 12] = "LineCommentTrivia";
+  SyntaxKind[SyntaxKind["BlockCommentTrivia"] = 13] = "BlockCommentTrivia";
+  SyntaxKind[SyntaxKind["LineBreakTrivia"] = 14] = "LineBreakTrivia";
+  SyntaxKind[SyntaxKind["Trivia"] = 15] = "Trivia";
+  SyntaxKind[SyntaxKind["Unknown"] = 16] = "Unknown";
+  SyntaxKind[SyntaxKind["EOF"] = 17] = "EOF";
+})(SyntaxKind || (SyntaxKind = {}));
+var visit2 = visit;
+var ParseErrorCode;
+(function(ParseErrorCode) {
+  ParseErrorCode[ParseErrorCode["InvalidSymbol"] = 1] = "InvalidSymbol";
+  ParseErrorCode[ParseErrorCode["InvalidNumberFormat"] = 2] = "InvalidNumberFormat";
+  ParseErrorCode[ParseErrorCode["PropertyNameExpected"] = 3] = "PropertyNameExpected";
+  ParseErrorCode[ParseErrorCode["ValueExpected"] = 4] = "ValueExpected";
+  ParseErrorCode[ParseErrorCode["ColonExpected"] = 5] = "ColonExpected";
+  ParseErrorCode[ParseErrorCode["CommaExpected"] = 6] = "CommaExpected";
+  ParseErrorCode[ParseErrorCode["CloseBraceExpected"] = 7] = "CloseBraceExpected";
+  ParseErrorCode[ParseErrorCode["CloseBracketExpected"] = 8] = "CloseBracketExpected";
+  ParseErrorCode[ParseErrorCode["EndOfFileExpected"] = 9] = "EndOfFileExpected";
+  ParseErrorCode[ParseErrorCode["InvalidCommentToken"] = 10] = "InvalidCommentToken";
+  ParseErrorCode[ParseErrorCode["UnexpectedEndOfComment"] = 11] = "UnexpectedEndOfComment";
+  ParseErrorCode[ParseErrorCode["UnexpectedEndOfString"] = 12] = "UnexpectedEndOfString";
+  ParseErrorCode[ParseErrorCode["UnexpectedEndOfNumber"] = 13] = "UnexpectedEndOfNumber";
+  ParseErrorCode[ParseErrorCode["InvalidUnicode"] = 14] = "InvalidUnicode";
+  ParseErrorCode[ParseErrorCode["InvalidEscapeCharacter"] = 15] = "InvalidEscapeCharacter";
+  ParseErrorCode[ParseErrorCode["InvalidCharacter"] = 16] = "InvalidCharacter";
+})(ParseErrorCode || (ParseErrorCode = {}));
+
+// src/images/diff-set.ts
 var MOST_PAIRS2 = 500;
 var MOST_KEY = 300;
+var MOST_LIST_BYTES = 8 * MEGABYTE;
 var MOST_SECONDS = 240;
 var MOST_CHARACTERS = 16000;
 var MOST_NAMED3 = 10;
 var MOST_NAME = 200;
+var row = strictObject({
+  key: string2().min(1).max(MOST_KEY).describe("The name of the pair in the answer. Each pair has its own. It is also the path of " + "an image that the pair does not name, below `beforeFolder` or `afterFolder`."),
+  before: path_2.optional().describe("Path of the image before the edit."),
+  after: path_2.optional().describe("Path of the image after the edit."),
+  allowedBox: array(int()).length(4).optional().describe("Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom " + "exclusive. Not together with `allowedMask`."),
+  allowedMask: path_2.optional().describe("Path of a grayscale image of the same size, with 255 where changes are allowed and " + "0 elsewhere. Not together with `allowedBox`.")
+});
+var rows = array(row).min(1).max(MOST_PAIRS2);
 var input7 = strictObject({
-  pairs: array(strictObject({
-    key: string2().min(1).max(MOST_KEY).describe("The name of the pair in the answer. Each pair has its own. It is also the path of " + "an image that the pair does not name, below `beforeFolder` or `afterFolder`."),
-    before: path_2.optional().describe("Path of the image before the edit."),
-    after: path_2.optional().describe("Path of the image after the edit."),
-    allowedBox: array(int()).length(4).optional().describe("Where changes are allowed: `[left, top, right, bottom]` in pixels, right and bottom " + "exclusive. Not together with `allowedMask`."),
-    allowedMask: path_2.optional().describe("Path of a grayscale image of the same size, with 255 where changes are allowed and " + "0 elsewhere. Not together with `allowedBox`.")
-  })).min(1).max(MOST_PAIRS2).describe(`The pairs to check, 1 to ${MOST_PAIRS2}. A pair without an allowed region must not have ` + "changed at all."),
+  pairs: union([path_2, rows]).describe(`The pairs to check, 1 to ${MOST_PAIRS2}, or the path of a JSON file that lists them. The file ` + "holds such a list, or an object that maps each key to its region: a box, the path of a " + "mask, `null` when nothing may have changed, or an object with the other fields of a pair. " + "Paths in the file start where those of a typed pair do, and not at the folder of the " + "file. A pair without an allowed region must not have changed at all."),
   beforeFolder: path_2.optional().describe("Folder in which `before` starts. A pair may then leave `before` out."),
   afterFolder: path_2.optional().describe("Folder in which `after` starts. A pair may then leave `after` out."),
   maskFolder: path_2.optional().describe("Folder in which `allowedMask` starts."),
-  cursor: string2().regex(/^[1-9][0-9]{0,3}-[0-9a-f]{12}$/, "A cursor comes from an earlier answer.").optional().describe("The mark of the next part of a long answer. Repeat the other inputs with it."),
+  from: string2().min(1).max(MOST_KEY).optional().describe("The key of the first pair to check. The pairs before it are left out. An answer that did " + "not reach all pairs names it. Leave it out when the list of pairs changed since then."),
+  cursor: string2().regex(/^[1-9][0-9]{0,3}-[1-9][0-9]{0,2}-[0-9a-f]{12}$/, "A cursor comes from an earlier answer.").optional().describe("The mark of the next part of a long answer. Repeat the other inputs with it."),
   checkout: checkoutField
 });
+var typedInput = input7.extend({ pairs: rows });
 var plural2 = (number, one, many = `${one}s`) => `${count(number)} ${number === 1 ? one : many}`;
 function shortened2(name) {
   const line = oneLine2(name);
@@ -33982,7 +34750,82 @@ var someOf = (names) => {
   return `${shown}${left > 0 ? ` and ${count(left)} more` : ""}`;
 };
 var isAbsolute = (name) => /^(?:[a-z]:)?[\\/]/i.test(name);
-function pairsOf(request, home) {
+var badList = (file, problem) => new Refusal(`No image was read. ${shortened2(file)} ${problem} A file for \`pairs\` holds a list of pairs, ` + "or an object that maps each key to a box, to the path of a mask, to null when nothing may " + "have changed, or to an object with before, after, allowedBox or allowedMask.");
+function namesIn(file, text) {
+  const open = [];
+  let outermost;
+  visit2(text, {
+    onObjectBegin: () => {
+      open.push(new Set);
+      outermost ??= open[0];
+    },
+    onObjectProperty: (name, _offset, _length, line) => {
+      const names = open.at(-1);
+      if (names.has(name))
+        throw badList(file, `has ${shortened2(name)} twice, again in line ${count(line + 1)}.`);
+      names.add(name);
+    },
+    onObjectEnd: () => void open.pop()
+  });
+  return [...outermost ?? []];
+}
+function rowIn(file, where, value) {
+  const read = row.safeParse(value);
+  if (read.success)
+    return read.data;
+  const { path: field, message } = read.error.issues[0];
+  const at = field.length > 0 ? `, field ${field.join(".")}` : "";
+  throw badList(file, `has a wrong pair, ${where}${at}: ${shortened2(message)}.`);
+}
+function regionIn(file, key, value) {
+  if (value === null)
+    return {};
+  if (typeof value === "string")
+    return { allowedMask: value };
+  if (Array.isArray(value))
+    return { allowedBox: value };
+  const wrong = (problem) => badList(file, `has a wrong pair, ${shortened2(key)}: ${problem}`);
+  if (typeof value !== "object")
+    throw wrong("its value is no region.");
+  const fields = Object.keys(value);
+  if (fields.length === 0)
+    throw wrong("its value is an empty object. Only null says that nothing may have changed.");
+  if (fields.includes("key"))
+    throw wrong("its value has a key of its own.");
+  return value;
+}
+async function readPairs(file, home) {
+  const source = new DiskFile(file, resolved(file, home));
+  if (await source.size() > MOST_LIST_BYTES)
+    throw badList(file, `is larger than ${mebibytes(MOST_LIST_BYTES)}.`);
+  const { bytes } = await source.bytes(MOST_LIST_BYTES);
+  const text = asText(file, bytes).toString("utf8").replace(/^\uFEFF/, "");
+  let data;
+  let names;
+  try {
+    data = JSON.parse(text);
+    names = namesIn(file, text);
+  } catch (error) {
+    throw error instanceof Refusal ? error : badList(file, "is not valid JSON.");
+  }
+  if (typeof data !== "object" || data === null)
+    throw badList(file, "holds no pairs.");
+  const values = Array.isArray(data) ? data : names;
+  if (values.length === 0)
+    throw badList(file, "lists no pairs.");
+  if (values.length > MOST_PAIRS2)
+    throw badList(file, `lists ${count(values.length)} pairs, above the limit of ${MOST_PAIRS2}.`);
+  if (!Array.isArray(data)) {
+    const regions = data;
+    return names.map((key) => rowIn(file, shortened2(key), { ...regionIn(file, key, regions[key]), key }));
+  }
+  return values.map((value, index) => {
+    const key = value?.key;
+    const name = typeof key === "string" ? ` (${shortened2(key)})` : "";
+    return rowIn(file, `number ${count(index + 1)}${name}`, value);
+  });
+}
+function pairsOf(rows, folders, home) {
   const named = (role, name, folder) => {
     if (folder === undefined)
       return { role, shown: name, path: resolved(name, home) };
@@ -33993,7 +34836,7 @@ function pairsOf(request, home) {
     };
   };
   const seen = new Set;
-  return request.pairs.map(({ key, before, after, allowedBox, allowedMask }) => {
+  return rows.map(({ key, before, after, allowedBox, allowedMask }) => {
     const normal = key.normalize("NFC");
     const shown = shortened2(key);
     if (seen.has(normal))
@@ -34002,7 +34845,7 @@ function pairsOf(request, home) {
     if (allowedBox && allowedMask !== undefined)
       throw new Refusal(`${shown} has an allowedBox and an allowedMask. Give at most one of them.`);
     const sides = ["before", "after"].map((role) => {
-      const folder = request[`${role}Folder`];
+      const folder = folders[`${role}Folder`];
       const name = { before, after }[role] ?? (folder === undefined ? undefined : key);
       if (name === undefined)
         throw new Refusal(`${shown} names no ${role} image. Give \`${role}\` or \`${role}Folder\`.`);
@@ -34012,7 +34855,7 @@ function pairsOf(request, home) {
       key,
       files: [
         ...sides,
-        ...allowedMask === undefined ? [] : [named("mask", allowedMask, request.maskFolder)]
+        ...allowedMask === undefined ? [] : [named("mask", allowedMask, folders.maskFolder)]
       ],
       ...allowedBox && { box: allowedBox }
     };
@@ -34029,39 +34872,47 @@ async function each(items, work, signal) {
     await Promise.all(items.slice(start, start + AT_ONCE).map(work));
   }
 }
-async function compared(worker, pairs, limits, seconds, signal) {
+async function areOne(one, other) {
+  if (await isSameFile(one, [other]))
+    return true;
+  const [a, b] = await Promise.all([one, other].map((each) => stat7(each, { bigint: true }).catch(() => {
+    return;
+  })));
+  return a !== undefined && b !== undefined && a.ino !== 0n && a.ino === b.ino && a.dev === b.dev;
+}
+async function compared(worker, pairs, limits, { seconds, reach }, signal) {
   const until = Date.now() + seconds * 1000;
   const sizes = new Map;
   await each([...new Set(pairs.flatMap(({ files }) => files.map((file) => file.path)))], async (key) => void sizes.set(key, await sizeOf({ shown: key, key }, limits.file)), signal);
   const added = ({ files }, there = new Set) => [...new Set(files.map((file) => file.path))].filter((key) => !there.has(key)).reduce((sum, key) => sum + sizes.get(key), 0);
-  const outcomes = [];
-  const stops = [];
-  const leave = (indexes, reason) => {
-    for (const index of indexes)
-      outcomes[index] = { problem: `Not reached, because ${reason}` };
-    stops.push({ pairs: indexes.length, reason });
-  };
+  const areSame = new Set;
+  await each(pairs, async (pair) => {
+    const [before, after] = pair.files;
+    if (await areOne(before.path, after.path))
+      areSame.add(pair);
+  }, signal);
+  const outcomes = pairs.map(() => {
+    return;
+  });
   const pending = [];
   const beyond = [];
   const taken = new Set;
   let total = 0;
   for (const [index, pair] of pairs.entries()) {
-    const [before, after] = pair.files;
     const failed = pair.files.flatMap((file) => {
       const size = sizes.get(file.path);
       return typeof size === "number" ? [] : [about(file, reasonOf(size))];
     });
     if (failed.length > 0)
       outcomes[index] = { problem: failed.join(" ") };
-    else if (before.path === after.path)
-      outcomes[index] = {
-        problem: `before and after are the same file, ${shortened2(before.shown)}.`
-      };
-    else if (added(pair) > limits.call)
+    else if (areSame.has(pair)) {
+      const [before, after] = pair.files.map(({ role, shown }) => `${role} (${shortened2(shown)})`);
+      outcomes[index] = { problem: `${before} and ${after} are the same file.` };
+    } else if (added(pair) > limits.call)
       outcomes[index] = {
         problem: `Its files have more than ${mebibytes(limits.call)} together.`
       };
-    else if (beyond.length > 0 || total + added(pair, taken) > limits.total)
+    else if (index >= reach || beyond.length > 0 || pending.length > 0 && total + added(pair, taken) > limits.total)
       beyond.push(index);
     else {
       total += added(pair, taken);
@@ -34070,8 +34921,7 @@ async function compared(worker, pairs, limits, seconds, signal) {
       pending.push(index);
     }
   }
-  if (beyond.length > 0)
-    leave(beyond, `one call reads up to ${mebibytes(limits.total)}.`);
+  let reason = beyond[0] !== undefined && beyond[0] >= reach ? "the first part of this answer did not reach them either." : `one call reads up to ${mebibytes(limits.total)}.`;
   let cap = pending.length;
   let next = 0;
   let failures = 0;
@@ -34134,8 +34984,11 @@ async function compared(worker, pairs, limits, seconds, signal) {
   for (let isFirst = true;next < pending.length; isFirst = false) {
     signal.throwIfAborted();
     if (!isFirst && Date.now() >= until) {
-      leave(pending.slice(next), `one call takes up to ${seconds / 60} minutes.${lastProblem && ` ${lastProblem}`}`);
-      break;
+      if (next > 0) {
+        reason = `the time of one call was over.${lastProblem && ` ${lastProblem}`}`;
+        break;
+      }
+      cap = 1;
     }
     const asked = batch();
     let sent = [];
@@ -34175,7 +35028,7 @@ async function compared(worker, pairs, limits, seconds, signal) {
       if (!hasStarted) {
         if (!hasAnswered)
           throw error;
-        leave(pending.slice(next), `the image worker could not start again. ${lastProblem}`);
+        reason = `the image worker could not start again. ${lastProblem}`;
         break;
       }
       if (sent.length > 1) {
@@ -34187,12 +35040,29 @@ async function compared(worker, pairs, limits, seconds, signal) {
       next++;
       cap = 1;
       if (!hasAnswered && ++failures >= MOST_FAILURES) {
-        leave(pending.slice(next), `the image worker failed for the first ${failures} pairs. ${lastProblem}`);
+        reason = `the image worker failed for the first ${failures} pairs. ${lastProblem}`;
         break;
       }
     }
   }
-  return { outcomes, stops };
+  const left = [...pending.slice(next), ...beyond];
+  const [first] = left;
+  return { outcomes, ...first !== undefined && { stop: { first, pairs: left.length, reason } } };
+}
+async function maskFolderHint(list, pairs, outcomes, home, signal) {
+  const below = path9.dirname(resolved(list, home));
+  const isFile = (file) => stat7(file).then((found) => found.isFile(), () => false);
+  const masks = pairs.flatMap(({ files }, index) => files.filter(({ role, shown }) => role === "mask" && !isAbsolute(shown) && outcomes[index]?.problem !== undefined));
+  let found = 0;
+  await each(masks, async (mask) => {
+    if (!await isFile(mask.path) && await isFile(path9.join(below, mask.shown)))
+      found++;
+  }, signal);
+  if (found === 0)
+    return [];
+  return [
+    `${plural2(found, "mask was", "masks were")} not found, but ${found === 1 ? "lies" : "lie"} below ` + `the folder of the list. Add \`maskFolder: ${JSON.stringify(path9.dirname(list))}\`.`
+  ];
 }
 var strayOf = ({ summary }) => summary.outside_changed_pixels ?? summary.changed_pixels;
 function strayLine({ key, files, box }, result) {
@@ -34208,7 +35078,8 @@ function strayLine({ key, files, box }, result) {
 }
 function notesOf3(pairs, outcomes) {
   const kinds = { mode: [], turned: [], frames: [] };
-  for (const [index, { result }] of outcomes.entries()) {
+  for (const [index, outcome] of outcomes.entries()) {
+    const result = outcome?.result;
     if (!result)
       continue;
     const { key, files } = pairs[index];
@@ -34282,12 +35153,25 @@ async function unnamedOf({ beforeFolder, afterFolder, maskFolder }, pairs, home,
     ...problems
   ];
 }
-function summaryOf(requested, checked, stray) {
+var isPartial = ({ inputs }) => inputs.slice(0, 2).some(({ frames }) => frames > 1);
+function summaryOf({
+  requested,
+  checked,
+  stray,
+  partial,
+  earlier
+}) {
   const unchecked = requested - checked;
-  const counts = `${plural2(requested, "pair")} requested, ${count(checked)} checked, ` + `${count(stray)} with changes outside the allowed region, ${count(unchecked)} unchecked.`;
-  if (stray > 0 || unchecked > 0)
-    return counts;
-  return `${counts} All pairs were checked, and none changed outside its allowed region.`;
+  const sentences = [
+    `${plural2(requested, "pair")} requested, ${count(checked)} checked, ` + `${count(stray)} with changes outside the allowed region, ${count(unchecked)} unchecked.`
+  ];
+  if (earlier > 0)
+    sentences.push(`${plural2(earlier, "earlier pair was", "earlier pairs were")} left out by \`from\` and ${earlier === 1 ? "is" : "are"} not in these counts.`);
+  if (partial > 0)
+    sentences.push(`In ${plural2(partial, "pair")} only the first frame was compared, and the other frames are unchecked.`);
+  if (stray === 0 && unchecked === 0)
+    sentences.push(partial > 0 ? "Apart from these frames, no pair changed outside its allowed region." : `All ${earlier > 0 ? "other " : ""}pairs were checked, and none changed outside its allowed region.`);
+  return sentences.join(" ");
 }
 function createImageDiffSetTool({
   worker,
@@ -34298,28 +35182,47 @@ function createImageDiffSetTool({
 }) {
   return {
     name: "image_diff_set",
-    description: "Checks many before/after pairs of images in one call, pixel for pixel, and answers which " + "ones changed outside their allowed region and which could not be checked. The first line " + "counts all pairs that you asked for, so none is skipped unnoticed. Then follow the pairs " + "with changes outside, each with the number and the bounds of those pixels, and the " + "unchecked ones with the reason. Pairs that are fine are only counted. Use it after an edit " + "of a whole set, such as a new price on every card, in place of a script with PIL or NumPy " + "or one `image_diff` for each pair. Each pair has a `key` and its own `allowedBox`, " + "`[left, top, right, bottom]` with right and bottom exclusive, or `allowedMask`, a grayscale " + "image with 255 where changes are allowed and 0 elsewhere. Without a region, the pair must " + "not have changed at all. With `beforeFolder` and `afterFolder`, a pair needs no paths: " + '`{"key": "north/a.png", "allowedBox": [2, 2, 6, 6]}` compares that file in both folders, ' + "and the answer also counts the images there that no pair names. One changed level in one " + "channel counts, alpha included. A missing or damaged file, another size and a wrong mask or " + "box leave only their own pair unchecked. For a single pair, a threshold, a heatmap or error " + "measures use `image_diff`, and to look at the pictures `image_compare_set`. It reads PNG, " + "JPEG, WebP, GIF, BMP and TIFF with 8 bits per channel, and changes no file. Limits: " + `${MOST_PAIRS2} pairs, ${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per pair, ` + `${mebibytes(limits.total)} and ${seconds / 60} minutes per call. Relative paths start in ` + "the workspace, or in `checkout`.",
+    description: "Checks many before/after pairs of images in one call, pixel for pixel, and says which " + "ones changed outside their allowed region and which could not be checked. Use it after an " + "edit of a whole set, such as a new price on every card, in place of a script with PIL or " + "NumPy or one `image_diff` for each pair. When a JSON file holds the regions, name " + 'it and copy no row: `{"pairs": "regions.json", "beforeFolder": "old", "afterFolder": ' + '"new"}`, for a file such as `{"north/a.png": [2, 2, 6, 6]}` with paths below the folders. ' + "Or type pairs with a `key` and an `allowedBox`, `[left, top, right, bottom]` with right and " + "bottom exclusive, or an `allowedMask`, a grayscale image with 255 where changes are allowed " + "and 0 elsewhere. Without a region, nothing may have changed. The first line counts all " + "pairs, so none is skipped. Then come the pairs with changes outside, with the " + "number and bounds of the pixels, and the unchecked ones with the reason. With folders, it counts the " + "images that no pair names. One level in one channel counts, alpha included. A missing or " + "damaged file, " + "another size and a wrong mask or box leave only their pair unchecked. Of an animation " + "only the first frame is compared. For a single pair, a threshold, a heatmap or error " + "measures use `image_diff`, and to look at pictures `image_compare_set`. It reads PNG, " + "JPEG, WebP, GIF, BMP and TIFF with 8 bits per channel, and changes no file. Limits: " + `${MOST_PAIRS2} pairs, ${mebibytes(limits.file)} per file, ${mebibytes(limits.call)} per pair, ` + `${mebibytes(limits.total)} and ${seconds / 60} minutes per call. Relative paths start in ` + "the workspace, or in `checkout`.",
     inputSchema: { ...toJSONSchema(input7, { io: "input" }), type: "object" },
     readOnly: true,
     async invoke(raw, { workspace, signal }) {
-      const request = input7.parse(raw);
-      const { beforeFolder, afterFolder, maskFolder, cursor, checkout } = request;
-      const session = await sessionPlace(workspace, [
-        ...[checkout, beforeFolder, afterFolder, maskFolder],
-        ...request.pairs.flatMap(({ before, after, allowedMask }) => [before, after, allowedMask])
+      const isTyped = Array.isArray(raw?.pairs);
+      const request = (isTyped ? typedInput : input7).parse(raw);
+      const { beforeFolder, afterFolder, maskFolder, from, cursor, checkout } = request;
+      const folders = { beforeFolder, afterFolder, maskFolder };
+      const homeOf = async (names) => {
+        const all = [checkout, beforeFolder, afterFolder, maskFolder, ...names];
+        const session = await sessionPlace(workspace, all);
+        return checkout === undefined ? session : placeOf(checkout, session);
+      };
+      const list = typeof request.pairs === "string" ? request.pairs : undefined;
+      const rows = typeof request.pairs === "string" ? await readPairs(request.pairs, await homeOf([request.pairs])) : request.pairs;
+      const home = await homeOf([
+        list,
+        ...rows.flatMap(({ before, after, allowedMask }) => [before, after, allowedMask])
       ]);
-      const home = checkout === undefined ? session : placeOf(checkout, session);
-      const pairs = pairsOf(request, home);
-      const { outcomes, stops } = await compared(worker, pairs, limits, seconds, signal);
+      const all = pairsOf(rows, folders, home);
+      const earlier = from === undefined ? 0 : all.findIndex(({ key }) => key.normalize("NFC") === from.normalize("NFC"));
+      if (earlier < 0)
+        throw new Refusal(`No pair has the key ${shortened2(from)}, which \`from\` names.`);
+      const pairs = all.slice(earlier);
+      const [first = "0", reach = pairs.length, seen] = cursor?.split("-") ?? [];
+      const isAgain = Number(reach) < pairs.length;
+      const { outcomes, stop } = await compared(worker, pairs, limits, { seconds: isAgain ? 2 * seconds : seconds, reach: Number(reach) }, signal);
       const stray = [];
       const unchecked = [];
       let unchanged = 0;
       let inside = 0;
+      let partial = 0;
       for (const [index, pair] of pairs.entries()) {
-        const { result, problem } = outcomes[index];
-        if (!result)
+        const { result, problem } = outcomes[index] ?? {};
+        if (problem !== undefined)
           unchecked.push(`- ${oneLine2(pair.key)}: ${problem}`);
-        else if (strayOf(result) > 0)
+        if (!result)
+          continue;
+        if (isPartial(result))
+          partial++;
+        if (strayOf(result) > 0)
           stray.push(strayLine(pair, result));
         else if (result.summary.changed_pixels > 0)
           inside++;
@@ -34327,17 +35230,30 @@ function createImageDiffSetTool({
           unchanged++;
       }
       const lines = [
-        summaryOf(pairs.length, pairs.length - unchecked.length, stray.length),
+        summaryOf({
+          requested: pairs.length,
+          checked: inside + unchanged + stray.length,
+          stray: stray.length,
+          ...{ partial, earlier }
+        }),
+        ...list === undefined ? [] : [`The pairs come from ${shortened2(list)}, which lists ${count(all.length)}.`],
+        ...list === undefined || maskFolder !== undefined ? [] : await maskFolderHint(list, pairs, outcomes, home, signal),
         ...inside + unchanged > 0 ? [
           `Without a change outside: ${count(inside)} changed only inside the allowed region, ` + `and ${count(unchanged)} did not change at all.`
+        ] : [],
+        ...stop ? [
+          `${plural2(stop.pairs, "pair was", "pairs were")} not reached and ${stop.pairs === 1 ? "counts" : "count"} as unchecked, ` + `because ${stop.reason} Call again with the same inputs and ` + `\`from: ${JSON.stringify(pairs[stop.first].key)}\`, without \`cursor\`, to check from there on. If the list of pairs changed since then, leave out \`from\`.`
         ] : []
       ];
       const mark = createHash6("sha256").update(JSON.stringify([pairs, outcomes])).digest("hex").slice(0, 12);
-      const [first, seen] = cursor?.split("-") ?? ["0", mark];
+      const reached = stop?.first ?? pairs.length;
       const start = Number(first);
       const exceptions = [...stray, ...unchecked];
-      if (seen !== mark || start > Math.max(0, exceptions.length - 1))
+      if (cursor !== undefined && (seen !== mark || start >= exceptions.length)) {
+        if (stop && reached < Number(reach))
+          throw new Refusal("This call reached fewer pairs than the answer with this cursor, because " + `${stop.reason} Call again with fewer pairs and without \`cursor\`.`);
         throw new Refusal("The images, the inputs or the result have changed since the answer with this cursor. " + "Call again without `cursor`.");
+      }
       let end = start;
       let length = 0;
       while (end < exceptions.length) {
@@ -34355,16 +35271,12 @@ function createImageDiffSetTool({
         return [`${title} (${count(some.length)}${part}):`, ...some.slice(low, high)];
       };
       lines.push(...section("Changed outside the allowed region", 0, stray), ...section("Unchecked", stray.length, unchecked));
-      for (const { pairs: left, reason } of stops)
-        lines.push(`${plural2(left, "pair was", "pairs were")} not reached, because ${reason}`);
-      if (stops.length > 0)
-        lines.push("Call again with only the pairs that were not reached.");
       if (cursor === undefined) {
-        lines.push(...await unnamedOf(request, pairs, home, entries, signal));
+        lines.push(...await unnamedOf(folders, all, home, entries, signal));
         lines.push(...notesOf3(pairs, outcomes));
       }
       if (end < exceptions.length)
-        lines.push(`${plural2(exceptions.length - end, "more line")} of this list. Call again with the same ` + `inputs and \`cursor: "${end}-${mark}"\`, which checks the pairs once more.`);
+        lines.push(`${plural2(exceptions.length - end, "more line")} of this list. Call again with the same ` + `inputs and \`cursor: "${end}-${reached}-${mark}"\`, which checks the pairs once more.`);
       return lines.join(`
 `);
     }
@@ -34375,7 +35287,7 @@ function createImageDiffSetTool({
 import { execFile } from "node:child_process";
 import { createHash as createHash7 } from "node:crypto";
 import { existsSync as existsSync3, readFileSync } from "node:fs";
-import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat7, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, readdir as readdir2, rm as rm3, stat as stat8, writeFile as writeFile3 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path10 from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34427,7 +35339,7 @@ async function removeOld(root) {
     const finished = await Promise.all((await readdir2(root)).map(async (name) => {
       const folder = path10.join(root, name);
       try {
-        return [{ folder, finishedAt: (await stat7(path10.join(folder, "ready"))).mtimeMs }];
+        return [{ folder, finishedAt: (await stat8(path10.join(folder, "ready"))).mtimeMs }];
       } catch {
         return [];
       }
@@ -34500,7 +35412,7 @@ async function examine(worker, images, limits, signal) {
 }
 
 // src/images/inventory-pairs.ts
-import { stat as stat8 } from "node:fs/promises";
+import { stat as stat9 } from "node:fs/promises";
 import path11 from "node:path";
 var AT_ONCE3 = 64;
 function grouped2(items, key) {
@@ -34524,7 +35436,7 @@ async function emptyOf(companions, signal) {
   for (let start = 0;start < companions.length; start += AT_ONCE3) {
     signal.throwIfAborted();
     const some = companions.slice(start, start + AT_ONCE3);
-    const sizes = await Promise.all(some.map(({ key }) => stat8(key).then(({ size }) => size, () => {
+    const sizes = await Promise.all(some.map(({ key }) => stat9(key).then(({ size }) => size, () => {
       return;
     })));
     for (const [at, size] of sizes.entries())
@@ -35461,7 +36373,7 @@ import path15 from "node:path";
 
 // src/images/page.ts
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { mkdir as mkdir4, readdir as readdir3, rm as rm5, stat as stat9, writeFile as writeFile4 } from "node:fs/promises";
+import { mkdir as mkdir4, readdir as readdir3, rm as rm5, stat as stat10, writeFile as writeFile4 } from "node:fs/promises";
 import path14 from "node:path";
 var KEPT_MILLISECONDS = 24 * 60 * 60 * 1000;
 var escaped = (text) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
@@ -35505,7 +36417,7 @@ async function removeOld2(folder) {
     await Promise.all(pages.map(async (name) => {
       const file = path14.join(folder, name);
       try {
-        if ((await stat9(file)).mtimeMs < limit)
+        if ((await stat10(file)).mtimeMs < limit)
           await rm5(file, { force: true });
       } catch {}
     }));
@@ -36054,14 +36966,15 @@ var gitInstructions = [
 ].join(`
 `);
 var imageInstructions = [
+  '- To find out which of many edited images changed outside their allowed areas, such as cards with new prices, your first call is image_diff_set, before a listing or a script: `{"pairs": "cards/areas.json", "beforeFolder": "old", "afterFolder": "new", "maskFolder": "cards"}`. The JSON file maps each name to its box or mask. It names every pair with changes elsewhere, and every one it could not check.',
   '- To check a folder of images, call image_inventory in place of a script with find, sha256sum or PIL, and before you list the folder: `{"folder": "assets/cards", "companions": [".txt"], "exclude": ["drafts"]}`. One call decodes every image and names the damaged ones, also those that a viewer still opens, copies by bytes and by pixels, wrong suffixes, companion files that are missing, empty or left over, and odd sizes and formats. Its first line says whether everything was examined. The size or checksum of a single image needs no call of it.',
-  "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR. For many before/after pairs, each with its own area that may change, call image_diff_set once: it names every pair with changes elsewhere and every pair that it could not check.",
-  "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them with a click or a tap; when a person wants to compare the images, give them that page, for example by sending the file.",
+  "- Before you write a script with PIL or NumPy that compares two images, call image_diff. It reports the changed pixels with their bounds, inside and outside an allowed box or mask, and the MAE, RMSE and PSNR.",
+  "- To look closely at a region of an image, such as small text, or to compare it in several images, call image_montage with the region as `box` and a `scale` above 1. One call shows all regions enlarged in one image, so you need no script and no Read of each crop. With two or more panels its text names a page that flips between them; when a person wants to compare the images, send them that page.",
   '- To look through two versions of a set of images, such as drafts and finals or the output of two models, call image_compare_set first, in place of a script that makes contact sheets or a Read of each image: `{"left": "assets/draft", "right": "assets/final"}`. It needs no listing or check of the folders before it. It pairs the images by name, names those that only one folder has, and shows a page of pairs side by side. Ask for all further pages at once with the cursors of the first answer.',
   '- To find the other versions of one image among many, such as copies that were resized, saved again or mirrored, call image_similarity in place of a script that computes hashes: `{"file": "inbox/sign.png", "folder": "assets", "mirror": true}`. It names the files with the same bytes, ranks the others by how little they differ, and shows the closest ones beside the reference.',
   '- To find out which image a crop was taken from and where it lies in it, call image_locate_crop in place of a script with template matching: `{"file": "inbox/eye.png", "folder": "assets/sheets"}`. The crop may be resized, saved again or turned by a few degrees. It says whether one place fits, several or none, each with its box, scale and angle. Ask it once for each crop; only a mirrored or stretched one needs a script.',
-  '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files without metadata and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check or to list. When a box leaves its image, it writes nothing and says so.',
-  "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, never changes an input, keeps pixels outside its region and in `protect` byte-identical, and reports how many pixels changed. Then check the result with image_montage or image_diff.",
+  '- To save regions of images as files of their own, such as the approved parts of a sheet, call image_crop_set in place of a script with PIL: `{"output": "assets/crops", "crops": [{"file": "assets/sheet.png", "box": [120, 80, 520, 380], "name": "coast.png"}]}`. One call writes a new folder of upright PNG files without metadata and a manifest.json with the box and the SHA-256 of each source and crop, and compares the pixels, so nothing is left to check or to list.',
+  "- To place one image into another, such as an edited crop, a logo or a sticker, also resized or turned, call image_composite instead of writing a script. To move points of an image while others stay fixed, call image_warp, and to copy fine texture from an aligned second image, image_transfer_detail. Each writes a new PNG, keeps pixels outside its region and in `protect` byte-identical, and reports how many changed. Then check the result with image_montage or image_diff.",
   "- To make a mask from boxes or polygons, also one that grows, fades in or leaves out an area, call image_mask in place of a script with PIL: one call writes gray weights for the edit and a black-and-white mask of exactly the pixels that may change."
 ].join(`
 `);

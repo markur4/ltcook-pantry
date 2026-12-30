@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import {
+  chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -313,8 +315,10 @@ function recorder({
   most = Infinity,
   fails = () => false,
   before = () => {},
+  facts: more = () => ({}),
 }: {
-  most?: number;
+  most?: number | ((call: number) => number);
+  facts?: (name: string) => object;
   fails?: (names: string[]) => boolean;
   before?: (call: number) => void;
 } = {}) {
@@ -332,8 +336,12 @@ function recorder({
       const names = images.map(({ name }) => name);
       batches.push(names);
       if (fails(names)) throw new Refusal('The image worker gave no answer.');
-      const facts = { format: 'PNG', mode: 'L', frames: 1, oriented: false };
-      const rows = options.rows.slice(0, most).map((row) => {
+      const factsOf = (place: number) => ({
+        ...{ format: 'PNG', mode: 'L', frames: 1, oriented: false },
+        ...more(names[place]!),
+      });
+      const reached = typeof most === 'number' ? most : most(calls);
+      const rows = options.rows.slice(0, reached).map((row) => {
         const pixels = images[row.before]!.bytes.equals(images[row.after]!.bytes) ? 0 : 1;
         const isAllowed = row.mask !== null || row.allowedBox !== null;
         const bounds = pixels > 0 ? [0, 0, 1, 1] : null;
@@ -344,7 +352,7 @@ function recorder({
             outside_changed_pixels: isAllowed ? pixels : null,
             outside_changed_bounds: isAllowed ? bounds : null,
           },
-          inputs: [facts, facts, ...(row.mask === null ? [] : [facts])],
+          inputs: [row.before, row.after, ...(row.mask === null ? [] : [row.mask])].map(factsOf),
         };
       });
       return { result: { rows }, images: [] };
@@ -388,20 +396,24 @@ describe('the batches', () => {
   test('go on where the worker stopped', async () => {
     const { worker, batches } = recorder({ most: 2 });
     const keys = keysOf(5);
-    const { call } = setup(cards(keys), { worker });
+    const leaks = ['002.png', '003.png', '005.png'];
+    const { call } = setup(cards(keys, leaks), { worker });
     const answer = await call({ pairs: rowsOf(keys), ...SIDES });
-    expect(listedKeys(answer)).toEqual(keys);
+    expect(answer).toStartWith('5 pairs requested, 5 checked, 3 with');
+    expect(listedKeys(answer)).toEqual(leaks);
     expect(batches.map(({ length }) => length / 2)).toEqual([5, 2, 1]);
   });
 
   test('leave only the pair unchecked that takes the worker down', async () => {
     const { worker } = recorder({ fails: (names) => names.includes('old/003.png') });
     const keys = keysOf(7);
-    const { call } = setup(cards(keys), { worker });
+    const leaks = ['002.png', '004.png', '007.png'];
+    const { call } = setup(cards(keys, leaks), { worker });
     const answer = await call({ pairs: rowsOf(keys), ...SIDES });
     expect(answer).toStartWith(
-      '7 pairs requested, 6 checked, 6 with changes outside the allowed region, 1 unchecked.',
+      '7 pairs requested, 6 checked, 3 with changes outside the allowed region, 1 unchecked.',
     );
+    expect(listedKeys(answer)).toEqual([...leaks, '003.png']);
     expect(lineOf(answer, '003.png')).toBe('- 003.png: The image worker gave no answer.');
   });
 
@@ -413,8 +425,10 @@ describe('the batches', () => {
     expect(answer).toStartWith('40 pairs requested, 0 checked, 0 with');
     expect(answer.split('\n')[0]).toEndWith('40 unchecked.');
     expect(answer).toContain(
-      '35 pairs were not reached, because the image worker failed for the first 5 pairs. ' +
-        'The image worker gave no answer.\nCall again with only the pairs that were not reached.',
+      '35 pairs were not reached and count as unchecked, because the image worker failed for the ' +
+        'first 5 pairs. The image worker gave no answer. Call again with the same inputs and ' +
+        '`from: "006.png"`, without `cursor`, to check from there on. If the list of pairs changed ' +
+        'since then, leave out `from`.',
     );
     expect(batches.length).toBeLessThan(12);
   });
@@ -427,7 +441,10 @@ describe('the batches', () => {
     const { call } = setup(cards(keys), { worker: recorder({ most: 1, before }).worker });
     const answer = await call({ pairs: rowsOf(keys), ...SIDES });
     expect(answer).toStartWith('3 pairs requested, 1 checked, 1 with');
-    expect(lineOf(answer, '002.png')).toEndWith('could not start again. The image tools are busy.');
+    expect(answer).toContain(
+      '2 pairs were not reached and count as unchecked, because the image worker could not start ' +
+        'again. The image tools are busy. Call again with the same inputs and `from: "002.png"`',
+    );
 
     const busy = recorder({ before: () => before(2) });
     const refused = createImageDiffSetTool({ worker: busy.worker });
@@ -441,19 +458,75 @@ describe('the batches', () => {
     const files = { ...cards(keys), 'new/002.png': 'x'.repeat(30) };
     const limits = { file: 20, call: 20, total: 16 };
     const { call } = setup(files, { worker: recorder().worker, limits });
-    const pairs = rowsOf([...keys, '001.png'].slice(0, 4));
+    const pairs = rowsOf(keys);
     const answer = await call({ pairs, ...SIDES });
     expect(answer).toStartWith('4 pairs requested, 2 checked, 2 with');
     expect(lineOf(answer, '002.png')).toStartWith(
       '- 002.png: after (new/002.png): It has 30 bytes',
     );
-    expect(lineOf(answer, '004.png')).toStartWith('- 004.png: Not reached, because one call reads');
-    expect(answer).toContain('\n1 pair was not reached, because one call reads up to ');
+    expect(listedKeys(answer)).toEqual(['001.png', '003.png', '002.png']);
+    expect(answer).toContain(
+      '\n1 pair was not reached and counts as unchecked, because one call reads up to ',
+    );
+    expect(answer).toContain('`from: "004.png"`');
 
-    const hurried = createImageDiffSetTool({ worker: recorder({ most: 1 }).worker, seconds: 0 });
+    const hurried = createImageDiffSetTool({
+      ...{ worker: recorder({ most: 1 }).worker, seconds: 0 },
+      limits: { ...limits, total: 1_000 },
+    });
     const late = await call({ pairs, ...SIDES }, hurried);
     expect(late).toStartWith('4 pairs requested, 1 checked, 1 with');
-    expect(lineOf(late, '002.png')).toStartWith('- 002.png: Not reached, because one call takes');
+    expect(listedKeys(late)).toEqual(['001.png', '002.png']);
+    expect(late).toContain('2 pairs were not reached and count as unchecked, because the time');
+    expect(late).toContain('`from: "003.png"`');
+
+    const rest = await call({ pairs, ...SIDES, from: '003.png' });
+    expect(rest).toStartWith('2 pairs requested, 2 checked, 2 with');
+    expect(rest.split('\n')[0]).toEndWith(
+      '2 earlier pairs were left out by `from` and are not in these counts.',
+    );
+    expect(listedKeys(rest)).toEqual(['003.png', '004.png']);
+    expect(await refusal(call({ pairs, ...SIDES, from: '3.png' }))).toBe(
+      'No pair has the key 3.png, which `from` names.',
+    );
+  });
+
+  test('count a file that many pairs name once toward the bytes of a call', async () => {
+    const keys = keysOf(4);
+    const files = { ...cards(keys, ['004.png']), 'mask.png': 'm'.repeat(20) };
+    // > 4 × 8 bytes and the mask once. With one byte less, the last pair is not reached.
+    for (const [total, checked] of [
+      [52, 4],
+      [51, 3],
+    ] as const) {
+      const limits = { file: 20, call: 30, total };
+      const { call } = setup(files, { worker: recorder().worker, limits });
+      const pairs = keys.map((key) => ({ key, allowedMask: 'mask.png' }));
+      expect(await call({ pairs, ...SIDES })).toStartWith(`4 pairs requested, ${checked} checked,`);
+    }
+  });
+
+  test('leave a pair out whose files are too large together', async () => {
+    const files = { ...cards(keysOf(3), ['003.png']), 'new/002.png': 'x'.repeat(9) };
+    const { worker, batches } = recorder();
+    const limits = { file: 10, call: 12, total: 1_000 };
+    const { call } = setup(files, { worker, limits });
+    const answer = await call({ pairs: rowsOf(keysOf(3)), ...SIDES });
+    expect(lineOf(answer, '002.png')).toMatch(
+      /^- 002\.png: Its files have more than .+ together\.$/,
+    );
+    expect(listedKeys(answer)).toEqual(['003.png', '002.png']);
+    expect(batches.flat()).not.toContain('new/002.png');
+  });
+
+  test('settle one pair in any case, so that the next call moves on', async () => {
+    const { worker, batches } = recorder({ fails: (names) => names.length > 2 });
+    const keys = keysOf(8);
+    const { call } = setup(cards(keys, ['001.png']), { worker, seconds: 0 });
+    const answer = await call({ pairs: rowsOf(keys), ...SIDES });
+    expect(batches.map(({ length }) => length / 2)).toEqual([8, 1]);
+    expect(listedKeys(answer)).toEqual(['001.png']);
+    expect(answer).toContain('`from: "002.png"`');
   });
 
   test('leave out a file that changed after its size was taken', async () => {
@@ -502,6 +575,198 @@ describe('a long answer', () => {
     const fewer = { ...args, pairs: args.pairs.slice(1), cursor: first };
     expect(await refusal(call(fewer))).toStartWith(changed);
   });
+
+  test('goes on with the pairs that the first part reached in its time', async () => {
+    const keys = keysOf(40);
+    const reached = [20, 30, 12];
+    const { worker } = recorder({ most: (call) => reached[call - 1]! });
+    const leaks = keys.filter((_, index) => index % 2 === 1);
+    const { call } = setup(cards(keys, leaks), { worker, seconds: 0, characters: 500 });
+    const args = { pairs: rowsOf(keys), ...SIDES };
+    const first = await call(args);
+    const second = await call({ ...args, cursor: cursorOf(first) });
+    for (const part of [first, second]) {
+      expect(part).toStartWith('40 pairs requested, 20 checked, 10 with');
+      expect(part).toContain('\n20 pairs were not reached and count as unchecked, because');
+      expect(part).toContain('`from: "021.png"`');
+    }
+    expect([first, second].flatMap(listedKeys)).toEqual(leaks.slice(0, 10));
+    expect(cursorOf(second)).toBeUndefined();
+    expect(await refusal(call({ ...args, cursor: cursorOf(first) }))).toBe(
+      'This call reached fewer pairs than the answer with this cursor, because the time of one ' +
+        'call was over. Call again with fewer pairs and without `cursor`.',
+    );
+  });
+});
+
+describe('the notes', () => {
+  test('count turned images and first frames, and name ten pairs', async () => {
+    const keys = keysOf(12);
+    const { worker } = recorder({
+      facts: (name) => ({
+        oriented: name.startsWith('new/'),
+        frames: name === 'old/002.png' ? 3 : 1,
+      }),
+    });
+    const { call } = setup(cards(keys, []), { worker });
+    const lines = (await call({ pairs: rowsOf(keys), ...SIDES })).split('\n');
+    expect(lines[0]).toBe(
+      '12 pairs requested, 12 checked, 0 with changes outside the allowed region, 0 unchecked. ' +
+        'In 1 pair only the first frame was compared, and the other frames are unchecked. ' +
+        'Apart from these frames, no pair changed outside its allowed region.',
+    );
+    const ten = keys.slice(0, 10).map((key) => `${key} (after)`);
+    expect(lines.slice(-2)).toEqual([
+      `Turned upright by the EXIF orientation in 12 pairs: ${ten.join(', ')} and 2 more.`,
+      'Only the first frame was compared in 1 pair: 002.png (before, 1 of 3).',
+    ]);
+  });
+
+  test('say that a folder has too many entries', async () => {
+    const files = { ...cards(keysOf(3)), 'new/sub/x.png': 'x' };
+    const { call } = setup(files, { worker: recorder().worker, entries: 3 });
+    expect(await call({ pairs: rowsOf(keysOf(3)), ...SIDES })).toEndWith(
+      'The count for new may be too low: it has more than 3 entries.',
+    );
+  });
+
+  // > Root reads every folder, and Windows has no such mode.
+  test.skipIf(onWindows || process.getuid?.() === 0)('say that a subfolder is closed', async () => {
+    const files = { ...cards(keysOf(1)), 'new/sub/x.png': 'x' };
+    const { at, call } = setup(files, { worker: recorder().worker });
+    chmodSync(at('new/sub'), 0);
+    try {
+      expect(await call({ pairs: rowsOf(keysOf(1)), ...SIDES })).toEndWith(
+        'The count for new may be too low: 1 subfolder could not be read.',
+      );
+    } finally {
+      chmodSync(at('new/sub'), 0o700);
+    }
+  });
+});
+
+describe('pairs from a file', () => {
+  const typed = [
+    { key: '10.png', allowedBox: BOX },
+    { key: '9.png' },
+    { key: 'sub/a.png', allowedMask: 'm.png' },
+    { key: 'b.png', after: 'b2.png', allowedBox: BOX },
+  ];
+  // > `JSON.parse` would put the plain number first.
+  const mapped =
+    '{"10.png": [2, 2, 6, 6], "9.png": null, "sub/a.png": "m.png",' +
+    ' "b.png": {"after": "b2.png", "allowedBox": [2, 2, 6, 6]}}';
+  const files: Contents = {
+    ...cards(['10.png', '9.png', 'sub/a.png', 'b.png'], ['9.png', 'sub/a.png']),
+    ...{ 'new/b2.png': 'else', 'masks/m.png': 'mask' },
+    ...{ 'lists/map.json': mapped, 'lists/rows.json': `\uFEFF${JSON.stringify(typed)}` },
+  };
+
+  test('are checked as typed ones, in the order of the file', async () => {
+    const { worker, batches } = recorder();
+    const { call } = setup(files, { worker });
+    const [first, ...rest] = (await call({ pairs: typed, ...FOLDERS })).split('\n');
+    expect(first).toStartWith('4 pairs requested, 4 checked, 3 with');
+    for (const name of ['lists/map.json', 'lists/rows.json'])
+      expect((await call({ pairs: name, ...FOLDERS })).split('\n')).toEqual([
+        ...[first!, `The pairs come from ${name}, which lists 4.`, ...rest],
+      ]);
+    expect(batches[1]).toEqual(batches[0]!);
+    expect(batches[2]).toEqual(batches[0]!);
+    expect(batches[0]).toContain('masks/m.png');
+  });
+
+  test('name the folder for masks that lie beside the list, and never use them unasked', async () => {
+    const { call } = setup(
+      {
+        ...cards(['a.png', 'b.png', 'c.png']),
+        'cards/areas.json':
+          '{"a.png": "stencils/a.png", "b.png": "stencils/none.png", "c.png": null}',
+        'cards/stencils/a.png': 'mask',
+      },
+      recorder(),
+    );
+    const first = await call({ pairs: 'cards/areas.json', ...SIDES });
+    expect(first).toContain('mask (stencils/a.png): There is no file at this path.');
+    expect(first).toContain(
+      '1 mask was not found, but lies below the folder of the list. Add `maskFolder: "cards"`.',
+    );
+    const second = await call({ pairs: 'cards/areas.json', ...SIDES, maskFolder: 'cards' });
+    expect(lineOf(second, 'a.png')).not.toContain('There is no file');
+    expect(second).not.toContain('Add `maskFolder');
+  });
+
+  test('keep the order of keys that are numbers', async () => {
+    const list = '{"b": null, "10": null, "9": null}';
+    const { call } = setup({ ...cards(['b', '10', '9']), 'list.json': list }, recorder());
+    const answer = await call({ pairs: 'list.json', ...SIDES });
+    expect(listedKeys(answer)).toEqual(['b', '10', '9']);
+    const rest = await call({ pairs: 'list.json', ...SIDES, from: '10' });
+    expect(listedKeys(rest)).toEqual(['10', '9']);
+    expect(rest).toContain('The pairs come from list.json, which lists 3.');
+  });
+
+  test('are refused before any image is read when the file is not exactly a list', async () => {
+    const { worker, batches } = recorder();
+    const { at, call } = setup(cards(['a']), { worker });
+    const many = Object.fromEntries(keysOf(501).map((key) => [key, null]));
+    const cases: [string, string][] = [
+      ['', 'is not valid JSON.'],
+      ['{"a": null,}', 'is not valid JSON.'],
+      ['null', 'holds no pairs.'],
+      ['"a"', 'holds no pairs.'],
+      ['{}', 'lists no pairs.'],
+      ['[]', 'lists no pairs.'],
+      [JSON.stringify(many), 'lists 501 pairs, above the limit of 500.'],
+      ['{"a": null, "b": null,\n"a": [1, 1, 2, 2]}', 'has a twice, again in line 2.'],
+      ['{"a": {"allowedBox": [0, 0, 9, 9], "allowedBox": [1, 1, 2, 2]}}', 'has allowedBox twice'],
+      ['[{"key": "a", "key": "b"}]', 'has key twice, again in line 1.'],
+      ['{"a": {}}', 'a: its value is an empty object. Only null says'],
+      ['{"a": true}', 'a: its value is no region.'],
+      ['{"a": 5}', 'a: its value is no region.'],
+      ['{"a": {"key": "b"}}', 'a: its value has a key of its own.'],
+      ['{"a": {"box": [1, 1, 2, 2]}}', 'has a wrong pair, a: Unrecognized key: "box".'],
+      ['{"a": {"allowedBox": null}}', 'has a wrong pair, a, field allowedBox: '],
+      ['{"a": [1, 1, 2]}', 'has a wrong pair, a, field allowedBox: '],
+      ['{"a": [1, 1, 2, 2.5]}', 'has a wrong pair, a, field allowedBox.3: '],
+      ['{"a": ""}', 'has a wrong pair, a, field allowedMask: '],
+      ['{"pairs": [{"key": "a"}]}', 'has a wrong pair, pairs, field allowedBox'],
+      ['[{"key": "a"}, {"after": "b"}]', 'has a wrong pair, number 2, field key: '],
+      ['[{"key": "a", "threshold": 3}]', 'number 1 (a): Unrecognized key: "threshold".'],
+      ['[null]', 'has a wrong pair, number 1: '],
+    ];
+    for (const [text, reason] of cases) {
+      writeFileSync(at('list.json'), text);
+      const message = await refusal(call({ pairs: 'list.json', ...SIDES }));
+      expect(message).toStartWith('No image was read. list.json ');
+      expect(message).toContain(reason);
+    }
+    writeFileSync(at('list.json'), '[{"key": "a"}, {"key": "a"}]');
+    expect(await refusal(call({ pairs: 'list.json', ...SIDES }))).toStartWith('Two pairs have');
+    writeFileSync(at('list.json'), ' '.repeat(8 * 1024 * 1024 + 1));
+    expect(await refusal(call({ pairs: 'list.json', ...SIDES }))).toContain('larger than 8 MiB');
+    expect(await refusal(call({ pairs: 'none.json', ...SIDES }))).toBe(
+      'There is no file at none.json.',
+    );
+    expect(batches).toEqual([]);
+  });
+
+  test('make a cursor invalid when the list changes', async () => {
+    const keys = keysOf(12);
+    const list = (region: unknown) =>
+      JSON.stringify(
+        Object.fromEntries(keys.map((key) => [key, key === '012.png' ? region : BOX])),
+      );
+    const { at, call } = setup(
+      { ...cards(keys), 'list.json': list(BOX) },
+      { worker: recorder().worker, characters: 300 },
+    );
+    const args = { pairs: 'list.json', ...SIDES };
+    const cursor = cursorOf(await call(args));
+    expect(await call({ ...args, cursor })).toStartWith('12 pairs requested');
+    writeFileSync(at('list.json'), list([0, 0, 1, 1]));
+    expect(await refusal(call({ ...args, cursor }))).toStartWith('The images, the inputs or');
+  });
 });
 
 describe('the inputs', () => {
@@ -530,7 +795,35 @@ describe('the inputs', () => {
     const answer = await call({
       pairs: [{ key: 'x', before: 'old/001.png', after: './old/001.png' }],
     });
-    expect(lineOf(answer, 'x')).toBe('- x: before and after are the same file, old/001.png.');
+    expect(lineOf(answer, 'x')).toBe(
+      '- x: before (old/001.png) and after (./old/001.png) are the same file.',
+    );
+  });
+
+  test('never let a link to a file pass as its other version', async () => {
+    const linked = setup(cards(keysOf(3), []), { worker });
+    const same = (after: string) =>
+      `- 001.png: before (old/001.png) and after (${after}) are the same file.`;
+    // > Windows makes a junction without a special right, and Linux ignores the kind.
+    symlinkSync(linked.at('old'), linked.at('latest'), 'junction');
+    const latest = await linked.call({
+      pairs: rowsOf(keysOf(1)),
+      ...{ beforeFolder: 'old', afterFolder: 'latest' },
+    });
+    expect(latest).toStartWith('1 pair requested, 0 checked, 0 with');
+    expect(lineOf(latest, '001.png')).toBe(same('latest/001.png'));
+
+    linkSync(linked.at('old/001.png'), linked.at('hard.png'));
+    if (!onWindows) symlinkSync(linked.at('old/001.png'), linked.at('soft.png'));
+    for (const after of ['hard.png', ...(onWindows ? [] : ['soft.png'])]) {
+      const pairs = [
+        { key: '001.png', before: 'old/001.png', after },
+        { key: '002.png', before: 'old/002.png', after: 'new/002.png' },
+      ];
+      const answer = await linked.call({ pairs });
+      expect(answer).toStartWith('2 pairs requested, 1 checked, 0 with');
+      expect(lineOf(answer, '001.png')).toBe(same(after));
+    }
   });
 
   test('take a whole path beside a folder', async () => {

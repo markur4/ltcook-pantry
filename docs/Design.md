@@ -1522,8 +1522,8 @@ The decisions are grouped by what they are about, and not by their date.
 - **Decision:** `image_diff_set` compares up to 500 pairs in one call, each with its own box or mask. The first line counts the
   requested, the checked, the changed and the unchecked pairs. Only the last two are named, in the order of the call.
 - **Never a looser check:** A wrong mask, a box outside the image, another size or a damaged file leaves its pair unchecked,
-  with the reason. The tool never compares without the region instead. A pair without a region must be equal, and a pair that names one
-  path twice is unchecked, because a file always equals itself. There is no threshold.
+  with the reason. The tool never compares without the region instead. A pair without a region must be equal. A pair whose two
+  images are the same file, also through a link or a hard link, is unchecked, because a file always equals itself. There is no threshold.
 - **Stricter than `image_diff` for damaged files:** Pillow opens some files that lost their end. In a report about one pair the
   agent sees the numbers, but here a pair that is fine is only counted. So the check of `image_inventory` runs on each
   file first.
@@ -1533,6 +1533,15 @@ The decisions are grouped by what they are about, and not by their date.
   halved until one pair is left, and only that one stays unchecked. What was found before is always in the answer.
 - **Short rows:** With folders, `key` stands for both paths, so a row of a large set needs only its name and its region. The answer then also
   counts the images that no pair names, because a forgotten card is no failed one.
+- **Pairs from a file:** In a comparison, no agent used the first version. The regions of the cards lay in a JSON file, and the tool wanted
+  every row typed again. So `pairs` also takes the path of a JSON file, as a list of pairs or as an object that maps each key to its region.
+  Anything else in it refuses the call, also a key that stands twice, of which `JSON.parse` silently keeps the last one. The rows keep the
+  order of the text, while `JSON.parse` puts keys that are numbers first.
+- **Going on after a limit:** Pairs that were not reached are counted, and only the first one is named. `from` takes its key, because
+  an agent cannot shorten a list that lies in a file. Each call settles at least one pair, so that the calls come to an end. A
+  cursor holds the number of reached pairs, because the time never ends at the same pair twice.
+- **First frames in the first line:** Only the first frame of an animation is compared. A clean sentence alone would hide that, so
+  the first line counts such pairs.
 - **A cursor that checks again:** The pantry stores nothing between two calls, so a further part of a long answer needs the whole check once more. The
   cursor holds a mark of the inputs, the bytes of every compared file and the results, and another mark is refused. That is
   stricter than the size and the times of the files, and a new list of exceptions can never be joined to an old one. Few answers are so long.
